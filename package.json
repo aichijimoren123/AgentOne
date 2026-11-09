@@ -1,0 +1,13 @@
+{
+  "name": "agent-desk",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev": "bun run scripts/dev.ts",
+    "dev:web": "bun run --filter @agent-desk/web dev",
+    "dev:server": "bun run --filter @agent-desk/server dev",
+    "test": "bun test apps/server",
+    "typecheck": "bun run --filter @agent-desk/web typecheck && bun run --filter @agent-desk/server typecheck"
+  }
+}
