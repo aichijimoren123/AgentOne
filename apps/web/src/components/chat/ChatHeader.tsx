@@ -22,7 +22,11 @@ export function ChatHeader({ sidebarOpen, onOpenSidebar }: ChatHeaderProps) {
           </IconButton>
         </>
       )}
-      {activeSession ? <h1 className="ml-1.5 min-w-0 truncate text-sm font-medium">{activeSession.title}</h1> : null}
+      {activeSession ? (
+        <h1 className="ml-1 min-w-0 truncate rounded-lg bg-black/[0.045] px-2.5 py-1 text-sm leading-5">
+          {activeSession.title}
+        </h1>
+      ) : null}
     </header>
   )
 }

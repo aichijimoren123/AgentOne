@@ -9,13 +9,13 @@ import { MessageList } from './MessageList'
  * The composer keeps the same position in the tree so the draft survives that switch.
  */
 export function ChatView() {
-  const { messages, messagesLoaded } = useChat()
+  const { activeSessionId, messages, messagesLoaded } = useChat()
   const isEmpty = messagesLoaded && messages.length === 0
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {isEmpty ? null : <MessageList />}
-      <ChatColumn className={cn('shrink-0', isEmpty ? 'my-auto pb-[6vh]' : 'pb-4')}>
+      {isEmpty ? null : <MessageList key={activeSessionId ?? 'new'} />}
+      <ChatColumn className={cn('shrink-0', isEmpty ? 'my-auto pb-[6vh]' : 'pb-1.5')}>
         <Composer />
       </ChatColumn>
     </div>

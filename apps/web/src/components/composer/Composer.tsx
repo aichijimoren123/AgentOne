@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { ArrowUp } from 'lucide-react'
+import { ArrowUp, FolderGit2, LoaderCircle } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { cn } from '@/lib/utils'
@@ -7,7 +7,7 @@ import { useChat } from '@/state/chat-context'
 import { ModelPicker } from './ModelPicker'
 
 export function Composer() {
-  const { activeSessionId, pendingToolCall, isStreaming, model, setModel, sendMessage } = useChat()
+  const { activeSessionId, activeSession, pendingToolCall, isStreaming, model, setModel, sendMessage } = useChat()
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -51,35 +51,32 @@ export function Composer() {
     if (event.target === event.currentTarget) textareaRef.current?.focus()
   }
 
+  const placeholder = activeSessionId ? 'Send follow-up' : 'Ask anything'
+  const project = activeSession?.projectName
+
   return (
-    <form
-      onClick={onFormClick}
-      onSubmit={(event: FormEvent) => {
-        event.preventDefault()
-        void submit()
-      }}
-      className="rounded-[20px] border bg-card shadow-[0_1px_3px_rgb(0_0_0/0.04)] transition-[border-color,box-shadow] focus-within:border-[#d4d4d4] focus-within:shadow-[0_2px_10px_rgb(0_0_0/0.06)]"
-    >
-      <textarea
-        ref={textareaRef}
-        rows={2}
-        value={draft}
-        placeholder="Ask anything"
-        aria-label="Message"
-        className="block w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-6 outline-none placeholder:text-muted-foreground"
-        onChange={(event) => {
-          setDraft(event.target.value)
-          if (error) setError(null)
+    <div className="sm:-mx-3">
+      <form
+        onClick={onFormClick}
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault()
+          void submit()
         }}
-        onKeyDown={onKeyDown}
-      />
-      <div className="flex items-center gap-2 py-2 pr-2.5 pl-4">
-        <p
-          role={error ? 'alert' : 'status'}
-          className={cn('min-w-0 flex-1 truncate text-xs', error ? 'text-destructive' : 'text-muted-foreground')}
-        >
-          {status}
-        </p>
+        className="flex items-end gap-1 rounded-[16px] border bg-card py-1.5 pr-1.5 pl-4 shadow-[0_1px_3px_rgb(0_0_0/0.04)] transition-[border-color,box-shadow] focus-within:border-[#d4d4d4] focus-within:shadow-[0_2px_10px_rgb(0_0_0/0.06)]"
+      >
+        <textarea
+          ref={textareaRef}
+          rows={1}
+          value={draft}
+          placeholder={placeholder}
+          aria-label="Message"
+          className="block min-w-0 flex-1 resize-none bg-transparent py-1 text-[15px] leading-6 outline-none placeholder:text-muted-foreground"
+          onChange={(event) => {
+            setDraft(event.target.value)
+            if (error) setError(null)
+          }}
+          onKeyDown={onKeyDown}
+        />
         <ModelPicker value={model} onChange={setModel} />
         <button
           type="submit"
@@ -89,7 +86,22 @@ export function Composer() {
         >
           <ArrowUp className="size-4" strokeWidth={2.4} />
         </button>
+      </form>
+      <div className="flex h-8 items-center gap-3 px-2.5 text-xs text-muted-foreground">
+        {project ? (
+          <span className="flex min-w-0 items-center gap-1.5" title={activeSession?.workspacePath}>
+            <FolderGit2 className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{project}</span>
+          </span>
+        ) : null}
+        <p
+          role={error ? 'alert' : 'status'}
+          className={cn('ml-auto flex min-w-0 items-center gap-1.5', error ? 'text-destructive' : undefined)}
+        >
+          <span className="truncate">{status}</span>
+          {isStreaming && !error ? <LoaderCircle className="size-3.5 shrink-0 animate-spin" aria-hidden="true" /> : null}
+        </p>
       </div>
-    </form>
+    </div>
   )
 }
