@@ -1,0 +1,171 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { errorMessage } from '@/api/client'
+import * as api from '@/api/endpoints'
+import { DEFAULT_MODEL, isModelId, type ModelId } from '@/config/models'
+import { useNotice } from '@/hooks/use-notice'
+import { useSessionStream } from '@/hooks/use-session-stream'
+import { readStored, writeStored } from '@/lib/storage'
+import { appendToken, mergeSnapshot, upsertMessage, upsertSession } from '@/lib/transcript'
+import type { Message, Project, Session, ToolDecision } from '@/types'
+import { ChatContext, type ChatContextValue } from './chat-context'
+
+const MODEL_KEY = 'agent-desk.model'
+const NO_MESSAGES: Message[] = []
+
+/** Messages tagged with the chat they belong to, so a stale list is never shown for another chat. */
+type Transcript = { sessionId: string; messages: Message[] }
+
+/** Owns the chat list, the active chat's transcript, and the selected model. */
+export function ChatProvider({ children }: { children: ReactNode }) {
+  const [projects, setProjects] = useState<Project[]>([])
+  const [sessions, setSessions] = useState<Session[]>([])
+  const [sessionsLoaded, setSessionsLoaded] = useState(false)
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
+  const [transcript, setTranscript] = useState<Transcript | null>(null)
+  const [model, setModelState] = useState<ModelId>(readStoredModel)
+  const { notice, notify, dismiss: dismissNotice } = useNotice()
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([api.listProjects(), api.listSessions()])
+      .then(([projectList, sessionList]) => {
+        if (cancelled) return
+        setProjects(projectList)
+        setSessions([...sessionList].sort((a, b) => b.updatedAt - a.updatedAt))
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) notify(errorMessage(error, 'Could not load your chats.'))
+      })
+      .finally(() => {
+        if (!cancelled) setSessionsLoaded(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [notify])
+
+  const updateMessages = useCallback((sessionId: string, update: (messages: Message[]) => Message[]) => {
+    setTranscript((current) =>
+      current?.sessionId === sessionId ? { sessionId, messages: update(current.messages) } : current,
+    )
+  }, [])
+
+  useSessionStream(activeSessionId, {
+    onSnapshot: (sessionId, session, snapshot) => {
+      setSessions((list) => upsertSession(list, session))
+      setTranscript((current) => ({
+        sessionId,
+        messages: current?.sessionId === sessionId ? mergeSnapshot(current.messages, snapshot) : snapshot,
+      }))
+    },
+    onMessage: (sessionId, message) => updateMessages(sessionId, (list) => upsertMessage(list, message)),
+    onToken: (sessionId, messageId, delta) =>
+      updateMessages(sessionId, (list) => appendToken(list, sessionId, messageId, delta)),
+    onSession: (session) => setSessions((list) => upsertSession(list, session)),
+  })
+
+  const setModel = useCallback((next: ModelId) => {
+    setModelState(next)
+    writeStored(MODEL_KEY, next)
+  }, [])
+
+  const startNewChat = useCallback(() => setActiveSessionId(null), [])
+  const openSession = useCallback((id: string) => setActiveSessionId(id), [])
+
+  const sendMessage = useCallback(
+    async (content: string) => {
+      let sessionId = activeSessionId
+      if (!sessionId) {
+        const projectId = projects[0]?.id
+        if (!projectId) throw new Error('No project is set up on the local server.')
+        const session = await api.createSession(projectId)
+        sessionId = session.id
+        setSessions((list) => upsertSession(list, session))
+        setTranscript({ sessionId, messages: [] })
+        setActiveSessionId(sessionId)
+      }
+
+      const { session, userMessage } = await api.sendMessage(sessionId, content, model)
+      setSessions((list) => upsertSession(list, session))
+      updateMessages(sessionId, (list) => upsertMessage(list, userMessage))
+    },
+    [activeSessionId, model, projects, updateMessages],
+  )
+
+  const decideToolCall = useCallback(
+    async (toolId: string, decision: ToolDecision) => {
+      const sessionId = activeSessionId
+      if (!sessionId) return
+      const previous =
+        transcript?.sessionId === sessionId ? transcript.messages.find((item) => item.id === toolId) : undefined
+
+      updateMessages(sessionId, (list) =>
+        list.map((item) =>
+          item.id === toolId
+            ? { ...item, toolStatus: decision === 'approve' ? 'approved' : 'denied', status: 'complete' }
+            : item,
+        ),
+      )
+      try {
+        await api.decideToolCall(toolId, decision, model)
+      } catch (error) {
+        if (previous) updateMessages(sessionId, (list) => upsertMessage(list, previous))
+        notify(errorMessage(error, 'Could not record that decision.'))
+      }
+    },
+    [activeSessionId, model, notify, transcript, updateMessages],
+  )
+
+  const activeSession = sessions.find((session) => session.id === activeSessionId) ?? null
+  const isActiveTranscript = activeSessionId !== null && transcript?.sessionId === activeSessionId
+  const messages = isActiveTranscript ? transcript.messages : NO_MESSAGES
+  const messagesLoaded = activeSessionId === null || isActiveTranscript
+  const pendingToolCall = messages.find((item) => item.role === 'tool' && item.toolStatus === 'pending') ?? null
+  const isStreaming = messages.some((item) => item.status === 'streaming')
+
+  const value = useMemo<ChatContextValue>(
+    () => ({
+      sessions,
+      sessionsLoaded,
+      activeSessionId,
+      activeSession,
+      messages,
+      messagesLoaded,
+      pendingToolCall,
+      isStreaming,
+      model,
+      setModel,
+      startNewChat,
+      openSession,
+      sendMessage,
+      decideToolCall,
+      notice,
+      dismissNotice,
+    }),
+    [
+      sessions,
+      sessionsLoaded,
+      activeSessionId,
+      activeSession,
+      messages,
+      messagesLoaded,
+      pendingToolCall,
+      isStreaming,
+      model,
+      setModel,
+      startNewChat,
+      openSession,
+      sendMessage,
+      decideToolCall,
+      notice,
+      dismissNotice,
+    ],
+  )
+
+  return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
+}
+
+function readStoredModel(): ModelId {
+  const stored = readStored(MODEL_KEY)
+  return isModelId(stored) ? stored : DEFAULT_MODEL
+}

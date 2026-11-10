@@ -1,9 +1,4 @@
-export const MODELS = [
-  { id: 'desk-mock', label: 'Desk Mock' },
-  { id: 'desk-mock-mini', label: 'Desk Mock Mini' },
-] as const
-
-export type ModelId = (typeof MODELS)[number]['id']
+// Domain types shared with the local server (see apps/server/src/types.ts).
 
 export type Project = {
   id: string
@@ -13,6 +8,8 @@ export type Project = {
   createdAt: number
 }
 
+export type SessionStatus = 'working' | 'settled'
+
 export type Session = {
   id: string
   projectId: string
@@ -20,10 +17,15 @@ export type Session = {
   projectSlug: string
   workspacePath: string
   title: string
-  status: 'working' | 'settled'
+  status: SessionStatus
   createdAt: number
   updatedAt: number
 }
+
+export type MessageRole = 'user' | 'assistant' | 'tool'
+export type MessageStatus = 'complete' | 'streaming' | 'pending'
+export type ToolStatus = 'pending' | 'approved' | 'denied'
+export type ToolDecision = 'approve' | 'deny'
 
 export type ToolInput = {
   command: string
@@ -33,12 +35,12 @@ export type ToolInput = {
 export type Message = {
   id: string
   sessionId: string
-  role: 'user' | 'assistant' | 'tool'
+  role: MessageRole
   content: string
   toolName: string | null
   toolInput: ToolInput | null
-  toolStatus: 'pending' | 'approved' | 'denied' | null
-  status: 'complete' | 'streaming' | 'pending'
+  toolStatus: ToolStatus | null
+  status: MessageStatus
   createdAt: number
 }
 
@@ -55,21 +57,4 @@ export type Me = {
   version: string
 }
 
-export type Whoami =
-  | { paired: false }
-  | ({ paired: true } & Me)
-
-export type SurfaceId =
-  | 'browser'
-  | 'terminal'
-  | 'files'
-  | 'diff'
-  | 'pull'
-  | 'linked'
-  | 'device'
-  | 'side'
-
-export type ServerEvent =
-  | { type: 'token'; messageId: string; delta: string }
-  | { type: 'message'; message: Message }
-  | { type: 'session'; session: Session }
+export type Whoami = { paired: false } | ({ paired: true } & Me)

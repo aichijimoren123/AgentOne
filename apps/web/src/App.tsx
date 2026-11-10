@@ -1,10 +1,16 @@
-import { Desk } from '@/components/shell/Desk'
-import { DeskProvider } from '@/state/desk'
+import { AuthGate } from '@/components/auth/AuthGate'
+import { AppShell } from '@/components/layout/AppShell'
+import { AuthProvider } from '@/state/AuthProvider'
+import { ChatProvider } from '@/state/ChatProvider'
 
 export default function App() {
   return (
-    <DeskProvider>
-      <Desk />
-    </DeskProvider>
+    <AuthProvider>
+      <AuthGate>
+        <ChatProvider>
+          <AppShell />
+        </ChatProvider>
+      </AuthGate>
+    </AuthProvider>
   )
 }

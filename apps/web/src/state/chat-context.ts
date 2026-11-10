@@ -1,0 +1,37 @@
+import { createContext, useContext } from 'react'
+import type { ModelId } from '@/config/models'
+import type { Message, Session, ToolDecision } from '@/types'
+
+export type ChatContextValue = {
+  /** All chats, most recently updated first. */
+  sessions: Session[]
+  sessionsLoaded: boolean
+  /** `null` means a new, unsaved chat: it is created on the first send. */
+  activeSessionId: string | null
+  activeSession: Session | null
+  /** Messages of the active chat, unordered. */
+  messages: Message[]
+  /** False while switching to a chat whose transcript has not arrived yet. */
+  messagesLoaded: boolean
+  pendingToolCall: Message | null
+  isStreaming: boolean
+
+  model: ModelId
+  setModel: (model: ModelId) => void
+
+  startNewChat: () => void
+  openSession: (id: string) => void
+  sendMessage: (content: string) => Promise<void>
+  decideToolCall: (toolId: string, decision: ToolDecision) => Promise<void>
+
+  notice: string | null
+  dismissNotice: () => void
+}
+
+export const ChatContext = createContext<ChatContextValue | null>(null)
+
+export function useChat() {
+  const value = useContext(ChatContext)
+  if (!value) throw new Error('useChat must be used inside <ChatProvider>')
+  return value
+}

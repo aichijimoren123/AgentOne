@@ -7,29 +7,19 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+/** JSON request against the local server. Throws ApiError with the server's message on failure. */
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
   if (init?.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
+
   let response: Response
   try {
-    response = await fetch(path, {
-      ...init,
-      headers,
-      credentials: 'include',
-    })
+    response = await fetch(path, { ...init, headers, credentials: 'include' })
   } catch {
     throw new ApiError('The local server is not responding.', 0)
   }
 
-  const text = await response.text()
-  let data: unknown = null
-  if (text) {
-    try {
-      data = JSON.parse(text) as unknown
-    } catch {
-      data = null
-    }
-  }
+  const data = parseJson(await response.text())
 
   if (!response.ok) {
     const message =
@@ -40,4 +30,17 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   return data as T
+}
+
+export function errorMessage(error: unknown, fallback: string) {
+  return error instanceof Error && error.message ? error.message : fallback
+}
+
+function parseJson(text: string): unknown {
+  if (!text) return null
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return null
+  }
 }

@@ -23,6 +23,8 @@ const { app } = createApp({
 Bun.serve({
   port,
   hostname,
+  // Session streams ping every 15s; Bun's default 10s idle timeout would cut them between pings.
+  idleTimeout: 60,
   fetch: app.fetch,
 })
 
