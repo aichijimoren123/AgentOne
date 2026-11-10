@@ -1,5 +1,4 @@
-import type { ModelId } from '@/config/models'
-import type { Message, Project, Session, ToolDecision, Whoami } from '@/types'
+import type { Message, ModelOption, Project, Session, ToolDecision, Whoami } from '@/types'
 import { request } from './client'
 
 const json = (body: unknown) => JSON.stringify(body)
@@ -42,20 +41,30 @@ export async function createSession(projectId: string) {
   return payload.session
 }
 
+// Models
+
+export function listModels() {
+  return request<{ models: ModelOption[]; defaultModel: string | null }>('/api/models')
+}
+
 // Chat
 
-export function sendMessage(sessionId: string, content: string, model: ModelId) {
+export function sendMessage(sessionId: string, content: string, model: string) {
   return request<{ session: Session; userMessage: Message }>(`${sessionPath(sessionId)}/messages`, {
     method: 'POST',
     body: json({ content, model }),
   })
 }
 
-export function decideToolCall(toolId: string, decision: ToolDecision, model: ModelId) {
+export function decideToolCall(toolId: string, decision: ToolDecision) {
   return request<unknown>(`/api/tool-calls/${encodeURIComponent(toolId)}/decision`, {
     method: 'POST',
-    body: json({ decision, model }),
+    body: json({ decision }),
   })
+}
+
+export function stopSession(sessionId: string) {
+  return request<unknown>(`${sessionPath(sessionId)}/abort`, { method: 'POST' })
 }
 
 /** Server-sent events: `snapshot`, then `upsert` / `token` / `session` as the agent works. */

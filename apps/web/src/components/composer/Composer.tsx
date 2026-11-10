@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { ArrowUp, FolderGit2, LoaderCircle } from 'lucide-react'
+import { ArrowUp, FolderGit2, LoaderCircle, Square } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { cn } from '@/lib/utils'
@@ -7,7 +7,18 @@ import { useChat } from '@/state/chat-context'
 import { ModelPicker } from './ModelPicker'
 
 export function Composer() {
-  const { activeSessionId, activeSession, pendingToolCall, isStreaming, model, setModel, sendMessage } = useChat()
+  const {
+    activeSessionId,
+    activeSession,
+    pendingToolCall,
+    isWorking,
+    models,
+    modelsLoaded,
+    model,
+    setModel,
+    sendMessage,
+    stop,
+  } = useChat()
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -19,9 +30,28 @@ export function Composer() {
     if (window.matchMedia('(pointer: fine)').matches) textareaRef.current?.focus()
   }, [activeSessionId])
 
-  const busy = sending || isStreaming || pendingToolCall !== null
-  const canSend = draft.trim().length > 0 && !busy
-  const status = error ?? (pendingToolCall ? 'Approve or deny the shell command to continue.' : isStreaming ? 'Replying…' : null)
+  const [stopping, setStopping] = useState(false)
+  const busy = sending || isWorking
+  const noModels = modelsLoaded && models.length === 0
+  const canSend = draft.trim().length > 0 && !busy && model !== null
+  const status =
+    error ??
+    (noModels
+      ? 'No models available. Run `pi` on the server machine and /login, or set an API key.'
+      : pendingToolCall
+        ? 'Approve or deny the tool call to continue.'
+        : isWorking
+          ? 'Working…'
+          : null)
+
+  async function onStop() {
+    setStopping(true)
+    try {
+      await stop()
+    } finally {
+      setStopping(false)
+    }
+  }
 
   async function submit() {
     const content = draft.trim()
@@ -77,15 +107,27 @@ export function Composer() {
           }}
           onKeyDown={onKeyDown}
         />
-        <ModelPicker value={model} onChange={setModel} />
-        <button
-          type="submit"
-          disabled={!canSend}
-          aria-label="Send message"
-          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85 disabled:cursor-default disabled:opacity-20"
-        >
-          <ArrowUp className="size-4" strokeWidth={2.4} />
-        </button>
+        <ModelPicker models={models} value={model} onChange={setModel} />
+        {isWorking && activeSessionId ? (
+          <button
+            type="button"
+            disabled={stopping}
+            onClick={() => void onStop()}
+            aria-label="Stop the agent"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85 disabled:cursor-default disabled:opacity-40"
+          >
+            <Square className="size-3 fill-current" strokeWidth={0} />
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={!canSend}
+            aria-label="Send message"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85 disabled:cursor-default disabled:opacity-20"
+          >
+            <ArrowUp className="size-4" strokeWidth={2.4} />
+          </button>
+        )}
       </form>
       <div className="flex h-8 items-center gap-3 px-2.5 text-xs text-muted-foreground">
         {project ? (
@@ -99,7 +141,7 @@ export function Composer() {
           className={cn('ml-auto flex min-w-0 items-center gap-1.5', error ? 'text-destructive' : undefined)}
         >
           <span className="truncate">{status}</span>
-          {isStreaming && !error ? <LoaderCircle className="size-3.5 shrink-0 animate-spin" aria-hidden="true" /> : null}
+          {isWorking && !pendingToolCall && !error ? <LoaderCircle className="size-3.5 shrink-0 animate-spin" aria-hidden="true" /> : null}
         </p>
       </div>
     </div>

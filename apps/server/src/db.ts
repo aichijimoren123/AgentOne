@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { Database } from 'bun:sqlite'
 import type {
   DeviceDTO,
@@ -75,13 +75,29 @@ const SESSION_SELECT = `
   JOIN projects p ON p.id = s.project_id
 `
 
-export function openDatabase(dataDir: string) {
+/** Bump when the chat tables change shape. Older chat data is dropped; paired devices are kept. */
+const SCHEMA_VERSION = 2
+
+export function openDatabase(dataDir: string, defaultWorkspace: string) {
   mkdirSync(dataDir, { recursive: true })
   const db = new Database(join(dataDir, 'agent-desk.sqlite'), { create: true })
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
+  `)
 
+  const { user_version: version } = db.query(`PRAGMA user_version`).get() as { user_version: number }
+  if (version < SCHEMA_VERSION) {
+    // v1 held mock-agent transcripts that a real agent has no context for.
+    db.exec(`
+      DROP TABLE IF EXISTS messages;
+      DROP TABLE IF EXISTS sessions;
+      DROP TABLE IF EXISTS projects;
+      PRAGMA user_version = ${SCHEMA_VERSION};
+    `)
+  }
+
+  db.exec(`
     CREATE TABLE IF NOT EXISTS devices (
       id TEXT PRIMARY KEY,
       label TEXT NOT NULL DEFAULT '',
@@ -107,6 +123,7 @@ export function openDatabase(dataDir: string) {
       project_id TEXT NOT NULL REFERENCES projects(id),
       title TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('working', 'settled')),
+      pi_session_file TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
@@ -118,7 +135,9 @@ export function openDatabase(dataDir: string) {
       content TEXT NOT NULL DEFAULT '',
       tool_name TEXT,
       tool_input TEXT,
-      tool_status TEXT CHECK (tool_status IS NULL OR tool_status IN ('pending', 'approved', 'denied')),
+      tool_status TEXT CHECK (
+        tool_status IS NULL OR tool_status IN ('pending', 'running', 'done', 'error', 'denied')
+      ),
       status TEXT NOT NULL CHECK (status IN ('complete', 'streaming', 'pending')),
       created_at INTEGER NOT NULL
     );
@@ -127,8 +146,23 @@ export function openDatabase(dataDir: string) {
     CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at);
   `)
-  seedIfEmpty(db)
+  settleInterruptedWork(db)
+  const { n } = db.query(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }
+  if (n === 0) createProject(db, basename(defaultWorkspace) || 'Workspace', defaultWorkspace)
   return db
+}
+
+/** A previous server process died mid-turn. Nothing it started is still running. */
+function settleInterruptedWork(db: Database) {
+  db.exec(`
+    UPDATE messages
+    SET tool_status = 'error',
+        status = 'complete',
+        content = CASE WHEN content = '' THEN 'Interrupted: the server stopped before this finished.' ELSE content END
+    WHERE role = 'tool' AND tool_status IN ('pending', 'running');
+    UPDATE messages SET status = 'complete' WHERE status != 'complete';
+    UPDATE sessions SET status = 'settled' WHERE status = 'working';
+  `)
 }
 
 export function createId(prefix: string) {
@@ -324,7 +358,7 @@ export function insertMessage(
   },
 ): MessageDTO {
   const id = input.id ?? createId('msg')
-  const createdAt = input.createdAt ?? Date.now()
+  const createdAt = input.createdAt ?? nextMessageTime()
   db.query(
     `INSERT INTO messages (
       id, session_id, role, content, tool_name, tool_input, tool_status, status, created_at
@@ -345,6 +379,14 @@ export function insertMessage(
   return message
 }
 
+let lastMessageTime = 0
+
+/** Strictly increasing, so a fast agent's tool call and the reply after it never tie on `createdAt`. */
+function nextMessageTime() {
+  lastMessageTime = Math.max(Date.now(), lastMessageTime + 1)
+  return lastMessageTime
+}
+
 export function appendMessageContent(db: Database, id: string, delta: string) {
   db.query(`UPDATE messages SET content = content || ? WHERE id = ?`).run(delta, id)
 }
@@ -354,27 +396,37 @@ export function completeMessage(db: Database, id: string) {
   return getMessage(db, id)
 }
 
-export function resolveToolMessage(db: Database, id: string, status: 'approved' | 'denied', output: string) {
-  const result = db
-    .query(
-      `UPDATE messages
-       SET tool_status = ?, content = ?, status = 'complete'
-       WHERE id = ? AND tool_status = 'pending'`,
+/** Moves a tool call to a new state. `content` (the tool's output) is left alone when omitted. */
+export function updateToolMessage(
+  db: Database,
+  id: string,
+  toolStatus: ToolStatus,
+  content?: string,
+): MessageDTO | null {
+  const status: MessageStatus =
+    toolStatus === 'pending' ? 'pending' : toolStatus === 'running' ? 'streaming' : 'complete'
+  if (content === undefined) {
+    db.query(`UPDATE messages SET tool_status = ?, status = ? WHERE id = ?`).run(toolStatus, status, id)
+  } else {
+    db.query(`UPDATE messages SET tool_status = ?, status = ?, content = ? WHERE id = ?`).run(
+      toolStatus,
+      status,
+      content,
+      id,
     )
-    .run(status, output, id)
-  if (result.changes !== 1) return null
+  }
   return getMessage(db, id)
 }
 
-export function hasPendingTool(db: Database, sessionId: string) {
-  const row = db
-    .query(
-      `SELECT id FROM messages
-       WHERE session_id = ? AND role = 'tool' AND tool_status = 'pending'
-       LIMIT 1`,
-    )
-    .get(sessionId) as { id: string } | null
-  return row !== null
+export function setPiSessionFile(db: Database, sessionId: string, file: string) {
+  db.query(`UPDATE sessions SET pi_session_file = ? WHERE id = ?`).run(file, sessionId)
+}
+
+export function getPiSessionFile(db: Database, sessionId: string) {
+  const row = db.query(`SELECT pi_session_file FROM sessions WHERE id = ?`).get(sessionId) as {
+    pi_session_file: string | null
+  } | null
+  return row?.pi_session_file ?? null
 }
 
 function toProjectDTO(row: ProjectRow): ProjectDTO {
@@ -405,10 +457,8 @@ function toMessageDTO(row: MessageRow): MessageDTO {
   let toolInput: ToolInput | null = null
   if (row.tool_input) {
     try {
-      const parsed = JSON.parse(row.tool_input) as Partial<ToolInput>
-      if (typeof parsed.command === 'string' && typeof parsed.cwd === 'string') {
-        toolInput = { command: parsed.command, cwd: parsed.cwd }
-      }
+      const parsed: unknown = JSON.parse(row.tool_input)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) toolInput = parsed as ToolInput
     } catch {
       toolInput = null
     }
@@ -446,250 +496,3 @@ function slugify(name: string) {
   return slug || 'project'
 }
 
-function seedIfEmpty(db: Database) {
-  const row = db.query(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }
-  if (row.n > 0) return
-
-  const now = Date.now()
-  const minute = 60_000
-  const hour = 60 * minute
-  const day = 24 * hour
-
-  const insertProject = db.query(
-    `INSERT INTO projects (id, name, slug, workspace_path, created_at) VALUES (?, ?, ?, ?, ?)`,
-  )
-  const insertSession = db.query(
-    `INSERT INTO sessions (id, project_id, title, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  )
-  const insertMessage = db.query(
-    `INSERT INTO messages (
-      id, session_id, role, content, tool_name, tool_input, tool_status, status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-
-  const tx = db.transaction(() => {
-    insertProject.run('proj_agent_desk', 'Agent Desk', 'agent-desk', '~/code/agent-desk', now - 12 * day)
-    insertProject.run('proj_lighthouse', 'Lighthouse', 'lighthouse', '~/code/lighthouse', now - 40 * day)
-    insertProject.run('proj_field_notes', 'Field notes', 'field-notes', '~/notes/field', now - 6 * day)
-
-    insertSession.run(
-      'sess_pairing',
-      'proj_agent_desk',
-      'Pairing and the shell gate',
-      'working',
-      now - 2 * minute,
-      now - 2 * minute,
-    )
-    insertSession.run(
-      'sess_flaky',
-      'proj_lighthouse',
-      'Flaky hero screenshot',
-      'settled',
-      now - 26 * minute,
-      now - 26 * minute,
-    )
-    insertSession.run(
-      'sess_layout',
-      'proj_agent_desk',
-      'Three-pane layout notes',
-      'settled',
-      now - 3 * hour,
-      now - 3 * hour,
-    )
-    insertSession.run(
-      'sess_changelog',
-      'proj_lighthouse',
-      '0.4 changelog',
-      'settled',
-      now - 26 * hour,
-      now - 26 * hour,
-    )
-    insertSession.run(
-      'sess_review',
-      'proj_field_notes',
-      'Monday review',
-      'settled',
-      now - 4 * day,
-      now - 4 * day,
-    )
-
-    insertMessage.run(
-      'msg_pairing_user',
-      'sess_pairing',
-      'user',
-      'Run the server tests and tell me what failed.',
-      null,
-      null,
-      null,
-      'complete',
-      now - 2 * minute - 20_000,
-    )
-    insertMessage.run(
-      'msg_pairing_assistant',
-      'sess_pairing',
-      'assistant',
-      [
-        'I am going to run the server tests in `~/code/agent-desk`. Nothing starts until you approve the shell card.',
-        '',
-        '**You asked**',
-        '',
-        'Run the server tests and tell me what failed.',
-      ].join('\n'),
-      null,
-      null,
-      null,
-      'complete',
-      now - 2 * minute - 10_000,
-    )
-    insertMessage.run(
-      'msg_pairing_tool',
-      'sess_pairing',
-      'tool',
-      '',
-      'shell',
-      JSON.stringify({ command: 'bun test', cwd: '~/code/agent-desk' }),
-      'pending',
-      'pending',
-      now - 2 * minute,
-    )
-
-    insertMessage.run(
-      'msg_flaky_user',
-      'sess_flaky',
-      'user',
-      'The hero screenshot test failed again on the narrow viewport. What moved?',
-      null,
-      null,
-      null,
-      'complete',
-      now - 26 * minute - 40_000,
-    )
-    insertMessage.run(
-      'msg_flaky_assistant',
-      'sess_flaky',
-      'assistant',
-      [
-        'The hero shot still drifts by about 2px at 390px wide.',
-        '',
-        "I compared yesterday's capture with the one from this morning. The masthead crop is the only region that moves.",
-        '',
-        'I would re-run the screenshot job next. That call would wait for approval, same as any other shell command.',
-      ].join('\n'),
-      null,
-      null,
-      null,
-      'complete',
-      now - 26 * minute,
-    )
-
-    insertMessage.run(
-      'msg_layout_user',
-      'sess_layout',
-      'user',
-      'Sketch the three panes and which shortcuts open a surface.',
-      null,
-      null,
-      null,
-      'complete',
-      now - 3 * hour - 60_000,
-    )
-    insertMessage.run(
-      'msg_layout_assistant',
-      'sess_layout',
-      'assistant',
-      [
-        'The shell is three columns on a charcoal ground (`#1a1b1e`).',
-        '',
-        '**Columns**',
-        '- Sessions, split into Working and Settled',
-        '- Transcript, with the composer pinned to the bottom',
-        '- Surfaces, opened from the list or a single key',
-        '',
-        '| Surface | Key | In this build |',
-        '| --- | --- | --- |',
-        '| Browser | B | Empty panel |',
-        '| Terminal | T | Empty panel |',
-        '| Files | F | Empty panel |',
-        '| Diff | D | Empty panel |',
-        '| Pull request | P | Empty panel |',
-        '',
-        'The composer placeholder mentions `@` files, `$` skills, and `/` commands. This desk expects [Bun](https://bun.sh) on the machine that runs the server.',
-      ].join('\n'),
-      null,
-      null,
-      null,
-      'complete',
-      now - 3 * hour,
-    )
-
-    insertMessage.run(
-      'msg_changelog_user',
-      'sess_changelog',
-      'user',
-      'Draft the 0.4 notes for the local desk.',
-      null,
-      null,
-      null,
-      'complete',
-      now - 26 * hour - 60_000,
-    )
-    insertMessage.run(
-      'msg_changelog_assistant',
-      'sess_changelog',
-      'assistant',
-      [
-        '## 0.4',
-        '',
-        '**Shipped**',
-        '- Pairing codes rotate when they are used or when they expire',
-        '- The transcript can pause on a shell call and resume after a decision',
-        '',
-        '| Area | Change |',
-        '| --- | --- |',
-        '| Auth | One-time code, then an HTTP-only cookie |',
-        '| Stream | Server-sent events from the mock agent |',
-        '| Data | SQLite file under `data/` |',
-        '',
-        'Nothing in this version dials a remote database.',
-      ].join('\n'),
-      null,
-      null,
-      null,
-      'complete',
-      now - 26 * hour,
-    )
-
-    insertMessage.run(
-      'msg_review_user',
-      'sess_review',
-      'user',
-      'Leave a short Monday note.',
-      null,
-      null,
-      null,
-      'complete',
-      now - 4 * day - 60_000,
-    )
-    insertMessage.run(
-      'msg_review_assistant',
-      'sess_review',
-      'assistant',
-      [
-        '**Monday**',
-        '',
-        '- Ship the desk shell before wiring a real agent CLI',
-        '- Keep a phone layout as a later collapse of these same columns',
-        '',
-        'Parked for now: tunnels, a real terminal, and git.',
-      ].join('\n'),
-      null,
-      null,
-      null,
-      'complete',
-      now - 4 * day,
-    )
-  })
-
-  tx()
-}

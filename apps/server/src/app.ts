@@ -4,7 +4,9 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { cors } from 'hono/cors'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { streamSSE } from 'hono/streaming'
+import { join } from 'node:path'
 import type { Database } from 'bun:sqlite'
+import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { HttpError, createAgent, type Agent } from './agent.ts'
 import {
   createProject,
@@ -29,7 +31,7 @@ import {
   touchDevice,
 } from './db.ts'
 import { createHub, type Hub } from './hub.ts'
-import { VERSION, isModelId, type DeviceDTO, type ModelId } from './types.ts'
+import { VERSION, type DeviceDTO } from './types.ts'
 
 const COOKIE = 'agent_desk_token'
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 30
@@ -50,19 +52,27 @@ type BuildOptions = {
 
 export type CreateAppOptions = {
   dataDir: string
-  mockDelayMs?: number
+  /** Folder the first project points at when the database is new. */
+  defaultWorkspace: string
+  modelRuntime: ModelRuntime
+  /** pi's config directory: credentials, settings, global skills and extensions. */
+  agentDir: string
+  extraModels?: Parameters<typeof createAgent>[0]['extraModels']
   pairingTtlMs?: number
   onPairingCode?: (code: string) => void
 }
 
 export function createApp(options: CreateAppOptions) {
   const pairingTtlMs = options.pairingTtlMs ?? 10 * 60 * 1000
-  const db = openDatabase(options.dataDir)
+  const db = openDatabase(options.dataDir, options.defaultWorkspace)
   const hub = createHub()
   const agent = createAgent({
     db,
     hub,
-    delayMs: options.mockDelayMs ?? 28,
+    modelRuntime: options.modelRuntime,
+    agentDir: options.agentDir,
+    sessionDir: join(options.dataDir, 'pi-sessions'),
+    extraModels: options.extraModels,
   })
 
   let pairingCode = ''
@@ -84,15 +94,19 @@ export function createApp(options: CreateAppOptions) {
   return {
     app,
     db,
+    agent,
     getPairingCode: () => pairingCode,
-    close: () => db.close(),
+    close: async () => {
+      await agent.dispose()
+      db.close()
+    },
   }
 }
 
 export function buildApp(options: BuildOptions) {
   const { db, hub, agent } = options
   const origins = (
-    process.env.AGENT_DESK_ORIGINS ?? 'http://127.0.0.1:43123,http://localhost:43123'
+    process.env.AGENT_DESK_ORIGINS ?? 'http://127.0.0.1:3000,http://localhost:3000'
   )
     .split(',')
     .map((origin) => origin.trim())
@@ -204,6 +218,8 @@ export function buildApp(options: BuildOptions) {
     }),
   )
 
+  app.get('/api/models', async (c) => c.json(await agent.listModels()))
+
   app.get('/api/projects', (c) => c.json({ projects: listProjects(db) }))
 
   app.post('/api/projects', async (c) => {
@@ -246,10 +262,12 @@ export function buildApp(options: BuildOptions) {
     const body = await readJson(c)
     const content = clipText(body?.content, 8000)
     if (!content) return c.json({ error: 'Write a message first.' }, 400)
-    const model = body?.model
-    if (!isModelId(model)) return c.json({ error: 'Pick a model the desk knows.' }, 400)
+    const model = typeof body?.model === 'string' ? body.model : ''
+    if (!model) return c.json({ error: 'Pick a model first.' }, 400)
     return c.json(agent.startTurn(session.id, content, model), 202)
   })
+
+  app.post('/api/sessions/:id/abort', async (c) => c.json(await agent.abort(c.req.param('id'))))
 
   app.post('/api/tool-calls/:id/decision', async (c) => {
     const body = await readJson(c)
@@ -257,8 +275,7 @@ export function buildApp(options: BuildOptions) {
     if (decision !== 'approve' && decision !== 'deny') {
       return c.json({ error: 'Decision must be approve or deny.' }, 400)
     }
-    const model: ModelId = isModelId(body?.model) ? body.model : 'desk-mock'
-    return c.json(agent.decide(c.req.param('id'), decision, model))
+    return c.json(agent.decide(c.req.param('id'), decision))
   })
 
   app.get('/api/sessions/:id/stream', (c) => {

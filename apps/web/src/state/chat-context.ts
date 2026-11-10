@@ -1,6 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { ModelId } from '@/config/models'
-import type { Message, Session, ToolDecision } from '@/types'
+import type { Message, ModelOption, Session, ToolDecision } from '@/types'
 
 export type ChatContextValue = {
   /** All chats, most recently updated first. */
@@ -15,14 +14,21 @@ export type ChatContextValue = {
   messagesLoaded: boolean
   pendingToolCall: Message | null
   isStreaming: boolean
+  /** The agent is busy in the active chat: streaming, running a tool, or waiting on approval. */
+  isWorking: boolean
 
-  model: ModelId
-  setModel: (model: ModelId) => void
+  /** Models the server can reach. Empty when pi has no credentials. */
+  models: ModelOption[]
+  modelsLoaded: boolean
+  /** Selected `provider/model`, or `null` when there is nothing to pick. */
+  model: string | null
+  setModel: (model: string) => void
 
   startNewChat: () => void
   openSession: (id: string) => void
   sendMessage: (content: string) => Promise<void>
   decideToolCall: (toolId: string, decision: ToolDecision) => Promise<void>
+  stop: () => Promise<void>
 
   notice: string | null
   dismissNotice: () => void

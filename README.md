@@ -1,14 +1,19 @@
 # Agent Desk
 
-在自己的电脑上开一个本地控制台，用手机或浏览器驱动编码代理。这一版是可工作的聊天界面，加上本机 Hono 服务和模拟代理循环，用来打磨布局和实时通道。还没有接上真实的 Codex / Claude。
+在自己的电脑上开一个本地控制台，用手机或浏览器驱动编码代理。代理底层是 [pi](https://pi.dev)（`@earendil-works/pi-coding-agent` SDK），在本机进程里运行。
 
-浏览器 ↔ 本机 Hono 服务 ↔ 模拟代理
+浏览器 ↔ 本机 Hono 服务 ↔ pi agent（read / bash / edit / write / grep / find / ls）
 
-会话、项目和配对信息写在本地 SQLite，文件在 `data/`，不进 git。
+会话、项目和配对信息写在本地 SQLite；pi 自己的对话记录（JSONL）在 `data/pi-sessions/`，服务重启后上下文还在。两者都在 `data/`，不进 git。
 
 ## 环境
 
-需要 [Bun](https://bun.sh) 1.1 或更新版本。
+需要 [Bun](https://bun.sh) 1.1 或更新版本，以及 pi 能用的模型凭据。服务和 `pi` 命令行共用 `~/.pi/agent`，所以下面任选一种：
+
+- 装好 pi 后运行 `pi`，在里面 `/login`
+- 或者设置环境变量，例如 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`
+
+没有凭据时，可以用 `AGENT_DESK_DEMO=1 bun run dev` 打开一个离线演示模型，它会请求运行一次 `ls`。
 
 ## 启动
 
@@ -17,8 +22,8 @@ bun install
 bun run dev
 ```
 
-- 界面：<http://127.0.0.1:43123>
-- 服务：<http://127.0.0.1:8791>
+- 界面：<http://127.0.0.1:3000>
+- 服务：<http://127.0.0.1:3010>
 
 服务启动时会在终端打印一次性配对码。在网页里输入该码，换取只存在本机的会话 cookie。码用过或过期后，终端会再打印一个新的。
 
@@ -40,20 +45,23 @@ bun run typecheck
 
 - 浅色两栏：左侧对话历史（Today / Last 30 Days / Older，可搜索、可折叠），右侧对话区；窄屏下侧栏变成抽屉
 - 新对话先显示居中的输入框，发出第一条消息时才创建会话
-- 输入框里切换模型（Desk Mock / Desk Mock Mini），选择会记在本机浏览器
+- 模型列表来自 pi：本机凭据能用的模型都会出现，选择记在浏览器
+- 回复和工具输出经 SSE 实时推送，连接静默断开后会自动重连
+- `bash`、`edit`、`write` 会先停下等你批准；拒绝后本轮结束，你可以换个说法。`read`、`grep`、`find`、`ls` 直接运行
+- 输入框的停止按钮会中断当前一轮
 - 设备配对后才能访问接口
-- 用 SSE 流式输出模拟回复，连接静默断开后会自动重连
-- 模拟代理会停下一次 shell 调用，等你批准或拒绝后再继续
+
+工作目录：新数据库会建一个项目，指向本仓库根目录。用 `AGENT_DESK_WORKSPACE=/path/to/repo` 换成别的目录。旧版（模拟代理）的对话数据会在升级时清掉，已配对的设备保留。
 
 前端代码在 `apps/web/src`：`api/` 请求、`state/` 鉴权与对话状态、`hooks/`、`components/{auth,layout,sidebar,chat,composer}`。
 
 ## English
 
-Agent Desk is a local web console for driving a coding agent from a phone or browser. Version 0.1 is the shell plus a mock agent: no real CLI, terminal, or remote database.
+Agent Desk is a local web console for driving a coding agent from a phone or browser. The agent is [pi](https://pi.dev), embedded through its SDK and sharing credentials with the `pi` CLI (`~/.pi/agent`, or API key env vars).
 
 ```bash
 bun install
 bun run dev
 ```
 
-Open <http://127.0.0.1:43123>, enter the one-time code printed by the server, then use the seeded chat. The mock agent streams a reply and pauses on a shell tool call until you approve or deny it. SQLite lives in `data/`.
+Open <http://127.0.0.1:3000> and enter the one-time code printed by the server. pi works in the repo root (override with `AGENT_DESK_WORKSPACE`). `bash`, `edit`, and `write` calls wait for approval in the browser; read-only tools run directly. Set `AGENT_DESK_DEMO=1` for an offline demo model. SQLite and pi's session files live in `data/`.

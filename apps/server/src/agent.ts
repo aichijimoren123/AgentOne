@@ -1,16 +1,30 @@
+import { existsSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { Database } from 'bun:sqlite'
+import {
+  createAgentSession,
+  DefaultResourceLoader,
+  SessionManager,
+  SettingsManager,
+  type AgentSession,
+  type AgentSessionEvent,
+  type ExtensionAPI,
+  type ModelRuntime,
+} from '@earendil-works/pi-coding-agent'
 import {
   appendMessageContent,
   completeMessage,
   getMessage,
+  getPiSessionFile,
   getSession,
-  hasPendingTool,
   insertMessage,
-  resolveToolMessage,
+  setPiSessionFile,
   setSessionStatus,
+  updateToolMessage,
 } from './db.ts'
 import type { Hub } from './hub.ts'
-import type { Decision, MessageDTO, ModelId, SessionDTO } from './types.ts'
+import type { Decision, MessageDTO, ModelDTO, SessionDTO, ToolInput } from './types.ts'
 
 export class HttpError extends Error {
   constructor(
@@ -21,100 +35,301 @@ export class HttpError extends Error {
   }
 }
 
+/** Built-in pi tools the agent gets. */
+const TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls']
+/** Tools that change the machine. Each call waits for an explicit approve in the browser. */
+const GATED_TOOLS = new Set(['bash', 'edit', 'write'])
+/** Keep huge tool output (a `cat` of a lockfile) out of SQLite and the SSE stream. */
+const MAX_TOOL_OUTPUT = 32_000
+const TOOL_UPDATE_INTERVAL_MS = 200
+
+type PiModel = NonNullable<AgentSession['model']>
+
 type AgentOptions = {
   db: Database
   hub: Hub
-  delayMs: number
+  modelRuntime: ModelRuntime
+  /** pi's config directory (credentials, settings, global skills). Defaults to ~/.pi/agent. */
+  agentDir: string
+  /** Where pi writes one JSONL transcript per desk session. */
+  sessionDir: string
+  /** Models to offer even when pi does not list them as available (tests, demo provider). */
+  extraModels?: PiModel[]
 }
 
-export function createAgent({ db, hub, delayMs }: AgentOptions) {
+/** One live pi session, bound to one desk session. */
+type Live = {
+  session: AgentSession
+  /** Desk message receiving the current assistant text, created on the first text delta. */
+  assistantMessageId: string | null
+  /** pi tool call id → desk message id, for calls that have not finished. */
+  tools: Map<string, string>
+  lastToolUpdate: Map<string, number>
+  dispose: () => void
+}
+
+type Waiter = { sessionId: string; resolve: (decision: Decision) => void }
+
+export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extraModels = [] }: AgentOptions) {
+  const lives = new Map<string, Promise<Live>>()
+  /** Desk sessions with a turn in flight, from the POST until pi settles. */
   const running = new Set<string>()
-  const waiters = new Map<string, (decision: Decision) => void>()
+  /** Desk tool message id → the approval the gate is waiting on. */
+  const waiters = new Map<string, Waiter>()
 
-  function publishMessage(message: MessageDTO) {
-    hub.publish(message.sessionId, { type: 'message', message })
+  const publishMessage = (message: MessageDTO | null) => {
+    if (message) hub.publish(message.sessionId, { type: 'message', message })
+  }
+  const publishSession = (session: SessionDTO | null) => {
+    if (session) hub.publish(session.id, { type: 'session', session })
   }
 
-  function publishSession(session: SessionDTO | null) {
-    if (!session) return
-    hub.publish(session.id, { type: 'session', session })
-  }
-
-  async function streamInto(sessionId: string, messageId: string, text: string) {
-    for (const delta of chunkText(text)) {
-      appendMessageContent(db, messageId, delta)
-      hub.publish(sessionId, { type: 'token', messageId, delta })
-      await sleep(delayMs)
+  async function listModels(): Promise<{ models: ModelDTO[]; defaultModel: string | null }> {
+    const available = [...(await modelRuntime.getAvailable()), ...extraModels]
+    const seen = new Set<string>()
+    const models: ModelDTO[] = []
+    for (const model of available) {
+      const id = modelKey(model)
+      if (seen.has(id)) continue
+      seen.add(id)
+      models.push({ id, name: model.name || model.id, provider: model.provider, reasoning: Boolean(model.reasoning) })
     }
-    const message = completeMessage(db, messageId)
-    if (message) publishMessage(message)
+    const settings = SettingsManager.create(homedir(), agentDir)
+    const preferred = settings.getDefaultProvider() && settings.getDefaultModel()
+      ? `${settings.getDefaultProvider()}/${settings.getDefaultModel()}`
+      : null
+    const defaultModel = models.find((model) => model.id === preferred)?.id ?? models[0]?.id ?? null
+    return { models, defaultModel }
   }
 
-  async function writeCoda(sessionId: string, decision: Decision, command: string, model: ModelId) {
+  function resolveModel(key: string): PiModel {
+    const slash = key.indexOf('/')
+    if (slash <= 0) throw new HttpError(400, 'Pick a model from the list.')
+    const provider = key.slice(0, slash)
+    const id = key.slice(slash + 1)
+    const model =
+      extraModels.find((item) => item.provider === provider && item.id === id) ??
+      modelRuntime.getModel(provider, id)
+    if (!model) throw new HttpError(400, `pi does not know the model ${key}.`)
+    return model
+  }
+
+  /** Creates the tool message the first time pi mentions a call, from whichever event arrives first. */
+  function ensureToolMessage(sessionId: string, live: Live, toolCallId: string, toolName: string, args: unknown) {
+    const existing = live.tools.get(toolCallId)
+    if (existing) return existing
+    const message = insertMessage(db, {
+      sessionId,
+      role: 'tool',
+      toolName,
+      toolInput: toToolInput(args),
+      toolStatus: 'running',
+      status: 'streaming',
+    })
+    live.tools.set(toolCallId, message.id)
+    publishMessage(message)
+    return message.id
+  }
+
+  function waitForDecision(sessionId: string, messageId: string, signal: AbortSignal | undefined) {
+    return new Promise<Decision>((resolve) => {
+      if (signal?.aborted) return resolve('deny')
+      const onAbort = () => finish('deny')
+      const finish = (decision: Decision) => {
+        signal?.removeEventListener('abort', onAbort)
+        waiters.delete(messageId)
+        resolve(decision)
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
+      waiters.set(messageId, { sessionId, resolve: finish })
+    })
+  }
+
+  /** pi has no permission prompts of its own; this inline extension is the desk's approval gate. */
+  function approvalGate(sessionId: string, getLive: () => Live | undefined) {
+    return (pi: ExtensionAPI) => {
+      pi.on('tool_call', async (event, ctx) => {
+        if (!GATED_TOOLS.has(event.toolName)) return undefined
+        const live = getLive()
+        if (!live) return { block: true, reason: 'The desk lost track of this session.' }
+
+        const messageId = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.input)
+        publishMessage(updateToolMessage(db, messageId, 'pending'))
+        const decision = await waitForDecision(sessionId, messageId, ctx.signal)
+        if (decision === 'deny') {
+          publishMessage(updateToolMessage(db, messageId, 'denied', ''))
+          // Stop the run so the user can say what to do instead, rather than letting the model route around it.
+          return { block: true, reason: 'The user denied this tool call.', terminate: true }
+        }
+        publishMessage(updateToolMessage(db, messageId, 'running'))
+        return undefined
+      })
+    }
+  }
+
+  function handleEvent(sessionId: string, live: Live, event: AgentSessionEvent) {
+    switch (event.type) {
+      case 'message_start': {
+        if (event.message.role === 'assistant') live.assistantMessageId = null
+        return
+      }
+      case 'message_update': {
+        const update = event.assistantMessageEvent
+        if (update.type !== 'text_delta' || !update.delta) return
+        if (!live.assistantMessageId) {
+          const message = insertMessage(db, { sessionId, role: 'assistant', status: 'streaming' })
+          live.assistantMessageId = message.id
+          publishMessage(message)
+        }
+        appendMessageContent(db, live.assistantMessageId, update.delta)
+        hub.publish(sessionId, { type: 'token', messageId: live.assistantMessageId, delta: update.delta })
+        return
+      }
+      case 'message_end': {
+        const message = event.message
+        if (message.role !== 'assistant') return
+        let id = live.assistantMessageId
+        const note =
+          message.stopReason === 'error'
+            ? `**The model returned an error.** ${message.errorMessage ?? 'No details.'}`
+            : message.stopReason === 'aborted'
+              ? '_Stopped._'
+              : null
+        if (note) {
+          if (!id) id = insertMessage(db, { sessionId, role: 'assistant', status: 'streaming' }).id
+          const current = getMessage(db, id)?.content ?? ''
+          appendMessageContent(db, id, current.trim() ? `\n\n${note}` : note)
+        }
+        if (id) publishMessage(completeMessage(db, id))
+        live.assistantMessageId = null
+        return
+      }
+      case 'tool_execution_start': {
+        ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.args)
+        return
+      }
+      case 'tool_execution_update': {
+        const id = live.tools.get(event.toolCallId)
+        if (!id) return
+        const now = Date.now()
+        if (now - (live.lastToolUpdate.get(id) ?? 0) < TOOL_UPDATE_INTERVAL_MS) return
+        live.lastToolUpdate.set(id, now)
+        if (getMessage(db, id)?.toolStatus !== 'running') return
+        publishMessage(updateToolMessage(db, id, 'running', resultText(event.partialResult)))
+        return
+      }
+      case 'tool_execution_end': {
+        const id = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, null)
+        live.tools.delete(event.toolCallId)
+        live.lastToolUpdate.delete(id)
+        if (getMessage(db, id)?.toolStatus === 'denied') return
+        publishMessage(updateToolMessage(db, id, event.isError ? 'error' : 'done', resultText(event.result)))
+        return
+      }
+    }
+  }
+
+  function getLive(sessionId: string, model: PiModel): Promise<Live> {
+    const cached = lives.get(sessionId)
+    if (cached) return cached
+    const created = openLive(sessionId, model)
+    lives.set(sessionId, created)
+    created.catch(() => lives.delete(sessionId))
+    return created
+  }
+
+  async function openLive(sessionId: string, model: PiModel): Promise<Live> {
+    const desk = getSession(db, sessionId)
+    if (!desk) throw new HttpError(404, 'Session not found.')
+    const cwd = expandHome(desk.workspacePath)
+    if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
+      throw new HttpError(400, `The workspace folder ${desk.workspacePath} does not exist on this machine.`)
+    }
+
+    let live: Live | undefined
+    const resourceLoader = new DefaultResourceLoader({
+      cwd,
+      agentDir,
+      extensionFactories: [approvalGate(sessionId, () => live)],
+    })
+    await resourceLoader.reload()
+
+    const file = getPiSessionFile(db, sessionId)
+    const sessionManager =
+      file && existsSync(file) ? SessionManager.open(file, sessionDir) : SessionManager.create(cwd, sessionDir)
+
+    const { session } = await createAgentSession({
+      cwd,
+      agentDir,
+      modelRuntime,
+      model,
+      resourceLoader,
+      sessionManager,
+      tools: TOOLS,
+    })
+    if (session.sessionFile) setPiSessionFile(db, sessionId, session.sessionFile)
+
+    const current: Live = {
+      session,
+      assistantMessageId: null,
+      tools: new Map(),
+      lastToolUpdate: new Map(),
+      dispose: () => {
+        unsubscribe()
+        session.dispose()
+      },
+    }
+    live = current
+    const unsubscribe = session.subscribe((event) => {
+      try {
+        handleEvent(sessionId, current, event)
+      } catch (error) {
+        console.error('could not record a pi event', error)
+      }
+    })
+    return current
+  }
+
+  function failTurn(sessionId: string, error: unknown) {
+    const text = error instanceof Error ? error.message : String(error)
     const message = insertMessage(db, {
       sessionId,
       role: 'assistant',
-      content: '',
-      status: 'streaming',
+      content: `**The agent could not run.** ${text}`,
+      status: 'complete',
     })
     publishMessage(message)
-    await streamInto(sessionId, message.id, codaText(decision, command, model))
   }
 
-  async function runTurn(sessionId: string, userText: string, model: ModelId, cwd: string) {
+  async function runTurn(sessionId: string, text: string, model: PiModel) {
     try {
-      const command = inferCommand(userText)
-      const opening = insertMessage(db, {
-        sessionId,
-        role: 'assistant',
-        content: '',
-        status: 'streaming',
-      })
-      publishMessage(opening)
-      await streamInto(sessionId, opening.id, beforeText(userText, cwd))
-
-      const tool = insertMessage(db, {
-        sessionId,
-        role: 'tool',
-        content: '',
-        toolName: 'shell',
-        toolInput: { command, cwd },
-        toolStatus: 'pending',
-        status: 'pending',
-      })
-      const decision = await new Promise<Decision>((resolve) => {
-        waiters.set(tool.id, resolve)
-        publishMessage(tool)
-      })
-      waiters.delete(tool.id)
-
-      const output = decision === 'approve' ? fakeOutput(command) : 'Not run.'
-      const resolved = resolveToolMessage(db, tool.id, decision === 'approve' ? 'approved' : 'denied', output)
-      if (resolved) publishMessage(resolved)
-      await writeCoda(sessionId, decision, command, model)
-      publishSession(setSessionStatus(db, sessionId, 'settled'))
+      const live = await getLive(sessionId, model)
+      const current = live.session.model
+      if (!current || modelKey(current) !== modelKey(model)) await live.session.setModel(model)
+      await live.session.prompt(text)
     } catch (error) {
-      console.error('mock agent failed', error)
-      const session = getSession(db, sessionId)
-      if (session?.status === 'working') publishSession(setSessionStatus(db, sessionId, 'settled'))
+      console.error('pi turn failed', error)
+      failTurn(sessionId, error)
     } finally {
       running.delete(sessionId)
+      publishSession(setSessionStatus(db, sessionId, 'settled'))
     }
   }
 
   return {
+    listModels,
+
     isBusy(sessionId: string) {
-      return running.has(sessionId) || hasPendingTool(db, sessionId)
+      return running.has(sessionId)
     },
-    startTurn(sessionId: string, userText: string, model: ModelId) {
+
+    startTurn(sessionId: string, userText: string, modelId: string) {
       const session = getSession(db, sessionId)
       if (!session) throw new HttpError(404, 'Session not found.')
-      if (hasPendingTool(db, sessionId)) {
-        throw new HttpError(409, 'Approve or deny the shell call before sending another message.')
-      }
       if (running.has(sessionId)) {
-        throw new HttpError(409, 'The mock agent is still writing in this session.')
+        throw new HttpError(409, 'The agent is still working in this chat. Wait for it or stop it first.')
       }
+      const model = resolveModel(modelId)
 
       running.add(sessionId)
       try {
@@ -126,147 +341,84 @@ export function createAgent({ db, hub, delayMs }: AgentOptions) {
         })
         const title = session.title === 'New chat' ? titleFromPrompt(userText) : undefined
         const next = setSessionStatus(db, sessionId, 'working', title)
-        if (next) publishSession(next)
-        void runTurn(sessionId, userText, model, session.workspacePath)
+        publishSession(next)
+        void runTurn(sessionId, userText, model)
         return { session: next ?? session, userMessage }
       } catch (error) {
         running.delete(sessionId)
         throw error
       }
     },
-    decide(toolId: string, decision: Decision, model: ModelId) {
+
+    decide(toolId: string, decision: Decision) {
       const message = getMessage(db, toolId)
       if (!message || message.role !== 'tool') throw new HttpError(404, 'Tool call not found.')
-      if (message.toolStatus !== 'pending') {
+      const waiter = waiters.get(toolId)
+      if (message.toolStatus !== 'pending' || !waiter) {
         throw new HttpError(409, 'That tool call is no longer waiting.')
       }
+      waiter.resolve(decision)
+      return { ok: true as const }
+    },
 
-      const waiter = waiters.get(toolId)
-      if (waiter) {
-        waiters.delete(toolId)
-        waiter(decision)
-        return { ok: true as const, resumed: 'live' as const }
+    async abort(sessionId: string) {
+      if (!getSession(db, sessionId)) throw new HttpError(404, 'Session not found.')
+      for (const [, waiter] of waiters) {
+        if (waiter.sessionId === sessionId) waiter.resolve('deny')
       }
+      const live = lives.get(sessionId)
+      if (live) await (await live.catch(() => null))?.session.abort()
+      return { ok: true as const }
+    },
 
-      const command = message.toolInput?.command ?? 'bun test'
-      const output = decision === 'approve' ? fakeOutput(command) : 'Not run.'
-      const resolved = resolveToolMessage(
-        db,
-        toolId,
-        decision === 'approve' ? 'approved' : 'denied',
-        output,
-      )
-      if (!resolved) throw new HttpError(409, 'That tool call is no longer waiting.')
-      publishMessage(resolved)
-      void (async () => {
-        running.add(message.sessionId)
-        try {
-          await writeCoda(message.sessionId, decision, command, model)
-          publishSession(setSessionStatus(db, message.sessionId, 'settled'))
-        } finally {
-          running.delete(message.sessionId)
-        }
-      })()
-      return { ok: true as const, resumed: 'seeded' as const }
+    async dispose() {
+      for (const [, waiter] of waiters) waiter.resolve('deny')
+      const all = await Promise.allSettled(lives.values())
+      for (const result of all) if (result.status === 'fulfilled') result.value.dispose()
+      lives.clear()
     },
   }
 }
 
 export type Agent = ReturnType<typeof createAgent>
 
-export function inferCommand(text: string) {
-  const lower = text.toLowerCase()
-  if (/\bgit\b/.test(lower)) return 'git status --short'
-  if (/install|依赖|安装/.test(lower)) return 'bun install'
-  if (/typecheck|tsc/.test(lower)) return 'bunx tsc -b --pretty false'
-  if (/\blint\b/.test(lower)) return 'bun run lint'
-  if (/\bbuild\b/.test(lower)) return 'bun run build'
-  return 'bun test'
+export function modelKey(model: { provider: string; id: string }) {
+  return `${model.provider}/${model.id}`
 }
 
-export function chunkText(text: string) {
-  if (!text) return []
-  const parts = text.split(/(\s+)/)
-  const chunks: string[] = []
-  let buffer = ''
-  for (const part of parts) {
-    buffer += part
-    if (buffer.length >= 14) {
-      chunks.push(buffer)
-      buffer = ''
-    }
-  }
-  if (buffer) chunks.push(buffer)
-  return chunks
+export function expandHome(path: string) {
+  if (path === '~') return homedir()
+  if (path.startsWith('~/')) return join(homedir(), path.slice(2))
+  return path
 }
 
-function titleFromPrompt(text: string) {
+export function titleFromPrompt(text: string) {
   const title = text.trim().replace(/\s+/g, ' ')
   if (title.length <= 48) return title
   return `${title.slice(0, 47)}…`
 }
 
-function beforeText(userText: string, cwd: string) {
-  const clipped = clip(userText)
-  return [
-    `I am going to run a shell command in \`${cwd}\`. Nothing starts until you approve it.`,
-    '',
-    '**You asked**',
-    '',
-    clipped,
-    '',
-  ].join('\n')
+function toToolInput(args: unknown): ToolInput | null {
+  if (args && typeof args === 'object' && !Array.isArray(args)) return args as ToolInput
+  return null
 }
 
-function codaText(decision: Decision, command: string, model: ModelId) {
-  if (decision === 'deny') {
-    return [
-      `Denied. I did not run \`${command}\`.`,
-      '',
-      'Tell me what to do instead, or send a narrower request.',
-      '',
-    ].join('\n')
+/** Flattens a pi tool result (`{ content: [{ type: 'text', text }] }`) to plain text. */
+export function resultText(result: unknown) {
+  const content = (result as { content?: unknown } | null)?.content
+  let text = ''
+  if (Array.isArray(content)) {
+    text = content
+      .map((part) => {
+        if (part && typeof part === 'object' && 'text' in part && typeof part.text === 'string') return part.text
+        if (part && typeof part === 'object' && 'type' in part && part.type === 'image') return '[image]'
+        return ''
+      })
+      .filter(Boolean)
+      .join('\n')
+  } else if (typeof content === 'string') {
+    text = content
   }
-  if (model === 'desk-mock-mini') {
-    return `Approved. Mock output is in the card above. \`${command}\` did not run on this machine.\n`
-  }
-  return [
-    `Approved. The mock runner returned output for \`${command}\` and did not start a process on this machine.`,
-    '',
-    '| Check | Result |',
-    '| --- | --- |',
-    '| exit | 0 |',
-    `| command | \`${command}\` |`,
-    '| live shell | not connected in v1 |',
-    '',
-    'The same card is the gate a real agent will hit. [Bun](https://bun.sh) is the runtime this desk expects locally.',
-    '',
-  ].join('\n')
-}
-
-function fakeOutput(command: string) {
-  if (command.startsWith('bun test')) {
-    return [
-      'apps/server/src/app.test.ts:',
-      '  pairing rejects a reused code',
-      '  approve resumes the mock stream',
-      '',
-      ' 8 pass',
-      ' 0 fail',
-    ].join('\n')
-  }
-  if (command.startsWith('git')) {
-    return ' M apps/server/src/agent.ts\n'
-  }
-  return `${command}\n(mock exit 0)`
-}
-
-function clip(text: string) {
-  const flat = text.trim().replace(/\s+/g, ' ')
-  if (flat.length <= 180) return flat
-  return `${flat.slice(0, 177)}…`
-}
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+  if (text.length <= MAX_TOOL_OUTPUT) return text
+  return `${text.slice(0, MAX_TOOL_OUTPUT)}\n… (${text.length - MAX_TOOL_OUTPUT} more characters not shown)`
 }

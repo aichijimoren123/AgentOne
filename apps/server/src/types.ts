@@ -1,19 +1,17 @@
-export const VERSION = '0.1.0'
-
-export const MODELS = ['desk-mock', 'desk-mock-mini'] as const
-
-export type ModelId = (typeof MODELS)[number]
+export const VERSION = '0.2.0'
 
 export type SessionStatus = 'working' | 'settled'
 export type MessageRole = 'user' | 'assistant' | 'tool'
 export type MessageStatus = 'complete' | 'streaming' | 'pending'
-export type ToolStatus = 'pending' | 'approved' | 'denied'
+/**
+ * pending: waiting for the user to approve. running: executing. done / error: finished.
+ * denied: the user said no, so it never ran.
+ */
+export type ToolStatus = 'pending' | 'running' | 'done' | 'error' | 'denied'
 export type Decision = 'approve' | 'deny'
 
-export type ToolInput = {
-  command: string
-  cwd: string
-}
+/** Arguments the model passed to the tool, as JSON. */
+export type ToolInput = Record<string, unknown>
 
 export type ProjectDTO = {
   id: string
@@ -47,6 +45,14 @@ export type MessageDTO = {
   createdAt: number
 }
 
+/** A model pi can reach with the credentials on this machine. `id` is `provider/model`. */
+export type ModelDTO = {
+  id: string
+  name: string
+  provider: string
+  reasoning: boolean
+}
+
 export type DeviceDTO = {
   id: string
   label: string
@@ -58,7 +64,3 @@ export type ServerEvent =
   | { type: 'token'; messageId: string; delta: string }
   | { type: 'message'; message: MessageDTO }
   | { type: 'session'; session: SessionDTO }
-
-export function isModelId(value: unknown): value is ModelId {
-  return value === 'desk-mock' || value === 'desk-mock-mini'
-}

@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
-import { DEFAULT_MODEL, isModelId, type ModelId } from '@/config/models'
 import { useNotice } from '@/hooks/use-notice'
 import { useSessionStream } from '@/hooks/use-session-stream'
 import { readStored, writeStored } from '@/lib/storage'
 import { appendToken, mergeSnapshot, upsertMessage, upsertSession } from '@/lib/transcript'
-import type { Message, Project, Session, ToolDecision } from '@/types'
+import type { Message, ModelOption, Project, Session, ToolDecision } from '@/types'
 import { ChatContext, type ChatContextValue } from './chat-context'
 
 const MODEL_KEY = 'agent-desk.model'
@@ -22,7 +21,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [transcript, setTranscript] = useState<Transcript | null>(null)
-  const [model, setModelState] = useState<ModelId>(readStoredModel)
+  const [models, setModels] = useState<ModelOption[]>([])
+  const [defaultModel, setDefaultModel] = useState<string | null>(null)
+  const [modelsLoaded, setModelsLoaded] = useState(false)
+  const [storedModel, setStoredModel] = useState<string | null>(() => readStored(MODEL_KEY))
   const { notice, notify, dismiss: dismissNotice } = useNotice()
 
   useEffect(() => {
@@ -44,6 +46,29 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   }, [notify])
 
+  useEffect(() => {
+    let cancelled = false
+    api
+      .listModels()
+      .then((payload) => {
+        if (cancelled) return
+        setModels(payload.models)
+        setDefaultModel(payload.defaultModel)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) notify(errorMessage(error, 'Could not load the model list.'))
+      })
+      .finally(() => {
+        if (!cancelled) setModelsLoaded(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [notify])
+
+  // A remembered model that the server no longer offers falls back to the server's default.
+  const model = models.some((item) => item.id === storedModel) ? storedModel : (defaultModel ?? models[0]?.id ?? null)
+
   const updateMessages = useCallback((sessionId: string, update: (messages: Message[]) => Message[]) => {
     setTranscript((current) =>
       current?.sessionId === sessionId ? { sessionId, messages: update(current.messages) } : current,
@@ -64,8 +89,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     onSession: (session) => setSessions((list) => upsertSession(list, session)),
   })
 
-  const setModel = useCallback((next: ModelId) => {
-    setModelState(next)
+  const setModel = useCallback((next: string) => {
+    setStoredModel(next)
     writeStored(MODEL_KEY, next)
   }, [])
 
@@ -74,6 +99,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const sendMessage = useCallback(
     async (content: string) => {
+      if (!model) throw new Error('No model is available. Log in with `pi` on the server machine first.')
       let sessionId = activeSessionId
       if (!sessionId) {
         const projectId = projects[0]?.id
@@ -102,26 +128,38 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       updateMessages(sessionId, (list) =>
         list.map((item) =>
           item.id === toolId
-            ? { ...item, toolStatus: decision === 'approve' ? 'approved' : 'denied', status: 'complete' }
+            ? decision === 'approve'
+              ? { ...item, toolStatus: 'running', status: 'streaming' }
+              : { ...item, toolStatus: 'denied', status: 'complete' }
             : item,
         ),
       )
       try {
-        await api.decideToolCall(toolId, decision, model)
+        await api.decideToolCall(toolId, decision)
       } catch (error) {
         if (previous) updateMessages(sessionId, (list) => upsertMessage(list, previous))
         notify(errorMessage(error, 'Could not record that decision.'))
       }
     },
-    [activeSessionId, model, notify, transcript, updateMessages],
+    [activeSessionId, notify, transcript, updateMessages],
   )
+
+  const stop = useCallback(async () => {
+    if (!activeSessionId) return
+    try {
+      await api.stopSession(activeSessionId)
+    } catch (error) {
+      notify(errorMessage(error, 'Could not stop the agent.'))
+    }
+  }, [activeSessionId, notify])
 
   const activeSession = sessions.find((session) => session.id === activeSessionId) ?? null
   const isActiveTranscript = activeSessionId !== null && transcript?.sessionId === activeSessionId
   const messages = isActiveTranscript ? transcript.messages : NO_MESSAGES
   const messagesLoaded = activeSessionId === null || isActiveTranscript
   const pendingToolCall = messages.find((item) => item.role === 'tool' && item.toolStatus === 'pending') ?? null
-  const isStreaming = messages.some((item) => item.status === 'streaming')
+  const isStreaming = messages.some((item) => item.role === 'assistant' && item.status === 'streaming')
+  const isWorking = activeSession?.status === 'working' || isStreaming || pendingToolCall !== null
 
   const value = useMemo<ChatContextValue>(
     () => ({
@@ -133,12 +171,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       messagesLoaded,
       pendingToolCall,
       isStreaming,
+      isWorking,
+      models,
+      modelsLoaded,
       model,
       setModel,
       startNewChat,
       openSession,
       sendMessage,
       decideToolCall,
+      stop,
       notice,
       dismissNotice,
     }),
@@ -151,21 +193,20 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       messagesLoaded,
       pendingToolCall,
       isStreaming,
+      isWorking,
+      models,
+      modelsLoaded,
       model,
       setModel,
       startNewChat,
       openSession,
       sendMessage,
       decideToolCall,
+      stop,
       notice,
       dismissNotice,
     ],
   )
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
-}
-
-function readStoredModel(): ModelId {
-  const stored = readStored(MODEL_KEY)
-  return isModelId(stored) ? stored : DEFAULT_MODEL
 }

@@ -24,13 +24,15 @@ export type Session = {
 
 export type MessageRole = 'user' | 'assistant' | 'tool'
 export type MessageStatus = 'complete' | 'streaming' | 'pending'
-export type ToolStatus = 'pending' | 'approved' | 'denied'
+/**
+ * pending: waiting for approval. running: executing. done / error: finished.
+ * denied: the user said no, so it never ran.
+ */
+export type ToolStatus = 'pending' | 'running' | 'done' | 'error' | 'denied'
 export type ToolDecision = 'approve' | 'deny'
 
-export type ToolInput = {
-  command: string
-  cwd: string
-}
+/** Arguments the model passed to the tool, as JSON. */
+export type ToolInput = Record<string, unknown>
 
 export type Message = {
   id: string
@@ -42,6 +44,14 @@ export type Message = {
   toolStatus: ToolStatus | null
   status: MessageStatus
   createdAt: number
+}
+
+/** A model pi can reach with the credentials on the server's machine. `id` is `provider/model`. */
+export type ModelOption = {
+  id: string
+  name: string
+  provider: string
+  reasoning: boolean
 }
 
 export type Device = {
