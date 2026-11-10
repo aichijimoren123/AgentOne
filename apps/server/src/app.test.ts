@@ -12,19 +12,24 @@ import {
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createApp } from './app.ts'
 import { resultText, titleFromPrompt } from './agent.ts'
+import type { AdminCodeNotice } from './admin.ts'
 import type { MessageDTO, SessionDTO } from './types.ts'
 
 type Desk = ReturnType<typeof createApp>
 
 const MODEL = 'faux/faux-1'
+const LOCAL = '127.0.0.1'
+const PHONE = '192.168.1.23'
 
 let desk: Desk
 let dir: string
 let workspace: string
 let faux: FauxProviderHandle
 let runtime: ModelRuntime
+let adminCodes: AdminCodeNotice[]
 
 beforeEach(async () => {
+  adminCodes = []
   dir = mkdtempSync(join(tmpdir(), 'agent-desk-'))
   workspace = join(dir, 'workspace')
   mkdirSync(workspace)
@@ -52,6 +57,9 @@ function open() {
     agentDir: join(dir, 'pi-agent'),
     extraModels: faux.models,
     onPairingCode() {},
+    onAdminCode(notice) {
+      adminCodes.push(notice)
+    },
   })
 }
 
@@ -286,33 +294,184 @@ test('projects and session titles can be created', async () => {
   expect((await readJson(renamed)).session.title).toBe('Draft notes')
 })
 
-async function pair() {
-  const response = await post('/api/pair', { code: desk.getPairingCode(), label: 'Test browser' })
+test('a browser on this machine is local, and a forwarded or remote one is not', async () => {
+  const cookie = await pair()
+  expect((await getJson('/api/me', cookie)).local).toBe(true)
+  expect((await getJson('/api/me', cookie, '::ffff:127.0.0.1')).local).toBe(true)
+  expect((await getJson('/api/me', cookie, PHONE)).local).toBe(false)
+  // Through the Vite proxy: loopback socket, real client appended last.
+  expect((await getJson('/api/me', cookie, LOCAL, { 'x-forwarded-for': PHONE })).local).toBe(false)
+  expect((await getJson('/api/me', cookie, LOCAL, { 'x-forwarded-for': `127.0.0.1, ${PHONE}` })).local).toBe(false)
+  expect((await getJson('/api/me', cookie, LOCAL, { 'x-forwarded-for': '127.0.0.1' })).local).toBe(true)
+  // A device talking to the server directly cannot claim to be local.
+  expect((await getJson('/api/me', cookie, PHONE, { 'x-forwarded-for': '127.0.0.1' })).local).toBe(false)
+  const me = await getJson('/api/me', cookie)
+  expect(me.agentDir).toBe(join(dir, 'pi-agent'))
+})
+
+test('an admin action from another device needs the terminal code, once, for that exact request', async () => {
+  const cookie = await pair('Phone')
+  const body = { name: 'Widget', workspacePath: '~/code/widget' }
+  const phone = { address: PHONE }
+
+  const first = await post('/api/projects', body, cookie, phone)
+  expect(first.status).toBe(403)
+  const challenge = (await readJson(first)).challenge
+  expect(adminCodes).toHaveLength(1)
+  expect(adminCodes[0].device).toBe('Phone')
+  expect(adminCodes[0].operation).toContain('project')
+  const code = adminCodes[0].code
+
+  const withCode = (value: string, id = challenge.id) => ({
+    ...phone,
+    headers: { 'x-agent-desk-admin-challenge': id, 'x-agent-desk-admin-code': value },
+  })
+
+  const wrong = await post('/api/projects', body, cookie, withCode('AAA-AAA'))
+  expect(wrong.status).toBe(403)
+  expect((await readJson(wrong)).code).toBe('admin_code_invalid')
+
+  // The right code cannot approve a different request.
+  const swapped = await post('/api/projects', { ...body, workspacePath: '/' }, cookie, withCode(code))
+  expect(swapped.status).toBe(403)
+  expect((await readJson(swapped)).code).toBe('admin_confirmation_required')
+  expect(adminCodes).toHaveLength(2)
+  const second = adminCodes[1].code
+  const secondId = (await readJson(await post('/api/projects', body, cookie, phone))).challenge.id
+  // Asking again replaced that challenge too.
+  expect(adminCodes).toHaveLength(3)
+  const third = adminCodes[2].code
+  expect(third).not.toBe(second)
+
+  const ok = await post('/api/projects', body, cookie, withCode(third, secondId))
+  expect(ok.status).toBe(201)
+  const reused = await post('/api/projects', body, cookie, withCode(third, secondId))
+  expect(reused.status).toBe(403)
+
+  // This machine needs no code.
+  const local = await post('/api/projects', { name: 'Local', workspacePath: '~/code/local' }, cookie)
+  expect(local.status).toBe(201)
+})
+
+test('five wrong admin codes burn the challenge', async () => {
+  const cookie = await pair()
+  const body = { name: 'X', workspacePath: '/tmp/x' }
+  const first = await post('/api/projects', body, cookie, { address: PHONE })
+  const { id } = (await readJson(first)).challenge
+  const attempt = () =>
+    post('/api/projects', body, cookie, {
+      address: PHONE,
+      headers: { 'x-agent-desk-admin-challenge': id, 'x-agent-desk-admin-code': 'ZZZ-ZZZ' },
+    })
+  for (let i = 0; i < 4; i += 1) expect((await readJson(await attempt())).code).toBe('admin_code_invalid')
+  const last = await readJson(await attempt())
+  expect(last.code).toBe('admin_confirmation_required')
+  expect(last.challenge.id).not.toBe(id)
+  const stale = await post('/api/projects', body, cookie, {
+    address: PHONE,
+    headers: { 'x-agent-desk-admin-challenge': id, 'x-agent-desk-admin-code': adminCodes[0].code },
+  })
+  expect(stale.status).toBe(403)
+})
+
+test('devices are listed and revoking one cuts its streams', async () => {
+  const laptop = await pair('Laptop')
+  const phone = await pair('Phone')
+  const { devices } = await getJson('/api/devices', laptop)
+  expect(devices.map((device: { label: string }) => device.label).sort()).toEqual(['Laptop', 'Phone'])
+  const phoneId = devices.find((device: { label: string }) => device.label === 'Phone').id
+  expect(devices.find((device: { current: boolean }) => device.current).label).toBe('Laptop')
+
+  const self = devices.find((device: { label: string }) => device.label === 'Laptop').id
+  expect((await post(`/api/devices/${self}`, {}, laptop, { method: 'DELETE' })).status).toBe(400)
+
+  const watching = await readEvents('/api/events', phone, (text) => text.includes('event: hello'))
+  await watching.done
+  const ended = (async () => {
+    const reader = await readEvents('/api/events', phone, () => false)
+    return reader.done
+  })()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+
+  const revoked = await post(`/api/devices/${phoneId}`, {}, laptop, { method: 'DELETE' })
+  expect(revoked.status).toBe(200)
+  expect((await ended).ended).toBe(true)
+  await watching.close()
+  const after = await desk.app.request('/api/me', { headers: { cookie: phone } }, from(LOCAL))
+  expect(after.status).toBe(401)
+})
+
+test('the global stream carries chat list changes from every device', async () => {
+  const cookie = await pair()
+  const stream = await readEvents('/api/events', cookie, (text) => text.includes('Global check'))
+  const sessionId = await newSession(cookie, 'Global check')
+  const { text } = await stream.done
+  expect(text).toContain('event: hello')
+  expect(text).toContain('event: session')
+  expect(text).toContain(sessionId)
+  await stream.close()
+})
+
+async function pair(label = 'Test browser') {
+  const response = await post('/api/pair', { code: desk.getPairingCode(), label })
   expect(response.status).toBe(200)
   return cookieHeader(response)
 }
 
-async function newSession(cookie: string, title?: string) {
+async function newSession(cookie: string, title?: string): Promise<string> {
   const { projects } = await getJson('/api/projects', cookie)
   const created = await post('/api/sessions', { projectId: projects[0].id, title }, cookie)
   expect(created.status).toBe(201)
   return (await readJson(created)).session.id as string
 }
 
-async function post(path: string, body: unknown, cookie?: string) {
-  const headers = new Headers({ 'content-type': 'application/json' })
-  if (cookie) headers.set('cookie', cookie)
-  return desk.app.request(path, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  })
+/** Bun hands Hono its server as the env; `requestIP` is how the app sees the socket address. */
+function from(address: string) {
+  return { requestIP: () => ({ address }) }
 }
 
-async function getJson(path: string, cookie: string) {
-  const response = await desk.app.request(path, { headers: { cookie } })
+async function post(
+  path: string,
+  body: unknown,
+  cookie?: string,
+  options: { address?: string; headers?: Record<string, string>; method?: string } = {},
+) {
+  const headers = new Headers({ 'content-type': 'application/json', ...options.headers })
+  if (cookie) headers.set('cookie', cookie)
+  return desk.app.request(
+    path,
+    { method: options.method ?? 'POST', headers, body: JSON.stringify(body) },
+    from(options.address ?? LOCAL),
+  )
+}
+
+async function getJson(path: string, cookie: string, address = LOCAL, headers: Record<string, string> = {}) {
+  const response = await desk.app.request(path, { headers: { cookie, ...headers } }, from(address))
   expect(response.status).toBe(200)
   return readJson(response)
+}
+
+async function readEvents(path: string, cookie: string, until: (text: string) => boolean) {
+  const controller = new AbortController()
+  const response = await desk.app.request(path, { headers: { cookie }, signal: controller.signal }, from(LOCAL))
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error('missing stream body')
+  let text = ''
+  const done = (async () => {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) return { text, ended: true }
+      text += new TextDecoder().decode(value)
+      if (until(text)) return { text, ended: false }
+    }
+  })()
+  return {
+    done,
+    close: async () => {
+      controller.abort()
+      await reader.cancel().catch(() => {})
+    },
+  }
 }
 
 function readJson(response: Response): Promise<any> {

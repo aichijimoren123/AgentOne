@@ -1,4 +1,4 @@
-import { LogOut } from 'lucide-react'
+import { LogOut, Settings } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { navigate } from '@/hooks/use-hash-route'
 import { useAuth } from '@/state/auth-context'
 
 /** The paired device at the foot of the sidebar, with a menu to unpair it. */
@@ -38,6 +39,11 @@ export function UserMenu() {
           <DropdownMenuGroup>
             <DropdownMenuLabel>Agent Desk {me?.version ? `v${me.version}` : ''}</DropdownMenuLabel>
           </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => navigate('/settings')}>
+            <Settings />
+            Settings
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={() => void logout()}>
             <LogOut />

@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { ChatHeader } from '@/components/chat/ChatHeader'
 import { ChatView } from '@/components/chat/ChatView'
+import { SettingsPage } from '@/components/settings/SettingsPage'
 import { Sidebar } from '@/components/sidebar/Sidebar'
+import { useHashRoute } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { Toast } from './Toast'
 
@@ -10,12 +12,22 @@ import { Toast } from './Toast'
  * On narrow screens the sidebar becomes a drawer over the chat.
  */
 export function AppShell() {
+  const route = useHashRoute()
   const isDesktop = useMediaQuery('(min-width: 768px)')
   const [desktopSidebar, setDesktopSidebar] = useState(true)
   const [mobileSidebar, setMobileSidebar] = useState(false)
 
   const sidebarOpen = isDesktop ? desktopSidebar : mobileSidebar
   const setSidebarOpen = isDesktop ? setDesktopSidebar : setMobileSidebar
+
+  if (route.name === 'settings') {
+    return (
+      <>
+        <SettingsPage section={route.section} />
+        <Toast />
+      </>
+    )
+  }
 
   return (
     <div className="flex h-dvh overflow-hidden">

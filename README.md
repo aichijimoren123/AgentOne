@@ -50,6 +50,11 @@ bun run typecheck
 - `bash`、`edit`、`write` 会先停下等你批准；拒绝后本轮结束，你可以换个说法。`read`、`grep`、`find`、`ls` 直接运行
 - 输入框的停止按钮会中断当前一轮
 - 设备配对后才能访问接口
+- 设置页（左下角菜单 → Settings）：本机信息与存储位置、可用模型、已配对设备（可吊销）
+- 管理操作（吊销设备、添加项目，以后还有装插件、配模型源）：在服务端本机的浏览器里直接生效；从手机等其他设备发起时，服务端终端会打印一次性确认码，输入后只放行这一次操作。本机判断依赖 Vite 代理的 `X-Forwarded-For`（`xfwd: true`），不要换成不带这个头的代理
+- 所有已配对浏览器共享一条全局事件流（`/api/events`），在别的设备上新建或改名的对话会实时出现在侧栏
+
+pi 的配置目录默认是 `~/.pi/agent`，与 `pi` 命令行共用；要单独一套，启动前设置 `PI_CODING_AGENT_DIR`。
 
 工作目录：新数据库会建一个项目，指向本仓库根目录。用 `AGENT_DESK_WORKSPACE=/path/to/repo` 换成别的目录。旧版（模拟代理）的对话数据会在升级时清掉，已配对的设备保留。
 
@@ -64,4 +69,4 @@ bun install
 bun run dev
 ```
 
-Open <http://127.0.0.1:3000> and enter the one-time code printed by the server. pi works in the repo root (override with `AGENT_DESK_WORKSPACE`). `bash`, `edit`, and `write` calls wait for approval in the browser; read-only tools run directly. Set `AGENT_DESK_DEMO=1` for an offline demo model. SQLite and pi's session files live in `data/`.
+Open <http://127.0.0.1:3000> and enter the one-time code printed by the server. pi works in the repo root (override with `AGENT_DESK_WORKSPACE`). `bash`, `edit`, and `write` calls wait for approval in the browser; read-only tools run directly. Set `AGENT_DESK_DEMO=1` for an offline demo model. Admin actions (revoking devices, adding projects) apply directly from a browser on the server machine; from any other device they need a one-time code printed in the server terminal. SQLite and pi's session files live in `data/`.

@@ -32,6 +32,19 @@ const { app } = createApp({
   onPairingCode(code) {
     printBanner(code)
   },
+  onAdminCode({ code, device, operation }) {
+    printBox([
+      'Admin confirmation',
+      '',
+      `device   ${device}`,
+      `wants to ${operation}`,
+      '',
+      `    ${code}`,
+      '',
+      'Enter it on that device to allow this one change.',
+      'Expires in 5 minutes. Ignore it if you did not ask.',
+    ])
+  },
 })
 
 Bun.serve({
@@ -61,6 +74,10 @@ function printBanner(code: string) {
     'Expires in 10 minutes. Works once.',
     'A new code is printed when this one is used or expires.',
   ]
+  printBox(lines)
+}
+
+function printBox(lines: string[]) {
   const width = Math.max(...lines.map((line) => line.length)) + 2
   const bar = '─'.repeat(width)
   console.log(`┌${bar}┐`)

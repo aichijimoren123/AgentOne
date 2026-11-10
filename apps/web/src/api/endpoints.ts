@@ -1,4 +1,5 @@
-import type { Message, ModelOption, Project, Session, ToolDecision, Whoami } from '@/types'
+import type { DeviceListItem, Message, ModelOption, Project, Session, ToolDecision, Whoami } from '@/types'
+import { deviceLabel } from '@/lib/device-label'
 import { request } from './client'
 
 const json = (body: unknown) => JSON.stringify(body)
@@ -13,13 +14,28 @@ export function whoami() {
 export function pair(code: string) {
   return request<unknown>('/api/pair', {
     method: 'POST',
-    body: json({ code, label: 'This browser' }),
+    body: json({ code, label: deviceLabel() }),
   })
 }
 
 export function logout() {
   return request<unknown>('/api/logout', { method: 'POST' })
 }
+
+// Devices
+
+export async function listDevices() {
+  const payload = await request<{ devices: DeviceListItem[] }>('/api/devices')
+  return payload.devices
+}
+
+/** Admin action: from another device it asks for a code from the server terminal. */
+export function revokeDevice(id: string) {
+  return request<unknown>(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+/** Server-sent events every paired browser gets: `hello`, then `session` / `devices`. */
+export const GLOBAL_EVENTS_URL = '/api/events'
 
 // Projects and sessions
 

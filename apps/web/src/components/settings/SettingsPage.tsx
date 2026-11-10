@@ -1,0 +1,157 @@
+import { useState, type ReactNode } from 'react'
+import { ArrowLeft, ArrowUpRight, BookOpen, Box, Laptop, Search, Settings, type LucideIcon } from 'lucide-react'
+import { UserMenu } from '@/components/sidebar/UserMenu'
+import { navigate } from '@/hooks/use-hash-route'
+import { cn } from '@/lib/utils'
+import { DevicesSection } from './DevicesSection'
+import { GeneralSection } from './GeneralSection'
+import { ModelsSection } from './ModelsSection'
+
+type Section = {
+  id: string
+  label: string
+  icon: LucideIcon
+  /** Extra words the settings search matches, besides the label. */
+  keywords: string
+  render: () => ReactNode
+}
+
+const SECTIONS: Section[] = [
+  {
+    id: 'general',
+    label: 'General',
+    icon: Settings,
+    keywords: 'this browser version storage data pi configuration folder projects workspace unpair sign out',
+    render: () => <GeneralSection />,
+  },
+  {
+    id: 'models',
+    label: 'Models',
+    icon: Box,
+    keywords: 'provider api key login credentials default',
+    render: () => <ModelsSection />,
+  },
+  {
+    id: 'devices',
+    label: 'Devices',
+    icon: Laptop,
+    keywords: 'pairing paired phone browser revoke unpair',
+    render: () => <DevicesSection />,
+  },
+]
+
+const LINKS = [{ label: 'pi docs', href: 'https://pi.dev/docs/latest', icon: BookOpen }]
+
+/**
+ * Settings in the same frame as chats: a sidebar with Back, search, and sections on the left,
+ * the section in a centered column on the right. On phones the sidebar stacks on top.
+ */
+export function SettingsPage({ section }: { section: string | null }) {
+  const [query, setQuery] = useState('')
+  const current = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0]
+  const needle = query.trim().toLowerCase()
+  const matches = needle
+    ? SECTIONS.filter((item) => `${item.label} ${item.keywords}`.toLowerCase().includes(needle))
+    : SECTIONS
+
+  return (
+    <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
+      <aside
+        aria-label="Settings"
+        className="flex shrink-0 flex-col border-b border-sidebar-border bg-sidebar text-sidebar-foreground md:w-[272px] md:border-r md:border-b-0"
+      >
+        <div className="px-2 pt-3">
+          <button
+            type="button"
+            onClick={() => navigate('')}
+            className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-[14px] text-foreground/70 transition-colors hover:bg-black/[0.04] hover:text-foreground"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Back
+          </button>
+        </div>
+
+        <div className="px-2 pt-2">
+          <div className="flex h-8 items-center gap-2 rounded-lg border bg-card px-2.5 focus-within:border-ring">
+            <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              placeholder="Search settings"
+              aria-label="Search settings"
+              className="min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setQuery('')
+                if (event.key === 'Enter' && matches[0]) navigate(`/settings/${matches[0].id}`)
+              }}
+            />
+          </div>
+        </div>
+
+        <nav
+          aria-label="Settings sections"
+          className="flex gap-0.5 overflow-x-auto px-2 py-3 [scrollbar-width:none] md:flex-col md:overflow-visible"
+        >
+          {matches.map(({ id, label, icon: Icon }) => (
+            <NavLink key={id} href={`#/settings/${id}`} icon={Icon} active={id === current.id}>
+              {label}
+            </NavLink>
+          ))}
+          {matches.length === 0 ? (
+            <p className="px-3 py-2 text-[13px] text-muted-foreground">No settings match “{query.trim()}”.</p>
+          ) : null}
+          {needle
+            ? null
+            : LINKS.map(({ label, href, icon }) => (
+                <NavLink key={href} href={href} icon={icon} external>
+                  {label}
+                </NavLink>
+              ))}
+        </nav>
+
+        <div className="mt-auto hidden md:block">
+          <UserMenu />
+        </div>
+      </aside>
+
+      <main className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[760px] px-4 pt-8 pb-16 sm:px-6 md:pt-14">
+          <h1 className="px-2 text-lg font-medium tracking-tight">{current.label}</h1>
+          <div className="mt-5">{current.render()}</div>
+        </div>
+      </main>
+    </div>
+  )
+}
+
+function NavLink({
+  href,
+  icon: Icon,
+  active = false,
+  external = false,
+  children,
+}: {
+  href: string
+  icon: LucideIcon
+  active?: boolean
+  external?: boolean
+  children: ReactNode
+}) {
+  return (
+    <a
+      href={href}
+      aria-current={active ? 'page' : undefined}
+      target={external ? '_blank' : undefined}
+      rel={external ? 'noreferrer' : undefined}
+      className={cn(
+        'flex h-8 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors',
+        active ? 'bg-sidebar-accent text-foreground' : 'text-foreground/80 hover:bg-black/[0.04]',
+      )}
+    >
+      <Icon className="size-4 shrink-0 text-foreground/70" aria-hidden="true" />
+      {children}
+      {external ? <ArrowUpRight className="size-3 text-muted-foreground" aria-hidden="true" /> : null}
+    </a>
+  )
+}

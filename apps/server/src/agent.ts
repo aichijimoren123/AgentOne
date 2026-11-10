@@ -308,7 +308,8 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
       if (!current || modelKey(current) !== modelKey(model)) await live.session.setModel(model)
       await live.session.prompt(text)
     } catch (error) {
-      console.error('pi turn failed', error)
+      // An HttpError is a problem the user can fix (missing folder, unknown model); it shows in the chat.
+      if (!(error instanceof HttpError)) console.error('pi turn failed', error)
       failTurn(sessionId, error)
     } finally {
       running.delete(sessionId)

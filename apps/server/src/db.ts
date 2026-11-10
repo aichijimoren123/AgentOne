@@ -251,6 +251,18 @@ export function findDeviceByToken(db: Database, token: string) {
   return row
 }
 
+/** Devices that are paired and not revoked, most recently seen first. */
+export function listDevices(db: Database): DeviceDTO[] {
+  const rows = db
+    .query(
+      `SELECT * FROM devices
+       WHERE paired_at IS NOT NULL AND token_hash IS NOT NULL
+       ORDER BY COALESCE(last_seen_at, paired_at) DESC`,
+    )
+    .all() as DeviceRow[]
+  return rows.map((row) => toDeviceDTO(row))
+}
+
 export function touchDevice(db: Database, id: string) {
   const now = Date.now()
   db.query(`UPDATE devices SET last_seen_at = ? WHERE id = ?`).run(now, id)

@@ -36,3 +36,17 @@ export function groupByRecency<T extends { updatedAt: number }>(items: T[], now:
   }
   return groups.filter((group) => group.items.length > 0)
 }
+
+/** "just now", "5 minutes ago", "3 hours ago", else a date such as "Nov 3, 2026". */
+export function formatRelative(timestamp: number, now = Date.now()) {
+  const delta = Math.max(0, now - timestamp)
+  if (delta < MINUTE) return 'just now'
+  if (delta < HOUR) return plural(Math.floor(delta / MINUTE), 'minute')
+  if (delta < DAY) return plural(Math.floor(delta / HOUR), 'hour')
+  if (delta < 7 * DAY) return plural(Math.floor(delta / DAY), 'day')
+  return new Date(timestamp).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
+function plural(n: number, unit: string) {
+  return `${n} ${unit}${n === 1 ? '' : 's'} ago`
+}

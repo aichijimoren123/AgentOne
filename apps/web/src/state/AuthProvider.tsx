@@ -24,7 +24,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setStatus('unpaired')
           return
         }
-        setMe({ device: who.device, dataDir: who.dataDir, version: who.version })
+        setMe({
+          device: who.device,
+          dataDir: who.dataDir,
+          agentDir: who.agentDir,
+          version: who.version,
+          local: who.local,
+        })
         setStatus('ready')
       })
       .catch((error: unknown) => {

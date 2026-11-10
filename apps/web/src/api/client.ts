@@ -7,33 +7,89 @@ export class ApiError extends Error {
   }
 }
 
-/** JSON request against the local server. Throws ApiError with the server's message on failure. */
+/** An admin action the server wants confirmed with a code from its terminal. */
+export type AdminChallenge = {
+  id: string
+  /** What the request will do, as the server describes it. */
+  operation: string
+  expiresAt: number
+}
+
+/**
+ * Shows the code dialog. `ask` resolves with the typed code, or `null` if the user cancels;
+ * it is called again with an error when the code was wrong. `done` closes the dialog.
+ */
+export type AdminConfirmer = {
+  ask: (challenge: AdminChallenge, error: string | null) => Promise<string | null>
+  done: () => void
+}
+
+let confirmer: AdminConfirmer | null = null
+
+export function setAdminConfirmer(next: AdminConfirmer | null) {
+  confirmer = next
+}
+
+const CHALLENGE_HEADER = 'x-agent-desk-admin-challenge'
+const CODE_HEADER = 'x-agent-desk-admin-code'
+
+/**
+ * JSON request against the local server. Throws ApiError with the server's message on failure.
+ * Admin actions from another device come back 403 with a challenge; this asks for the terminal
+ * code and retries the same request until it goes through or the user cancels.
+ */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
   if (init?.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
 
-  let response: Response
+  let asked = false
   try {
-    response = await fetch(path, { ...init, headers, credentials: 'include' })
-  } catch {
-    throw new ApiError('The local server is not responding.', 0)
+    for (;;) {
+      const { response, data } = await send(path, { ...init, headers })
+      if (response.ok) return data as T
+
+      const challenge = response.status === 403 ? readChallenge(data) : null
+      if (!challenge || !confirmer) throw new ApiError(messageOf(data, response.status), response.status)
+
+      // The first prompt explains itself; later ones carry the server's reason (wrong or expired code).
+      const code = await confirmer.ask(challenge, asked ? messageOf(data, response.status) : null)
+      asked = true
+      if (code === null) throw new ApiError('Not confirmed. Nothing changed.', 403)
+      headers.set(CHALLENGE_HEADER, challenge.id)
+      headers.set(CODE_HEADER, code)
+    }
+  } finally {
+    if (asked) confirmer?.done()
   }
-
-  const data = parseJson(await response.text())
-
-  if (!response.ok) {
-    const message =
-      data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
-        ? data.error
-        : `Request failed (${response.status}).`
-    throw new ApiError(message, response.status)
-  }
-
-  return data as T
 }
 
 export function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback
+}
+
+async function send(path: string, init: RequestInit) {
+  let response: Response
+  try {
+    response = await fetch(path, { ...init, credentials: 'include' })
+  } catch {
+    throw new ApiError('The local server is not responding.', 0)
+  }
+  return { response, data: parseJson(await response.text()) }
+}
+
+function readChallenge(data: unknown): AdminChallenge | null {
+  if (!data || typeof data !== 'object' || !('challenge' in data)) return null
+  const challenge = (data as { challenge: unknown }).challenge
+  if (!challenge || typeof challenge !== 'object') return null
+  const { id, operation, expiresAt } = challenge as Record<string, unknown>
+  if (typeof id !== 'string' || typeof operation !== 'string' || typeof expiresAt !== 'number') return null
+  return { id, operation, expiresAt }
+}
+
+function messageOf(data: unknown, status: number) {
+  return data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+    ? data.error
+    : `Request failed (${status}).`
 }
 
 function parseJson(text: string): unknown {

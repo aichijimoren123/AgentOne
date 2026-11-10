@@ -61,10 +61,20 @@ export type Device = {
   lastSeenAt: number | null
 }
 
+/** A paired device as the device list shows it. */
+export type DeviceListItem = Device & { current: boolean }
+
 export type Me = {
   device: Device
   dataDir: string
+  /** pi's config directory, shared with the `pi` command line. */
+  agentDir: string
   version: string
+  /** This browser runs on the server machine, so admin changes need no code. */
+  local: boolean
 }
+
+/** Events on the global stream, sent to every paired browser. */
+export type GlobalEvent = { type: 'session'; session: Session } | { type: 'devices' }
 
 export type Whoami = { paired: false } | ({ paired: true } & Me)

@@ -60,7 +60,13 @@ export type DeviceDTO = {
   lastSeenAt: number | null
 }
 
+/** Per-chat stream events. */
 export type ServerEvent =
   | { type: 'token'; messageId: string; delta: string }
   | { type: 'message'; message: MessageDTO }
   | { type: 'session'; session: SessionDTO }
+
+/** Events on the global stream (`/api/events`), sent to every paired browser. */
+export type GlobalEvent =
+  | { type: 'session'; session: SessionDTO }
+  | { type: 'devices' }

@@ -1,15 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { formatCode, isCompleteCode } from '@/lib/one-time-code'
 import { useAuth } from '@/state/auth-context'
 import { GateLayout } from './GateLayout'
-
-const CODE_LENGTH = 6
 
 export function PairingForm() {
   const { pair, pairing } = useAuth()
   const [code, setCode] = useState('')
-  const complete = normalizeCode(code).length === CODE_LENGTH
+  const complete = isCompleteCode(code)
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -50,13 +49,4 @@ export function PairingForm() {
       </form>
     </GateLayout>
   )
-}
-
-function normalizeCode(value: string) {
-  return value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH)
-}
-
-function formatCode(value: string) {
-  const raw = normalizeCode(value)
-  return raw.length <= 3 ? raw : `${raw.slice(0, 3)}-${raw.slice(3)}`
 }

@@ -1,9 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { sessionStreamUrl } from '@/api/endpoints'
+import { openEventStream } from '@/lib/event-stream'
 import type { Message, Session } from '@/types'
-
-/** The server pings every 15s. Silence well past that means the connection is dead even if it looks open. */
-const STALE_AFTER_MS = 40_000
 
 export type SessionStreamHandlers = {
   onSnapshot: (sessionId: string, session: Session, messages: Message[]) => void
@@ -25,53 +23,24 @@ export function useSessionStream(sessionId: string | null, handlers: SessionStre
   useEffect(() => {
     if (!sessionId) return
     const id = sessionId
-    let source: EventSource | null = null
-    let watchdog: ReturnType<typeof setTimeout> | undefined
-
-    const keepAlive = () => {
-      clearTimeout(watchdog)
-      watchdog = setTimeout(connect, STALE_AFTER_MS)
-    }
-
-    function connect() {
-      source?.close()
-      const next = new EventSource(sessionStreamUrl(id))
-      source = next
-
-      next.addEventListener('open', keepAlive)
-      next.addEventListener('ping', keepAlive)
-      listen<{ session: Session; messages: Message[] }>(next, 'snapshot', keepAlive, (data) => {
-        if (data.session.id === id) handlersRef.current.onSnapshot(id, data.session, data.messages)
-      })
-      // The server names message events "upsert" because "message" is EventSource's default type.
-      listen<{ message: Message }>(next, 'upsert', keepAlive, (data) => {
-        handlersRef.current.onMessage(id, data.message)
-      })
-      listen<{ messageId: string; delta: string }>(next, 'token', keepAlive, (data) => {
-        handlersRef.current.onToken(id, data.messageId, data.delta)
-      })
-      listen<{ session: Session }>(next, 'session', keepAlive, (data) => {
-        handlersRef.current.onSession(data.session)
-      })
-      keepAlive()
-    }
-
-    connect()
-    return () => {
-      clearTimeout(watchdog)
-      source?.close()
-    }
+    // The server names message events "upsert" because "message" is EventSource's default type.
+    return openEventStream(sessionStreamUrl(id), ['snapshot', 'upsert', 'token', 'session'], (type, data) => {
+      const handlers = handlersRef.current
+      switch (type) {
+        case 'snapshot': {
+          const snapshot = data as { session: Session; messages: Message[] }
+          if (snapshot.session.id === id) handlers.onSnapshot(id, snapshot.session, snapshot.messages)
+          return
+        }
+        case 'upsert':
+          return handlers.onMessage(id, (data as { message: Message }).message)
+        case 'token': {
+          const token = data as { messageId: string; delta: string }
+          return handlers.onToken(id, token.messageId, token.delta)
+        }
+        case 'session':
+          return handlers.onSession((data as { session: Session }).session)
+      }
+    })
   }, [sessionId])
-}
-
-function listen<T>(source: EventSource, type: string, onAny: () => void, handle: (data: T) => void) {
-  source.addEventListener(type, (event) => {
-    onAny()
-    if (!(event instanceof MessageEvent) || typeof event.data !== 'string') return
-    try {
-      handle(JSON.parse(event.data) as T)
-    } catch {
-      // Ignore malformed frames; the next snapshot resyncs.
-    }
-  })
 }

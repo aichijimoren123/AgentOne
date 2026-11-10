@@ -7,6 +7,7 @@ import { readStored, writeStored } from '@/lib/storage'
 import { appendToken, mergeSnapshot, upsertMessage, upsertSession } from '@/lib/transcript'
 import type { Message, ModelOption, Project, Session, ToolDecision } from '@/types'
 import { ChatContext, type ChatContextValue } from './chat-context'
+import { useServerEvents } from './events-context'
 
 const MODEL_KEY = 'agent-desk.model'
 const NO_MESSAGES: Message[] = []
@@ -74,6 +75,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       current?.sessionId === sessionId ? { sessionId, messages: update(current.messages) } : current,
     )
   }, [])
+
+  // Chats started or renamed on another device show up here too. A reconnect may have missed some.
+  useServerEvents((event) => {
+    if (event.type === 'session') setSessions((list) => upsertSession(list, event.session))
+    if (event.type === 'hello') {
+      api
+        .listSessions()
+        .then((list) => setSessions([...list].sort((a, b) => b.updatedAt - a.updatedAt)))
+        .catch(() => {})
+    }
+  })
 
   useSessionStream(activeSessionId, {
     onSnapshot: (sessionId, session, snapshot) => {

@@ -3,10 +3,12 @@ import { Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { cors } from 'hono/cors'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
-import { streamSSE } from 'hono/streaming'
+import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
+import type { Context } from 'hono'
 import { join } from 'node:path'
 import type { Database } from 'bun:sqlite'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { createAdminGate, isLocalRequest, type AdminCodeNotice, type AdminGate } from './admin.ts'
 import { HttpError, createAgent, type Agent } from './agent.ts'
 import {
   createProject,
@@ -17,6 +19,7 @@ import {
   getSession,
   hashesEqual,
   issuePairingCode,
+  listDevices,
   listMessages,
   listProjects,
   listSessions,
@@ -46,7 +49,9 @@ type BuildOptions = {
   db: Database
   hub: Hub
   agent: Agent
+  admin: AdminGate
   dataDir: string
+  agentDir: string
   rotatePairingCode: () => string
 }
 
@@ -60,6 +65,8 @@ export type CreateAppOptions = {
   extraModels?: Parameters<typeof createAgent>[0]['extraModels']
   pairingTtlMs?: number
   onPairingCode?: (code: string) => void
+  /** A device that is not this machine asked for an admin action; print the code for the user. */
+  onAdminCode?: (notice: AdminCodeNotice) => void
 }
 
 export function createApp(options: CreateAppOptions) {
@@ -83,11 +90,15 @@ export function createApp(options: CreateAppOptions) {
   }
   rotatePairingCode()
 
+  const admin = createAdminGate({ onCode: (notice) => options.onAdminCode?.(notice) })
+
   const app = buildApp({
     db,
     hub,
     agent,
+    admin,
     dataDir: options.dataDir,
+    agentDir: options.agentDir,
     rotatePairingCode,
   })
 
@@ -104,7 +115,9 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent } = options
+  const { db, hub, agent, admin } = options
+  /** Open SSE streams per device, so revoking a device also cuts its live connections. */
+  const streams = new Map<string, Set<() => void>>()
   const origins = (
     process.env.AGENT_DESK_ORIGINS ?? 'http://127.0.0.1:3000,http://localhost:3000'
   )
@@ -152,12 +165,7 @@ export function buildApp(options: BuildOptions) {
     const row = token ? findDeviceByToken(db, token) : null
     if (!row) return c.json({ paired: false })
     const lastSeenAt = touchDevice(db, row.id)
-    return c.json({
-      paired: true,
-      device: toDeviceDTO(row, lastSeenAt),
-      dataDir: options.dataDir,
-      version: VERSION,
-    })
+    return c.json({ paired: true, ...profile(c, toDeviceDTO(row, lastSeenAt)) })
   })
 
   app.post('/api/pair', async (c) => {
@@ -198,31 +206,52 @@ export function buildApp(options: BuildOptions) {
       path: '/',
       maxAge: COOKIE_MAX_AGE,
     })
+    hub.broadcast({ type: 'devices' })
     return c.json({
       device: { id: pending.id, label, pairedAt, lastSeenAt: pairedAt },
     })
   })
 
   app.post('/api/logout', (c) => {
-    revokeDevice(db, c.get('device').id)
+    const id = c.get('device').id
+    revokeDevice(db, id)
     deleteCookie(c, COOKIE, { path: '/' })
     options.rotatePairingCode()
+    closeStreams(id)
+    hub.broadcast({ type: 'devices' })
     return c.json({ ok: true })
   })
 
-  app.get('/api/me', (c) =>
-    c.json({
-      device: c.get('device'),
-      dataDir: options.dataDir,
-      version: VERSION,
+  app.get('/api/me', (c) => c.json(profile(c, c.get('device'))))
+
+  app.get('/api/devices', (c) => {
+    const current = c.get('device').id
+    return c.json({ devices: listDevices(db).map((device) => ({ ...device, current: device.id === current })) })
+  })
+
+  app.delete(
+    '/api/devices/:id',
+    admin.require((c) => {
+      const target = listDevices(db).find((device) => device.id === c.req.param('id'))
+      return `Revoke the device "${target?.label ?? 'unknown'}"`
     }),
+    (c) => {
+      const id = c.req.param('id')
+      if (id === c.get('device').id) return c.json({ error: 'Use "Unpair this browser" for the device you are on.' }, 400)
+      if (!listDevices(db).some((device) => device.id === id)) return c.json({ error: 'Device not found.' }, 404)
+      revokeDevice(db, id)
+      closeStreams(id)
+      hub.broadcast({ type: 'devices' })
+      return c.json({ ok: true })
+    },
   )
 
   app.get('/api/models', async (c) => c.json(await agent.listModels()))
 
   app.get('/api/projects', (c) => c.json({ projects: listProjects(db) }))
 
-  app.post('/api/projects', async (c) => {
+  // A project names a folder the agent can read, edit, and run commands in.
+  app.post('/api/projects', admin.require('Add a project folder the agent can work in'), async (c) => {
     const body = await readJson(c)
     const name = clipText(body?.name, 80)
     const workspacePath = clipText(body?.workspacePath, 240)
@@ -238,7 +267,9 @@ export function buildApp(options: BuildOptions) {
     const projectId = typeof body?.projectId === 'string' ? body.projectId : ''
     if (!getProject(db, projectId)) return c.json({ error: 'Project not found.' }, 404)
     const title = clipText(body?.title, 120) ?? 'New chat'
-    return c.json({ session: createSession(db, projectId, title) }, 201)
+    const session = createSession(db, projectId, title)
+    hub.publish(session.id, { type: 'session', session })
+    return c.json({ session }, 201)
   })
 
   app.patch('/api/sessions/:id', async (c) => {
@@ -247,7 +278,9 @@ export function buildApp(options: BuildOptions) {
     const body = await readJson(c)
     const title = clipText(body?.title, 120)
     if (!title) return c.json({ error: 'Give the session a title.' }, 400)
-    return c.json({ session: renameSession(db, existing.id, title) })
+    const session = renameSession(db, existing.id, title)
+    if (session) hub.publish(session.id, { type: 'session', session })
+    return c.json({ session })
   })
 
   app.get('/api/sessions/:id/messages', (c) => {
@@ -281,8 +314,55 @@ export function buildApp(options: BuildOptions) {
   app.get('/api/sessions/:id/stream', (c) => {
     const session = getSession(db, c.req.param('id'))
     if (!session) return c.json({ error: 'Session not found.' }, 404)
+    return openStream(c, {
+      initial: () => ({
+        event: 'snapshot',
+        data: { session: getSession(db, session.id), messages: listMessages(db, session.id) },
+      }),
+      subscribe: (send) =>
+        hub.subscribe(session.id, (event) =>
+          // "message" is EventSource's default event, so named upserts use their own type.
+          send(event.type === 'message' ? 'upsert' : event.type, event),
+        ),
+    })
+  })
 
-    return streamSSE(c, async (stream) => {
+  /** Every paired browser listens here for changes that are not tied to one chat. */
+  app.get('/api/events', (c) =>
+    openStream(c, {
+      initial: () => ({ event: 'hello', data: {} }),
+      subscribe: (send) => hub.subscribeGlobal((event) => send(event.type, event)),
+    }),
+  )
+
+  function profile(c: Context, device: DeviceDTO) {
+    return {
+      device,
+      dataDir: options.dataDir,
+      agentDir: options.agentDir,
+      version: VERSION,
+      /** This browser runs on the server machine, so admin actions need no code. */
+      local: isLocalRequest(c),
+    }
+  }
+
+  function closeStreams(deviceId: string) {
+    for (const close of streams.get(deviceId) ?? []) close()
+  }
+
+  /**
+   * One SSE response: an initial event, then whatever `subscribe` forwards, with a ping every 15s.
+   * Writes are chained so events keep their order.
+   */
+  function openStream(
+    c: Context<AppEnv>,
+    source: {
+      initial: () => { event: string; data: unknown }
+      subscribe: (send: (event: string, data: unknown) => void) => () => void
+    },
+  ) {
+    const deviceId = c.get('device').id
+    return streamSSE(c, async (stream: SSEStreamingApi) => {
       let aborted = false
       let timer: ReturnType<typeof setTimeout> | undefined
       const abort = new Promise<void>((resolve) => {
@@ -293,14 +373,17 @@ export function buildApp(options: BuildOptions) {
         })
       })
 
+      const close = () => stream.abort()
+      let mine = streams.get(deviceId)
+      if (!mine) streams.set(deviceId, (mine = new Set()))
+      mine.add(close)
+
       let chain = Promise.resolve()
-      const unsubscribe = hub.subscribe(session.id, (event) => {
+      const unsubscribe = source.subscribe((event, data) => {
         chain = chain
           .then(async () => {
             if (aborted) return
-            // "message" is EventSource's default event, so named upserts use their own type.
-            const name = event.type === 'message' ? 'upsert' : event.type
-            await stream.writeSSE({ event: name, data: JSON.stringify(event) })
+            await stream.writeSSE({ event, data: JSON.stringify(data) })
           })
           .catch(() => {
             aborted = true
@@ -317,13 +400,8 @@ export function buildApp(options: BuildOptions) {
       }
 
       try {
-        await stream.writeSSE({
-          event: 'snapshot',
-          data: JSON.stringify({
-            session: getSession(db, session.id),
-            messages: listMessages(db, session.id),
-          }),
-        })
+        const first = source.initial()
+        await stream.writeSSE({ event: first.event, data: JSON.stringify(first.data) })
         while (!aborted) {
           await sleepOrAbort(15_000)
           if (aborted) break
@@ -331,15 +409,17 @@ export function buildApp(options: BuildOptions) {
         }
       } finally {
         unsubscribe()
+        mine.delete(close)
+        if (mine.size === 0) streams.delete(deviceId)
       }
     })
-  })
+  }
 
   return app
 }
 
 function statusOf(status: number): ContentfulStatusCode {
-  if (status === 400 || status === 401 || status === 404 || status === 409 || status === 500) {
+  if (status === 400 || status === 401 || status === 403 || status === 404 || status === 409 || status === 500) {
     return status
   }
   return 500
