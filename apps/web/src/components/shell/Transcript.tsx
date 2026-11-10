@@ -47,8 +47,9 @@ export function Transcript() {
       <div className="transcript">
         {messages.length === 0 ? (
           <p className="empty-note">
-            No messages yet. Ask the mock agent to run a check. It will pause on the shell call until you approve
-            or deny it.
+            {selected.engine === 'pi'
+              ? 'No messages yet. Pi can read the workspace without asking. bash, write, and edit stay blocked until you approve that exact call. The working directory does not confine the process.'
+              : 'No messages yet. This is the mock agent, not Pi. It will pause on a simulated shell call until you approve or deny it.'}
           </p>
         ) : (
           ordered.map((message) =>
@@ -57,7 +58,7 @@ export function Transcript() {
             ) : (
               <article key={message.id} className="message">
                 <div className="message-meta">
-                  <strong>{message.role === 'user' ? 'You' : 'Desk Mock'}</strong>
+                  <strong>{message.role === 'user' ? 'You' : selected.engine === 'pi' ? 'Pi' : 'Desk Mock'}</strong>
                   <time dateTime={new Date(message.createdAt).toISOString()}>{formatClock(message.createdAt)}</time>
                 </div>
                 {message.role === 'user' ? (
@@ -121,32 +122,40 @@ function ToolCard({
   message: Message
   onDecide: (decision: 'approve' | 'deny') => void
 }) {
-  const pending = message.toolStatus === 'pending'
-  const state = message.toolStatus === 'approved' ? 'Approved' : message.toolStatus === 'denied' ? 'Denied' : 'Waiting'
+  const awaiting = message.toolStatus === 'pending' && message.toolPhase !== 'executing'
+  const executing = message.toolStatus === 'pending' && message.toolPhase === 'executing'
+  const state = message.toolStatus === 'approved'
+    ? 'Approved'
+    : message.toolStatus === 'denied'
+      ? 'Denied'
+      : executing
+        ? 'Running'
+        : 'Waiting for approval'
+  const exact = message.toolInput ? JSON.stringify(message.toolInput, null, 2) : message.toolName ?? 'tool'
   return (
     <article
-      className={`tool-card message ${message.toolStatus === 'denied' ? 'is-denied' : ''} ${message.toolStatus === 'approved' ? 'is-approved' : ''}`}
+      className={`tool-card message ${message.toolStatus === 'denied' ? 'is-denied' : ''} ${message.toolStatus === 'approved' ? 'is-approved' : ''} ${executing ? 'is-running' : ''}`}
       aria-live="polite"
     >
       <div className="tool-head">
-        <span>Shell</span>
+        <span>{message.toolName ?? 'Tool'}</span>
         <span className="tool-state">{state}</span>
       </div>
-      <pre className="tool-command">{message.toolInput?.command ?? message.toolName ?? 'shell'}</pre>
-      {message.toolInput?.cwd ? <p className="tool-cwd">{message.toolInput.cwd}</p> : null}
-      {pending ? (
+      <pre className="tool-command">{exact}</pre>
+      {awaiting ? (
         <div className="tool-actions">
           <Button type="button" variant="outline" onClick={() => onDecide('deny')}>
             Deny
           </Button>
           <Button type="button" onClick={() => onDecide('approve')}>
-            Approve
+            Approve once
           </Button>
         </div>
       ) : null}
+      {executing ? <p className="tool-foot">This call was approved and is running. Approval does not cover a later call.</p> : null}
       {message.toolStatus === 'approved' && message.content ? <pre className="tool-output">{message.content}</pre> : null}
-      {message.toolStatus === 'denied' ? <p className="tool-foot">The command was not run.</p> : null}
-      {pending ? <p className="tool-foot">Nothing starts on this machine until you approve.</p> : null}
+      {message.toolStatus === 'denied' ? <p className="tool-foot">{message.content || 'The tool was not run.'}</p> : null}
+      {awaiting ? <p className="tool-foot">Nothing starts until you approve this exact invocation.</p> : null}
     </article>
   )
 }

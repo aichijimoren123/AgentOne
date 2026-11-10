@@ -6,6 +6,7 @@ import {
   getSession,
   hasPendingTool,
   insertMessage,
+  listMessages,
   resolveToolMessage,
   setSessionStatus,
 } from './db.ts'
@@ -29,6 +30,7 @@ type AgentOptions = {
 
 export function createAgent({ db, hub, delayMs }: AgentOptions) {
   const running = new Set<string>()
+  const aborted = new Set<string>()
   const waiters = new Map<string, (decision: Decision) => void>()
 
   function publishMessage(message: MessageDTO) {
@@ -42,6 +44,7 @@ export function createAgent({ db, hub, delayMs }: AgentOptions) {
 
   async function streamInto(sessionId: string, messageId: string, text: string) {
     for (const delta of chunkText(text)) {
+      if (aborted.has(sessionId)) return
       appendMessageContent(db, messageId, delta)
       hub.publish(sessionId, { type: 'token', messageId, delta })
       await sleep(delayMs)
@@ -105,6 +108,25 @@ export function createAgent({ db, hub, delayMs }: AgentOptions) {
   return {
     isBusy(sessionId: string) {
       return running.has(sessionId) || hasPendingTool(db, sessionId)
+    },
+    abort(sessionId: string) {
+      aborted.add(sessionId)
+      for (const [toolId, waiter] of waiters) {
+        const message = getMessage(db, toolId)
+        if (message?.sessionId !== sessionId) continue
+        waiters.delete(toolId)
+        waiter('deny')
+      }
+      for (const message of listMessages(db, sessionId)) {
+        if (message.role === 'tool' && message.toolStatus === 'pending') {
+          const resolved = resolveToolMessage(db, message.id, 'denied', 'Aborted. The tool was not run.')
+          if (resolved) publishMessage(resolved)
+        }
+      }
+      const session = setSessionStatus(db, sessionId, 'settled')
+      if (session) publishSession(session)
+      running.delete(sessionId)
+      return { ok: true as const }
     },
     startTurn(sessionId: string, userText: string, model: ModelId) {
       const session = getSession(db, sessionId)

@@ -29,6 +29,10 @@ type SessionRow = {
   project_id: string
   title: string
   status: SessionStatus
+  engine: 'mock' | 'pi'
+  interrupted: number
+  pi_session_file: string | null
+  pi_cursor: string | null
   created_at: number
   updated_at: number
   project_name: string
@@ -44,6 +48,10 @@ type MessageRow = {
   tool_name: string | null
   tool_input: string | null
   tool_status: ToolStatus | null
+  tool_phase: 'awaiting_approval' | 'executing' | null
+  approval_id: string | null
+  source_id: string | null
+  tool_call_id: string | null
   status: MessageStatus
   created_at: number
 }
@@ -66,6 +74,10 @@ const SESSION_SELECT = `
     s.project_id,
     s.title,
     s.status,
+    s.engine,
+    s.interrupted,
+    s.pi_session_file,
+    s.pi_cursor,
     s.created_at,
     s.updated_at,
     p.name AS project_name,
@@ -127,8 +139,31 @@ export function openDatabase(dataDir: string) {
     CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at);
   `)
+  migrate(db)
   seedIfEmpty(db)
   return db
+}
+
+function migrate(db: Database) {
+  addColumn(db, 'sessions', 'engine', `engine TEXT NOT NULL DEFAULT 'mock'`)
+  addColumn(db, 'sessions', 'interrupted', `interrupted INTEGER NOT NULL DEFAULT 0`)
+  addColumn(db, 'sessions', 'pi_session_file', `pi_session_file TEXT`)
+  addColumn(db, 'sessions', 'pi_cursor', `pi_cursor TEXT`)
+  addColumn(db, 'messages', 'tool_phase', `tool_phase TEXT`)
+  addColumn(db, 'messages', 'approval_id', `approval_id TEXT`)
+  addColumn(db, 'messages', 'source_id', `source_id TEXT`)
+  addColumn(db, 'messages', 'tool_call_id', `tool_call_id TEXT`)
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_source
+      ON messages(session_id, source_id)
+      WHERE source_id IS NOT NULL
+  `)
+}
+
+function addColumn(db: Database, table: string, column: string, definition: string) {
+  const columns = db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]
+  if (columns.some((item) => item.name === column)) return
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`)
 }
 
 export function createId(prefix: string) {
@@ -262,13 +297,18 @@ export function getSession(db: Database, id: string) {
   return row ? toSessionDTO(row) : null
 }
 
-export function createSession(db: Database, projectId: string, title: string): SessionDTO {
+export function createSession(
+  db: Database,
+  projectId: string,
+  title: string,
+  engine: 'mock' | 'pi' = 'mock',
+): SessionDTO {
   const now = Date.now()
   const id = createId('sess')
   db.query(
-    `INSERT INTO sessions (id, project_id, title, status, created_at, updated_at)
-     VALUES (?, ?, ?, 'settled', ?, ?)`,
-  ).run(id, projectId, title, now, now)
+    `INSERT INTO sessions (id, project_id, title, status, engine, interrupted, created_at, updated_at)
+     VALUES (?, ?, ?, 'settled', ?, 0, ?, ?)`,
+  ).run(id, projectId, title, engine, now, now)
   const session = getSession(db, id)
   if (!session) throw new Error('Session insert did not persist.')
   return session
@@ -319,6 +359,10 @@ export function insertMessage(
     toolName?: string | null
     toolInput?: ToolInput | null
     toolStatus?: ToolStatus | null
+    toolPhase?: 'awaiting_approval' | 'executing' | null
+    approvalId?: string | null
+    sourceId?: string | null
+    toolCallId?: string | null
     status: MessageStatus
     createdAt?: number
   },
@@ -327,8 +371,9 @@ export function insertMessage(
   const createdAt = input.createdAt ?? Date.now()
   db.query(
     `INSERT INTO messages (
-      id, session_id, role, content, tool_name, tool_input, tool_status, status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, session_id, role, content, tool_name, tool_input, tool_status, tool_phase,
+      approval_id, source_id, tool_call_id, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.sessionId,
@@ -337,6 +382,10 @@ export function insertMessage(
     input.toolName ?? null,
     input.toolInput ? JSON.stringify(input.toolInput) : null,
     input.toolStatus ?? null,
+    input.toolPhase ?? null,
+    input.approvalId ?? null,
+    input.sourceId ?? null,
+    input.toolCallId ?? null,
     input.status,
     createdAt,
   )
@@ -364,6 +413,91 @@ export function resolveToolMessage(db: Database, id: string, status: 'approved' 
     .run(status, output, id)
   if (result.changes !== 1) return null
   return getMessage(db, id)
+}
+
+export function getMessageBySource(db: Database, sessionId: string, sourceId: string) {
+  const row = db
+    .query(`SELECT * FROM messages WHERE session_id = ? AND source_id = ?`)
+    .get(sessionId, sourceId) as MessageRow | null
+  return row ? toMessageDTO(row) : null
+}
+
+export function getMessageByToolCall(db: Database, sessionId: string, toolCallId: string) {
+  const row = db
+    .query(`SELECT * FROM messages WHERE session_id = ? AND tool_call_id = ? ORDER BY created_at ASC LIMIT 1`)
+    .get(sessionId, toolCallId) as MessageRow | null
+  return row ? toMessageDTO(row) : null
+}
+
+export function getMessageByApproval(db: Database, approvalId: string) {
+  const row = db.query(`SELECT * FROM messages WHERE approval_id = ?`).get(approvalId) as MessageRow | null
+  return row ? toMessageDTO(row) : null
+}
+
+export function updateMessageById(
+  db: Database,
+  id: string,
+  patch: {
+    content?: string
+    role?: MessageRole
+    toolName?: string | null
+    toolInput?: ToolInput | null
+    toolStatus?: ToolStatus | null
+    toolPhase?: 'awaiting_approval' | 'executing' | null
+    approvalId?: string | null
+    status?: MessageStatus
+    sourceId?: string | null
+  },
+) {
+  const current = getMessage(db, id)
+  if (!current) return null
+  db.query(
+    `UPDATE messages
+     SET content = ?, role = ?, tool_name = ?, tool_input = ?, tool_status = ?, tool_phase = ?,
+         approval_id = ?, status = ?, source_id = ?
+     WHERE id = ?`,
+  ).run(
+    patch.content ?? current.content,
+    patch.role ?? current.role,
+    patch.toolName === undefined ? current.toolName : patch.toolName,
+    patch.toolInput === undefined ? (current.toolInput ? JSON.stringify(current.toolInput) : null) : patch.toolInput ? JSON.stringify(patch.toolInput) : null,
+    patch.toolStatus === undefined ? current.toolStatus : patch.toolStatus,
+    patch.toolPhase === undefined ? current.toolPhase : patch.toolPhase,
+    patch.approvalId === undefined ? current.approvalId : patch.approvalId,
+    patch.status ?? current.status,
+    patch.sourceId === undefined ? current.sourceId : patch.sourceId,
+    id,
+  )
+  return getMessage(db, id)
+}
+
+export function setSessionPi(db: Database, id: string, file: string | null, cursor: string | null) {
+  db.query(`UPDATE sessions SET pi_session_file = ?, pi_cursor = ? WHERE id = ?`).run(file, cursor, id)
+  return getSession(db, id)
+}
+
+export function setSessionCursor(db: Database, id: string, cursor: string) {
+  db.query(`UPDATE sessions SET pi_cursor = ? WHERE id = ?`).run(cursor, id)
+}
+
+export function markInterruptedPiRuns(db: Database) {
+  const rows = db
+    .query(`SELECT id FROM sessions WHERE engine = 'pi' AND status = 'working'`)
+    .all() as { id: string }[]
+  for (const row of rows) {
+    db.query(
+      `UPDATE messages
+       SET tool_status = 'denied', tool_phase = NULL, status = 'complete',
+           content = CASE WHEN content = '' THEN ? ELSE content END
+       WHERE session_id = ? AND role = 'tool' AND tool_status = 'pending'`,
+    ).run('Interrupted by a restart. This tool was not run again.', row.id)
+    db.query(`UPDATE sessions SET status = 'settled', interrupted = 1, updated_at = ? WHERE id = ?`).run(Date.now(), row.id)
+  }
+  return rows.length
+}
+
+export function clearInterrupted(db: Database, id: string) {
+  db.query(`UPDATE sessions SET interrupted = 0 WHERE id = ?`).run(id)
 }
 
 export function hasPendingTool(db: Database, sessionId: string) {
@@ -396,6 +530,8 @@ function toSessionDTO(row: SessionRow): SessionDTO {
     workspacePath: row.workspace_path,
     title: row.title,
     status: row.status,
+    engine: row.engine === 'pi' ? 'pi' : 'mock',
+    interrupted: row.interrupted === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -405,10 +541,8 @@ function toMessageDTO(row: MessageRow): MessageDTO {
   let toolInput: ToolInput | null = null
   if (row.tool_input) {
     try {
-      const parsed = JSON.parse(row.tool_input) as Partial<ToolInput>
-      if (typeof parsed.command === 'string' && typeof parsed.cwd === 'string') {
-        toolInput = { command: parsed.command, cwd: parsed.cwd }
-      }
+      const parsed = JSON.parse(row.tool_input) as unknown
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) toolInput = parsed as ToolInput
     } catch {
       toolInput = null
     }
@@ -421,6 +555,9 @@ function toMessageDTO(row: MessageRow): MessageDTO {
     toolName: row.tool_name,
     toolInput,
     toolStatus: row.tool_status,
+    toolPhase: row.tool_phase,
+    approvalId: row.approval_id,
+    sourceId: row.source_id,
     status: row.status,
     createdAt: row.created_at,
   }

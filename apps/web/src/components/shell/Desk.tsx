@@ -123,7 +123,8 @@ function Header() {
           <span className="crumb-project">Agent Desk</span>
         </nav>
       )}
-      {session ? <span className="crumb-path">{session.workspacePath}</span> : null}
+      {session?.interrupted ? <span className="crumb-path">Interrupted. Not replayed.</span> : null}
+      {session ? <span className="crumb-path">{session.engine === 'pi' ? 'Pi' : 'Mock'} · {session.workspacePath}</span> : null}
       <div className="narrow-only">
         <Button
           type="button"

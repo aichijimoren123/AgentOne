@@ -10,10 +10,15 @@ export type MessageStatus = 'complete' | 'streaming' | 'pending'
 export type ToolStatus = 'pending' | 'approved' | 'denied'
 export type Decision = 'approve' | 'deny'
 
+export type ToolPhase = 'awaiting_approval' | 'executing'
+
 export type ToolInput = {
-  command: string
-  cwd: string
+  command?: string
+  cwd?: string
+  [key: string]: unknown
 }
+
+export type EngineName = 'mock' | 'pi'
 
 export type ProjectDTO = {
   id: string
@@ -31,6 +36,8 @@ export type SessionDTO = {
   workspacePath: string
   title: string
   status: SessionStatus
+  engine: EngineName
+  interrupted: boolean
   createdAt: number
   updatedAt: number
 }
@@ -43,6 +50,9 @@ export type MessageDTO = {
   toolName: string | null
   toolInput: ToolInput | null
   toolStatus: ToolStatus | null
+  toolPhase: ToolPhase | null
+  approvalId: string | null
+  sourceId: string | null
   status: MessageStatus
   createdAt: number
 }

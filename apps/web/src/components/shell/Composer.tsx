@@ -15,13 +15,22 @@ export function Composer() {
   const desk = useDesk()
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const awaiting = desk.pendingTool?.toolPhase !== 'executing' && Boolean(desk.pendingTool)
+  const executing = desk.pendingTool?.toolPhase === 'executing'
   const blocked = Boolean(desk.pendingTool) || desk.streaming
   const model = MODELS.find((item) => item.id === desk.model) ?? MODELS[0]
-  const note = desk.pendingTool
-    ? 'Approve or deny the shell call to continue.'
-    : desk.streaming
-      ? `${model.label} is writing.`
-      : null
+  const pi = desk.selected?.engine === 'pi'
+  const note = awaiting
+    ? 'Waiting for approval. This is not running yet.'
+    : executing
+      ? 'Approved call is running. The working directory is not a sandbox.'
+      : desk.streaming
+        ? pi
+          ? 'Pi is writing. Closing the browser does not stop it.'
+          : `${model.label} is writing. This is the mock agent, not Pi.`
+        : pi
+          ? 'Pi mode. bash, write, and edit need a one-time approval.'
+          : null
 
   async function submit() {
     const content = draft.trim()
@@ -78,6 +87,11 @@ export function Composer() {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
+          {blocked ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => void desk.abort()}>
+              Stop
+            </Button>
+          ) : null}
           <Button type="submit" size="icon" className="send-btn" disabled={!draft.trim() || blocked || !desk.selected} aria-label="Send">
             <ArrowUp />
           </Button>

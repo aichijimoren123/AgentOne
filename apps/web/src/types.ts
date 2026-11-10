@@ -21,13 +21,18 @@ export type Session = {
   workspacePath: string
   title: string
   status: 'working' | 'settled'
+  engine: 'mock' | 'pi'
+  interrupted: boolean
   createdAt: number
   updatedAt: number
 }
 
+export type ToolPhase = 'awaiting_approval' | 'executing'
+
 export type ToolInput = {
-  command: string
-  cwd: string
+  command?: string
+  cwd?: string
+  [key: string]: unknown
 }
 
 export type Message = {
@@ -38,6 +43,9 @@ export type Message = {
   toolName: string | null
   toolInput: ToolInput | null
   toolStatus: 'pending' | 'approved' | 'denied' | null
+  toolPhase: ToolPhase | null
+  approvalId: string | null
+  sourceId: string | null
   status: 'complete' | 'streaming' | 'pending'
   createdAt: number
 }
@@ -53,6 +61,8 @@ export type Me = {
   device: Device
   dataDir: string
   version: string
+  engine?: 'mock' | 'pi'
+  piVersion?: string
 }
 
 export type Whoami =

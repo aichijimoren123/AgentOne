@@ -6,12 +6,15 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { streamSSE } from 'hono/streaming'
 import type { Database } from 'bun:sqlite'
 import { HttpError, createAgent, type Agent } from './agent.ts'
+import { validateWorkspace } from './pi/cwd.ts'
+import { createPiRuntime, type PiRuntime } from './pi/runtime.ts'
 import {
   createProject,
   createSession,
   findDeviceByToken,
   getPendingDevice,
   getProject,
+  getMessage,
   getSession,
   hashesEqual,
   issuePairingCode,
@@ -29,7 +32,7 @@ import {
   touchDevice,
 } from './db.ts'
 import { createHub, type Hub } from './hub.ts'
-import { VERSION, isModelId, type DeviceDTO, type ModelId } from './types.ts'
+import { VERSION, isModelId, type DeviceDTO, type EngineName, type ModelId } from './types.ts'
 
 const COOKIE = 'agent_desk_token'
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 30
@@ -44,6 +47,8 @@ type BuildOptions = {
   db: Database
   hub: Hub
   agent: Agent
+  pi: PiRuntime
+  engine: EngineName
   dataDir: string
   rotatePairingCode: () => string
 }
@@ -53,16 +58,28 @@ export type CreateAppOptions = {
   mockDelayMs?: number
   pairingTtlMs?: number
   onPairingCode?: (code: string) => void
+  engine?: EngineName
+  piCliPath?: string
+  piMaxSessions?: number
 }
 
 export function createApp(options: CreateAppOptions) {
   const pairingTtlMs = options.pairingTtlMs ?? 10 * 60 * 1000
   const db = openDatabase(options.dataDir)
   const hub = createHub()
+  const engine: EngineName =
+    options.engine ?? (process.env.AGENT_DESK_ENGINE === 'pi' ? 'pi' : 'mock')
   const agent = createAgent({
     db,
     hub,
     delayMs: options.mockDelayMs ?? 28,
+  })
+  const pi = createPiRuntime({
+    db,
+    hub,
+    dataDir: options.dataDir,
+    cliPath: options.piCliPath,
+    maxSessions: options.piMaxSessions,
   })
 
   let pairingCode = ''
@@ -77,6 +94,8 @@ export function createApp(options: CreateAppOptions) {
     db,
     hub,
     agent,
+    pi,
+    engine,
     dataDir: options.dataDir,
     rotatePairingCode,
   })
@@ -85,12 +104,15 @@ export function createApp(options: CreateAppOptions) {
     app,
     db,
     getPairingCode: () => pairingCode,
-    close: () => db.close(),
+    close: () => {
+      void pi.stop()
+      db.close()
+    },
   }
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent } = options
+  const { db, hub, agent, pi } = options
   const origins = (
     process.env.AGENT_DESK_ORIGINS ?? 'http://127.0.0.1:43123,http://localhost:43123'
   )
@@ -201,6 +223,8 @@ export function buildApp(options: BuildOptions) {
       device: c.get('device'),
       dataDir: options.dataDir,
       version: VERSION,
+      engine: options.engine,
+      piVersion: '1.5.1',
     }),
   )
 
@@ -220,9 +244,14 @@ export function buildApp(options: BuildOptions) {
   app.post('/api/sessions', async (c) => {
     const body = await readJson(c)
     const projectId = typeof body?.projectId === 'string' ? body.projectId : ''
-    if (!getProject(db, projectId)) return c.json({ error: 'Project not found.' }, 404)
+    const project = getProject(db, projectId)
+    if (!project) return c.json({ error: 'Project not found.' }, 404)
+    if (options.engine === 'pi') {
+      const workspace = validateWorkspace(project.workspacePath, options.dataDir)
+      if (!workspace.ok) return c.json({ error: workspace.error }, 400)
+    }
     const title = clipText(body?.title, 120) ?? 'New chat'
-    return c.json({ session: createSession(db, projectId, title) }, 201)
+    return c.json({ session: createSession(db, projectId, title, options.engine) }, 201)
   })
 
   app.patch('/api/sessions/:id', async (c) => {
@@ -247,8 +276,21 @@ export function buildApp(options: BuildOptions) {
     const content = clipText(body?.content, 8000)
     if (!content) return c.json({ error: 'Write a message first.' }, 400)
     const model = body?.model
+    if (session.engine === 'mock' && !isModelId(model)) {
+      return c.json({ error: 'Pick a model the desk knows.' }, 400)
+    }
+    if (session.engine === 'pi') {
+      return c.json(await pi.startTurn(session.id, content), 202)
+    }
     if (!isModelId(model)) return c.json({ error: 'Pick a model the desk knows.' }, 400)
     return c.json(agent.startTurn(session.id, content, model), 202)
+  })
+
+  app.post('/api/sessions/:id/abort', async (c) => {
+    const session = getSession(db, c.req.param('id'))
+    if (!session) return c.json({ error: 'Session not found.' }, 404)
+    if (session.engine === 'pi') return c.json(await pi.abort(session.id))
+    return c.json(agent.abort(session.id))
   })
 
   app.post('/api/tool-calls/:id/decision', async (c) => {
@@ -257,8 +299,13 @@ export function buildApp(options: BuildOptions) {
     if (decision !== 'approve' && decision !== 'deny') {
       return c.json({ error: 'Decision must be approve or deny.' }, 400)
     }
+    const messageId = c.req.param('id')
+    const owner = sessionIdForMessage(db, messageId)
+    if (!owner) return c.json({ error: 'Tool call not found.' }, 404)
+    const ownerSession = getSession(db, owner)
+    if (ownerSession?.engine === 'pi') return c.json(await pi.decide(messageId, decision))
     const model: ModelId = isModelId(body?.model) ? body.model : 'desk-mock'
-    return c.json(agent.decide(c.req.param('id'), decision, model))
+    return c.json(agent.decide(messageId, decision, model))
   })
 
   app.get('/api/sessions/:id/stream', (c) => {
@@ -319,6 +366,10 @@ export function buildApp(options: BuildOptions) {
   })
 
   return app
+}
+
+function sessionIdForMessage(db: Database, messageId: string) {
+  return getMessage(db, messageId)?.sessionId ?? null
 }
 
 function statusOf(status: number): ContentfulStatusCode {

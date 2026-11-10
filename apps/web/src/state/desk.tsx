@@ -42,6 +42,7 @@ type DeskContextValue = {
   renameSession: (title: string) => Promise<void>
   send: (content: string) => Promise<void>
   decide: (toolId: string, decision: 'approve' | 'deny') => Promise<void>
+  abort: () => Promise<void>
   logout: () => Promise<void>
   pendingTool: Message | null
   streaming: boolean
@@ -208,6 +209,9 @@ export function DeskProvider({ children }: { children: ReactNode }) {
               toolName: null,
               toolInput: null,
               toolStatus: null,
+              toolPhase: null,
+              approvalId: null,
+              sourceId: null,
               status: 'streaming',
               createdAt: Date.now(),
             },
@@ -331,6 +335,11 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     [model, selectedId, upsertMessage, upsertSession],
   )
 
+  const abort = useCallback(async () => {
+    if (!selectedId) return
+    await api(`/api/sessions/${selectedId}/abort`, { method: 'POST' })
+  }, [selectedId])
+
   const decide = useCallback(
     async (toolId: string, decision: 'approve' | 'deny') => {
       const prior = { current: null as Message | null }
@@ -443,6 +452,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       renameSession,
       send,
       decide,
+      abort,
       logout,
       pendingTool,
       streaming,
@@ -458,6 +468,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       createProject,
       createSession,
       decide,
+      abort,
       logout,
       me,
       messages,
