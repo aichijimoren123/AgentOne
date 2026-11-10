@@ -23,7 +23,7 @@ export function UserMenu() {
           render={
             <button
               type="button"
-              className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[14px] transition-colors hover:bg-black/[0.04] aria-expanded:bg-sidebar-accent"
+              className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] transition-colors hover:bg-black/[0.04] aria-expanded:bg-sidebar-accent"
             />
           }
         >

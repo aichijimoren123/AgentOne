@@ -85,7 +85,7 @@ export function AdminConfirmProvider({ children }: { children: ReactNode }) {
             ) : null}
 
             <div className="grid gap-1.5">
-              <label htmlFor="admin-code" className="text-sm font-medium">
+              <label htmlFor="admin-code" className="text-[13px] font-medium">
                 Code from the terminal
               </label>
               <Input
@@ -102,7 +102,7 @@ export function AdminConfirmProvider({ children }: { children: ReactNode }) {
                 onChange={(event) => setCode(formatCode(event.target.value))}
               />
               {prompt?.error ? (
-                <p id="admin-code-error" role="alert" className="text-sm text-destructive">
+                <p id="admin-code-error" role="alert" className="text-[13px] text-destructive">
                   {prompt.error}
                 </p>
               ) : null}

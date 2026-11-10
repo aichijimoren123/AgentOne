@@ -1,16 +1,16 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/geist";
 
 /* Light only for now. Scoping `dark:` to a `.dark` class (never set) keeps the shadcn
    primitives from switching to dark styles when the OS is in dark mode. */
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
-    "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Geist for Latin text; Chinese and anything Geist lacks fall through to the system font. */
+  --font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: Menlo, Monaco, "Courier New", monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -47,18 +47,18 @@
 :root {
   --radius: 0.625rem;
 
-  --background: #fdfdfd;
-  --foreground: #1f1f1f;
+  --background: #fcfcfc;
+  --foreground: #1c1c1c;
   --card: #ffffff;
-  --card-foreground: #1f1f1f;
+  --card-foreground: #1c1c1c;
   --popover: #ffffff;
-  --popover-foreground: #1f1f1f;
-  --primary: #1f1f1f;
+  --popover-foreground: #1c1c1c;
+  --primary: #1c1c1c;
   --primary-foreground: #ffffff;
   --secondary: #f0f0f0;
   --secondary-foreground: #1f1f1f;
   --muted: #f2f2f2;
-  --muted-foreground: #737373;
+  --muted-foreground: #767676;
   --accent: #f0f0f0;
   --accent-foreground: #1f1f1f;
   --destructive: #d4402b;
@@ -67,7 +67,7 @@
   --ring: #a3a3a3;
 
   --sidebar: #f5f5f5;
-  --sidebar-foreground: #262626;
+  --sidebar-foreground: #2e2e2e;
   --sidebar-accent: #e8e8e8;
   --sidebar-border: #e6e6e6;
   --bubble: #f0f0f0;
@@ -88,6 +88,8 @@
   }
   body {
     @apply m-0 bg-background text-foreground antialiased;
+    font-size: 13px;
+    line-height: 1.5;
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
@@ -101,8 +103,8 @@
 /* Assistant replies rendered from Markdown. */
 @layer components {
   .markdown {
-    font-size: 16px;
-    line-height: 1.75;
+    font-size: 14px;
+    line-height: 1.65;
     overflow-wrap: anywhere;
   }
   .markdown > :first-child {
@@ -115,18 +117,18 @@
     margin: 0 0 1em;
   }
   .markdown :is(h1, h2, h3, h4) {
-    margin: 1.6em 0 0.45em;
-    font-weight: 650;
+    margin: 1.5em 0 0.4em;
+    font-weight: 600;
     line-height: 1.35;
   }
   .markdown h1 {
-    font-size: 1.5em;
+    font-size: 1.35em;
   }
   .markdown h2 {
-    font-size: 1.375em;
+    font-size: 1.2em;
   }
   .markdown h3 {
-    font-size: 1.125em;
+    font-size: 1.07em;
   }
   .markdown h4 {
     font-size: 1em;
@@ -144,7 +146,7 @@
     list-style: decimal;
   }
   .markdown li + li {
-    margin-top: 0.5em;
+    margin-top: 0.3em;
   }
   .markdown a {
     color: #2563eb;
@@ -161,7 +163,7 @@
     border-radius: 5px;
     background: var(--muted);
     font-family: var(--font-mono);
-    font-size: 0.875em;
+    font-size: 0.86em;
   }
   .markdown pre {
     padding: 12px 14px;
@@ -169,7 +171,7 @@
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--card);
-    font-size: 13px;
+    font-size: 12px;
     line-height: 1.55;
   }
   .markdown pre code {
@@ -182,7 +184,7 @@
     max-width: 100%;
     overflow-x: auto;
     border-collapse: collapse;
-    font-size: 13.5px;
+    font-size: 13px;
   }
   .markdown :is(th, td) {
     padding: 6px 12px;

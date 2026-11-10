@@ -17,13 +17,13 @@ export function ChatHeader({ sidebarOpen, onOpenSidebar }: ChatHeaderProps) {
           <IconButton label="Open sidebar" onClick={onOpenSidebar}>
             <PanelLeft />
           </IconButton>
-          <IconButton label="New chat" onClick={startNewChat}>
+          <IconButton label="New chat" onClick={() => startNewChat()}>
             <SquarePen />
           </IconButton>
         </>
       )}
       {activeSession ? (
-        <h1 className="ml-1 min-w-0 truncate rounded-lg bg-black/[0.045] px-2.5 py-1 text-sm leading-5">
+        <h1 className="ml-1 min-w-0 truncate rounded-lg bg-black/[0.045] px-2.5 py-1 text-[13px] leading-5">
           {activeSession.title}
         </h1>
       ) : null}

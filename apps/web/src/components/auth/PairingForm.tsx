@@ -22,7 +22,7 @@ export function PairingForm() {
       description="Agent Desk runs on this computer. Enter the one-time code printed in the server terminal."
     >
       <form className="mt-6 flex flex-col gap-2" onSubmit={onSubmit}>
-        <label htmlFor="pairing-code" className="text-sm font-medium">
+        <label htmlFor="pairing-code" className="text-[13px] font-medium">
           Pairing code
         </label>
         <Input
@@ -39,7 +39,7 @@ export function PairingForm() {
           onChange={(event) => setCode(formatCode(event.target.value))}
         />
         {pairing.error ? (
-          <p id="pairing-error" role="alert" className="text-sm text-destructive">
+          <p id="pairing-error" role="alert" className="text-[13px] text-destructive">
             {pairing.error}
           </p>
         ) : null}

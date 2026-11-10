@@ -6,6 +6,8 @@ export type Project = {
   slug: string
   workspacePath: string
   createdAt: number
+  /** Checked-out git branch of the folder, or null when it is not a repository. */
+  branch: string | null
 }
 
 export type SessionStatus = 'working' | 'settled'
@@ -75,6 +77,6 @@ export type Me = {
 }
 
 /** Events on the global stream, sent to every paired browser. */
-export type GlobalEvent = { type: 'session'; session: Session } | { type: 'devices' }
+export type GlobalEvent = { type: 'session'; session: Session } | { type: 'devices' } | { type: 'projects' }
 
 export type Whoami = { paired: false } | ({ paired: true } & Me)

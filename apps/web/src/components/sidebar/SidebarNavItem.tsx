@@ -15,8 +15,8 @@ export function SidebarNavItem({ icon, label, active = false, onClick }: Sidebar
       aria-current={active ? 'page' : undefined}
       onClick={onClick}
       className={cn(
-        'flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[14px] transition-colors [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-foreground/70',
-        active ? 'bg-sidebar-accent font-medium' : 'hover:bg-black/[0.04]',
+        'flex h-8 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[13px] transition-colors [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-foreground/70',
+        active ? 'bg-sidebar-accent' : 'hover:bg-black/[0.04]',
       )}
     >
       {icon}

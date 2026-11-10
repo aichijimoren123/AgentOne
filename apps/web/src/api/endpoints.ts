@@ -44,6 +44,15 @@ export async function listProjects() {
   return payload.projects
 }
 
+/** Admin action: from another device it asks for a code from the server terminal. */
+export async function createProject(name: string, workspacePath: string) {
+  const payload = await request<{ project: Project }>('/api/projects', {
+    method: 'POST',
+    body: json({ name, workspacePath }),
+  })
+  return payload.project
+}
+
 export async function listSessions() {
   const payload = await request<{ sessions: Session[] }>('/api/sessions')
   return payload.sessions

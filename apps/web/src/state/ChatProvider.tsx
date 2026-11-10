@@ -10,6 +10,7 @@ import { ChatContext, type ChatContextValue } from './chat-context'
 import { useServerEvents } from './events-context'
 
 const MODEL_KEY = 'agent-desk.model'
+const PROJECT_KEY = 'agent-desk.project'
 const NO_MESSAGES: Message[] = []
 
 /** Messages tagged with the chat they belong to, so a stale list is never shown for another chat. */
@@ -26,6 +27,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [defaultModel, setDefaultModel] = useState<string | null>(null)
   const [modelsLoaded, setModelsLoaded] = useState(false)
   const [storedModel, setStoredModel] = useState<string | null>(() => readStored(MODEL_KEY))
+  const [storedProject, setStoredProject] = useState<string | null>(() => readStored(PROJECT_KEY))
   const { notice, notify, dismiss: dismissNotice } = useNotice()
 
   useEffect(() => {
@@ -76,16 +78,45 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     )
   }, [])
 
+  const refreshProjects = useCallback(() => {
+    api
+      .listProjects()
+      .then(setProjects)
+      .catch(() => {})
+  }, [])
+
   // Chats started or renamed on another device show up here too. A reconnect may have missed some.
   useServerEvents((event) => {
-    if (event.type === 'session') setSessions((list) => upsertSession(list, event.session))
+    if (event.type === 'session') {
+      setSessions((list) => upsertSession(list, event.session))
+      // The agent may have switched branches during the turn.
+      if (event.session.status === 'settled') refreshProjects()
+    }
+    if (event.type === 'projects') refreshProjects()
     if (event.type === 'hello') {
+      refreshProjects()
       api
         .listSessions()
         .then((list) => setSessions([...list].sort((a, b) => b.updatedAt - a.updatedAt)))
         .catch(() => {})
     }
   })
+
+  const newChatProject = projects.find((project) => project.id === storedProject) ?? projects[0] ?? null
+
+  const setNewChatProject = useCallback((projectId: string) => {
+    setStoredProject(projectId)
+    writeStored(PROJECT_KEY, projectId)
+  }, [])
+
+  const addProject = useCallback(
+    async (name: string, workspacePath: string) => {
+      const project = await api.createProject(name, workspacePath)
+      setProjects((list) => (list.some((item) => item.id === project.id) ? list : [...list, project]))
+      setNewChatProject(project.id)
+    },
+    [setNewChatProject],
+  )
 
   useSessionStream(activeSessionId, {
     onSnapshot: (sessionId, session, snapshot) => {
@@ -106,7 +137,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     writeStored(MODEL_KEY, next)
   }, [])
 
-  const startNewChat = useCallback(() => setActiveSessionId(null), [])
+  const startNewChat = useCallback(
+    (projectId?: string) => {
+      if (projectId) setNewChatProject(projectId)
+      setActiveSessionId(null)
+    },
+    [setNewChatProject],
+  )
   const openSession = useCallback((id: string) => setActiveSessionId(id), [])
 
   const sendMessage = useCallback(
@@ -114,8 +151,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (!model) throw new Error('No model is available. Log in with `pi` on the server machine first.')
       let sessionId = activeSessionId
       if (!sessionId) {
-        const projectId = projects[0]?.id
-        if (!projectId) throw new Error('No project is set up on the local server.')
+        const projectId = newChatProject?.id
+        if (!projectId) throw new Error('Add a project folder first.')
         const session = await api.createSession(projectId)
         sessionId = session.id
         setSessions((list) => upsertSession(list, session))
@@ -127,7 +164,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setSessions((list) => upsertSession(list, session))
       updateMessages(sessionId, (list) => upsertMessage(list, userMessage))
     },
-    [activeSessionId, model, projects, updateMessages],
+    [activeSessionId, model, newChatProject, updateMessages],
   )
 
   const decideToolCall = useCallback(
@@ -175,6 +212,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<ChatContextValue>(
     () => ({
+      projects,
+      newChatProject,
+      setNewChatProject,
+      addProject,
       sessions,
       sessionsLoaded,
       activeSessionId,
@@ -197,6 +238,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       dismissNotice,
     }),
     [
+      projects,
+      newChatProject,
+      setNewChatProject,
+      addProject,
       sessions,
       sessionsLoaded,
       activeSessionId,

@@ -19,11 +19,11 @@ export function SettingsGroup({
 }) {
   return (
     <section className={cn('mb-9', className)}>
-      {title ? <h2 className="mb-2.5 px-2 text-[13px] text-muted-foreground">{title}</h2> : null}
+      {title ? <h2 className="mb-2 px-2 text-[12px] text-muted-foreground">{title}</h2> : null}
       <div className="rounded-xl bg-black/[0.035] px-3.5">
         <div className="divide-y divide-black/[0.06]">{children}</div>
       </div>
-      {footer ? <div className="mt-2.5 px-2 text-[13px] leading-relaxed text-muted-foreground">{footer}</div> : null}
+      {footer ? <div className="mt-2 px-2 text-[12px] leading-relaxed text-muted-foreground">{footer}</div> : null}
     </section>
   )
 }
@@ -41,8 +41,8 @@ export function SettingsRow({
   return (
     <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-6">
       <div className="min-w-0 flex-1">
-        <div className="text-[14px] leading-5">{label}</div>
-        {hint ? <div className="mt-0.5 text-[13px] leading-5 text-muted-foreground">{hint}</div> : null}
+        <div className="text-[13px] leading-5">{label}</div>
+        {hint ? <div className="mt-0.5 text-[12px] leading-[18px] text-muted-foreground">{hint}</div> : null}
       </div>
       {children ? <div className="min-w-0 shrink-0 sm:max-w-[55%] sm:text-right">{children}</div> : null}
     </div>

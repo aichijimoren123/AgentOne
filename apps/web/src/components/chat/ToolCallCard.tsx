@@ -41,7 +41,7 @@ export function ToolCallCard({ message, onDecide }: ToolCallCardProps) {
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border bg-card text-sm">
+    <div className="overflow-hidden rounded-xl border bg-card text-[13px]">
       <div className="flex items-center gap-2 px-3.5 pt-3 text-xs text-muted-foreground">
         <Icon className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="font-medium text-foreground/80">{label}</span>

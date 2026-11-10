@@ -1,7 +1,9 @@
 import { useState } from 'react'
-import { SquarePen } from 'lucide-react'
+import { Settings, SquarePen } from 'lucide-react'
+import { navigate } from '@/hooks/use-hash-route'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
+import { ProjectList } from './ProjectList'
 import { SessionList } from './SessionList'
 import { SessionSearch } from './SessionSearch'
 import { SidebarHeader } from './SidebarHeader'
@@ -49,17 +51,21 @@ export function Sidebar({ className, onCollapse, onNavigate }: SidebarProps) {
             onNavigate()
           }}
         />
+        <SidebarNavItem icon={<Settings />} label="Settings" onClick={() => navigate('/settings')} />
       </nav>
 
       {searchOpen ? <SessionSearch value={query} onChange={setQuery} onClose={closeSearch} /> : null}
 
-      <SessionList
-        query={query}
-        onSelect={(id) => {
-          openSession(id)
-          onNavigate()
-        }}
-      />
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {query.trim() ? null : <ProjectList onNavigate={onNavigate} />}
+        <SessionList
+          query={query}
+          onSelect={(id) => {
+            openSession(id)
+            onNavigate()
+          }}
+        />
+      </div>
 
       <UserMenu />
     </aside>

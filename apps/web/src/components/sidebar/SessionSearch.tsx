@@ -9,7 +9,7 @@ type SessionSearchProps = {
 export function SessionSearch({ value, onChange, onClose }: SessionSearchProps) {
   return (
     <div className="px-2 pt-2">
-      <div className="flex h-9 items-center gap-2 rounded-lg border bg-card px-3 focus-within:border-ring">
+      <div className="flex h-9 items-center gap-2 rounded-lg border bg-card px-3 focus-within:border-foreground/25">
         <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
           type="search"
@@ -17,7 +17,7 @@ export function SessionSearch({ value, onChange, onClose }: SessionSearchProps) 
           autoFocus
           placeholder="Search chats"
           aria-label="Search chats"
-          className="min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+          className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Escape') onClose()

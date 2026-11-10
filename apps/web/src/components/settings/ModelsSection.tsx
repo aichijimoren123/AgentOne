@@ -36,7 +36,7 @@ export function ModelsSection() {
                 className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
                 aria-hidden="true"
               />
-              <span className="min-w-0 flex-1 truncate text-[14px]">{provider}</span>
+              <span className="min-w-0 flex-1 truncate text-[13px]">{provider}</span>
               <span className="shrink-0 text-[13px] text-muted-foreground">
                 {list.length} {list.length === 1 ? 'model' : 'models'}
               </span>

@@ -1,7 +1,15 @@
 import { createContext, useContext } from 'react'
-import type { Message, ModelOption, Session, ToolDecision } from '@/types'
+import type { Message, ModelOption, Project, Session, ToolDecision } from '@/types'
 
 export type ChatContextValue = {
+  /** Folders the agent can work in, with their current git branch. */
+  projects: Project[]
+  /** The project a new chat will start in. */
+  newChatProject: Project | null
+  setNewChatProject: (projectId: string) => void
+  /** Admin action. Adds the project and makes it the one new chats start in. */
+  addProject: (name: string, workspacePath: string) => Promise<void>
+
   /** All chats, most recently updated first. */
   sessions: Session[]
   sessionsLoaded: boolean
@@ -24,7 +32,8 @@ export type ChatContextValue = {
   model: string | null
   setModel: (model: string) => void
 
-  startNewChat: () => void
+  /** Opens an empty chat, optionally in a given project. */
+  startNewChat: (projectId?: string) => void
   openSession: (id: string) => void
   sendMessage: (content: string) => Promise<void>
   decideToolCall: (toolId: string, decision: ToolDecision) => Promise<void>

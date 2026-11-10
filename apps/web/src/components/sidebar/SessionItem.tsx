@@ -19,7 +19,7 @@ export function SessionItem({ session, now, active, onSelect }: SessionItemProps
       title={session.title}
       onClick={() => onSelect(session.id)}
       className={cn(
-        'flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[14px] transition-colors',
+        'flex h-8 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[13px] transition-colors',
         active ? 'bg-sidebar-accent' : 'hover:bg-black/[0.04]',
       )}
     >

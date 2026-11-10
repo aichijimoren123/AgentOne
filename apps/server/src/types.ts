@@ -70,3 +70,4 @@ export type ServerEvent =
 export type GlobalEvent =
   | { type: 'session'; session: SessionDTO }
   | { type: 'devices' }
+  | { type: 'projects' }

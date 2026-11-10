@@ -5,11 +5,12 @@ import { cors } from 'hono/cors'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import type { Context } from 'hono'
-import { join } from 'node:path'
+import { existsSync, statSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
 import type { Database } from 'bun:sqlite'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createAdminGate, isLocalRequest, type AdminCodeNotice, type AdminGate } from './admin.ts'
-import { HttpError, createAgent, type Agent } from './agent.ts'
+import { HttpError, createAgent, expandHome, type Agent } from './agent.ts'
 import {
   createProject,
   createSession,
@@ -33,6 +34,7 @@ import {
   toDeviceDTO,
   touchDevice,
 } from './db.ts'
+import { gitBranch } from './git.ts'
 import { createHub, type Hub } from './hub.ts'
 import { VERSION, type DeviceDTO } from './types.ts'
 
@@ -248,7 +250,9 @@ export function buildApp(options: BuildOptions) {
 
   app.get('/api/models', async (c) => c.json(await agent.listModels()))
 
-  app.get('/api/projects', (c) => c.json({ projects: listProjects(db) }))
+  app.get('/api/projects', (c) =>
+    c.json({ projects: listProjects(db).map((project) => ({ ...project, branch: gitBranch(project.workspacePath) })) }),
+  )
 
   // A project names a folder the agent can read, edit, and run commands in.
   app.post('/api/projects', admin.require('Add a project folder the agent can work in'), async (c) => {
@@ -257,7 +261,14 @@ export function buildApp(options: BuildOptions) {
     const workspacePath = clipText(body?.workspacePath, 240)
     if (!name) return c.json({ error: 'Give the project a name.' }, 400)
     if (!workspacePath) return c.json({ error: 'Give the project a workspace path.' }, 400)
-    return c.json({ project: createProject(db, name, workspacePath) }, 201)
+    const folder = expandHome(workspacePath)
+    if (!isAbsolute(folder)) return c.json({ error: 'Use a full path, such as ~/code/app or /Users/me/app.' }, 400)
+    if (!existsSync(folder) || !statSync(folder).isDirectory()) {
+      return c.json({ error: `There is no folder at ${workspacePath} on the server machine.` }, 400)
+    }
+    const project = createProject(db, name, workspacePath)
+    hub.broadcast({ type: 'projects' })
+    return c.json({ project: { ...project, branch: gitBranch(workspacePath) } }, 201)
   })
 
   app.get('/api/sessions', (c) => c.json({ sessions: listSessions(db) }))

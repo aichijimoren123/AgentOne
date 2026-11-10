@@ -19,17 +19,17 @@ export function SessionList({ query, onSelect }: SessionListProps) {
     : sessions
   const groups = groupByRecency(visible, now)
 
-  if (!sessionsLoaded) return <div className="flex-1" />
+  if (!sessionsLoaded) return null
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+    <div>
       {groups.length === 0 ? (
         <p className="px-3 py-6 text-[13px] text-muted-foreground">
           {needle ? `No chats match “${query.trim()}”.` : 'Your chats will show up here.'}
         </p>
       ) : (
         groups.map((group) => (
-          <section key={group.key} aria-labelledby={`chats-${group.key}`} className="mt-6">
+          <section key={group.key} aria-labelledby={`chats-${group.key}`} className="mt-5">
             <h2 id={`chats-${group.key}`} className="px-3 pb-1.5 text-[13px] text-muted-foreground">
               {group.label}
             </h2>

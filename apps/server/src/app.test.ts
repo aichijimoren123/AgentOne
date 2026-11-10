@@ -245,8 +245,12 @@ test('a model error and a missing workspace both land in the transcript', async 
   let { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
   expect(messages.at(-1).content).toContain('invalid request body')
 
-  const created = await post('/api/projects', { name: 'Gone', workspacePath: join(dir, 'missing') }, cookie)
+  // A project whose folder was deleted after it was added.
+  const goneDir = join(dir, 'gone')
+  mkdirSync(goneDir)
+  const created = await post('/api/projects', { name: 'Gone', workspacePath: goneDir }, cookie)
   const project = (await readJson(created)).project
+  rmSync(goneDir, { recursive: true })
   const session = await post('/api/sessions', { projectId: project.id }, cookie)
   const goneId = (await readJson(session)).session.id as string
   await post(`/api/sessions/${goneId}/messages`, { content: 'Hi', model: MODEL }, cookie)
@@ -279,7 +283,7 @@ test('sse snapshot starts the event stream', async () => {
 
 test('projects and session titles can be created', async () => {
   const cookie = await pair()
-  const created = await post('/api/projects', { name: 'Widget', workspacePath: '~/code/widget' }, cookie)
+  const created = await post('/api/projects', { name: 'Widget', workspacePath: workspace }, cookie)
   expect(created.status).toBe(201)
   const project = (await readJson(created)).project
   expect(project.slug).toBe('widget')
@@ -311,7 +315,7 @@ test('a browser on this machine is local, and a forwarded or remote one is not',
 
 test('an admin action from another device needs the terminal code, once, for that exact request', async () => {
   const cookie = await pair('Phone')
-  const body = { name: 'Widget', workspacePath: '~/code/widget' }
+  const body = { name: 'Widget', workspacePath: workspace }
   const phone = { address: PHONE }
 
   const first = await post('/api/projects', body, cookie, phone)
@@ -332,7 +336,7 @@ test('an admin action from another device needs the terminal code, once, for tha
   expect((await readJson(wrong)).code).toBe('admin_code_invalid')
 
   // The right code cannot approve a different request.
-  const swapped = await post('/api/projects', { ...body, workspacePath: '/' }, cookie, withCode(code))
+  const swapped = await post('/api/projects', { ...body, workspacePath: dir }, cookie, withCode(code))
   expect(swapped.status).toBe(403)
   expect((await readJson(swapped)).code).toBe('admin_confirmation_required')
   expect(adminCodes).toHaveLength(2)
@@ -349,13 +353,13 @@ test('an admin action from another device needs the terminal code, once, for tha
   expect(reused.status).toBe(403)
 
   // This machine needs no code.
-  const local = await post('/api/projects', { name: 'Local', workspacePath: '~/code/local' }, cookie)
+  const local = await post('/api/projects', { name: 'Local', workspacePath: workspace }, cookie)
   expect(local.status).toBe(201)
 })
 
 test('five wrong admin codes burn the challenge', async () => {
   const cookie = await pair()
-  const body = { name: 'X', workspacePath: '/tmp/x' }
+  const body = { name: 'X', workspacePath: workspace }
   const first = await post('/api/projects', body, cookie, { address: PHONE })
   const { id } = (await readJson(first)).challenge
   const attempt = () =>
@@ -410,6 +414,21 @@ test('the global stream carries chat list changes from every device', async () =
   expect(text).toContain('event: session')
   expect(text).toContain(sessionId)
   await stream.close()
+})
+
+test('projects report their git branch and must point at a real folder', async () => {
+  const cookie = await pair()
+  let { projects } = await getJson('/api/projects', cookie)
+  expect(projects[0].branch).toBeNull()
+
+  Bun.spawnSync(['git', 'init', '-q', '-b', 'trunk'], { cwd: workspace })
+  ;({ projects } = await getJson('/api/projects', cookie))
+  expect(projects[0].branch).toBe('trunk')
+
+  const missing = await post('/api/projects', { name: 'Nope', workspacePath: join(dir, 'nope') }, cookie)
+  expect(missing.status).toBe(400)
+  const relative = await post('/api/projects', { name: 'Rel', workspacePath: 'code/app' }, cookie)
+  expect(relative.status).toBe(400)
 })
 
 async function pair(label = 'Test browser') {

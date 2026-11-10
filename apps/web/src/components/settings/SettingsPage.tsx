@@ -64,7 +64,7 @@ export function SettingsPage({ section }: { section: string | null }) {
           <button
             type="button"
             onClick={() => navigate('')}
-            className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-[14px] text-foreground/70 transition-colors hover:bg-black/[0.04] hover:text-foreground"
+            className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-[13px] text-foreground/70 transition-colors hover:bg-black/[0.04] hover:text-foreground"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
             Back
@@ -72,14 +72,14 @@ export function SettingsPage({ section }: { section: string | null }) {
         </div>
 
         <div className="px-2 pt-2">
-          <div className="flex h-8 items-center gap-2 rounded-lg border bg-card px-2.5 focus-within:border-ring">
+          <div className="flex h-8 items-center gap-2 rounded-lg border bg-card px-2.5 focus-within:border-foreground/25">
             <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <input
               type="search"
               value={query}
               placeholder="Search settings"
               aria-label="Search settings"
-              className="min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+              className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Escape') setQuery('')
@@ -117,7 +117,7 @@ export function SettingsPage({ section }: { section: string | null }) {
 
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[760px] px-4 pt-8 pb-16 sm:px-6 md:pt-14">
-          <h1 className="px-2 text-lg font-medium tracking-tight">{current.label}</h1>
+          <h1 className="px-2 text-[16px] font-medium">{current.label}</h1>
           <div className="mt-5">{current.render()}</div>
         </div>
       </main>
@@ -145,7 +145,7 @@ function NavLink({
       target={external ? '_blank' : undefined}
       rel={external ? 'noreferrer' : undefined}
       className={cn(
-        'flex h-8 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors',
+        'flex h-8 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors',
         active ? 'bg-sidebar-accent text-foreground' : 'text-foreground/80 hover:bg-black/[0.04]',
       )}
     >
