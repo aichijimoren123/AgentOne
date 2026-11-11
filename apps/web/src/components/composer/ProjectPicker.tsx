@@ -8,7 +8,6 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -16,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 
 const chip =
-  'inline-flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-[13px] text-foreground/75 transition-colors hover:bg-black/[0.045] hover:text-foreground aria-expanded:bg-black/[0.045]'
+  'inline-flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-[13px] text-foreground/80 transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground'
 
 /**
  * The line above a new chat's composer: which project it starts in (switchable) and that
@@ -62,8 +61,8 @@ export function ProjectContext() {
                         setSheetOpen(false)
                       }}
                       className={cn(
-                        'flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors active:bg-black/[0.06]',
-                        selected ? 'bg-black/[0.04]' : undefined,
+                        'flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors active:bg-surface-active',
+                        selected ? 'bg-surface-subtle font-medium' : undefined,
                       )}
                     >
                       <Folder className="size-4.5 shrink-0 text-foreground/55" aria-hidden="true" />
@@ -74,19 +73,19 @@ export function ProjectContext() {
                           {project.branch ? ` · ${project.branch}` : ''}
                         </span>
                       </span>
-                      {selected ? <Check className="size-4 shrink-0" aria-hidden="true" /> : null}
+                      {selected ? <Check className="size-4 shrink-0 text-accent-blue" aria-hidden="true" /> : null}
                     </button>
                   </li>
                 )
               })}
-              <li className="mt-1 border-t border-black/[0.06] pt-1">
+              <li className="mt-1 border-t border-border-subtle pt-1">
                 <button
                   type="button"
                   onClick={() => {
                     setSheetOpen(false)
                     setAdding(true)
                   }}
-                  className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-[15px] text-foreground/80 transition-colors active:bg-black/[0.06]"
+                  className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-[15px] text-foreground/80 transition-colors active:bg-surface-active"
                 >
                   <FolderPlus className="size-4.5 shrink-0 text-foreground/55" aria-hidden="true" />
                   New project…
@@ -107,12 +106,11 @@ export function ProjectContext() {
                     <span className="truncate">{project.name}</span>
                     <span className="truncate font-mono text-[11px] text-muted-foreground">{project.workspacePath}</span>
                   </span>
-                  {project.id === newChatProject?.id ? <Check className="size-4 shrink-0" /> : null}
+                  {project.id === newChatProject?.id ? <Check className="size-4 shrink-0 text-accent-blue" /> : null}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => setAdding(true)}>
+              <DropdownMenuItem onClick={() => setAdding(true)}>
               <FolderPlus />
               New project…
             </DropdownMenuItem>
@@ -132,7 +130,7 @@ export function BranchLabel({ branch }: { branch: string }) {
   return (
     <span
       title={`Checked-out branch: ${branch}`}
-      className="inline-flex h-7 min-w-0 items-center gap-1 px-2 text-[13px] text-foreground/60"
+      className="inline-flex h-7 min-w-0 items-center gap-1 px-2 font-mono text-[12px] text-muted-foreground"
     >
       <GitBranch className="size-3.5 shrink-0" aria-hidden="true" />
       <span className="truncate">{branch}</span>

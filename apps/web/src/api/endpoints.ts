@@ -66,6 +66,18 @@ export async function createSession(projectId: string) {
   return payload.session
 }
 
+export async function renameSession(id: string, title: string) {
+  const payload = await request<{ session: Session }>(sessionPath(id), {
+    method: 'PATCH',
+    body: json({ title }),
+  })
+  return payload.session
+}
+
+export function deleteSession(id: string) {
+  return request<unknown>(sessionPath(id), { method: 'DELETE' })
+}
+
 // Models
 
 export function listModels() {

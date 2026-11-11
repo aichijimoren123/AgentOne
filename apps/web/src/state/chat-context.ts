@@ -43,6 +43,8 @@ export type ChatContextValue = {
   /** Opens an empty chat, optionally in a given project. */
   startNewChat: (projectId?: string) => void
   openSession: (id: string) => void
+  renameSession: (id: string, title: string) => Promise<void>
+  deleteSession: (id: string) => Promise<void>
   sendMessage: (content: string, images?: ImageDraft[]) => Promise<void>
   decideToolCall: (toolId: string, decision: ToolDecision) => Promise<void>
   stop: () => Promise<void>

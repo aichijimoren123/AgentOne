@@ -64,6 +64,10 @@ export type ModelDTO = {
   reasoning: boolean
   /** Accepts image input, so the composer can attach pictures. */
   images: boolean
+  /** Maximum input context in tokens, when pi knows it. */
+  contextWindow?: number
+  /** Maximum output tokens, when pi knows it. */
+  maxTokens?: number
   /** In pi's `enabledModels` (or that setting is unset, which means every model). */
   enabled: boolean
 }
@@ -109,6 +113,7 @@ export type ServerEvent =
 /** Events on the global stream (`/api/events`), sent to every paired browser. */
 export type GlobalEvent =
   | { type: 'session'; session: SessionDTO }
+  | { type: 'session-deleted'; sessionId: string }
   | { type: 'devices' }
   | { type: 'projects' }
   | { type: 'models' }

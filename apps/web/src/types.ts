@@ -85,6 +85,10 @@ export type ModelOption = {
   reasoning: boolean
   /** Accepts image input, so the composer can attach pictures. */
   images: boolean
+  /** Maximum input context in tokens, when pi knows it. */
+  contextWindow?: number
+  /** Maximum output tokens, when pi knows it. */
+  maxTokens?: number
   /** Offered in the composer's picker (pi's `enabledModels`; all of them when that is unset). */
   enabled: boolean
 }
@@ -138,6 +142,11 @@ export type Me = {
 }
 
 /** Events on the global stream, sent to every paired browser. */
-export type GlobalEvent = { type: 'session'; session: Session } | { type: 'devices' } | { type: 'projects' } | { type: 'models' }
+export type GlobalEvent =
+  | { type: 'session'; session: Session }
+  | { type: 'session-deleted'; sessionId: string }
+  | { type: 'devices' }
+  | { type: 'projects' }
+  | { type: 'models' }
 
 export type Whoami = { paired: false } | ({ paired: true } & Me)

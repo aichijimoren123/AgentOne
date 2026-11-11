@@ -26,7 +26,7 @@ export function DraftAttachments({ images, onRemove }: { images: ImageDraft[]; o
           key={image.id}
           size="sm"
           state={image.state}
-          className="max-w-56 min-w-0 border-black/[0.06] bg-card"
+          className="max-w-56 min-w-0 border-border-subtle bg-card"
         >
           <AttachmentMedia variant="image" className="w-9">
             <img src={image.preview} alt="" />
@@ -63,7 +63,7 @@ export function SentAttachments({ attachments, className }: { attachments: SentA
       {attachments.map((item, index) => {
         const name = item.name ?? `Image ${index + 1}`
         return (
-          <Attachment key={item.id} orientation="vertical" className="w-36 border-black/[0.06] bg-card">
+          <Attachment key={item.id} orientation="vertical" className="w-36 border-border-subtle bg-card">
             <AttachmentMedia variant="image">
               <img src={attachmentUrl(item.id)} alt={name} />
             </AttachmentMedia>

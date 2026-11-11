@@ -29,7 +29,7 @@ export function MessageList() {
         <MessageScrollerViewport aria-label="Conversation">
           <MessageScrollerContent
             aria-busy={isWorking}
-            className="mx-auto w-full max-w-[852px] gap-7 px-4 pt-6 pb-6"
+            className="mx-auto w-full max-w-[768px] gap-7 px-4 pt-6 pb-6"
           >
             {messagesLoaded ? (
               rows.map((row) =>
@@ -61,7 +61,7 @@ export function MessageList() {
             ) : null}
           </MessageScrollerContent>
         </MessageScrollerViewport>
-        <MessageScrollerButton className="size-8 rounded-full border-black/[0.08]" />
+        <MessageScrollerButton className="size-8 rounded-full border border-border-strong bg-card shadow-[0_2px_8px_rgb(0_0_0/0.06)] hover:bg-surface-subtle" />
       </MessageScroller>
     </MessageScrollerProvider>
   )

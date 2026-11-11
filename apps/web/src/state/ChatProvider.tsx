@@ -92,6 +92,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       // The agent may have switched branches during the turn.
       if (event.session.status === 'settled') refreshProjects()
     }
+    if (event.type === 'session-deleted') {
+      setSessions((list) => list.filter((item) => item.id !== event.sessionId))
+      setActiveSessionId((current) => (current === event.sessionId ? null : current))
+      setTranscript((current) => (current?.sessionId === event.sessionId ? null : current))
+    }
     if (event.type === 'projects') refreshProjects()
     if (event.type === 'models') refreshModels().catch(() => {})
     if (event.type === 'hello') {
@@ -147,6 +152,20 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [setNewChatProject],
   )
   const openSession = useCallback((id: string) => setActiveSessionId(id), [])
+
+  const renameSession = useCallback(async (id: string, title: string) => {
+    const trimmed = title.trim()
+    if (!trimmed) return
+    const updated = await api.renameSession(id, trimmed)
+    setSessions((list) => upsertSession(list, updated))
+  }, [])
+
+  const deleteSession = useCallback(async (id: string) => {
+    await api.deleteSession(id)
+    setSessions((list) => list.filter((item) => item.id !== id))
+    setActiveSessionId((current) => (current === id ? null : current))
+    setTranscript((current) => (current?.sessionId === id ? null : current))
+  }, [])
 
   const sendMessage = useCallback(
     async (content: string, images: ImageDraft[] = []) => {
@@ -242,6 +261,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setModel,
       startNewChat,
       openSession,
+      renameSession,
+      deleteSession,
       sendMessage,
       decideToolCall,
       stop,
@@ -272,6 +293,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setModel,
       startNewChat,
       openSession,
+      renameSession,
+      deleteSession,
       sendMessage,
       decideToolCall,
       stop,

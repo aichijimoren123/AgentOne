@@ -46,7 +46,7 @@ export function WorkingStatus() {
     return (
       <Marker role="status" className="text-[13px]">
         <MarkerIcon className="flex items-center justify-center">
-          <span className="size-1.5 rounded-full bg-amber-500" />
+          <span className="size-1.5 rounded-full bg-warning" />
         </MarkerIcon>
         <MarkerContent>
           <span className="text-foreground/80">Waiting for you</span> to approve {what}

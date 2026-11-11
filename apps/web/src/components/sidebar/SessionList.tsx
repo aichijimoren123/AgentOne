@@ -30,7 +30,10 @@ export function SessionList({ query, onSelect }: SessionListProps) {
       ) : (
         groups.map((group) => (
           <section key={group.key} aria-labelledby={`chats-${group.key}`} className="mt-5">
-            <h2 id={`chats-${group.key}`} className="px-3 pb-1.5 text-[13px] text-muted-foreground">
+            <h2
+              id={`chats-${group.key}`}
+              className="px-3 pb-1 text-[11.5px] font-medium tracking-[0.01em] text-muted-foreground"
+            >
               {group.label}
             </h2>
             <ul className="flex flex-col gap-px">

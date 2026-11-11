@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { SquarePen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
-import { ProjectList } from './ProjectList'
 import { SessionList } from './SessionList'
 import { SessionSearch } from './SessionSearch'
 import { SidebarHeader } from './SidebarHeader'
@@ -11,15 +10,29 @@ import { UserMenu } from './UserMenu'
 
 type SidebarProps = {
   className?: string
+  searchOpen?: boolean
+  onSearchOpenChange?: (open: boolean) => void
   onCollapse: () => void
   /** Called after the user picks a chat, so a mobile drawer can close. */
   onNavigate: () => void
 }
 
-export function Sidebar({ className, onCollapse, onNavigate }: SidebarProps) {
+export function Sidebar({
+  className,
+  searchOpen: controlledSearchOpen,
+  onSearchOpenChange,
+  onCollapse,
+  onNavigate,
+}: SidebarProps) {
   const { activeSessionId, startNewChat, openSession } = useChat()
-  const [searchOpen, setSearchOpen] = useState(false)
+  const [internalSearchOpen, setInternalSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
+
+  const searchOpen = controlledSearchOpen ?? internalSearchOpen
+  const setSearchOpen = (next: boolean) => {
+    setInternalSearchOpen(next)
+    onSearchOpenChange?.(next)
+  }
 
   function closeSearch() {
     setSearchOpen(false)
@@ -44,6 +57,7 @@ export function Sidebar({ className, onCollapse, onNavigate }: SidebarProps) {
         <SidebarNavItem
           icon={<SquarePen />}
           label="New Chat"
+          shortcut="⌘⇧O"
           active={activeSessionId === null}
           onClick={() => {
             startNewChat()
@@ -55,7 +69,6 @@ export function Sidebar({ className, onCollapse, onNavigate }: SidebarProps) {
       {searchOpen ? <SessionSearch value={query} onChange={setQuery} onClose={closeSearch} /> : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {query.trim() ? null : <ProjectList onNavigate={onNavigate} />}
         <SessionList
           query={query}
           onSelect={(id) => {

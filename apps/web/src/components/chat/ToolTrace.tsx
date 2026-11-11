@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import {
+  ChevronRight,
   FilePen,
   FilePlus,
   FileText,
@@ -17,7 +18,7 @@ import {
   CodeBlockCopyButton,
   CodeBlockLine,
 } from '@/components/ui/code-block'
-import { Item, ItemActions, ItemContent, ItemFooter, ItemMedia, ItemTitle } from '@/components/ui/item'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemFooter, ItemMedia, ItemTitle } from '@/components/ui/item'
 import {
   Trace,
   TraceCollapsible,
@@ -68,16 +69,18 @@ type ToolCopy = {
   failed: string
   /** The question on the approval card. */
   ask: string
+  /** The line under the question: what approving does. */
+  effect: string
 }
 
 const TOOLS: Record<string, ToolCopy> = {
-  bash: { icon: SquareTerminal, done: 'Ran', running: 'Running', failed: 'Failed to run', ask: 'Run' },
-  read: { icon: FileText, done: 'Read', running: 'Reading', failed: 'Failed to read', ask: 'Read' },
-  edit: { icon: FilePen, done: 'Edited', running: 'Editing', failed: 'Failed to edit', ask: 'Edit' },
-  write: { icon: FilePlus, done: 'Wrote', running: 'Writing', failed: 'Failed to write', ask: 'Write' },
-  grep: { icon: Search, done: 'Searched for', running: 'Searching for', failed: 'Failed to search for', ask: 'Search for' },
-  find: { icon: Search, done: 'Found', running: 'Finding', failed: 'Failed to find', ask: 'Find' },
-  ls: { icon: FolderOpen, done: 'Listed', running: 'Listing', failed: 'Failed to list', ask: 'List' },
+  bash: { icon: SquareTerminal, done: 'Ran', running: 'Running', failed: 'Failed to run', ask: 'Run', effect: 'The command runs in this project.' },
+  read: { icon: FileText, done: 'Read', running: 'Reading', failed: 'Failed to read', ask: 'Read', effect: 'The agent reads this file.' },
+  edit: { icon: FilePen, done: 'Edited', running: 'Editing', failed: 'Failed to edit', ask: 'Edit', effect: 'The file changes in this project.' },
+  write: { icon: FilePlus, done: 'Wrote', running: 'Writing', failed: 'Failed to write', ask: 'Write', effect: 'The file is created or replaced.' },
+  grep: { icon: Search, done: 'Searched for', running: 'Searching for', failed: 'Failed to search for', ask: 'Search for', effect: 'The agent searches this project.' },
+  find: { icon: Search, done: 'Found', running: 'Finding', failed: 'Failed to find', ask: 'Find', effect: 'The agent searches this project.' },
+  ls: { icon: FolderOpen, done: 'Listed', running: 'Listing', failed: 'Failed to list', ask: 'List', effect: 'The agent lists this folder.' },
 }
 
 function copyFor(name: string): ToolCopy {
@@ -88,6 +91,7 @@ function copyFor(name: string): ToolCopy {
       running: `Using ${name}`,
       failed: `${name} failed`,
       ask: `Use ${name}`,
+      effect: 'The tool runs in this project.',
     }
   )
 }
@@ -193,9 +197,14 @@ function ToolDetails({ tool }: { tool: Message }): ReactNode {
   return parts.length ? <div className="flex flex-col gap-2">{parts}</div> : null
 }
 
-/** A call waiting for the user. Nothing runs until Approve. */
+/**
+ * A call waiting for the user, as shadcn's Confirmation: an outline Item with the question, what
+ * approving does, and Deny / Approve. The full command or diff folds under "Details". Nothing runs
+ * until Approve.
+ */
 function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: Decide; workspace?: string }) {
   const [deciding, setDeciding] = useState(false)
+  const [showDetails, setShowDetails] = useState(false)
   const name = tool.toolName ?? 'tool'
   const input = tool.toolInput ?? {}
   const copy = copyFor(name)
@@ -221,16 +230,39 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
     ) : null
 
   return (
-    <Item variant="outline" size="sm" className="my-1 bg-card">
-      <ItemMedia variant="icon">
+    <Item variant="outline" size="sm" className="my-1 rounded-xl bg-card">
+      <ItemMedia variant="icon" className="text-muted-foreground">
         <Icon />
       </ItemMedia>
-      <ItemContent className="min-w-0">
-        <ItemTitle className="w-full min-w-0 font-normal">
-          <span className="truncate">
-            {copy.ask} {name === 'bash' ? 'this command' : subject || name}?
+      <ItemContent className="min-w-0 gap-0.5">
+        <ItemTitle className="w-full min-w-0" title={subject || undefined}>
+          <span className="min-w-0 truncate">
+            {copy.ask}{' '}
+            {subject ? (
+              <span className={name === 'bash' ? 'font-mono text-[12.5px]' : undefined}>{subject}</span>
+            ) : (
+              name
+            )}
+            ?
           </span>
         </ItemTitle>
+        <ItemDescription className="flex items-center gap-1.5 text-[12.5px]">
+          <span className="truncate">{copy.effect}</span>
+          {preview ? (
+            <button
+              type="button"
+              aria-expanded={showDetails}
+              onClick={() => setShowDetails((open) => !open)}
+              className="inline-flex shrink-0 items-center gap-0.5 rounded-sm text-foreground/70 transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              Details
+              <ChevronRight
+                className={`size-3 transition-transform ${showDetails ? 'rotate-90' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          ) : null}
+        </ItemDescription>
       </ItemContent>
       <ItemActions>
         <Button type="button" variant="outline" size="sm" disabled={deciding} onClick={() => void decide('deny')}>
@@ -240,13 +272,15 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
           Approve
         </Button>
       </ItemActions>
-      {preview ? <ItemFooter className="w-full flex-col items-stretch gap-2">{preview}</ItemFooter> : null}
+      {preview && showDetails ? (
+        <ItemFooter className="w-full flex-col items-stretch gap-2">{preview}</ItemFooter>
+      ) : null}
     </Item>
   )
 }
 
 /** Code-block styling shared by everything under a tool line. */
-const block = 'border-black/[0.07] bg-muted/40'
+const block = 'border-border-subtle bg-surface-subtle'
 
 function Command({ command }: { command: string }) {
   return (

@@ -77,7 +77,11 @@ export function DevicesSection() {
               <RowButton disabled={busy !== null} onClick={() => setConfirming(null)}>
                 Cancel
               </RowButton>
-              <RowButton className="text-destructive" disabled={busy !== null} onClick={() => void revoke(device)}>
+              <RowButton
+                className="border-destructive/30 text-destructive hover:bg-destructive-subtle hover:text-destructive"
+                disabled={busy !== null}
+                onClick={() => void revoke(device)}
+              >
                 {busy === device.id ? 'Working…' : device.current ? 'Unpair' : 'Revoke'}
               </RowButton>
             </div>

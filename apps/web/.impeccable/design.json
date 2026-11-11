@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-11T08:30:00.000Z",
+  "title": "Design System: Agent Desk",
+  "extensions": {
+    "colorMeta": {
+      "graphite-ink": {
+        "role": "primary",
+        "displayName": "Graphite Ink",
+        "canonical": "#191919",
+        "tonalRamp": ["#111111", "#191919", "#2e2e2e", "#525252", "#737373", "#a3a3a3", "#d4d4d4", "#f5f5f5"]
+      },
+      "signal-blue": {
+        "role": "primary",
+        "displayName": "Signal Blue",
+        "canonical": "#2563eb",
+        "tonalRamp": ["#1e3a8a", "#1d4ed8", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd", "#dbeafe", "#eff6ff"]
+      },
+      "vermilion-delete": {
+        "role": "secondary",
+        "displayName": "Vermilion Delete",
+        "canonical": "#d4402b",
+        "tonalRamp": ["#7f1d1d", "#b91c1c", "#d4402b", "#ef4444", "#f87171", "#fca5a5", "#fee2e2", "#fef2f2"]
+      },
+      "ready-green": {
+        "role": "secondary",
+        "displayName": "Ready Green",
+        "canonical": "#16a34a",
+        "tonalRamp": ["#14532d", "#15803d", "#16a34a", "#22c55e", "#4ade80", "#86efac", "#dcfce7", "#f0fdf4"]
+      },
+      "paper-canvas": {
+        "role": "neutral",
+        "displayName": "Paper Canvas",
+        "canonical": "#ffffff",
+        "tonalRamp": ["#191919", "#404040", "#686868", "#a3a3a3", "#e6e6e6", "#f2f2f3", "#f7f7f8", "#ffffff"]
+      }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "Headline", "purpose": "Page-level settings titles and modal headings." },
+      "title": { "displayName": "Title", "purpose": "Conversation header title and Markdown subheadings." },
+      "body": { "displayName": "Body", "purpose": "Assistant Markdown prose and composer input." },
+      "ui": { "displayName": "UI Chrome", "purpose": "Sidebar navigation, buttons, dropdowns, and tool traces." },
+      "label": { "displayName": "Section Label", "purpose": "Sidebar recency groups and settings group captions." },
+      "mono": { "displayName": "Monospace", "purpose": "Code blocks, shell commands, git branches, and paths." }
+    },
+    "shadows": [
+      {
+        "name": "floating-control",
+        "value": "0 1px 2px rgb(0 0 0 / 0.05)",
+        "purpose": "Scroll-to-bottom button and switch thumb."
+      },
+      {
+        "name": "popover",
+        "value": "0 8px 24px -4px rgb(0 0 0 / 0.08), 0 2px 6px -1px rgb(0 0 0 / 0.04)",
+        "purpose": "Dropdown menus, searchable model picker, and tooltips."
+      },
+      {
+        "name": "modal",
+        "value": "0 16px 40px -8px rgb(0 0 0 / 0.14)",
+        "purpose": "Modal dialogs, mobile drawer, and top toast."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-quart",
+        "value": "cubic-bezier(0.25, 1, 0.5, 1)",
+        "purpose": "Crisp, immediate UI transitions on menus, collapsibles, and hover states."
+      }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-contrast graphite action button for primary commits (Send, Approve, Add project).",
+      "html": "<button class=\"ds-btn-primary\">Add project</button>",
+      "css": ".ds-btn-primary { height: 32px; padding: 0 12px; border-radius: 8px; border: none; background: #191919; color: #ffffff; font-family: Geist, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 500; cursor: pointer; transition: opacity 0.15s ease; } .ds-btn-primary:hover { opacity: 0.86; } .ds-btn-primary:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }"
+    },
+    {
+      "name": "Outline Row Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Compact outlined button used inside settings rows and starter chips.",
+      "html": "<button class=\"ds-btn-outline\">Add key</button>",
+      "css": ".ds-btn-outline { height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid rgba(0,0,0,0.14); background: #ffffff; color: #191919; font-family: Geist, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; } .ds-btn-outline:hover { background: rgba(0,0,0,0.04); }"
+    },
+    {
+      "name": "Destructive Button",
+      "kind": "button",
+      "refersTo": "button-destructive",
+      "description": "Vermilion destructive outline button for Unpair, Revoke, and Delete confirmations.",
+      "html": "<button class=\"ds-btn-danger\">Revoke</button>",
+      "css": ".ds-btn-danger { height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid rgba(212,64,43,0.28); background: #ffffff; color: #d4402b; font-family: Geist, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; cursor: pointer; transition: background 0.15s ease; } .ds-btn-danger:hover { background: #fef2f2; }"
+    },
+    {
+      "name": "Sidebar Navigation Item",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Compact 32px sidebar row with quiet hover fill and active pill state.",
+      "html": "<button class=\"ds-nav-item\">New Chat</button>",
+      "css": ".ds-nav-item { display: flex; align-items: center; gap: 10px; height: 32px; width: 240px; padding: 0 12px; border: none; border-radius: 8px; background: transparent; color: #191919; font-family: Geist, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; cursor: pointer; transition: background 0.15s ease; } .ds-nav-item:hover { background: rgba(0,0,0,0.04); }"
+    },
+    {
+      "name": "Composer Vessel",
+      "kind": "input",
+      "refersTo": "composer-box",
+      "description": "Softly rounded prompt vessel with focus-within border sharpening.",
+      "html": "<div class=\"ds-composer\"><input class=\"ds-composer-input\" placeholder=\"Ask, plan, or build something\" /></div>",
+      "css": ".ds-composer { width: 360px; padding: 12px; border-radius: 20px; border: 1px solid #e6e6e6; background: #ffffff; transition: border-color 0.15s ease; } .ds-composer:focus-within { border-color: rgba(0,0,0,0.14); } .ds-composer-input { width: 100%; border: none; outline: none; background: transparent; color: #191919; font-family: Geist, -apple-system, BlinkMacSystemFont, sans-serif; font-size: 14px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Workbench",
+    "overview": "Agent Desk is a browser-accessible workspace for running coding agents on your machine. The visual system pairs an ultra-pure monochrome graphite surface ladder with surgical, high-clarity chromatic signals.",
+    "keyCharacteristics": [
+      "Pure monochrome foundation (#ffffff canvas and rail, #191919 ink)",
+      "Intentional chromatic signals (Signal Blue #2563eb, Vermilion #d4402b, Ready Green #16a34a, Approval Amber #d97706)",
+      "Tonal layering at rest with zero static drop shadows",
+      "Compact 13px desktop UI chrome paired with 14px reading prose"
+    ],
+    "rules": [
+      {
+        "name": "The Earned Chroma Rule",
+        "body": "Never assign decorative hues to peer UI controls. Every chromatic pixel must denote a link/active signal, a destructive/error state, a ready/added state, or a pending human gate.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tokenized Alpha Rule",
+        "body": "All translucent hover states and hairline borders route through semantic CSS custom properties rather than ad-hoc black opacity utilities.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Time Rule",
+        "body": "Every relative timestamp, elapsed counter, and model count uses tabular-nums so columns never jitter.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-At-Rest Rule",
+        "body": "Never combine a drop shadow with an inline document container; use tonal fills and 1px borders instead.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use Signal Blue (#2563eb) for hyperlinks, live working indicators, and subtle identity accents, and Vermilion (#d4402b) for destructive actions and error states.",
+      "Do route all neutral backgrounds and borders through semantic CSS custom properties.",
+      "Do keep UI chrome at 13px and conversation reading prose at 14px / 1.65 line-height with tabular-nums on all counters and timestamps.",
+      "Do provide search filtering whenever a picker can exceed 10 items on both desktop and mobile."
+    ],
+    "donts": [
+      "Don't tint a single starter suggestion green or assign arbitrary rainbow colors to avatars and badges without semantic meaning.",
+      "Don't dump raw JSON API payloads inline as plain assistant paragraphs; summarize the error and fold technical details.",
+      "Don't place static gray dots next to settled chat sessions or match group heading font size to list item font size.",
+      "Don't add drop shadows to static in-page cards, code blocks, or the sidebar."
+    ]
+  }
+}

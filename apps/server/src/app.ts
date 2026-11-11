@@ -5,7 +5,7 @@ import { cors } from 'hono/cors'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import type { Context } from 'hono'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, rmSync, statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import type { Database } from 'bun:sqlite'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
@@ -14,6 +14,7 @@ import { HttpError, createAgent, expandHome, type Agent } from './agent.ts'
 import {
   createProject,
   createSession,
+  deleteSession,
   findDeviceByToken,
   getPendingDevice,
   getProject,
@@ -351,6 +352,19 @@ export function buildApp(options: BuildOptions) {
     const session = renameSession(db, existing.id, title)
     if (session) hub.publish(session.id, { type: 'session', session })
     return c.json({ session })
+  })
+
+  app.delete('/api/sessions/:id', async (c) => {
+    const id = c.req.param('id')
+    if (!getSession(db, id)) return c.json({ error: 'Session not found.' }, 404)
+    await agent.closeSession(id)
+    const removed = deleteSession(db, id)
+    if (removed) {
+      attachments.remove(removed.attachments)
+      if (removed.piSessionFile) rmSync(removed.piSessionFile, { force: true })
+    }
+    hub.broadcast({ type: 'session-deleted', sessionId: id })
+    return c.json({ ok: true })
   })
 
   app.get('/api/sessions/:id/messages', (c) => {

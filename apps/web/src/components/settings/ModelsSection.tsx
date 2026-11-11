@@ -14,7 +14,7 @@ import { useServerEvents } from '@/state/events-context'
 import type { ModelOption, Provider } from '@/types'
 import { Mono, RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
 
-const code = 'rounded bg-black/[0.05] px-1 py-px font-mono text-[11.5px]'
+const code = 'rounded bg-muted px-1 py-px font-mono text-[11.5px]'
 
 /**
  * Where models come from (providers and their keys) and which ones the composer offers.
@@ -121,7 +121,7 @@ function ConfiguredProvider({ provider, onChanged }: { provider: Provider; onCha
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-6">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-[13px] leading-5">
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
             {provider.name}
           </div>
           <div className="mt-0.5 pl-3.5 text-[12px] leading-[18px] text-muted-foreground">
@@ -139,7 +139,11 @@ function ConfiguredProvider({ provider, onChanged }: { provider: Provider; onCha
             <RowButton disabled={busy} onClick={() => setMode('idle')}>
               Cancel
             </RowButton>
-            <RowButton className="text-destructive" disabled={busy} onClick={() => void remove()}>
+            <RowButton
+              className="border-destructive/30 text-destructive hover:bg-destructive-subtle hover:text-destructive"
+              disabled={busy}
+              onClick={() => void remove()}
+            >
               {busy ? 'Removing…' : provider.oauthSignedIn ? 'Sign out' : 'Remove key'}
             </RowButton>
           </div>
@@ -187,7 +191,7 @@ function AddProvider({ providers, onChanged }: { providers: Provider[]; onChange
       }
     >
       <SearchRow value={query} onChange={setQuery} placeholder="Search providers" />
-      <div className="max-h-[360px] divide-y divide-black/[0.06] overflow-y-auto">
+      <div className="max-h-[360px] divide-y divide-border-subtle overflow-y-auto">
         {visible.map((provider) => (
           <div key={provider.id} className="py-2.5">
             <div className="flex items-center gap-4">

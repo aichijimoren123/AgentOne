@@ -60,6 +60,8 @@ export function createModelService({ modelRuntime, agentDir, extraModels = [] }:
       provider: model.provider,
       reasoning: Boolean(model.reasoning),
       images: acceptsImages(model),
+      contextWindow: typeof model.contextWindow === 'number' && model.contextWindow > 0 ? model.contextWindow : undefined,
+      maxTokens: typeof model.maxTokens === 'number' && model.maxTokens > 0 ? model.maxTokens : undefined,
       enabled: enabled === null || enabled.has(modelKey(model)),
     }))
     const provider = settings.getDefaultProvider()

@@ -9,5 +9,8 @@
     "dev:server": "bun run --filter @agent-desk/server dev",
     "test": "bun test apps/server",
     "typecheck": "bun run --filter @agent-desk/web typecheck && bun run --filter @agent-desk/server typecheck"
+  },
+  "dependencies": {
+    "geist": "^1.9.2"
   }
 }

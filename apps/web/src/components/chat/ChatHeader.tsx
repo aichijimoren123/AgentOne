@@ -1,5 +1,6 @@
 import { PanelLeft, SquarePen } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
+import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 
 type ChatHeaderProps = {
@@ -11,21 +12,31 @@ export function ChatHeader({ sidebarOpen, onOpenSidebar }: ChatHeaderProps) {
   const { activeSession, startNewChat } = useChat()
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-1 px-3">
+    <header
+      className={cn(
+        'flex h-12 shrink-0 items-center gap-1.5 px-3',
+        activeSession ? 'bg-background' : undefined,
+      )}
+    >
       {sidebarOpen ? null : (
-        <>
-          <IconButton label="Open sidebar" onClick={onOpenSidebar}>
+        <div className="flex items-center gap-0.5">
+          <IconButton label="Open sidebar" shortcut="⌘B" onClick={onOpenSidebar}>
             <PanelLeft />
           </IconButton>
-          <IconButton label="New chat" onClick={() => startNewChat()}>
+          <IconButton label="New chat" shortcut="⌘⇧O" onClick={() => startNewChat()}>
             <SquarePen />
           </IconButton>
-        </>
+        </div>
       )}
       {activeSession ? (
-        <h1 className="ml-1 min-w-0 truncate rounded-lg bg-black/[0.045] px-2.5 py-1 text-[13px] leading-5">
-          {activeSession.title}
-        </h1>
+        <div className="flex min-w-0 items-baseline gap-2 px-1.5">
+          <h1 className="min-w-0 truncate text-[13.5px] font-medium text-foreground">
+            {activeSession.title}
+          </h1>
+          <span className="hidden shrink-0 text-[12px] text-muted-foreground sm:inline">
+            {activeSession.projectName}
+          </span>
+        </div>
       ) : null}
     </header>
   )

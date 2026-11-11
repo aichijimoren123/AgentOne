@@ -371,6 +371,22 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
       return { ok: true as const }
     },
 
+    async closeSession(sessionId: string) {
+      for (const [, waiter] of waiters) {
+        if (waiter.sessionId === sessionId) waiter.resolve('deny')
+      }
+      const pending = lives.get(sessionId)
+      lives.delete(sessionId)
+      running.delete(sessionId)
+      if (pending) {
+        const live = await pending.catch(() => null)
+        if (live) {
+          await live.session.abort().catch(() => {})
+          live.dispose()
+        }
+      }
+    },
+
     async dispose() {
       for (const [, waiter] of waiters) waiter.resolve('deny')
       const all = await Promise.allSettled(lives.values())

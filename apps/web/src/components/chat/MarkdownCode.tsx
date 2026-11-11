@@ -15,11 +15,11 @@ export function MarkdownCode({ code, language }: { code: string; language: strin
   const value = code.replace(/\n$/, '')
 
   return (
-    <CodeBlock size="sm" className="my-4 border-black/[0.08] bg-card">
+    <CodeBlock size="sm" className="my-4 rounded-[10px] border-border bg-surface-subtle">
       {/* Fences without a language get no header; the copy button floats on hover instead. */}
       {language ? (
-        <CodeBlockHeader>
-          <CodeBlockTitle className="font-mono font-normal text-muted-foreground">{language}</CodeBlockTitle>
+        <CodeBlockHeader className="border-b border-border-subtle pb-2">
+          <CodeBlockTitle className="font-mono text-[11.5px] font-normal text-muted-foreground">{language}</CodeBlockTitle>
           <CodeBlockActions>
             <CodeBlockCopyButton value={value} />
           </CodeBlockActions>

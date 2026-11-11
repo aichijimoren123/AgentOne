@@ -334,6 +334,18 @@ export function renameSession(db: Database, id: string, title: string) {
   return getSession(db, id)
 }
 
+export function deleteSession(db: Database, id: string): { piSessionFile: string | null; attachments: AttachmentDTO[] } | null {
+  const existing = getSession(db, id)
+  if (!existing) return null
+  const piSessionFile = getPiSessionFile(db, id)
+  const attachments = listMessages(db, id).flatMap((message) => message.attachments)
+  db.transaction(() => {
+    db.query(`DELETE FROM messages WHERE session_id = ?`).run(id)
+    db.query(`DELETE FROM sessions WHERE id = ?`).run(id)
+  })()
+  return { piSessionFile, attachments }
+}
+
 export function setSessionStatus(db: Database, id: string, status: SessionStatus, title?: string) {
   const now = Date.now()
   if (title) {

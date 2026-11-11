@@ -73,12 +73,20 @@ export function GeneralSection() {
           <>
             <span className="mr-1 text-[13px] text-muted-foreground">Unpair this browser? You will need a new code.</span>
             <RowButton onClick={() => setConfirmUnpair(false)}>Cancel</RowButton>
-            <RowButton className="text-destructive" onClick={() => void logout()}>
+            <RowButton
+              className="border-destructive/30 text-destructive hover:bg-destructive-subtle hover:text-destructive"
+              onClick={() => void logout()}
+            >
               Unpair
             </RowButton>
           </>
         ) : (
-          <RowButton onClick={() => setConfirmUnpair(true)}>Unpair this browser</RowButton>
+          <RowButton
+            className="text-destructive hover:border-destructive/30 hover:bg-destructive-subtle hover:text-destructive"
+            onClick={() => setConfirmUnpair(true)}
+          >
+            Unpair this browser
+          </RowButton>
         )}
       </div>
     </>

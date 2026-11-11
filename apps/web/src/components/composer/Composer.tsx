@@ -13,7 +13,6 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { finishImage, startImage } from '@/lib/images'
-import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import type { ImageDraft } from '@/types'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
@@ -178,7 +177,7 @@ export function Composer() {
           event.preventDefault()
           void addFiles(event.dataTransfer.files)
         }}
-        className="rounded-[22px] bg-muted px-3 pt-3 pb-2.5"
+        className="rounded-[20px] border border-border bg-card px-3 pt-3 pb-2.5 transition-[border-color] duration-150 focus-within:border-border-strong"
       >
         <DraftAttachments images={images} onRemove={removeImage} />
 
@@ -219,7 +218,7 @@ export function Composer() {
                   aria-label="Attach images"
                   disabled={!canAttach || images.length >= MAX_IMAGES}
                   onClick={() => fileRef.current?.click()}
-                  className="rounded-full border-black/[0.08] bg-card text-foreground/70 hover:bg-card hover:text-foreground disabled:opacity-40"
+                  className="rounded-full border-border bg-card text-foreground/70 hover:border-border-strong hover:bg-card hover:text-foreground disabled:opacity-40"
                 />
               }
             >
@@ -263,21 +262,16 @@ export function Composer() {
         <>
           {notice ? <Notice text={notice} /> : null}
           <div className="flex flex-wrap gap-2 px-0.5 pt-3">
-            {SUGGESTIONS.map(({ label, icon: Icon, prompt }, index) => (
+            {SUGGESTIONS.map(({ label, icon: Icon, prompt }) => (
               <Button
                 key={label}
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => applySuggestion(prompt)}
-                className={cn(
-                  'h-8 gap-1.5 rounded-full px-3 font-normal',
-                  index === 0
-                    ? 'border-emerald-600/15 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/70 hover:text-emerald-800'
-                    : 'border-black/[0.09] text-foreground/80',
-                )}
+                className="h-8 gap-1.5 rounded-full border-border bg-card px-3 font-normal text-foreground/75 shadow-none hover:border-border-strong hover:bg-surface-subtle hover:text-foreground"
               >
-                <Icon className="size-3.5" aria-hidden="true" />
+                <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
                 {label}
               </Button>
             ))}

@@ -13,13 +13,14 @@ export function SidebarHeader({ searchOpen, onCollapse, onToggleSearch }: Sideba
     <div className="flex h-12 shrink-0 items-center justify-between pr-2.5 pl-4">
       <Logo className="size-[22px]" />
       <div className="flex items-center gap-0.5">
-        <IconButton label="Close sidebar" onClick={onCollapse}>
+        <IconButton label="Close sidebar" shortcut="⌘B" onClick={onCollapse}>
           <PanelLeft />
         </IconButton>
         <IconButton
           label="Search chats"
+          shortcut="⌘K"
           aria-pressed={searchOpen}
-          className={searchOpen ? 'bg-black/5 text-foreground' : undefined}
+          className={searchOpen ? 'bg-surface-active text-foreground' : undefined}
           onClick={onToggleSearch}
         >
           <Search />

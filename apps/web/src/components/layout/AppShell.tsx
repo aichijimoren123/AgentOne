@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChatHeader } from '@/components/chat/ChatHeader'
 import { ChatView } from '@/components/chat/ChatView'
 import { SettingsPage } from '@/components/settings/SettingsPage'
 import { Sidebar } from '@/components/sidebar/Sidebar'
-import { useHashRoute } from '@/hooks/use-hash-route'
+import { navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { useChat } from '@/state/chat-context'
 import { Toast } from './Toast'
 
 /**
@@ -13,12 +14,50 @@ import { Toast } from './Toast'
  */
 export function AppShell() {
   const route = useHashRoute()
+  const { startNewChat } = useChat()
   const isDesktop = useMediaQuery('(min-width: 768px)')
   const [desktopSidebar, setDesktopSidebar] = useState(true)
   const [mobileSidebar, setMobileSidebar] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
 
   const sidebarOpen = isDesktop ? desktopSidebar : mobileSidebar
   const setSidebarOpen = isDesktop ? setDesktopSidebar : setMobileSidebar
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+      const key = event.key.toLowerCase()
+
+      // ⌘B / Ctrl+B: toggle sidebar
+      if (key === 'b' && !event.shiftKey && route.name !== 'settings') {
+        event.preventDefault()
+        if (isDesktop) setDesktopSidebar((open) => !open)
+        else setMobileSidebar((open) => !open)
+        return
+      }
+
+      // ⌘K / Ctrl+K: open sidebar and focus chat search
+      if (key === 'k' && !event.shiftKey) {
+        event.preventDefault()
+        if (route.name === 'settings') navigate('')
+        if (isDesktop) setDesktopSidebar(true)
+        else setMobileSidebar(true)
+        setSearchOpen(true)
+        return
+      }
+
+      // ⌘⇧O / Ctrl+Shift+O: start a new chat
+      if (key === 'o' && event.shiftKey) {
+        event.preventDefault()
+        if (route.name === 'settings') navigate('')
+        startNewChat()
+        setMobileSidebar(false)
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isDesktop, route.name, startNewChat])
 
   if (route.name === 'settings') {
     return (
@@ -37,6 +76,8 @@ export function AppShell() {
       {sidebarOpen ? (
         <Sidebar
           className={isDesktop ? undefined : 'fixed inset-y-0 left-0 z-40 shadow-xl'}
+          searchOpen={searchOpen}
+          onSearchOpenChange={setSearchOpen}
           onCollapse={() => setSidebarOpen(false)}
           onNavigate={() => setMobileSidebar(false)}
         />

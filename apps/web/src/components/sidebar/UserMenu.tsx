@@ -5,7 +5,6 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { navigate } from '@/hooks/use-hash-route'
@@ -23,13 +22,13 @@ export function UserMenu() {
           render={
             <button
               type="button"
-              className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] transition-colors hover:bg-black/[0.04] aria-expanded:bg-sidebar-accent"
+              className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] transition-colors hover:bg-surface-hover aria-expanded:bg-sidebar-accent"
             />
           }
         >
           <span
             aria-hidden="true"
-            className="flex size-7 shrink-0 items-center justify-center rounded-full bg-violet-100 text-xs font-semibold text-violet-700"
+            className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent-blue-subtle text-xs font-semibold text-accent-blue ring-1 ring-inset ring-accent-blue/15"
           >
             {initial(label)}
           </span>
@@ -39,12 +38,10 @@ export function UserMenu() {
           <DropdownMenuGroup>
             <DropdownMenuLabel>Agent Desk {me?.version ? `v${me.version}` : ''}</DropdownMenuLabel>
           </DropdownMenuGroup>
-          <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => navigate('/settings')}>
             <Settings />
             Settings
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={() => void logout()}>
             <LogOut />
             Unpair this browser

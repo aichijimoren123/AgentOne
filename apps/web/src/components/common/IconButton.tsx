@@ -6,11 +6,20 @@ import { cn } from '@/lib/utils'
 type IconButtonProps = Omit<ComponentProps<typeof Button>, 'size' | 'variant'> & {
   /** Accessible name, also shown as the tooltip. */
   label: string
+  /** Optional keyboard shortcut hint rendered quietly beside the tooltip label. */
+  shortcut?: string
   tooltipSide?: ComponentProps<typeof TooltipContent>['side']
 }
 
 /** Small ghost icon button with a tooltip, used in headers and toolbars. */
-export function IconButton({ label, tooltipSide = 'bottom', className, children, ...props }: IconButtonProps) {
+export function IconButton({
+  label,
+  shortcut,
+  tooltipSide = 'bottom',
+  className,
+  children,
+  ...props
+}: IconButtonProps) {
   return (
     <Tooltip>
       <TooltipTrigger
@@ -20,14 +29,17 @@ export function IconButton({ label, tooltipSide = 'bottom', className, children,
             variant="ghost"
             size="icon-sm"
             aria-label={label}
-            className={cn('text-muted-foreground hover:bg-black/5 hover:text-foreground', className)}
+            className={cn('text-muted-foreground hover:bg-surface-hover hover:text-foreground', className)}
             {...props}
           />
         }
       >
         {children}
       </TooltipTrigger>
-      <TooltipContent side={tooltipSide}>{label}</TooltipContent>
+      <TooltipContent side={tooltipSide} className="gap-2">
+        <span>{label}</span>
+        {shortcut ? <kbd className="font-sans text-[11px] opacity-65">{shortcut}</kbd> : null}
+      </TooltipContent>
     </Tooltip>
   )
 }

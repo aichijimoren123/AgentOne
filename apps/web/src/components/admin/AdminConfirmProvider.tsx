@@ -71,7 +71,7 @@ export function AdminConfirmProvider({ children }: { children: ReactNode }) {
         <DialogContent showCloseButton={false}>
           <form onSubmit={submit} className="grid gap-4">
             <DialogHeader>
-              <div className="flex size-9 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+              <div className="flex size-9 items-center justify-center rounded-full bg-warning-subtle text-warning ring-1 ring-inset ring-warning/20">
                 <ShieldCheck className="size-4.5" aria-hidden="true" />
               </div>
               <DialogTitle>Confirm on the server</DialogTitle>

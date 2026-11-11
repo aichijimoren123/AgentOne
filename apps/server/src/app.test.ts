@@ -281,7 +281,7 @@ test('sse snapshot starts the event stream', async () => {
   await reader.cancel()
 })
 
-test('projects and session titles can be created', async () => {
+test('projects and session titles can be created and deleted', async () => {
   const cookie = await pair()
   const created = await post('/api/projects', { name: 'Widget', workspacePath: workspace }, cookie)
   expect(created.status).toBe(201)
@@ -296,6 +296,16 @@ test('projects and session titles can be created', async () => {
   })
   expect(renamed.status).toBe(200)
   expect((await readJson(renamed)).session.title).toBe('Draft notes')
+
+  const deleted = await desk.app.request(`/api/sessions/${sessionId}`, {
+    method: 'DELETE',
+    headers: { cookie },
+  })
+  expect(deleted.status).toBe(200)
+  const missing = await desk.app.request(`/api/sessions/${sessionId}/messages`, {
+    headers: { cookie },
+  })
+  expect(missing.status).toBe(404)
 })
 
 test('a browser on this machine is local, and a forwarded or remote one is not', async () => {

@@ -19,9 +19,11 @@ export function SettingsGroup({
 }) {
   return (
     <section className={cn('mb-9', className)}>
-      {title ? <h2 className="mb-2 px-2 text-[12px] text-muted-foreground">{title}</h2> : null}
-      <div className="rounded-xl bg-black/[0.035] px-3.5">
-        <div className="divide-y divide-black/[0.06]">{children}</div>
+      {title ? (
+        <h2 className="mb-2 px-2 text-[11.5px] font-medium tracking-[0.01em] text-muted-foreground">{title}</h2>
+      ) : null}
+      <div className="rounded-xl border border-border-subtle bg-surface-subtle px-3.5">
+        <div className="divide-y divide-border-subtle">{children}</div>
       </div>
       {footer ? <div className="mt-2 px-2 text-[12px] leading-relaxed text-muted-foreground">{footer}</div> : null}
     </section>
@@ -61,7 +63,10 @@ export function RowButton({ className, ...props }: ComponentProps<typeof Button>
       type="button"
       variant="outline"
       size="sm"
-      className={cn('h-7 rounded-md border-black/10 bg-card px-2.5 text-[13px] font-normal shadow-none', className)}
+      className={cn(
+        'h-7 rounded-md border-border-strong bg-card px-2.5 text-[13px] font-normal shadow-none hover:bg-surface-hover',
+        className,
+      )}
       {...props}
     />
   )

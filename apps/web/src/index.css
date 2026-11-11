@@ -24,12 +24,27 @@
 
 /* Light only for now. Scoping `dark:` to a `.dark` class (never set) keeps the shadcn
    primitives from switching to dark styles when the OS is in dark mode. */
+@font-face {
+  font-family: "Geist";
+  src: url("../../../node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../../../node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  /* Same stacks as the reference app: the system UI font and Menlo. */
-  --font-sans: -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: Menlo, Monaco, "Courier New", monospace;
+  /* Geist family (from the `geist` package), with system fallbacks. */
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Geist Mono", Menlo, Monaco, "Courier New", monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -46,9 +61,23 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-subtle: var(--destructive-subtle);
   --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
+
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-active: var(--surface-active);
+
+  --color-accent-blue: var(--accent-blue);
+  --color-accent-blue-subtle: var(--accent-blue-subtle);
+  --color-success: var(--success);
+  --color-success-subtle: var(--success-subtle);
+  --color-warning: var(--warning);
+  --color-warning-subtle: var(--warning-subtle);
 
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -66,30 +95,46 @@
 :root {
   --radius: 0.625rem;
 
-  /* Neutral grays sampled from Cursor's desktop app: near-white page, light gray sidebar. */
-  --background: #fdfdfd;
-  --foreground: #1c1c1c;
+  /* Monochrome graphite ladder ("The Quiet Workbench") + surgical semantic signals. */
+  --background: #ffffff;
+  --foreground: #191919;
   --card: #ffffff;
-  --card-foreground: #1c1c1c;
+  --card-foreground: #191919;
   --popover: #ffffff;
-  --popover-foreground: #1c1c1c;
-  --primary: #1c1c1c;
+  --popover-foreground: #191919;
+  --primary: #191919;
   --primary-foreground: #ffffff;
-  --secondary: #f0f0f0;
+  --secondary: #f0f0f1;
   --secondary-foreground: #1f1f1f;
-  --muted: #f3f3f3;
-  --muted-foreground: #767676;
-  --accent: #f0f0f0;
+  --muted: #f2f2f3;
+  --muted-foreground: #686868;
+  --accent: #f0f0f1;
   --accent-foreground: #1f1f1f;
-  --destructive: #d4402b;
-  --border: #ececec;
-  --input: #e4e4e4;
-  --ring: #a3a3a3;
 
-  --sidebar: #f6f6f6;
-  --sidebar-foreground: #2e2e2e;
-  --sidebar-accent: #ebebeb;
-  --sidebar-border: #ececec;
+  --surface-subtle: #f7f7f8;
+  --surface-hover: rgb(0 0 0 / 0.04);
+  --surface-active: rgb(0 0 0 / 0.065);
+
+  --border-subtle: rgb(0 0 0 / 0.06);
+  --border: #e6e6e6;
+  --border-strong: rgb(0 0 0 / 0.14);
+  --input: #e2e2e2;
+  --ring: #2563eb;
+
+  --accent-blue: #2563eb;
+  --accent-blue-subtle: #eff6ff;
+  --selection: #dbeafe;
+  --destructive: #d4402b;
+  --destructive-subtle: #fef2f2;
+  --success: #16a34a;
+  --success-subtle: #f0fdf4;
+  --warning: #d97706;
+  --warning-subtle: #fffbeb;
+
+  --sidebar: #ffffff;
+  --sidebar-foreground: #262626;
+  --sidebar-accent: #f0f0f1;
+  --sidebar-border: #ebebeb;
   --bubble: #efefef;
 }
 
@@ -116,7 +161,7 @@
     cursor: pointer;
   }
   ::selection {
-    background: #dbe6ff;
+    background: var(--selection);
   }
 
   /* Quiet scrollbars everywhere: a thin rounded thumb with no track, shown only while the
@@ -206,9 +251,14 @@
     margin-top: 0.3em;
   }
   .markdown a {
-    color: #2563eb;
+    color: var(--accent-blue);
     text-decoration: underline;
-    text-underline-offset: 2px;
+    text-decoration-color: color-mix(in srgb, var(--accent-blue) 45%, transparent);
+    text-underline-offset: 2.5px;
+    transition: text-decoration-color 0.15s ease;
+  }
+  .markdown a:hover {
+    text-decoration-color: var(--accent-blue);
   }
   .markdown blockquote {
     padding-left: 0.9em;
@@ -218,7 +268,7 @@
   /* Inline code only; fenced code renders as a CodeBlock component. */
   .markdown :not(pre) > code {
     padding: 0.15em 0.4em;
-    border-radius: 5px;
+    border-radius: 6px;
     background: var(--muted);
     font-family: var(--font-mono);
     font-size: 0.86em;
@@ -229,22 +279,36 @@
   .markdown > [data-slot="code-block"]:last-child {
     margin-bottom: 0;
   }
+
   .markdown table {
     display: block;
+    width: max-content;
     max-width: 100%;
     overflow-x: auto;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--card);
     font-size: 13px;
   }
   .markdown :is(th, td) {
-    padding: 6px 12px;
-    border: 1px solid var(--border);
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--border-subtle);
+    border-right: 1px solid var(--border-subtle);
     text-align: left;
     vertical-align: top;
   }
+  .markdown :is(th, td):last-child {
+    border-right: 0;
+  }
+  .markdown tbody tr:last-child td {
+    border-bottom: 0;
+  }
   .markdown th {
-    background: var(--muted);
-    font-weight: 600;
+    background: var(--surface-subtle);
+    font-weight: 500;
+    color: var(--foreground);
   }
 
   /* Blinking caret after the last streamed token. */
@@ -255,7 +319,6 @@
     height: 1em;
     margin-left: 2px;
     vertical-align: -0.12em;
-    border-radius: 1px;
     background: currentColor;
     animation: caret-blink 1s steps(1) infinite;
   }

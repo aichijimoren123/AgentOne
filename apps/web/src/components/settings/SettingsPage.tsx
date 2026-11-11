@@ -68,7 +68,7 @@ export function SettingsPage({ section }: { section: string | null }) {
             variant="ghost"
             size="sm"
             onClick={() => navigate('')}
-            className="h-8 gap-2 px-2.5 font-normal text-foreground/70 hover:bg-black/[0.04]"
+            className="h-8 gap-2 px-2.5 font-normal text-foreground/75 hover:bg-surface-hover hover:text-foreground"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
             Back
@@ -123,7 +123,7 @@ export function SettingsPage({ section }: { section: string | null }) {
 
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[760px] px-4 pt-8 pb-16 sm:px-6 md:pt-14">
-          <h1 className="px-2 text-[16px] font-medium">{current.label}</h1>
+          <h1 className="px-2 text-[16px] font-semibold tracking-[-0.01em]">{current.label}</h1>
           <div className="mt-5">{current.render()}</div>
         </div>
       </main>
@@ -152,7 +152,7 @@ function NavLink({
       rel={external ? 'noreferrer' : undefined}
       className={cn(
         'flex h-8 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors',
-        active ? 'bg-sidebar-accent text-foreground' : 'text-foreground/80 hover:bg-black/[0.04]',
+        active ? 'bg-sidebar-accent font-medium text-foreground' : 'text-foreground/80 hover:bg-surface-hover',
       )}
     >
       <Icon className="size-4 shrink-0 text-foreground/70" aria-hidden="true" />
