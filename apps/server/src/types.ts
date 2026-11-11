@@ -51,6 +51,33 @@ export type ModelDTO = {
   name: string
   provider: string
   reasoning: boolean
+  /** In pi's `enabledModels` (or that setting is unset, which means every model). */
+  enabled: boolean
+}
+
+/** Where a provider's credentials come from, as pi reports it. Never includes the secret. */
+export type ProviderAuthSource =
+  | 'stored'
+  | 'runtime'
+  | 'environment'
+  | 'fallback'
+  | 'models_json_key'
+  | 'models_json_command'
+
+export type ProviderDTO = {
+  id: string
+  name: string
+  configured: boolean
+  source: ProviderAuthSource | null
+  /** For environment credentials: which variable or file, such as `ANTHROPIC_API_KEY`. */
+  sourceLabel: string | null
+  /** The stored credential is an OAuth login rather than an API key. */
+  oauthSignedIn: boolean
+  /** The desk can save an API key for it (some providers need extra fields or only sign in). */
+  acceptsApiKey: boolean
+  /** Name of the sign-in method, for providers that offer one (handled by the pi CLI for now). */
+  oauthName: string | null
+  modelCount: number
 }
 
 export type DeviceDTO = {
@@ -71,3 +98,4 @@ export type GlobalEvent =
   | { type: 'session'; session: SessionDTO }
   | { type: 'devices' }
   | { type: 'projects' }
+  | { type: 'models' }

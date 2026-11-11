@@ -54,6 +54,36 @@ export type ModelOption = {
   name: string
   provider: string
   reasoning: boolean
+  /** Offered in the composer's picker (pi's `enabledModels`; all of them when that is unset). */
+  enabled: boolean
+}
+
+export type ModelList = {
+  models: ModelOption[]
+  defaultModel: string | null
+  /** pi's `enabledModels` is unset, so every available model is enabled. */
+  allEnabled: boolean
+}
+
+export type ProviderAuthSource =
+  | 'stored'
+  | 'runtime'
+  | 'environment'
+  | 'fallback'
+  | 'models_json_key'
+  | 'models_json_command'
+
+/** A model provider pi knows, with where its credentials come from. Never carries a secret. */
+export type Provider = {
+  id: string
+  name: string
+  configured: boolean
+  source: ProviderAuthSource | null
+  sourceLabel: string | null
+  oauthSignedIn: boolean
+  acceptsApiKey: boolean
+  oauthName: string | null
+  modelCount: number
 }
 
 export type Device = {
@@ -77,6 +107,6 @@ export type Me = {
 }
 
 /** Events on the global stream, sent to every paired browser. */
-export type GlobalEvent = { type: 'session'; session: Session } | { type: 'devices' } | { type: 'projects' }
+export type GlobalEvent = { type: 'session'; session: Session } | { type: 'devices' } | { type: 'projects' } | { type: 'models' }
 
 export type Whoami = { paired: false } | ({ paired: true } & Me)

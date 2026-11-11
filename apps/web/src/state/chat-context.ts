@@ -25,9 +25,17 @@ export type ChatContextValue = {
   /** The agent is busy in the active chat: streaming, running a tool, or waiting on approval. */
   isWorking: boolean
 
-  /** Models the server can reach. Empty when pi has no credentials. */
+  /** Enabled models, the ones the composer offers. Empty when pi has no credentials. */
   models: ModelOption[]
+  /** Every model the server can reach, enabled or not, for settings. */
+  allModels: ModelOption[]
+  /** pi's default model, or null when nothing is available. */
+  defaultModel: string | null
+  /** pi's `enabledModels` is unset, so every model is enabled. */
+  allEnabled: boolean
   modelsLoaded: boolean
+  /** Re-reads the model list (after keys or enabled models change). */
+  refreshModels: () => Promise<void>
   /** Selected `provider/model`, or `null` when there is nothing to pick. */
   model: string | null
   setModel: (model: string) => void

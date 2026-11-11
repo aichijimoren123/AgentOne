@@ -1,16 +1,26 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import {
+  ChevronRight,
   FilePen,
   FilePlus,
   FileText,
   FolderOpen,
-  LoaderCircle,
   Search,
   SquareTerminal,
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+  CodeBlockLine,
+} from '@/components/ui/code-block'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Spinner } from '@/components/ui/spinner'
+import { useHighlightedCode } from '@/hooks/use-highlighted-code'
 import { cn } from '@/lib/utils'
 import type { Message, ToolDecision, ToolInput, ToolStatus } from '@/types'
 
@@ -53,9 +63,12 @@ export function ToolCallCard({ message, onDecide }: ToolCallCardProps) {
       </div>
 
       {output && status !== 'pending' && status !== 'denied' ? (
-        <ToolOutput error={status === 'error'} open={name === 'bash' || status === 'error'}>
-          {output}
-        </ToolOutput>
+        <ToolOutput
+          output={output}
+          error={status === 'error'}
+          defaultOpen={name === 'bash' || status === 'error'}
+          ansi={name === 'bash'}
+        />
       ) : null}
 
       {status === 'pending' ? (
@@ -83,17 +96,29 @@ const TOOLS: Record<string, { icon: LucideIcon; label: string }> = {
   ls: { icon: FolderOpen, label: 'List' },
 }
 
+/** Code-block styling shared by everything inside a tool card. */
+const block = 'border-black/[0.07] bg-muted/40'
+
 /** What the call will do, in the shape that tool's arguments make most readable. */
 function ToolSummary({ name, input }: { name: string; input: ToolInput }) {
   const path = text(input.path)
   switch (name) {
-    case 'bash':
+    case 'bash': {
+      const command = text(input.command)
       return (
-        <pre className="overflow-x-auto font-mono text-[13px] whitespace-pre-wrap">
-          <span className="text-muted-foreground select-none">$ </span>
-          {text(input.command)}
-        </pre>
+        <CodeBlock size="sm" className={block}>
+          <CodeBlockActions>
+            <CodeBlockCopyButton value={command} />
+          </CodeBlockActions>
+          <CodeBlockContent wrap>
+            <CodeBlockLine>
+              <span className="text-muted-foreground select-none">$ </span>
+              {command}
+            </CodeBlockLine>
+          </CodeBlockContent>
+        </CodeBlock>
       )
+    }
     case 'edit': {
       const edits = Array.isArray(input.edits) ? input.edits : []
       return (
@@ -101,12 +126,7 @@ function ToolSummary({ name, input }: { name: string; input: ToolInput }) {
           <Path value={path} />
           {edits.map((edit, index) => {
             const item = (edit ?? {}) as Record<string, unknown>
-            return (
-              <pre key={index} className="max-h-64 overflow-auto rounded-md bg-muted/60 font-mono text-xs leading-relaxed">
-                <DiffLines prefix="-" className="bg-red-500/10 text-red-900" value={text(item.oldText)} />
-                <DiffLines prefix="+" className="bg-emerald-500/10 text-emerald-900" value={text(item.newText)} />
-              </pre>
-            )
+            return <EditDiff key={index} before={text(item.oldText)} after={text(item.newText)} />
           })}
         </div>
       )
@@ -115,9 +135,7 @@ function ToolSummary({ name, input }: { name: string; input: ToolInput }) {
       return (
         <div className="space-y-2">
           <Path value={path} />
-          <pre className="max-h-64 overflow-auto rounded-md bg-muted/60 px-2.5 py-2 font-mono text-xs leading-relaxed">
-            {text(input.content)}
-          </pre>
+          <FileContent path={path} content={text(input.content)} />
         </div>
       )
     case 'read':
@@ -126,52 +144,96 @@ function ToolSummary({ name, input }: { name: string; input: ToolInput }) {
     case 'grep':
     case 'find':
       return (
-        <p className="font-mono text-[13px] break-all">
+        <p className="font-mono text-[12px] break-all">
           {text(input.pattern)}
           {path ? <span className="text-muted-foreground"> in {path}</span> : null}
         </p>
       )
     default:
       return (
-        <pre className="max-h-40 overflow-auto font-mono text-xs text-muted-foreground">
-          {JSON.stringify(input, null, 2)}
-        </pre>
+        <CodeBlock size="sm" className={block}>
+          <CodeBlockContent className="max-h-40">{JSON.stringify(input, null, 2)}</CodeBlockContent>
+        </CodeBlock>
       )
   }
 }
 
 function Path({ value }: { value: string }) {
-  return <p className="font-mono text-[13px] break-all">{value}</p>
+  return <p className="font-mono text-[12px] break-all">{value}</p>
 }
 
-function DiffLines({ prefix, value, className }: { prefix: string; value: string; className: string }) {
+/** An edit's replacement as removed and added lines. */
+function EditDiff({ before, after }: { before: string; after: string }) {
   return (
-    <span className={cn('block px-2.5 py-1', className)}>
-      {value.split('\n').map((line, index) => (
-        <span key={index} className="block">
-          <span className="select-none opacity-60">{prefix} </span>
-          {line}
-        </span>
-      ))}
-    </span>
+    <CodeBlock size="sm" className={block}>
+      <CodeBlockContent className="max-h-64">
+        {before.split('\n').map((line, index) => (
+          <CodeBlockLine key={`-${index}`} variant="removed">
+            {line}
+          </CodeBlockLine>
+        ))}
+        {after.split('\n').map((line, index) => (
+          <CodeBlockLine key={`+${index}`} variant="added">
+            {line}
+          </CodeBlockLine>
+        ))}
+      </CodeBlockContent>
+    </CodeBlock>
   )
 }
 
-function ToolOutput({ children, open, error }: { children: ReactNode; open: boolean; error: boolean }) {
+/** A file about to be written, highlighted by its extension when the language is known. */
+function FileContent({ path, content }: { path: string; content: string }) {
+  const lines = useHighlightedCode(content, path.split('.').at(-1) ?? 'text')
   return (
-    <details open={open} className="group border-t">
-      <summary className="cursor-pointer px-3.5 py-2 text-xs text-muted-foreground select-none hover:text-foreground">
+    <CodeBlock size="sm" className={block}>
+      <CodeBlockActions>
+        <CodeBlockCopyButton value={content} />
+      </CodeBlockActions>
+      <CodeBlockContent className="max-h-64">
+        {lines.map((line, index) => (
+          <CodeBlockLine key={index}>{line}</CodeBlockLine>
+        ))}
+      </CodeBlockContent>
+    </CodeBlock>
+  )
+}
+
+function ToolOutput({
+  output,
+  defaultOpen,
+  error,
+  ansi,
+}: {
+  output: string
+  defaultOpen: boolean
+  error: boolean
+  /** Shell output may carry terminal colors. */
+  ansi: boolean
+}) {
+  const lines = useHighlightedCode(output, ansi ? 'ansi' : 'text')
+  return (
+    <Collapsible defaultOpen={defaultOpen} className="border-t">
+      <CollapsibleTrigger className="group/trigger flex w-full items-center gap-1 px-3.5 py-2 text-left text-xs text-muted-foreground select-none hover:text-foreground">
+        <ChevronRight
+          className="size-3.5 transition-transform group-data-[panel-open]/trigger:rotate-90"
+          aria-hidden="true"
+        />
         {error ? 'Error output' : 'Output'}
-      </summary>
-      <pre
-        className={cn(
-          'max-h-64 overflow-auto bg-muted/60 px-3.5 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap',
-          error ? 'text-destructive' : 'text-muted-foreground',
-        )}
-      >
-        {children}
-      </pre>
-    </details>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="px-3.5 pb-3">
+        <CodeBlock size="sm" variant={error ? 'destructive' : 'default'} className={cn(!error && block)}>
+          <CodeBlockActions>
+            <CodeBlockCopyButton value={output} />
+          </CodeBlockActions>
+          <CodeBlockContent className={cn('max-h-64', error ? undefined : 'text-muted-foreground')}>
+            {lines.map((line, index) => (
+              <CodeBlockLine key={index}>{line}</CodeBlockLine>
+            ))}
+          </CodeBlockContent>
+        </CodeBlock>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 
@@ -188,7 +250,7 @@ function StatusLabel({ status }: { status: ToolStatus }) {
   return (
     <span className="ml-auto flex shrink-0 items-center gap-1.5">
       {status === 'running' ? (
-        <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
+        <Spinner className="size-3" aria-hidden="true" />
       ) : (
         <span aria-hidden="true" className={cn('size-1.5 rounded-full', dot)} />
       )}

@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowUpRight, BookOpen, Box, Laptop, Search, Settings, type LucideIcon } from 'lucide-react'
 import { UserMenu } from '@/components/sidebar/UserMenu'
+import { Button } from '@/components/ui/button'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { navigate } from '@/hooks/use-hash-route'
 import { cn } from '@/lib/utils'
 import { DevicesSection } from './DevicesSection'
@@ -61,32 +63,36 @@ export function SettingsPage({ section }: { section: string | null }) {
         className="flex shrink-0 flex-col border-b border-sidebar-border bg-sidebar text-sidebar-foreground md:w-[272px] md:border-r md:border-b-0"
       >
         <div className="px-2 pt-3">
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={() => navigate('')}
-            className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-[13px] text-foreground/70 transition-colors hover:bg-black/[0.04] hover:text-foreground"
+            className="h-8 gap-2 px-2.5 font-normal text-foreground/70 hover:bg-black/[0.04]"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
             Back
-          </button>
+          </Button>
         </div>
 
         <div className="px-2 pt-2">
-          <div className="flex h-8 items-center gap-2 rounded-lg border bg-card px-2.5 focus-within:border-foreground/25">
-            <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <input
+          <InputGroup className="h-8 bg-card">
+            <InputGroupAddon>
+              <Search />
+            </InputGroupAddon>
+            <InputGroupInput
               type="search"
               value={query}
               placeholder="Search settings"
               aria-label="Search settings"
-              className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+              className="[&::-webkit-search-cancel-button]:hidden"
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Escape') setQuery('')
                 if (event.key === 'Enter' && matches[0]) navigate(`/settings/${matches[0].id}`)
               }}
             />
-          </div>
+          </InputGroup>
         </div>
 
         <nav

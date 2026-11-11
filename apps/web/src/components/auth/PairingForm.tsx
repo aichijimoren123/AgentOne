@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { formatCode, isCompleteCode } from '@/lib/one-time-code'
 import { useAuth } from '@/state/auth-context'
 import { GateLayout } from './GateLayout'
@@ -22,9 +23,9 @@ export function PairingForm() {
       description="Agent Desk runs on this computer. Enter the one-time code printed in the server terminal."
     >
       <form className="mt-6 flex flex-col gap-2" onSubmit={onSubmit}>
-        <label htmlFor="pairing-code" className="text-[13px] font-medium">
+        <Label htmlFor="pairing-code">
           Pairing code
-        </label>
+        </Label>
         <Input
           id="pairing-code"
           value={code}

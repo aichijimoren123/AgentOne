@@ -3,6 +3,7 @@ import { errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { useChat } from '@/state/chat-context'
 
 type NewProjectDialogProps = {
@@ -64,9 +65,9 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
           </DialogHeader>
 
           <div className="grid gap-1.5">
-            <label htmlFor="project-path" className="text-[13px] font-medium">
+            <Label htmlFor="project-path">
               Folder
-            </label>
+            </Label>
             <Input
               id="project-path"
               value={path}
@@ -81,9 +82,9 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
           </div>
 
           <div className="grid gap-1.5">
-            <label htmlFor="project-name" className="text-[13px] font-medium">
+            <Label htmlFor="project-name">
               Name
-            </label>
+            </Label>
             <Input
               id="project-name"
               value={name}

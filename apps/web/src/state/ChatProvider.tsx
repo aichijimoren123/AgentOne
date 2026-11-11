@@ -5,7 +5,7 @@ import { useNotice } from '@/hooks/use-notice'
 import { useSessionStream } from '@/hooks/use-session-stream'
 import { readStored, writeStored } from '@/lib/storage'
 import { appendToken, mergeSnapshot, upsertMessage, upsertSession } from '@/lib/transcript'
-import type { Message, ModelOption, Project, Session, ToolDecision } from '@/types'
+import type { Message, ModelList, ModelOption, Project, Session, ToolDecision } from '@/types'
 import { ChatContext, type ChatContextValue } from './chat-context'
 import { useServerEvents } from './events-context'
 
@@ -23,7 +23,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [transcript, setTranscript] = useState<Transcript | null>(null)
-  const [models, setModels] = useState<ModelOption[]>([])
+  const [allModels, setAllModels] = useState<ModelOption[]>([])
+  const [allEnabled, setAllEnabled] = useState(true)
   const [defaultModel, setDefaultModel] = useState<string | null>(null)
   const [modelsLoaded, setModelsLoaded] = useState(false)
   const [storedModel, setStoredModel] = useState<string | null>(() => readStored(MODEL_KEY))
@@ -49,27 +50,26 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   }, [notify])
 
-  useEffect(() => {
-    let cancelled = false
-    api
-      .listModels()
-      .then((payload) => {
-        if (cancelled) return
-        setModels(payload.models)
-        setDefaultModel(payload.defaultModel)
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) notify(errorMessage(error, 'Could not load the model list.'))
-      })
-      .finally(() => {
-        if (!cancelled) setModelsLoaded(true)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [notify])
+  const applyModels = useCallback((payload: ModelList) => {
+    setAllModels(payload.models)
+    setDefaultModel(payload.defaultModel)
+    setAllEnabled(payload.allEnabled)
+  }, [])
 
-  // A remembered model that the server no longer offers falls back to the server's default.
+  const refreshModels = useCallback(async () => {
+    try {
+      applyModels(await api.listModels())
+    } finally {
+      setModelsLoaded(true)
+    }
+  }, [applyModels])
+
+  useEffect(() => {
+    refreshModels().catch((error: unknown) => notify(errorMessage(error, 'Could not load the model list.')))
+  }, [notify, refreshModels])
+
+  const models = useMemo(() => allModels.filter((item) => item.enabled), [allModels])
+  // A remembered model that is no longer offered falls back to pi's default.
   const model = models.some((item) => item.id === storedModel) ? storedModel : (defaultModel ?? models[0]?.id ?? null)
 
   const updateMessages = useCallback((sessionId: string, update: (messages: Message[]) => Message[]) => {
@@ -93,8 +93,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (event.session.status === 'settled') refreshProjects()
     }
     if (event.type === 'projects') refreshProjects()
+    if (event.type === 'models') refreshModels().catch(() => {})
     if (event.type === 'hello') {
       refreshProjects()
+      refreshModels().catch(() => {})
       api
         .listSessions()
         .then((list) => setSessions([...list].sort((a, b) => b.updatedAt - a.updatedAt)))
@@ -148,7 +150,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const sendMessage = useCallback(
     async (content: string) => {
-      if (!model) throw new Error('No model is available. Log in with `pi` on the server machine first.')
+      if (!model) throw new Error('No model is available. Add an API key in Settings → Models.')
       let sessionId = activeSessionId
       if (!sessionId) {
         const projectId = newChatProject?.id
@@ -226,7 +228,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       isStreaming,
       isWorking,
       models,
+      allModels,
+      defaultModel,
+      allEnabled,
       modelsLoaded,
+      refreshModels,
       model,
       setModel,
       startNewChat,
@@ -252,7 +258,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       isStreaming,
       isWorking,
       models,
+      allModels,
+      defaultModel,
+      allEnabled,
       modelsLoaded,
+      refreshModels,
       model,
       setModel,
       startNewChat,

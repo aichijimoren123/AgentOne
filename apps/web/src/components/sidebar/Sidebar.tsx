@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { Settings, SquarePen } from 'lucide-react'
-import { navigate } from '@/hooks/use-hash-route'
+import { SquarePen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { ProjectList } from './ProjectList'
@@ -51,7 +50,6 @@ export function Sidebar({ className, onCollapse, onNavigate }: SidebarProps) {
             onNavigate()
           }}
         />
-        <SidebarNavItem icon={<Settings />} label="Settings" onClick={() => navigate('/settings')} />
       </nav>
 
       {searchOpen ? <SessionSearch value={query} onChange={setQuery} onClose={closeSearch} /> : null}

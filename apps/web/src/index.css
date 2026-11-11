@@ -1,15 +1,14 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
 
 /* Light only for now. Scoping `dark:` to a `.dark` class (never set) keeps the shadcn
    primitives from switching to dark styles when the OS is in dark mode. */
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  /* Geist for Latin text; Chinese and anything Geist lacks fall through to the system font. */
-  --font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, sans-serif;
+  /* Same stacks as the reference app: the system UI font and Menlo. */
+  --font-sans: -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: Menlo, Monaco, "Courier New", monospace;
 
   --color-background: var(--background);
@@ -113,7 +112,7 @@
   .markdown > :last-child {
     margin-bottom: 0;
   }
-  .markdown :is(p, ul, ol, pre, table, blockquote) {
+  .markdown :is(p, ul, ol, table, blockquote) {
     margin: 0 0 1em;
   }
   .markdown :is(h1, h2, h3, h4) {
@@ -158,26 +157,19 @@
     border-left: 3px solid var(--border);
     color: var(--muted-foreground);
   }
-  .markdown code {
+  /* Inline code only; fenced code renders as a CodeBlock component. */
+  .markdown :not(pre) > code {
     padding: 0.15em 0.4em;
     border-radius: 5px;
     background: var(--muted);
     font-family: var(--font-mono);
     font-size: 0.86em;
   }
-  .markdown pre {
-    padding: 12px 14px;
-    overflow-x: auto;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--card);
-    font-size: 12px;
-    line-height: 1.55;
+  .markdown > [data-slot="code-block"]:first-child {
+    margin-top: 0;
   }
-  .markdown pre code {
-    padding: 0;
-    background: transparent;
-    font-size: inherit;
+  .markdown > [data-slot="code-block"]:last-child {
+    margin-bottom: 0;
   }
   .markdown table {
     display: block;
@@ -198,7 +190,7 @@
   }
 
   /* Blinking caret after the last streamed token. */
-  .markdown[data-streaming] > :last-child::after {
+  .markdown[data-streaming] > :last-child:not([data-slot="code-block"])::after {
     content: "";
     display: inline-block;
     width: 0.5em;

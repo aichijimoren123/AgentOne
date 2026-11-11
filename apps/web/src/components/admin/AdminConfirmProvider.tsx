@@ -4,6 +4,7 @@ import { setAdminConfirmer, type AdminChallenge } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { formatCode, isCompleteCode } from '@/lib/one-time-code'
 
 type Prompt = {
@@ -85,9 +86,9 @@ export function AdminConfirmProvider({ children }: { children: ReactNode }) {
             ) : null}
 
             <div className="grid gap-1.5">
-              <label htmlFor="admin-code" className="text-[13px] font-medium">
+              <Label htmlFor="admin-code">
                 Code from the terminal
-              </label>
+              </Label>
               <Input
                 id="admin-code"
                 value={code}

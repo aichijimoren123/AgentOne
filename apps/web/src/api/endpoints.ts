@@ -1,4 +1,4 @@
-import type { DeviceListItem, Message, ModelOption, Project, Session, ToolDecision, Whoami } from '@/types'
+import type { DeviceListItem, Message, ModelList, Project, Provider, Session, ToolDecision, Whoami } from '@/types'
 import { deviceLabel } from '@/lib/device-label'
 import { request } from './client'
 
@@ -69,7 +69,34 @@ export async function createSession(projectId: string) {
 // Models
 
 export function listModels() {
-  return request<{ models: ModelOption[]; defaultModel: string | null }>('/api/models')
+  return request<ModelList>('/api/models')
+}
+
+/** `null` enables every available model. */
+export function setEnabledModels(ids: string[] | null) {
+  return request<ModelList>('/api/models/enabled', { method: 'PUT', body: json({ ids }) })
+}
+
+export function setDefaultModel(id: string) {
+  return request<ModelList>('/api/models/default', { method: 'PUT', body: json({ id }) })
+}
+
+export async function listProviders() {
+  const payload = await request<{ providers: Provider[] }>('/api/providers')
+  return payload.providers
+}
+
+/** Admin action. The key goes to pi's auth.json on the server and is never sent back. */
+export function saveProviderKey(providerId: string, key: string) {
+  return request<unknown>(`/api/providers/${encodeURIComponent(providerId)}/key`, {
+    method: 'PUT',
+    body: json({ key }),
+  })
+}
+
+/** Admin action. Removes the credential saved in auth.json; environment variables are untouched. */
+export function removeProviderKey(providerId: string) {
+  return request<unknown>(`/api/providers/${encodeURIComponent(providerId)}/key`, { method: 'DELETE' })
 }
 
 // Chat

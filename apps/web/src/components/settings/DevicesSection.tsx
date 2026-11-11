@@ -5,6 +5,7 @@ import { formatRelative } from '@/lib/time'
 import { useAuth } from '@/state/auth-context'
 import { useServerEvents } from '@/state/events-context'
 import type { DeviceListItem } from '@/types'
+import { Badge } from '@/components/ui/badge'
 import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
 
 /** Paired browsers. Revoking one signs it out at once and closes its live connections. */
@@ -61,9 +62,9 @@ export function DevicesSection() {
             <span className="flex items-center gap-2">
               <span className="truncate">{device.label}</span>
               {device.current ? (
-                <span className="shrink-0 rounded-full bg-black/[0.06] px-2 py-0.5 text-xs text-muted-foreground">
+                <Badge variant="secondary" className="font-normal text-muted-foreground">
                   This browser
-                </span>
+                </Badge>
               ) : null}
             </span>
           }

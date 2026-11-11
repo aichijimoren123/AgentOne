@@ -431,6 +431,77 @@ test('projects report their git branch and must point at a real folder', async (
   expect(relative.status).toBe(400)
 })
 
+test('an API key saved from the desk lands in auth.json and is never sent back', async () => {
+  const saved = process.env.DEEPSEEK_API_KEY
+  delete process.env.DEEPSEEK_API_KEY
+  try {
+    const cookie = await pair()
+    const before = (await getJson('/api/providers', cookie)).providers
+    const deepseek = before.find((provider: { id: string }) => provider.id === 'deepseek')
+    expect(deepseek.configured).toBe(false)
+    expect(deepseek.acceptsApiKey).toBe(true)
+
+    // From another device it needs the terminal code.
+    const remote = await post('/api/providers/deepseek/key', { key: 'sk-test-123' }, cookie, { method: 'PUT', address: PHONE })
+    expect(remote.status).toBe(403)
+
+    const blank = await post('/api/providers/deepseek/key', { key: '  ' }, cookie, { method: 'PUT' })
+    expect(blank.status).toBe(400)
+    const ok = await post('/api/providers/deepseek/key', { key: 'sk-test-123' }, cookie, { method: 'PUT' })
+    expect(ok.status).toBe(200)
+
+    const auth = JSON.parse(await Bun.file(join(dir, 'auth.json')).text())
+    expect(auth.deepseek.key).toBe('sk-test-123')
+    const providersText = await (await desk.app.request('/api/providers', { headers: { cookie } }, from(LOCAL))).text()
+    expect(providersText).not.toContain('sk-test-123')
+    const after = JSON.parse(providersText).providers.find((provider: { id: string }) => provider.id === 'deepseek')
+    expect(after.configured).toBe(true)
+    expect(after.source).toBe('stored')
+    const { models } = await getJson('/api/models', cookie)
+    expect(models.some((model: { provider: string }) => model.provider === 'deepseek')).toBe(true)
+
+    const removed = await post('/api/providers/deepseek/key', {}, cookie, { method: 'DELETE' })
+    expect(removed.status).toBe(200)
+    const gone = (await getJson('/api/providers', cookie)).providers.find((provider: { id: string }) => provider.id === 'deepseek')
+    expect(gone.configured).toBe(false)
+    const again = await post('/api/providers/deepseek/key', {}, cookie, { method: 'DELETE' })
+    expect(again.status).toBe(409)
+    expect((await post('/api/providers/nope/key', { key: 'x' }, cookie, { method: 'PUT' })).status).toBe(404)
+  } finally {
+    if (saved !== undefined) process.env.DEEPSEEK_API_KEY = saved
+  }
+})
+
+test('enabled and default models are written to pi settings', async () => {
+  const cookie = await pair()
+  let payload = await getJson('/api/models', cookie)
+  expect(payload.allEnabled).toBe(true)
+  expect(payload.models.every((model: { enabled: boolean }) => model.enabled)).toBe(true)
+
+  const unknown = await post('/api/models/enabled', { ids: ['nope/none'] }, cookie, { method: 'PUT' })
+  expect(unknown.status).toBe(400)
+  const empty = await post('/api/models/enabled', { ids: [] }, cookie, { method: 'PUT' })
+  expect(empty.status).toBe(400)
+
+  const enabled = await post('/api/models/enabled', { ids: [MODEL] }, cookie, { method: 'PUT' })
+  expect(enabled.status).toBe(200)
+  payload = await readJson(enabled)
+  expect(payload.allEnabled).toBe(false)
+  expect(payload.models.find((model: { id: string }) => model.id === MODEL).enabled).toBe(true)
+
+  const settingsPath = join(dir, 'pi-agent', 'settings.json')
+  expect(JSON.parse(await Bun.file(settingsPath).text()).enabledModels).toEqual([MODEL])
+
+  const chosen = await post('/api/models/default', { id: MODEL }, cookie, { method: 'PUT' })
+  expect((await readJson(chosen)).defaultModel).toBe(MODEL)
+  const written = JSON.parse(await Bun.file(settingsPath).text())
+  expect(written.defaultProvider).toBe('faux')
+  expect(written.defaultModel).toBe('faux-1')
+
+  const reset = await post('/api/models/enabled', { ids: null }, cookie, { method: 'PUT' })
+  expect((await readJson(reset)).allEnabled).toBe(true)
+})
+
 async function pair(label = 'Test browser') {
   const response = await post('/api/pair', { code: desk.getPairingCode(), label })
   expect(response.status).toBe(200)

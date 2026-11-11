@@ -6,7 +6,6 @@ import {
   createAgentSession,
   DefaultResourceLoader,
   SessionManager,
-  SettingsManager,
   type AgentSession,
   type AgentSessionEvent,
   type ExtensionAPI,
@@ -24,7 +23,7 @@ import {
   updateToolMessage,
 } from './db.ts'
 import type { Hub } from './hub.ts'
-import type { Decision, MessageDTO, ModelDTO, SessionDTO, ToolInput } from './types.ts'
+import type { Decision, MessageDTO, SessionDTO, ToolInput } from './types.ts'
 
 export class HttpError extends Error {
   constructor(
@@ -82,24 +81,6 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
   }
   const publishSession = (session: SessionDTO | null) => {
     if (session) hub.publish(session.id, { type: 'session', session })
-  }
-
-  async function listModels(): Promise<{ models: ModelDTO[]; defaultModel: string | null }> {
-    const available = [...(await modelRuntime.getAvailable()), ...extraModels]
-    const seen = new Set<string>()
-    const models: ModelDTO[] = []
-    for (const model of available) {
-      const id = modelKey(model)
-      if (seen.has(id)) continue
-      seen.add(id)
-      models.push({ id, name: model.name || model.id, provider: model.provider, reasoning: Boolean(model.reasoning) })
-    }
-    const settings = SettingsManager.create(homedir(), agentDir)
-    const preferred = settings.getDefaultProvider() && settings.getDefaultModel()
-      ? `${settings.getDefaultProvider()}/${settings.getDefaultModel()}`
-      : null
-    const defaultModel = models.find((model) => model.id === preferred)?.id ?? models[0]?.id ?? null
-    return { models, defaultModel }
   }
 
   function resolveModel(key: string): PiModel {
@@ -318,8 +299,6 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
   }
 
   return {
-    listModels,
-
     isBusy(sessionId: string) {
       return running.has(sessionId)
     },

@@ -35,6 +35,7 @@ import {
   touchDevice,
 } from './db.ts'
 import { gitBranch } from './git.ts'
+import { createModelService, type ModelService } from './models.ts'
 import { createHub, type Hub } from './hub.ts'
 import { VERSION, type DeviceDTO } from './types.ts'
 
@@ -51,6 +52,7 @@ type BuildOptions = {
   db: Database
   hub: Hub
   agent: Agent
+  models: ModelService
   admin: AdminGate
   dataDir: string
   agentDir: string
@@ -92,12 +94,18 @@ export function createApp(options: CreateAppOptions) {
   }
   rotatePairingCode()
 
+  const models = createModelService({
+    modelRuntime: options.modelRuntime,
+    agentDir: options.agentDir,
+    extraModels: options.extraModels,
+  })
   const admin = createAdminGate({ onCode: (notice) => options.onAdminCode?.(notice) })
 
   const app = buildApp({
     db,
     hub,
     agent,
+    models,
     admin,
     dataDir: options.dataDir,
     agentDir: options.agentDir,
@@ -117,7 +125,7 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent, admin } = options
+  const { db, hub, agent, models, admin } = options
   /** Open SSE streams per device, so revoking a device also cuts its live connections. */
   const streams = new Map<string, Set<() => void>>()
   const origins = (
@@ -248,7 +256,55 @@ export function buildApp(options: BuildOptions) {
     },
   )
 
-  app.get('/api/models', async (c) => c.json(await agent.listModels()))
+  app.get('/api/models', async (c) => c.json(await models.listModels()))
+
+  app.get('/api/providers', async (c) => c.json({ providers: await models.listProviders() }))
+
+  // Saving or removing a key changes what this machine can spend money on.
+  app.put(
+    '/api/providers/:id/key',
+    admin.require((c) => `Save an API key for ${c.req.param('id')}`),
+    async (c) => {
+      const body = await readJson(c)
+      const key = typeof body?.key === 'string' ? body.key.trim() : ''
+      if (!key) return c.json({ error: 'Paste the API key first.' }, 400)
+      if (key.length > 4096 || /\s/.test(key)) return c.json({ error: 'That does not look like an API key.' }, 400)
+      await models.setApiKey(c.req.param('id'), key)
+      hub.broadcast({ type: 'models' })
+      return c.json({ ok: true })
+    },
+  )
+
+  app.delete(
+    '/api/providers/:id/key',
+    admin.require((c) => `Remove the saved credential for ${c.req.param('id')}`),
+    async (c) => {
+      await models.removeCredential(c.req.param('id'))
+      hub.broadcast({ type: 'models' })
+      return c.json({ ok: true })
+    },
+  )
+
+  // Which models the picker offers and which one is the default. Shared with the pi CLI.
+  app.put('/api/models/enabled', async (c) => {
+    const body = await readJson(c)
+    const ids = body?.ids
+    if (ids !== null && !(Array.isArray(ids) && ids.every((id) => typeof id === 'string'))) {
+      return c.json({ error: 'Send a list of model ids, or null for all.' }, 400)
+    }
+    await models.setEnabledModels(ids)
+    hub.broadcast({ type: 'models' })
+    return c.json(await models.listModels())
+  })
+
+  app.put('/api/models/default', async (c) => {
+    const body = await readJson(c)
+    const id = typeof body?.id === 'string' ? body.id : ''
+    if (!id) return c.json({ error: 'Pick a model.' }, 400)
+    await models.setDefaultModel(id)
+    hub.broadcast({ type: 'models' })
+    return c.json(await models.listModels())
+  })
 
   app.get('/api/projects', (c) =>
     c.json({ projects: listProjects(db).map((project) => ({ ...project, branch: gitBranch(project.workspacePath) })) }),

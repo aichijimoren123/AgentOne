@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check, ChevronDown, Search } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
 import { Button } from '@/components/ui/button'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -120,17 +121,19 @@ function ModelSheet({
         title="Model"
         header={
           models.length > 8 ? (
-            <label className="flex h-10 items-center gap-2 rounded-xl bg-black/[0.045] px-3">
-              <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <input
+            <InputGroup className="h-10 rounded-xl border-transparent bg-black/[0.045]">
+              <InputGroupAddon className="pl-3">
+                <Search />
+              </InputGroupAddon>
+              <InputGroupInput
                 type="search"
                 value={query}
                 placeholder="Search models"
                 aria-label="Search models"
-                className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+                className="[&::-webkit-search-cancel-button]:hidden"
                 onChange={(event) => setQuery(event.target.value)}
               />
-            </label>
+            </InputGroup>
           ) : null
         }
       >

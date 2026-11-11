@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { ArrowUp, BookOpenText, GitPullRequestDraft, LoaderCircle, Square } from 'lucide-react'
+import { ArrowUp, BookOpenText, GitPullRequestDraft, Square } from 'lucide-react'
 import { errorMessage } from '@/api/client'
+import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
@@ -61,7 +63,7 @@ export function Composer() {
   const status: { text: string; tone: 'error' | 'busy' | 'quiet' } | null = error
     ? { text: error, tone: 'error' }
     : noModels
-      ? { text: 'No models. Run pi on the server machine and /login, or set an API key.', tone: 'error' }
+      ? { text: 'No models yet. Add an API key in Settings → Models.', tone: 'error' }
       : pendingToolCall
         ? { text: 'Approve or deny the tool call to continue', tone: 'quiet' }
         : isWorking
@@ -154,7 +156,7 @@ export function Composer() {
                 )}
               >
                 {status.tone === 'busy' ? (
-                  <LoaderCircle className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                  <Spinner className="size-3.5 shrink-0" aria-hidden="true" />
                 ) : null}
                 <span className="truncate">{status.text}</span>
               </p>
@@ -173,24 +175,26 @@ export function Composer() {
           <ModelPicker models={models} value={model} onChange={setModel} />
 
           {isWorking && activeSessionId ? (
-            <button
+            <Button
               type="button"
+              size="icon"
               disabled={stopping}
               onClick={() => void onStop()}
               aria-label="Stop the agent"
-              className="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85 disabled:opacity-40"
+              className="rounded-full disabled:opacity-40"
             >
               <Square className="size-3 fill-current" strokeWidth={0} />
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               type="submit"
+              size="icon"
               disabled={!canSend}
               aria-label="Send message"
-              className="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85 disabled:cursor-default disabled:opacity-20"
+              className="rounded-full disabled:opacity-20"
             >
               <ArrowUp className="size-4" strokeWidth={2.4} />
-            </button>
+            </Button>
           )}
         </div>
       </form>
@@ -198,20 +202,22 @@ export function Composer() {
       {isNew ? (
         <div className="flex flex-wrap gap-2 px-0.5 pt-3">
           {SUGGESTIONS.map(({ label, icon: Icon, prompt }, index) => (
-            <button
+            <Button
               key={label}
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => applySuggestion(prompt)}
               className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors',
+                'h-8 gap-1.5 rounded-full px-3 font-normal',
                 index === 0
-                  ? 'border-emerald-600/15 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/70'
-                  : 'border-black/[0.09] bg-card text-foreground/80 hover:bg-black/[0.03]',
+                  ? 'border-emerald-600/15 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/70 hover:text-emerald-800'
+                  : 'border-black/[0.09] text-foreground/80',
               )}
             >
               <Icon className="size-3.5" aria-hidden="true" />
               {label}
-            </button>
+            </Button>
           ))}
         </div>
       ) : (
