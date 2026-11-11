@@ -5,7 +5,7 @@ import { useNotice } from '@/hooks/use-notice'
 import { useSessionStream } from '@/hooks/use-session-stream'
 import { readStored, writeStored } from '@/lib/storage'
 import { appendToken, mergeSnapshot, upsertMessage, upsertSession } from '@/lib/transcript'
-import type { Message, ModelList, ModelOption, Project, Session, ToolDecision } from '@/types'
+import type { ImageDraft, Message, ModelList, ModelOption, Project, Session, ToolDecision } from '@/types'
 import { ChatContext, type ChatContextValue } from './chat-context'
 import { useServerEvents } from './events-context'
 
@@ -149,7 +149,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const openSession = useCallback((id: string) => setActiveSessionId(id), [])
 
   const sendMessage = useCallback(
-    async (content: string) => {
+    async (content: string, images: ImageDraft[] = []) => {
       if (!model) throw new Error('No model is available. Add an API key in Settings → Models.')
       let sessionId = activeSessionId
       if (!sessionId) {
@@ -162,7 +162,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setActiveSessionId(sessionId)
       }
 
-      const { session, userMessage } = await api.sendMessage(sessionId, content, model)
+      const { session, userMessage } = await api.sendMessage(
+        sessionId,
+        content,
+        model,
+        images.map(({ mimeType, data, name }) => ({ mimeType, data, name })),
+      )
       setSessions((list) => upsertSession(list, session))
       updateMessages(sessionId, (list) => upsertMessage(list, userMessage))
     },

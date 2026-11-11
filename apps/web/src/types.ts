@@ -36,11 +36,40 @@ export type ToolDecision = 'approve' | 'deny'
 /** Arguments the model passed to the tool, as JSON. */
 export type ToolInput = Record<string, unknown>
 
+/** An image attached to a user message, served from `/api/attachments/:id`. */
+export type Attachment = {
+  id: string
+  mimeType: string
+  /** Original file name, when the browser knew it. */
+  name: string | null
+  /** Bytes as stored. */
+  size: number
+}
+
+/**
+ * An image picked in the composer. It shows up at once as `processing` while the browser reads and
+ * shrinks it, then becomes `done` (with `data`) or `error` (with `error`).
+ */
+export type ImageDraft = {
+  id: string
+  name: string
+  /** Object URL for the thumbnail. */
+  preview: string
+  state: 'processing' | 'done' | 'error'
+  mimeType: string
+  /** Base64, once ready. */
+  data: string
+  /** Size of what will be sent, once ready; the original file's size before that. */
+  size: number
+  error: string | null
+}
+
 export type Message = {
   id: string
   sessionId: string
   role: MessageRole
   content: string
+  attachments: Attachment[]
   toolName: string | null
   toolInput: ToolInput | null
   toolStatus: ToolStatus | null
@@ -54,6 +83,8 @@ export type ModelOption = {
   name: string
   provider: string
   reasoning: boolean
+  /** Accepts image input, so the composer can attach pictures. */
+  images: boolean
   /** Offered in the composer's picker (pi's `enabledModels`; all of them when that is unset). */
   enabled: boolean
 }

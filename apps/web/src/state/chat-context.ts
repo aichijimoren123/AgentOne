@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { Message, ModelOption, Project, Session, ToolDecision } from '@/types'
+import type { ImageDraft, Message, ModelOption, Project, Session, ToolDecision } from '@/types'
 
 export type ChatContextValue = {
   /** Folders the agent can work in, with their current git branch. */
@@ -43,7 +43,7 @@ export type ChatContextValue = {
   /** Opens an empty chat, optionally in a given project. */
   startNewChat: (projectId?: string) => void
   openSession: (id: string) => void
-  sendMessage: (content: string) => Promise<void>
+  sendMessage: (content: string, images?: ImageDraft[]) => Promise<void>
   decideToolCall: (toolId: string, decision: ToolDecision) => Promise<void>
   stop: () => Promise<void>
 

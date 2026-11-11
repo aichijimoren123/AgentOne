@@ -1,43 +1,86 @@
 import { useMemo } from 'react'
-import { ArrowDown } from 'lucide-react'
-import { useStickToBottom } from '@/hooks/use-stick-to-bottom'
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from '@/components/ui/message-scroller'
 import { orderMessages } from '@/lib/transcript'
 import { useChat } from '@/state/chat-context'
-import { ChatColumn } from './ChatColumn'
+import type { Message } from '@/types'
 import { MessageItem } from './MessageItem'
+import { ToolTrace } from './ToolTrace'
+import { WorkingStatus } from './WorkingStatus'
 
-/** Text fades out under the header and above the composer instead of being cut off. */
-const EDGE_FADE =
-  '[mask-image:linear-gradient(to_bottom,transparent,#000_24px,#000_calc(100%-40px),transparent)]'
-
+/**
+ * The transcript. Each user message anchors a turn, so a new question settles near the top and the
+ * reply streams in under it; the view follows the reply while the reader stays at the bottom.
+ * While the agent works, a status row sits at the end of the transcript, just above the composer.
+ */
 export function MessageList() {
-  const { activeSessionId, messages, messagesLoaded, decideToolCall } = useChat()
-  const ordered = useMemo(() => orderMessages(messages), [messages])
-  const { ref, onScroll, atBottom, scrollToBottom } = useStickToBottom<HTMLDivElement>(messages, activeSessionId)
+  const { activeSessionId, activeSession, messages, messagesLoaded, decideToolCall, isWorking } = useChat()
+  const rows = useMemo(() => groupRows(orderMessages(messages)), [messages])
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={ref} onScroll={onScroll} aria-label="Conversation" className={`min-h-0 flex-1 overflow-y-auto ${EDGE_FADE}`}>
-        <ChatColumn className="flex flex-col gap-7 pt-6 pb-12">
-          {messagesLoaded ? (
-            ordered.map((message) => <MessageItem key={message.id} message={message} onDecide={decideToolCall} />)
-          ) : (
-            <p className="sr-only" role="status">
-              Loading conversation…
-            </p>
-          )}
-        </ChatColumn>
-      </div>
-      {atBottom ? null : (
-        <button
-          type="button"
-          aria-label="Jump to latest"
-          onClick={scrollToBottom}
-          className="absolute bottom-2 left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border bg-card text-foreground/70 shadow-[0_1px_4px_rgb(0_0_0/0.08)] transition-colors hover:text-foreground"
-        >
-          <ArrowDown className="size-4" />
-        </button>
-      )}
-    </div>
+    <MessageScrollerProvider key={activeSessionId ?? 'new'} autoScroll defaultScrollPosition="end" scrollPreviousItemPeek={48}>
+      <MessageScroller className="min-h-0 flex-1">
+        <MessageScrollerViewport aria-label="Conversation">
+          <MessageScrollerContent
+            aria-busy={isWorking}
+            className="mx-auto w-full max-w-[852px] gap-7 px-4 pt-6 pb-6"
+          >
+            {messagesLoaded ? (
+              rows.map((row) =>
+                row.kind === 'tools' ? (
+                  <MessageScrollerItem key={row.tools[0].id} messageId={row.tools[0].id}>
+                    <ToolTrace tools={row.tools} onDecide={decideToolCall} workspace={activeSession?.workspacePath} />
+                  </MessageScrollerItem>
+                ) : (
+                  <MessageScrollerItem
+                    key={row.message.id}
+                    messageId={row.message.id}
+                    scrollAnchor={row.message.role === 'user'}
+                  >
+                    <MessageItem message={row.message} />
+                  </MessageScrollerItem>
+                ),
+              )
+            ) : (
+              <MessageScrollerItem>
+                <p className="sr-only" role="status">
+                  Loading conversation…
+                </p>
+              </MessageScrollerItem>
+            )}
+            {isWorking ? (
+              <MessageScrollerItem messageId="working-status">
+                <WorkingStatus />
+              </MessageScrollerItem>
+            ) : null}
+          </MessageScrollerContent>
+        </MessageScrollerViewport>
+        <MessageScrollerButton className="size-8 rounded-full border-black/[0.08]" />
+      </MessageScroller>
+    </MessageScrollerProvider>
   )
+}
+
+type Row = { kind: 'message'; message: Message } | { kind: 'tools'; tools: Message[] }
+
+/** Back-to-back tool calls read as one trace; empty replies (text still to come) are skipped. */
+function groupRows(messages: Message[]): Row[] {
+  const rows: Row[] = []
+  for (const message of messages) {
+    if (message.role === 'tool') {
+      const last = rows.at(-1)
+      if (last?.kind === 'tools') last.tools.push(message)
+      else rows.push({ kind: 'tools', tools: [message] })
+      continue
+    }
+    if (message.role === 'assistant' && !message.content.trim()) continue
+    rows.push({ kind: 'message', message })
+  }
+  return rows
 }

@@ -36,6 +36,7 @@ export function appendToken(messages: Message[], sessionId: string, messageId: s
         sessionId,
         role: 'assistant',
         content: delta,
+        attachments: [],
         toolName: null,
         toolInput: null,
         toolStatus: null,

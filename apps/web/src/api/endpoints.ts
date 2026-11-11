@@ -101,11 +101,20 @@ export function removeProviderKey(providerId: string) {
 
 // Chat
 
-export function sendMessage(sessionId: string, content: string, model: string) {
+export function sendMessage(
+  sessionId: string,
+  content: string,
+  model: string,
+  images: { mimeType: string; data: string; name: string }[] = [],
+) {
   return request<{ session: Session; userMessage: Message }>(`${sessionPath(sessionId)}/messages`, {
     method: 'POST',
-    body: json({ content, model }),
+    body: json({ content, model, images }),
   })
+}
+
+export function attachmentUrl(id: string) {
+  return `/api/attachments/${encodeURIComponent(id)}`
 }
 
 export function decideToolCall(toolId: string, decision: ToolDecision) {

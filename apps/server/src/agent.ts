@@ -23,7 +23,7 @@ import {
   updateToolMessage,
 } from './db.ts'
 import type { Hub } from './hub.ts'
-import type { Decision, MessageDTO, SessionDTO, ToolInput } from './types.ts'
+import type { AttachmentDTO, Decision, MessageDTO, SessionDTO, ToolInput } from './types.ts'
 
 export class HttpError extends Error {
   constructor(
@@ -282,12 +282,17 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
     publishMessage(message)
   }
 
-  async function runTurn(sessionId: string, text: string, model: PiModel) {
+  async function runTurn(sessionId: string, text: string, model: PiModel, images: TurnImage[]) {
     try {
       const live = await getLive(sessionId, model)
       const current = live.session.model
       if (!current || modelKey(current) !== modelKey(model)) await live.session.setModel(model)
-      await live.session.prompt(text)
+      await live.session.prompt(
+        text,
+        images.length
+          ? { images: images.map((image) => ({ type: 'image' as const, data: image.data, mimeType: image.mimeType })) }
+          : undefined,
+      )
     } catch (error) {
       // An HttpError is a problem the user can fix (missing folder, unknown model); it shows in the chat.
       if (!(error instanceof HttpError)) console.error('pi turn failed', error)
@@ -303,13 +308,26 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
       return running.has(sessionId)
     },
 
-    startTurn(sessionId: string, userText: string, modelId: string) {
+    /**
+     * `images` go to the model; `attachments` are the same images already saved for display.
+     * Saving happens first so a refused turn does not leave files behind (the caller cleans up).
+     */
+    startTurn(
+      sessionId: string,
+      userText: string,
+      modelId: string,
+      images: TurnImage[] = [],
+      attachments: AttachmentDTO[] = [],
+    ) {
       const session = getSession(db, sessionId)
       if (!session) throw new HttpError(404, 'Session not found.')
       if (running.has(sessionId)) {
         throw new HttpError(409, 'The agent is still working in this chat. Wait for it or stop it first.')
       }
       const model = resolveModel(modelId)
+      if (images.length && !acceptsImages(model)) {
+        throw new HttpError(400, `${model.name || model.id} cannot read images. Pick another model or remove them.`)
+      }
 
       running.add(sessionId)
       try {
@@ -317,12 +335,14 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
           sessionId,
           role: 'user',
           content: userText,
+          attachments,
           status: 'complete',
         })
-        const title = session.title === 'New chat' ? titleFromPrompt(userText) : undefined
+        const title =
+          session.title === 'New chat' ? titleFromPrompt(userText || (images.length ? 'Image' : '')) : undefined
         const next = setSessionStatus(db, sessionId, 'working', title)
         publishSession(next)
-        void runTurn(sessionId, userText, model)
+        void runTurn(sessionId, userText, model, images)
         return { session: next ?? session, userMessage }
       } catch (error) {
         running.delete(sessionId)
@@ -361,6 +381,13 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
 }
 
 export type Agent = ReturnType<typeof createAgent>
+
+/** An image for one prompt, base64 encoded. */
+export type TurnImage = { mimeType: string; data: string; name?: string | null }
+
+export function acceptsImages(model: { input?: readonly string[] }) {
+  return Boolean(model.input?.includes('image'))
+}
 
 export function modelKey(model: { provider: string; id: string }) {
   return `${model.provider}/${model.id}`

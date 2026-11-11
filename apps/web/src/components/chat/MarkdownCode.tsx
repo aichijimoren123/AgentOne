@@ -16,12 +16,19 @@ export function MarkdownCode({ code, language }: { code: string; language: strin
 
   return (
     <CodeBlock size="sm" className="my-4 border-black/[0.08] bg-card">
-      <CodeBlockHeader>
-        <CodeBlockTitle className="font-mono font-normal text-muted-foreground">{language ?? 'text'}</CodeBlockTitle>
+      {/* Fences without a language get no header; the copy button floats on hover instead. */}
+      {language ? (
+        <CodeBlockHeader>
+          <CodeBlockTitle className="font-mono font-normal text-muted-foreground">{language}</CodeBlockTitle>
+          <CodeBlockActions>
+            <CodeBlockCopyButton value={value} />
+          </CodeBlockActions>
+        </CodeBlockHeader>
+      ) : (
         <CodeBlockActions>
           <CodeBlockCopyButton value={value} />
         </CodeBlockActions>
-      </CodeBlockHeader>
+      )}
       <CodeBlockContent className="max-h-[480px]">
         {lines.map((line, index) => (
           <CodeBlockLine key={index}>{line}</CodeBlockLine>

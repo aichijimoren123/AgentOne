@@ -4,7 +4,7 @@ import {
   type AgentSession,
   type ModelRuntime,
 } from '@earendil-works/pi-coding-agent'
-import { HttpError, modelKey } from './agent.ts'
+import { acceptsImages, HttpError, modelKey } from './agent.ts'
 import type { ModelDTO, ProviderDTO } from './types.ts'
 
 type PiModel = NonNullable<AgentSession['model']>
@@ -59,6 +59,7 @@ export function createModelService({ modelRuntime, agentDir, extraModels = [] }:
       name: model.name || model.id,
       provider: model.provider,
       reasoning: Boolean(model.reasoning),
+      images: acceptsImages(model),
       enabled: enabled === null || enabled.has(modelKey(model)),
     }))
     const provider = settings.getDefaultProvider()

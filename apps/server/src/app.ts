@@ -36,6 +36,7 @@ import {
 } from './db.ts'
 import { gitBranch } from './git.ts'
 import { createModelService, type ModelService } from './models.ts'
+import { createAttachmentStore, type AttachmentStore } from './attachments.ts'
 import { createHub, type Hub } from './hub.ts'
 import { VERSION, type DeviceDTO } from './types.ts'
 
@@ -53,6 +54,7 @@ type BuildOptions = {
   hub: Hub
   agent: Agent
   models: ModelService
+  attachments: AttachmentStore
   admin: AdminGate
   dataDir: string
   agentDir: string
@@ -106,6 +108,7 @@ export function createApp(options: CreateAppOptions) {
     hub,
     agent,
     models,
+    attachments: createAttachmentStore(options.dataDir),
     admin,
     dataDir: options.dataDir,
     agentDir: options.agentDir,
@@ -125,7 +128,7 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent, models, admin } = options
+  const { db, hub, agent, models, attachments, admin } = options
   /** Open SSE streams per device, so revoking a device also cuts its live connections. */
   const streams = new Map<string, Set<() => void>>()
   const origins = (
@@ -360,11 +363,31 @@ export function buildApp(options: BuildOptions) {
     const session = getSession(db, c.req.param('id'))
     if (!session) return c.json({ error: 'Session not found.' }, 404)
     const body = await readJson(c)
-    const content = clipText(body?.content, 8000)
-    if (!content) return c.json({ error: 'Write a message first.' }, 400)
+    const images = attachments.parse(body?.images)
+    const raw = typeof body?.content === 'string' ? body.content.trim() : ''
+    if (raw.length > 8000) return c.json({ error: 'That message is too long.' }, 400)
+    if (!raw && images.length === 0) return c.json({ error: 'Write a message first.' }, 400)
     const model = typeof body?.model === 'string' ? body.model : ''
     if (!model) return c.json({ error: 'Pick a model first.' }, 400)
-    return c.json(agent.startTurn(session.id, content, model), 202)
+    const saved = await attachments.save(images)
+    try {
+      return c.json(agent.startTurn(session.id, raw, model, images, saved), 202)
+    } catch (error) {
+      attachments.remove(saved)
+      throw error
+    }
+  })
+
+  app.get('/api/attachments/:id', (c) => {
+    const found = attachments.file(c.req.param('id'))
+    if (!found) return c.json({ error: 'Not found.' }, 404)
+    return new Response(found.handle, {
+      headers: {
+        'content-type': found.mimeType,
+        'cache-control': 'private, max-age=31536000, immutable',
+        'x-content-type-options': 'nosniff',
+      },
+    })
   })
 
   app.post('/api/sessions/:id/abort', async (c) => c.json(await agent.abort(c.req.param('id'))))

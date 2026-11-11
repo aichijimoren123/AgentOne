@@ -502,6 +502,49 @@ test('enabled and default models are written to pi settings', async () => {
   expect((await readJson(reset)).allEnabled).toBe(true)
 })
 
+test('images attached to a message reach the model and are served back', async () => {
+  // 1x1 transparent PNG.
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+  let sawImage = false
+  faux.setResponses([
+    (context) => {
+      const last = context.messages.at(-1)
+      sawImage =
+        last?.role === 'user' &&
+        Array.isArray(last.content) &&
+        last.content.some((part) => part.type === 'image' && part.data === png)
+      return fauxAssistantMessage('A single pixel.')
+    },
+  ])
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+
+  const bad = await post(`/api/sessions/${sessionId}/messages`, { content: 'x', model: MODEL, images: [{ mimeType: 'text/html', data: png }] }, cookie)
+  expect(bad.status).toBe(400)
+  const broken = await post(`/api/sessions/${sessionId}/messages`, { content: 'x', model: MODEL, images: [{ mimeType: 'image/png', data: 'not base64!' }] }, cookie)
+  expect(broken.status).toBe(400)
+
+  // An image alone is a valid message.
+  const sent = await post(`/api/sessions/${sessionId}/messages`, { content: '', model: MODEL, images: [{ mimeType: 'image/png', data: png, name: '../../dot.png' }] }, cookie)
+  expect(sent.status).toBe(202)
+  const { userMessage, session } = await readJson(sent)
+  expect(session.title).toBe('Image')
+  expect(userMessage.attachments).toHaveLength(1)
+  await waitForSession(sessionId, cookie, (item) => item.status === 'settled')
+  expect(sawImage).toBe(true)
+
+  const file = await desk.app.request(`/api/attachments/${userMessage.attachments[0].id}`, { headers: { cookie } }, from(LOCAL))
+  expect(file.status).toBe(200)
+  expect(file.headers.get('content-type')).toBe('image/png')
+  expect(Buffer.from(await file.arrayBuffer()).toString('base64')).toBe(png)
+  expect((await desk.app.request('/api/attachments/../app.ts', { headers: { cookie } }, from(LOCAL))).status).toBe(404)
+  expect((await desk.app.request(`/api/attachments/${userMessage.attachments[0].id}`, {}, from(LOCAL))).status).toBe(401)
+
+  const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+  expect(messages[0].attachments[0]).toMatchObject({ mimeType: 'image/png', name: 'dot.png', size: 68 })
+  expect(messages.at(-1).content).toBe('A single pixel.')
+})
+
 async function pair(label = 'Test browser') {
   const response = await post('/api/pair', { code: desk.getPairingCode(), label })
   expect(response.status).toBe(200)

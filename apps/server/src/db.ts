@@ -3,6 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { basename, join } from 'node:path'
 import { Database } from 'bun:sqlite'
 import type {
+  AttachmentDTO,
   DeviceDTO,
   MessageDTO,
   MessageRole,
@@ -45,6 +46,7 @@ type MessageRow = {
   tool_input: string | null
   tool_status: ToolStatus | null
   status: MessageStatus
+  attachments: string | null
   created_at: number
 }
 
@@ -135,6 +137,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
       content TEXT NOT NULL DEFAULT '',
       tool_name TEXT,
       tool_input TEXT,
+      attachments TEXT,
       tool_status TEXT CHECK (
         tool_status IS NULL OR tool_status IN ('pending', 'running', 'done', 'error', 'denied')
       ),
@@ -146,6 +149,11 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
     CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at);
   `)
+  // Added after v2 shipped; old databases get the column in place.
+  const columns = db.query(`PRAGMA table_info(messages)`).all() as { name: string }[]
+  if (!columns.some((column) => column.name === 'attachments')) {
+    db.exec(`ALTER TABLE messages ADD COLUMN attachments TEXT`)
+  }
   settleInterruptedWork(db)
   const { n } = db.query(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }
   if (n === 0) createProject(db, basename(defaultWorkspace) || 'Workspace', defaultWorkspace)
@@ -365,6 +373,7 @@ export function insertMessage(
     toolName?: string | null
     toolInput?: ToolInput | null
     toolStatus?: ToolStatus | null
+    attachments?: AttachmentDTO[]
     status: MessageStatus
     createdAt?: number
   },
@@ -373,8 +382,8 @@ export function insertMessage(
   const createdAt = input.createdAt ?? nextMessageTime()
   db.query(
     `INSERT INTO messages (
-      id, session_id, role, content, tool_name, tool_input, tool_status, status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, session_id, role, content, tool_name, tool_input, tool_status, attachments, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.sessionId,
@@ -383,6 +392,7 @@ export function insertMessage(
     input.toolName ?? null,
     input.toolInput ? JSON.stringify(input.toolInput) : null,
     input.toolStatus ?? null,
+    input.attachments?.length ? JSON.stringify(input.attachments) : null,
     input.status,
     createdAt,
   )
@@ -475,11 +485,28 @@ function toMessageDTO(row: MessageRow): MessageDTO {
       toolInput = null
     }
   }
+  let attachments: AttachmentDTO[] = []
+  if (row.attachments) {
+    try {
+      const parsed: unknown = JSON.parse(row.attachments)
+      if (Array.isArray(parsed)) {
+        attachments = (parsed as Partial<AttachmentDTO>[]).map((item) => ({
+          id: String(item.id),
+          mimeType: String(item.mimeType),
+          name: item.name ?? null,
+          size: item.size ?? 0,
+        }))
+      }
+    } catch {
+      attachments = []
+    }
+  }
   return {
     id: row.id,
     sessionId: row.session_id,
     role: row.role,
     content: row.content,
+    attachments,
     toolName: row.tool_name,
     toolInput,
     toolStatus: row.tool_status,

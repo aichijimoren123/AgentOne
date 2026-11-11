@@ -33,11 +33,22 @@ export type SessionDTO = {
   updatedAt: number
 }
 
+/** An image the user attached to a message. The bytes are served from `/api/attachments/:id`. */
+export type AttachmentDTO = {
+  id: string
+  mimeType: string
+  /** Original file name, when the browser sent one. */
+  name: string | null
+  /** Bytes as stored. */
+  size: number
+}
+
 export type MessageDTO = {
   id: string
   sessionId: string
   role: MessageRole
   content: string
+  attachments: AttachmentDTO[]
   toolName: string | null
   toolInput: ToolInput | null
   toolStatus: ToolStatus | null
@@ -51,6 +62,8 @@ export type ModelDTO = {
   name: string
   provider: string
   reasoning: boolean
+  /** Accepts image input, so the composer can attach pictures. */
+  images: boolean
   /** In pi's `enabledModels` (or that setting is unset, which means every model). */
   enabled: boolean
 }
