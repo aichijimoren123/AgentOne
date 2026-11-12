@@ -144,9 +144,18 @@ bun run dev
 - 判断失败按 30s 起指数退避，最多 3 次；生成回合失败不重试，避免重复通知。重启时 judging 批次重新排队；speaking 批次若 Pi JSONL 中已有同 `batchId` 的 custom entry 则不再重放，否则重新排队。
 - 入口：`POST /api/sessions/:id/wake`（非本机设备需 admin 验证码）、`GET /api/sessions/:id/wakes`（审计）、`POST /api/wakes/:id/cancel`。
 - 前端只改了 `WorkingStatus` 的计时起点；唤醒回合没有用户行时，从会话进入 working 的时间起算。
-- 测试：`apps/server/src/wake.test.ts`。
+- 测试：`apps/server/src/wake.test.ts`、`apps/server/src/wake-policy.test.ts`。
 
-尚未实现：定时、webhook、任务完成三种触发源；免打扰、频率预算和按会话关闭；Web Push；转录中的“来自事件”标记。
+规则预检（`apps/server/src/wake-policy.ts`）已实装。规则只能拦下或推迟事件，不能替模型决定发言，在判断前和发言前各检查一次：
+
+- **总开关**（设置页“Background updates”）和**按会话静音**（侧边栏会话菜单，`sessions.wake_enabled`）：关闭时事件照常记录，直接标为 `suppressed`，不调用模型。
+- **免打扰时段**：按 IANA 时区的 `HH:MM` 区间，可跨午夜，默认关闭。时段内事件回到 `pending`，带 `hold = 'quiet-hours'`，`available_at` 推到时段结束，结束后合并成一批处理；过期的照常过期。
+- **频率预算**：每会话滚动 1 小时（默认 3 次）、全部会话滚动 24 小时（默认 20 次），按批次计数，计入已通知和正在发言的批次。超出时推迟到最早一次移出窗口，`hold` 为 `chat-limit` 或 `daily-limit`。
+- 推迟不算重试次数。修改规则或会话开关后立即重新检查被推迟的事件。
+- 规则存于新表 `desk_settings`。`wake_events` 因 CHECK 约束新增 `suppressed` 和 `hold` 列，迁移时整表重建并原样复制已有行。
+- 接口：`GET/PUT /api/wake-policy`；`PATCH /api/sessions/:id` 接受 `wakeEnabled`。
+
+尚未实现：定时、webhook、任务完成三种触发源；Web Push；转录中的“来自事件”标记；紧急事件绕过免打扰。
 
 以下 5.1–5.4 为原方案，保留作为后续步骤的依据。
 

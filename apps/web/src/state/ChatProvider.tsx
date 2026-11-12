@@ -161,6 +161,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setSessions((list) => upsertSession(list, updated))
   }, [])
 
+  const setSessionWake = useCallback(async (id: string, enabled: boolean) => {
+    const updated = await api.setSessionWake(id, enabled)
+    setSessions((list) => upsertSession(list, updated))
+  }, [])
+
   const deleteSession = useCallback(async (id: string) => {
     await api.deleteSession(id)
     setSessions((list) => list.filter((item) => item.id !== id))
@@ -271,6 +276,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       openSession,
       renameSession,
       deleteSession,
+      setSessionWake,
       sendMessage,
       decideToolCall,
       stop,
@@ -304,6 +310,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       openSession,
       renameSession,
       deleteSession,
+      setSessionWake,
       sendMessage,
       decideToolCall,
       stop,

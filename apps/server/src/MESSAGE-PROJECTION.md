@@ -66,4 +66,10 @@ settled session event. Judge failures retry with backoff (3 attempts); turn fail
 retried. On restart, `judging` batches requeue; `speaking` batches requeue only when the Pi JSONL
 has no entry with their `details.batchId`. Manual entry: `POST /api/sessions/:id/wake`
 (admin code off-machine), audit at `GET /api/sessions/:id/wakes`, `POST /api/wakes/:id/cancel`.
-Schedules, webhooks, task sources, quiet hours/budgets and push delivery are not built yet.
+Rules (`wake-policy.ts`) run before the judge and again before speaking; they only hold or drop,
+never decide to speak. Master switch off or chat muted (`sessions.wake_enabled`) → `suppressed`.
+Quiet hours (`HH:MM` in an IANA zone) and limits (per chat per rolling hour, all chats per rolling
+24 h, counted per batch) → back to `pending` with `hold` and a later `available_at`, not an
+attempt. Changing the policy (`PUT /api/wake-policy`) or a chat's switch (`PATCH /api/sessions/:id`
+`{ wakeEnabled }`) re-checks held events at once. Policy lives in `desk_settings`.
+Schedules, webhooks, task sources and push delivery are not built yet.

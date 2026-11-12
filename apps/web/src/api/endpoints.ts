@@ -8,6 +8,8 @@ import type {
   Session,
   SlashCommand,
   ToolDecision,
+  WakePolicy,
+  WakePolicyPayload,
   Whoami,
 } from '@/types'
 import { deviceLabel } from '@/lib/device-label'
@@ -93,6 +95,26 @@ export async function renameSession(id: string, title: string) {
 
 export function deleteSession(id: string) {
   return request<unknown>(sessionPath(id), { method: 'DELETE' })
+}
+
+/** Whether background events may make this chat speak up. */
+export async function setSessionWake(id: string, wakeEnabled: boolean) {
+  const payload = await request<{ session: Session }>(sessionPath(id), {
+    method: 'PATCH',
+    body: json({ wakeEnabled }),
+  })
+  return payload.session
+}
+
+// Background updates
+
+export function getWakePolicy() {
+  return request<WakePolicyPayload>('/api/wake-policy')
+}
+
+/** Fields left out keep their current value. */
+export function saveWakePolicy(changes: Partial<WakePolicy>) {
+  return request<WakePolicyPayload>('/api/wake-policy', { method: 'PUT', body: json(changes) })
 }
 
 // Models

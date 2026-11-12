@@ -1,6 +1,9 @@
 import type { Database } from 'bun:sqlite'
-import { createId } from './db.ts'
+import { createId, getSetting, setSetting } from './db.ts'
+import { storedWakePolicy, type WakeHold, type WakePolicy } from './wake-policy.ts'
 import type { WakeEventDTO, WakeSource, WakeStatus } from './types.ts'
+
+const POLICY_KEY = 'wake.policy'
 
 /** A judge failure (network, provider error) is retried this many times in total. */
 export const MAX_WAKE_ATTEMPTS = 3
@@ -19,6 +22,7 @@ type WakeRow = {
   status: WakeStatus
   attempts: number
   batch_id: string | null
+  hold: WakeHold | null
   reason: string | null
   error: string | null
   created_at: number
@@ -97,7 +101,7 @@ export function claimWakes(db: Database, sessionId: string, now: number): WakeBa
     const batchId = createId('wake-batch')
     const claimed = db
       .query(
-        `UPDATE wake_events SET status = 'judging', batch_id = ?, attempts = attempts + 1, error = NULL
+        `UPDATE wake_events SET status = 'judging', batch_id = ?, attempts = attempts + 1, error = NULL, hold = NULL
          WHERE session_id = ? AND status = 'pending' AND available_at <= ?`,
       )
       .run(batchId, sessionId, now)
@@ -156,6 +160,54 @@ export function requeueWakes(db: Database, batchId: string) {
     `UPDATE wake_events SET status = 'pending', batch_id = NULL, attempts = MAX(attempts - 1, 0)
      WHERE batch_id = ? AND status IN ('judging', 'speaking')`,
   ).run(batchId)
+}
+
+/** A rule holds a claimed batch back until `until`. Not an attempt; released early when the rules change. */
+export function holdWakes(db: Database, batchId: string, hold: WakeHold, until: number, reason: string) {
+  db.query(
+    `UPDATE wake_events
+     SET status = 'pending', batch_id = NULL, attempts = MAX(attempts - 1, 0), hold = ?, available_at = ?, reason = ?
+     WHERE batch_id = ? AND status IN ('judging', 'speaking')`,
+  ).run(hold, until, reason, batchId)
+}
+
+/** Rules changed: everything a rule was holding is due again (and is checked again). Returns the chats. */
+export function releaseHeldWakes(db: Database, now: number, sessionId?: string) {
+  const held = `status = 'pending' AND hold IS NOT NULL${sessionId ? ' AND session_id = ?' : ''}`
+  const scope = sessionId ? [sessionId] : []
+  return db.transaction(() => {
+    const sessions = db
+      .query<{ session_id: string }, string[]>(`SELECT DISTINCT session_id FROM wake_events WHERE ${held}`)
+      .all(...scope)
+      .map((row) => row.session_id)
+    db.query(`UPDATE wake_events SET available_at = MIN(available_at, ?) WHERE ${held}`).run(now, ...scope)
+    return sessions
+  })()
+}
+
+/**
+ * Start times of proactive turns since `since`, one per batch: finished ones and the ones speaking
+ * now. All chats when `sessionId` is omitted.
+ */
+export function wakeTurnTimes(db: Database, since: number, now: number, sessionId?: string) {
+  const scope = sessionId ? [sessionId] : []
+  return db
+    .query<{ at: number }, (string | number)[]>(
+      `SELECT MAX(COALESCE(finished_at, ?)) AS at FROM wake_events
+       WHERE status IN ('notified', 'speaking') AND batch_id IS NOT NULL AND COALESCE(finished_at, ?) >= ?
+       ${sessionId ? 'AND session_id = ?' : ''}
+       GROUP BY batch_id`,
+    )
+    .all(now, now, since, ...scope)
+    .map((row) => row.at)
+}
+
+export function getWakePolicy(db: Database): WakePolicy {
+  return storedWakePolicy(getSetting(db, POLICY_KEY))
+}
+
+export function saveWakePolicy(db: Database, policy: WakePolicy) {
+  setSetting(db, POLICY_KEY, JSON.stringify(policy))
 }
 
 /** Only an event that is still waiting can be cancelled. */
@@ -220,6 +272,7 @@ function toWakeDTO(row: WakeRow): WakeEventDTO {
     status: row.status,
     attempts: row.attempts,
     batchId: row.batch_id,
+    hold: row.hold,
     reason: row.reason,
     error: row.error,
     createdAt: row.created_at,

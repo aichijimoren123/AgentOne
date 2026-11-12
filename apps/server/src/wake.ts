@@ -10,15 +10,20 @@ import {
   claimWakes,
   enqueueWake,
   getWake,
+  getWakePolicy,
+  holdWakes,
   interruptedWakes,
   markWakes,
   pendingWakeTimes,
   recentNotified,
+  releaseHeldWakes,
   requeueWakes,
   retryWakes,
+  wakeTurnTimes,
   type WakeBatch,
   type WakeInput,
 } from './wake-store.ts'
+import { DAY_MS, evaluateWakePolicy, HOUR_MS } from './wake-policy.ts'
 import type { SessionDTO, WakeEventDTO } from './types.ts'
 
 const TRANSCRIPT_ROWS = 20
@@ -158,6 +163,8 @@ export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = 
   async function handle(batch: WakeBatch) {
     const session = getSession(db, batch.sessionId)
     if (!session) return // Deleted along with its events.
+    // Rules first: a held or dropped event costs no model call.
+    if (!passesRules(batch, session)) return
     const modelId = await pickModel(session.id)
     if (!modelId) {
       markWakes(db, batch.batchId, 'failed', now(), { error: 'No model is available to decide or answer.' })
@@ -180,6 +187,9 @@ export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = 
       markWakes(db, batch.batchId, 'silent', now(), { reason: decision.reason })
       return
     }
+    // Deciding takes a while: quiet hours may have begun, another chat may have used the last slot.
+    const current = getSession(db, session.id)
+    if (!current || !passesRules(batch, current)) return
 
     markWakes(db, batch.batchId, 'speaking', now(), { reason: decision.reason })
     speaking.add(session.id)
@@ -213,6 +223,21 @@ export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = 
         markWakes(db, batch.batchId, 'failed', now(), { error: outcome.error })
         return
     }
+  }
+
+  /** Applies the desk's rules to a claimed batch. False when a rule held it back or dropped it. */
+  function passesRules(batch: WakeBatch, session: SessionDTO) {
+    const at = now()
+    const verdict = evaluateWakePolicy({
+      policy: getWakePolicy(db),
+      chatEnabled: session.wakeEnabled,
+      now: at,
+      chatTurns: wakeTurnTimes(db, at - HOUR_MS, at, session.id),
+      dayTurns: wakeTurnTimes(db, at - DAY_MS, at),
+    })
+    if (verdict.action === 'suppress') markWakes(db, batch.batchId, 'suppressed', at, { reason: verdict.reason })
+    if (verdict.action === 'defer') holdWakes(db, batch.batchId, verdict.hold, verdict.until, verdict.reason)
+    return verdict.action === 'allow'
   }
 
   /** The chat's last model, or the default when that one is gone (credentials removed, provider down). */
@@ -273,6 +298,15 @@ export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = 
 
     cancel(id: string) {
       return cancelWake(db, id, now()) ? getWake(db, id) : null
+    },
+
+    /**
+     * The rules or a chat's setting changed. Held events are checked again now: they go out, wait
+     * again, or are dropped (a muted chat).
+     */
+    rulesChanged(sessionId?: string) {
+      for (const id of releaseHeldWakes(db, now(), sessionId)) kick(id)
+      schedule()
     },
 
     /** Resolves once nothing is being processed. For tests and shutdown. */

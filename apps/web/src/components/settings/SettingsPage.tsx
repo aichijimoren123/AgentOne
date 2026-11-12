@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowUpRight, BookOpen, Box, Laptop, Search, Settings, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, BellRing, BookOpen, Box, Laptop, Search, Settings, type LucideIcon } from 'lucide-react'
 import { UserMenu } from '@/components/sidebar/UserMenu'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { navigate } from '@/hooks/use-hash-route'
 import { cn } from '@/lib/utils'
+import { BackgroundSection } from './BackgroundSection'
 import { DevicesSection } from './DevicesSection'
 import { GeneralSection } from './GeneralSection'
 import { ModelsSection } from './ModelsSection'
@@ -32,6 +33,13 @@ const SECTIONS: Section[] = [
     icon: Box,
     keywords: 'provider api key login credentials default',
     render: () => <ModelsSection />,
+  },
+  {
+    id: 'background',
+    label: 'Background updates',
+    icon: BellRing,
+    keywords: 'wake proactive notifications notify quiet hours do not disturb limits mute events',
+    render: () => <BackgroundSection />,
   },
   {
     id: 'devices',

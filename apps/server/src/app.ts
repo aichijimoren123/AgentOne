@@ -31,6 +31,7 @@ import {
   registerFailedAttempt,
   renameSession,
   revokeDevice,
+  setSessionWake,
   sha256,
   toDeviceDTO,
   touchDevice,
@@ -40,7 +41,8 @@ import { createModelService, type ModelService } from './models.ts'
 import { createAttachmentStore, type AttachmentStore } from './attachments.ts'
 import { createHub, type Hub } from './hub.ts'
 import { createWaker, type Waker } from './wake.ts'
-import { getWake, listWakes } from './wake-store.ts'
+import { getWake, getWakePolicy, listWakes, saveWakePolicy } from './wake-store.ts'
+import { parseWakePolicy, serverTimeZone } from './wake-policy.ts'
 import { VERSION, type DeviceDTO } from './types.ts'
 
 const COOKIE = 'agent_desk_token'
@@ -366,10 +368,21 @@ export function buildApp(options: BuildOptions) {
     const existing = getSession(db, c.req.param('id'))
     if (!existing) return c.json({ error: 'Session not found.' }, 404)
     const body = await readJson(c)
-    const title = clipText(body?.title, 120)
-    if (!title) return c.json({ error: 'Give the session a title.' }, 400)
-    const session = renameSession(db, existing.id, title)
-    if (session) hub.publish(session.id, { type: 'session', session })
+    const hasTitle = body?.title !== undefined
+    const hasWake = body?.wakeEnabled !== undefined
+    if (!hasTitle && !hasWake) return c.json({ error: 'Send a title or wakeEnabled.' }, 400)
+    const title = hasTitle ? clipText(body?.title, 120) : null
+    if (hasTitle && !title) return c.json({ error: 'Give the session a title.' }, 400)
+    if (hasWake && typeof body?.wakeEnabled !== 'boolean') {
+      return c.json({ error: 'wakeEnabled must be true or false.' }, 400)
+    }
+    let session = existing
+    if (title) session = renameSession(db, existing.id, title) ?? session
+    if (hasWake) {
+      session = setSessionWake(db, existing.id, body?.wakeEnabled === true) ?? session
+      waker.rulesChanged(existing.id)
+    }
+    hub.publish(session.id, { type: 'session', session })
     return c.json({ session })
   })
 
@@ -490,6 +503,18 @@ export function buildApp(options: BuildOptions) {
       return c.json({ error: 'Decision must be approve or deny.' }, 400)
     }
     return c.json(agent.decide(c.req.param('id'), decision))
+  })
+
+  /** Rules for background updates: master switch, quiet hours, limits. */
+  app.get('/api/wake-policy', (c) => c.json({ policy: getWakePolicy(db), serverTimeZone: serverTimeZone() }))
+
+  app.put('/api/wake-policy', async (c) => {
+    const parsed = parseWakePolicy(await readJson(c), getWakePolicy(db))
+    if (typeof parsed === 'string') return c.json({ error: parsed }, 400)
+    saveWakePolicy(db, parsed)
+    waker.rulesChanged()
+    hub.broadcast({ type: 'wake-policy' })
+    return c.json({ policy: parsed, serverTimeZone: serverTimeZone() })
   })
 
   app.get('/api/sessions/:id/stream', (c) => {

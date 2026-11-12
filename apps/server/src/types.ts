@@ -1,3 +1,5 @@
+import type { WakeHold } from './wake-policy.ts'
+
 export const VERSION = '0.2.0'
 
 export type SessionStatus = 'working' | 'settled'
@@ -31,7 +33,12 @@ export type SessionDTO = {
   status: SessionStatus
   createdAt: number
   updatedAt: number
+  /** Background events may make this chat speak up (still subject to the model and the desk's rules). */
+  wakeEnabled: boolean
 }
+
+/** Global rules for background updates. See `wake-policy.ts`. */
+export type { WakeHold, WakePolicy } from './wake-policy.ts'
 
 /** An image the user attached to a message. The bytes are served from `/api/attachments/:id`. */
 export type AttachmentDTO = {
@@ -131,14 +138,16 @@ export type ContextUsageDTO = {
 /** Where a wake event came from. Only `manual` has an entry point so far. */
 export type WakeSource = 'manual' | 'schedule' | 'webhook' | 'task'
 /**
- * pending: waiting its turn. judging: the model is deciding whether to speak. speaking: the chat is
- * running a turn for it. silent / notified / failed / expired / cancelled: finished.
+ * pending: waiting its turn (or held by a rule, see `hold`). judging: the model is deciding whether to
+ * speak. speaking: the chat is running a turn for it. silent: the model chose not to. suppressed: a
+ * rule dropped it without asking the model. notified / failed / expired / cancelled: finished.
  */
 export type WakeStatus =
   | 'pending'
   | 'judging'
   | 'speaking'
   | 'silent'
+  | 'suppressed'
   | 'notified'
   | 'failed'
   | 'expired'
@@ -161,7 +170,9 @@ export type WakeEventDTO = {
   attempts: number
   /** Events handled together share one batch, one decision and at most one turn. */
   batchId: string | null
-  /** Why the model chose to speak or stay silent. */
+  /** Set while a pending event waits for a rule: quiet hours or a limit. */
+  hold: WakeHold | null
+  /** Why the model chose to speak or stay silent, or which rule held or dropped the event. */
   reason: string | null
   error: string | null
   createdAt: number
@@ -190,3 +201,4 @@ export type GlobalEvent =
   | { type: 'devices' }
   | { type: 'projects' }
   | { type: 'models' }
+  | { type: 'wake-policy' }

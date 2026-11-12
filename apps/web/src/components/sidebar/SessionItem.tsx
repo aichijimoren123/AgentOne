@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { Bell, BellOff, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -28,7 +28,7 @@ type SessionItemProps = {
 }
 
 export function SessionItem({ session, now, active, onSelect }: SessionItemProps) {
-  const { renameSession, deleteSession } = useChat()
+  const { renameSession, deleteSession, setSessionWake } = useChat()
   const working = session.status === 'working'
   const [editing, setEditing] = useState(false)
   const [draftTitle, setDraftTitle] = useState(session.title)
@@ -115,6 +115,12 @@ export function SessionItem({ session, now, active, onSelect }: SessionItemProps
           </>
         ) : null}
         <span className="min-w-0 flex-1 truncate">{session.title}</span>
+        {session.wakeEnabled ? null : (
+          <>
+            <BellOff aria-hidden="true" className="size-3 shrink-0 text-muted-foreground/70" />
+            <span className="sr-only">(background updates muted)</span>
+          </>
+        )}
       </button>
 
       <time
@@ -136,10 +142,14 @@ export function SessionItem({ session, now, active, onSelect }: SessionItemProps
         >
           <MoreHorizontal className="size-3.5" aria-hidden="true" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" sideOffset={4} className="w-40">
+        <DropdownMenuContent align="end" sideOffset={4} className="w-52">
           <DropdownMenuItem onClick={startRename}>
             <Pencil />
             Rename
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => void setSessionWake(session.id, !session.wakeEnabled).catch(() => {})}>
+            {session.wakeEnabled ? <BellOff /> : <Bell />}
+            {session.wakeEnabled ? 'Mute background updates' : 'Allow background updates'}
           </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
             <Trash2 />

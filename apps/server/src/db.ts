@@ -35,6 +35,7 @@ type SessionRow = {
   project_name: string
   project_slug: string
   workspace_path: string
+  wake_enabled: number
 }
 
 type MessageRow = {
@@ -77,7 +78,8 @@ const SESSION_SELECT = `
     s.updated_at,
     p.name AS project_name,
     p.slug AS project_slug,
-    p.workspace_path
+    p.workspace_path,
+    s.wake_enabled
   FROM sessions s
   JOIN projects p ON p.id = s.project_id
 `
@@ -341,6 +343,12 @@ export function renameSession(db: Database, id: string, title: string) {
   return getSession(db, id)
 }
 
+/** Whether background events may make this chat speak up. Does not touch `updated_at` (list order). */
+export function setSessionWake(db: Database, id: string, enabled: boolean) {
+  db.query(`UPDATE sessions SET wake_enabled = ? WHERE id = ?`).run(enabled ? 1 : 0, id)
+  return getSession(db, id)
+}
+
 export function deleteSession(db: Database, id: string): { piSessionFile: string | null; attachments: AttachmentDTO[] } | null {
   const existing = getSession(db, id)
   if (!existing) return null
@@ -519,6 +527,7 @@ function toSessionDTO(row: SessionRow): SessionDTO {
     status: row.status,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    wakeEnabled: row.wake_enabled !== 0,
   }
 }
 
@@ -611,35 +620,75 @@ function migrateDisplayProjection(db: Database) {
   })()
 }
 
-/** Additive, like the display projection: the wake queue and the model a chat last used. */
+/** The wake queue. Adding a status means rebuilding it, since SQLite cannot alter a CHECK. */
+const WAKE_COLUMNS = [
+  'id', 'session_id', 'source', 'dedupe_key', 'summary', 'payload', 'occurred_at', 'available_at', 'expires_at',
+  'status', 'attempts', 'batch_id', 'hold', 'reason', 'error', 'created_at', 'finished_at',
+]
+const wakeTable = (name: string) => `CREATE TABLE ${name} (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id),
+  source TEXT NOT NULL CHECK (source IN ('manual', 'schedule', 'webhook', 'task')),
+  dedupe_key TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  payload TEXT,
+  occurred_at INTEGER NOT NULL,
+  available_at INTEGER NOT NULL,
+  expires_at INTEGER,
+  status TEXT NOT NULL CHECK (status IN (
+    'pending', 'judging', 'speaking', 'silent', 'suppressed', 'notified', 'failed', 'expired', 'cancelled'
+  )),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  batch_id TEXT,
+  hold TEXT CHECK (hold IS NULL OR hold IN ('quiet-hours', 'chat-limit', 'daily-limit')),
+  reason TEXT,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  finished_at INTEGER
+)`
+
+/**
+ * The wake queue, desk settings, and two session columns: the model a chat last used and whether it
+ * may speak up on its own. Never drops rows: an older queue is copied into the new shape.
+ */
 function migrateWake(db: Database) {
   db.transaction(() => {
     const columns = db.query<{ name: string }, []>('PRAGMA table_info(sessions)').all()
     if (!columns.some((column) => column.name === 'last_model')) db.exec('ALTER TABLE sessions ADD COLUMN last_model TEXT')
-    db.exec(`CREATE TABLE IF NOT EXISTS wake_events (
-      id TEXT PRIMARY KEY,
-      session_id TEXT NOT NULL REFERENCES sessions(id),
-      source TEXT NOT NULL CHECK (source IN ('manual', 'schedule', 'webhook', 'task')),
-      dedupe_key TEXT NOT NULL,
-      summary TEXT NOT NULL,
-      payload TEXT,
-      occurred_at INTEGER NOT NULL,
-      available_at INTEGER NOT NULL,
-      expires_at INTEGER,
-      status TEXT NOT NULL CHECK (status IN (
-        'pending', 'judging', 'speaking', 'silent', 'notified', 'failed', 'expired', 'cancelled'
-      )),
-      attempts INTEGER NOT NULL DEFAULT 0,
-      batch_id TEXT,
-      reason TEXT,
-      error TEXT,
-      created_at INTEGER NOT NULL,
-      finished_at INTEGER
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_wake_dedupe ON wake_events(session_id, dedupe_key);
+    if (!columns.some((column) => column.name === 'wake_enabled')) {
+      db.exec('ALTER TABLE sessions ADD COLUMN wake_enabled INTEGER NOT NULL DEFAULT 1')
+    }
+    db.exec('CREATE TABLE IF NOT EXISTS desk_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+
+    const existing = db
+      .query<{ sql: string }, []>(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'wake_events'`)
+      .get()
+    if (!existing) {
+      db.exec(wakeTable('wake_events'))
+    } else if (!existing.sql.includes(`'suppressed'`)) {
+      const kept = db.query<{ name: string }, []>('PRAGMA table_info(wake_events)').all().map((column) => column.name)
+      const shared = WAKE_COLUMNS.filter((column) => kept.includes(column)).join(', ')
+      db.exec(`DROP TABLE IF EXISTS wake_events_next;
+        ${wakeTable('wake_events_next')};
+        INSERT INTO wake_events_next (${shared}) SELECT ${shared} FROM wake_events;
+        DROP TABLE wake_events;
+        ALTER TABLE wake_events_next RENAME TO wake_events;`)
+    }
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_wake_dedupe ON wake_events(session_id, dedupe_key);
     CREATE INDEX IF NOT EXISTS idx_wake_status ON wake_events(status, available_at);
     CREATE INDEX IF NOT EXISTS idx_wake_batch ON wake_events(batch_id);`)
   })()
+}
+
+export function getSetting(db: Database, key: string) {
+  const row = db.query<{ value: string }, [string]>('SELECT value FROM desk_settings WHERE key = ?').get(key)
+  return row?.value ?? null
+}
+
+export function setSetting(db: Database, key: string, value: string) {
+  db.query(
+    'INSERT INTO desk_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+  ).run(key, value)
 }
 
 export function nextDisplayOrder(db: Database, sessionId: string): number {

@@ -22,7 +22,21 @@ export type Session = {
   status: SessionStatus
   createdAt: number
   updatedAt: number
+  /** Background events may make this chat speak up. */
+  wakeEnabled: boolean
 }
+
+/** Rules for background updates, shared by every chat. Times are `HH:MM` in `timeZone`. */
+export type WakePolicy = {
+  enabled: boolean
+  quietHours: { start: string; end: string } | null
+  timeZone: string
+  /** `null` is no limit. */
+  maxPerChatPerHour: number | null
+  maxPerDay: number | null
+}
+
+export type WakePolicyPayload = { policy: WakePolicy; serverTimeZone: string }
 
 export type MessageRole = 'user' | 'assistant' | 'tool'
 export type MessageStatus = 'complete' | 'streaming' | 'pending'
@@ -166,5 +180,6 @@ export type GlobalEvent =
   | { type: 'devices' }
   | { type: 'projects' }
   | { type: 'models' }
+  | { type: 'wake-policy' }
 
 export type Whoami = { paired: false } | ({ paired: true } & Me)

@@ -45,6 +45,8 @@ export type ChatContextValue = {
   openSession: (id: string) => void
   renameSession: (id: string, title: string) => Promise<void>
   deleteSession: (id: string) => Promise<void>
+  /** Lets background events make this chat speak up, or mutes them. */
+  setSessionWake: (id: string, enabled: boolean) => Promise<void>
   sendMessage: (content: string, images?: ImageDraft[]) => Promise<void>
   decideToolCall: (toolId: string, decision: ToolDecision) => Promise<void>
   stop: () => Promise<void>

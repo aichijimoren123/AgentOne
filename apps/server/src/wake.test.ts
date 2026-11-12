@@ -311,6 +311,134 @@ test('waking from another device needs an admin code; bad input and unknown chat
   expect(await wakes(id, cookie)).toEqual([])
 })
 
+test('a muted chat records events and drops them without asking the model; so does the master switch', async () => {
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  const muted = await patch(`/api/sessions/${id}`, { wakeEnabled: false }, cookie)
+  expect(muted.status).toBe(200)
+  expect((await readJson(muted)).session.wakeEnabled).toBe(false)
+  expect((await patch(`/api/sessions/${id}`, { wakeEnabled: 'no' }, cookie)).status).toBe(400)
+  expect((await patch(`/api/sessions/${id}`, {}, cookie)).status).toBe(400)
+
+  faux.setResponses([decide(true, 'Should never be asked.')])
+  await post(`/api/sessions/${id}/wake`, { summary: 'Muted event' }, cookie)
+  await desk.waker.idle()
+  let [wake] = await wakes(id, cookie)
+  expect(wake.status).toBe('suppressed')
+  expect(wake.reason).toContain('muted')
+  expect(faux.getPendingResponseCount()).toBe(1)
+
+  await patch(`/api/sessions/${id}`, { wakeEnabled: true }, cookie)
+  expect((await put('/api/wake-policy', { enabled: false }, cookie)).status).toBe(200)
+  await post(`/api/sessions/${id}/wake`, { summary: 'Switched off' }, cookie)
+  await desk.waker.idle()
+  ;[wake] = await wakes(id, cookie)
+  expect(wake.status).toBe('suppressed')
+  expect(wake.reason).toContain('turned off')
+  expect(faux.getPendingResponseCount()).toBe(1)
+  expect((await getJson(`/api/sessions/${id}/messages`, cookie)).messages).toEqual([])
+})
+
+test('quiet hours hold events without a model call; ending them early sends what waited, together', async () => {
+  const cookie = await pair()
+  const defaults = await getJson('/api/wake-policy', cookie)
+  expect(defaults.policy).toMatchObject({ enabled: true, quietHours: null, maxPerChatPerHour: 3, maxPerDay: 20 })
+  expect(defaults.policy.timeZone).toBe(defaults.serverTimeZone)
+  expect((await put('/api/wake-policy', { quietHours: { start: '25:00', end: '01:00' } }, cookie)).status).toBe(400)
+
+  const now = Date.now()
+  const hours = { start: clock(now - 60_000), end: clock(now + 2 * 60 * 60_000) }
+  expect((await put('/api/wake-policy', { quietHours: hours, timeZone: 'UTC' }, cookie)).status).toBe(200)
+  const id = await newSession(cookie)
+  let judged = ''
+  faux.setResponses([
+    (context) => {
+      judged = JSON.stringify(context)
+      return decide(true, 'Morning summary.')
+    },
+    say('Two things happened overnight.'),
+    quiet(),
+  ])
+  await post(`/api/sessions/${id}/wake`, { summary: 'First overnight event' }, cookie)
+  await post(`/api/sessions/${id}/wake`, { summary: 'Second overnight event' }, cookie)
+  await desk.waker.idle()
+  const held = await wakes(id, cookie)
+  expect(held.map((wake) => [wake.status, wake.hold])).toEqual([
+    ['pending', 'quiet-hours'],
+    ['pending', 'quiet-hours'],
+  ])
+  expect(held[0].availableAt).toBeGreaterThan(now + 60 * 60_000)
+  expect(held[0].attempts).toBe(0)
+  expect(faux.getPendingResponseCount()).toBe(3)
+
+  await put('/api/wake-policy', { quietHours: null }, cookie)
+  const done = await waitForWakes(id, cookie, (list) => list.every((wake) => wake.status === 'notified'))
+  expect(new Set(done.map((wake) => wake.batchId)).size).toBe(1)
+  expect(done.every((wake) => wake.hold === null)).toBe(true)
+  expect(judged).toContain('First overnight event')
+  expect(judged).toContain('Second overnight event')
+  const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+  expect(messages.map((message: MessageDTO) => message.content).filter(Boolean)).toEqual(['Two things happened overnight.'])
+})
+
+test('a chat over its hourly limit waits for room; raising the limit lets it through; muting drops what waits', async () => {
+  const cookie = await pair()
+  await put('/api/wake-policy', { maxPerChatPerHour: 1 }, cookie)
+  const id = await newSession(cookie)
+  faux.setResponses([decide(true, 'First.'), say('First update.'), quiet()])
+  await post(`/api/sessions/${id}/wake`, { summary: 'Event one' }, cookie)
+  await desk.waker.idle()
+  const [first] = await wakes(id, cookie)
+  expect(first.status).toBe('notified')
+
+  faux.setResponses([decide(true, 'Second.'), say('Second update.'), quiet()])
+  await post(`/api/sessions/${id}/wake`, { summary: 'Event two' }, cookie)
+  await desk.waker.idle()
+  let second = (await wakes(id, cookie))[0]
+  expect(second.status).toBe('pending')
+  expect(second.hold).toBe('chat-limit')
+  expect(second.availableAt).toBe(first.finishedAt! + 60 * 60_000)
+  expect(faux.getPendingResponseCount()).toBe(3)
+
+  // Another chat has its own hourly budget.
+  const other = await newSession(cookie)
+  await patch(`/api/sessions/${other}`, { wakeEnabled: false }, cookie)
+  await post(`/api/sessions/${other}/wake`, { summary: 'Elsewhere' }, cookie)
+  await desk.waker.idle()
+  expect((await wakes(other, cookie))[0].status).toBe('suppressed')
+
+  await put('/api/wake-policy', { maxPerChatPerHour: 2 }, cookie)
+  await waitForWakes(id, cookie, (list) => list[0].status === 'notified')
+  const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+  expect(messages.map((message: MessageDTO) => message.content).filter(Boolean)).toEqual(['First update.', 'Second update.'])
+
+  // At the limit again; the held event is dropped as soon as the chat is muted.
+  faux.setResponses([decide(true, 'Third.')])
+  await post(`/api/sessions/${id}/wake`, { summary: 'Event three' }, cookie)
+  await desk.waker.idle()
+  expect((await wakes(id, cookie))[0].hold).toBe('chat-limit')
+  await patch(`/api/sessions/${id}`, { wakeEnabled: false }, cookie)
+  second = (await waitForWakes(id, cookie, (list) => list[0].status !== 'pending'))[0]
+  expect(second.status).toBe('suppressed')
+  expect(faux.getPendingResponseCount()).toBe(1)
+})
+
+test('the daily limit counts every chat', async () => {
+  const cookie = await pair()
+  await put('/api/wake-policy', { maxPerDay: 1, maxPerChatPerHour: null }, cookie)
+  const a = await newSession(cookie)
+  const b = await newSession(cookie)
+  faux.setResponses([decide(true, 'A.'), say('From A.'), quiet()])
+  await post(`/api/sessions/${a}/wake`, { summary: 'A event' }, cookie)
+  await desk.waker.idle()
+  await post(`/api/sessions/${b}/wake`, { summary: 'B event' }, cookie)
+  await desk.waker.idle()
+  expect((await wakes(a, cookie))[0].status).toBe('notified')
+  const [held] = await wakes(b, cookie)
+  expect(held.hold).toBe('daily-limit')
+  expect(held.reason).toContain('24 hours')
+})
+
 test('event data cannot close its block, and only a well-formed decide call counts', () => {
   const prompt = wakePrompt(
     [
@@ -327,6 +455,7 @@ test('event data cannot close its block, and only a well-formed decide call coun
         status: 'speaking',
         attempts: 1,
         batchId: 'b',
+        hold: null,
         reason: null,
         error: null,
         createdAt: 0,
@@ -357,14 +486,18 @@ async function newSession(cookie: string): Promise<string> {
   return (await readJson(created)).session.id as string
 }
 
-async function post(path: string, body: unknown, cookie?: string, address = LOCAL) {
+async function post(path: string, body: unknown, cookie?: string, address = LOCAL, method = 'POST') {
   const headers = new Headers({ 'content-type': 'application/json' })
   if (cookie) headers.set('cookie', cookie)
-  return desk.app.request(
-    path,
-    { method: 'POST', headers, body: JSON.stringify(body) },
-    { requestIP: () => ({ address }) },
-  )
+  return desk.app.request(path, { method, headers, body: JSON.stringify(body) }, { requestIP: () => ({ address }) })
+}
+
+const patch = (path: string, body: unknown, cookie: string) => post(path, body, cookie, LOCAL, 'PATCH')
+const put = (path: string, body: unknown, cookie: string) => post(path, body, cookie, LOCAL, 'PUT')
+
+/** `HH:MM` in UTC. */
+function clock(ms: number) {
+  return new Date(ms).toISOString().slice(11, 16)
 }
 
 async function getJson(path: string, cookie: string) {
