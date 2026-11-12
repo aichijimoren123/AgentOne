@@ -38,6 +38,26 @@ export type WakePolicy = {
 
 export type WakePolicyPayload = { policy: WakePolicy; serverTimeZone: string }
 
+/** A reminder or check-in for one chat. When due, the chat is woken and the model decides whether to speak. */
+export type Schedule = {
+  id: string
+  sessionId: string
+  sessionTitle: string
+  note: string
+  /** Only the kind is read here; `description` says the rest. */
+  spec: { kind: 'once' | 'daily' | 'interval' }
+  /** "Every weekday at 09:00 (Asia/Shanghai)". */
+  description: string
+  enabled: boolean
+  /** Null when it will not fire again (paused, or a one-off that already fired). */
+  nextRunAt: number | null
+  lastRunAt: number | null
+  runCount: number
+  /** `model` when the agent set it up during a chat. */
+  createdBy: 'user' | 'model'
+  createdAt: number
+}
+
 export type MessageRole = 'user' | 'assistant' | 'tool'
 export type MessageStatus = 'complete' | 'streaming' | 'pending'
 /**
@@ -181,5 +201,6 @@ export type GlobalEvent =
   | { type: 'projects' }
   | { type: 'models' }
   | { type: 'wake-policy' }
+  | { type: 'schedules' }
 
 export type Whoami = { paired: false } | ({ paired: true } & Me)

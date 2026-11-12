@@ -357,6 +357,7 @@ export function deleteSession(db: Database, id: string): { piSessionFile: string
   db.transaction(() => {
     db.query(`DELETE FROM display_sources WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM wake_events WHERE session_id = ?`).run(id)
+    db.query(`DELETE FROM wake_schedules WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM messages WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM sessions WHERE id = ?`).run(id)
   })()
@@ -676,7 +677,21 @@ function migrateWake(db: Database) {
     }
     db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_wake_dedupe ON wake_events(session_id, dedupe_key);
     CREATE INDEX IF NOT EXISTS idx_wake_status ON wake_events(status, available_at);
-    CREATE INDEX IF NOT EXISTS idx_wake_batch ON wake_events(batch_id);`)
+    CREATE INDEX IF NOT EXISTS idx_wake_batch ON wake_events(batch_id);
+    CREATE TABLE IF NOT EXISTS wake_schedules (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      note TEXT NOT NULL,
+      spec TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      next_run_at INTEGER,
+      last_run_at INTEGER,
+      run_count INTEGER NOT NULL DEFAULT 0,
+      created_by TEXT NOT NULL CHECK (created_by IN ('user', 'model')),
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_schedules_due ON wake_schedules(enabled, next_run_at);
+    CREATE INDEX IF NOT EXISTS idx_schedules_session ON wake_schedules(session_id);`)
   })()
 }
 

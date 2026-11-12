@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import {
+  CalendarClock,
+  CalendarX,
   ChevronRight,
   FilePen,
   FilePlus,
@@ -81,6 +83,9 @@ const TOOLS: Record<string, ToolCopy> = {
   grep: { icon: Search, done: 'Searched for', running: 'Searching for', failed: 'Failed to search for', ask: 'Search for', effect: 'The agent searches this project.' },
   find: { icon: Search, done: 'Found', running: 'Finding', failed: 'Failed to find', ask: 'Find', effect: 'The agent searches this project.' },
   ls: { icon: FolderOpen, done: 'Listed', running: 'Listing', failed: 'Failed to list', ask: 'List', effect: 'The agent lists this folder.' },
+  create_schedule: { icon: CalendarClock, done: 'Scheduled', running: 'Scheduling', failed: 'Could not schedule', ask: 'Schedule', effect: 'The chat will wake up for it.' },
+  list_schedules: { icon: CalendarClock, done: 'Checked schedules', running: 'Checking schedules', failed: 'Could not check schedules', ask: 'Check schedules', effect: 'The agent reads this chat\'s schedules.' },
+  cancel_schedule: { icon: CalendarX, done: 'Cancelled schedule', running: 'Cancelling schedule', failed: 'Could not cancel schedule', ask: 'Cancel schedule', effect: 'The schedule is removed.' },
 }
 
 function copyFor(name: string): ToolCopy {
@@ -120,6 +125,12 @@ function subjectOf(name: string, input: ToolInput, workspace?: string) {
       return path ? `${text(input.pattern)} in ${path}` : text(input.pattern)
     case 'ls':
       return path || '.'
+    case 'create_schedule':
+      return text(input.note)
+    case 'cancel_schedule':
+      return text(input.id)
+    case 'list_schedules':
+      return ''
     default:
       return path
   }

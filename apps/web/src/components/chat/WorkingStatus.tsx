@@ -12,6 +12,8 @@ const TOOL_NAMES: Record<string, string> = {
   grep: 'a search',
   find: 'a file search',
   ls: 'a folder listing',
+  create_schedule: 'a schedule',
+  cancel_schedule: 'a schedule change',
 }
 
 const READING: Record<string, string> = {
@@ -22,6 +24,9 @@ const READING: Record<string, string> = {
   grep: 'Searching',
   find: 'Finding files',
   ls: 'Listing a folder',
+  create_schedule: 'Scheduling',
+  list_schedules: 'Checking schedules',
+  cancel_schedule: 'Cancelling a schedule',
 }
 
 /**

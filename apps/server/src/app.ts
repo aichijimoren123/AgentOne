@@ -41,6 +41,9 @@ import { createModelService, type ModelService } from './models.ts'
 import { createAttachmentStore, type AttachmentStore } from './attachments.ts'
 import { createHub, type Hub } from './hub.ts'
 import { createWaker, type Waker } from './wake.ts'
+import { createScheduler, type Scheduler } from './scheduler.ts'
+import { parseScheduleInput } from './schedule.ts'
+import { createSchedule, deleteSchedule, getSchedule, listSchedules, setScheduleEnabled } from './schedule-store.ts'
 import { getWake, getWakePolicy, listWakes, saveWakePolicy } from './wake-store.ts'
 import { parseWakePolicy, serverTimeZone } from './wake-policy.ts'
 import { VERSION, type DeviceDTO } from './types.ts'
@@ -59,6 +62,7 @@ type BuildOptions = {
   hub: Hub
   agent: Agent
   waker: Waker
+  scheduler: Scheduler
   models: ModelService
   attachments: AttachmentStore
   admin: AdminGate
@@ -92,6 +96,7 @@ export function createApp(options: CreateAppOptions) {
     agentDir: options.agentDir,
     sessionDir: join(options.dataDir, 'pi-sessions'),
     extraModels: options.extraModels,
+    onSchedulesChanged: () => scheduler.changed(),
   })
 
   let pairingCode = ''
@@ -115,12 +120,14 @@ export function createApp(options: CreateAppOptions) {
     modelRuntime: options.modelRuntime,
     defaultModel: async () => (await models.listModels()).defaultModel,
   })
+  const scheduler = createScheduler({ db, hub, waker })
 
   const app = buildApp({
     db,
     hub,
     agent,
     waker,
+    scheduler,
     models,
     attachments: createAttachmentStore(options.dataDir),
     admin,
@@ -134,8 +141,10 @@ export function createApp(options: CreateAppOptions) {
     db,
     agent,
     waker,
+    scheduler,
     getPairingCode: () => pairingCode,
     close: async () => {
+      scheduler.dispose()
       await waker.dispose()
       await agent.dispose()
       db.close()
@@ -144,7 +153,7 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent, waker, models, attachments, admin } = options
+  const { db, hub, agent, waker, scheduler, models, attachments, admin } = options
   /** Open SSE streams per device, so revoking a device also cuts its live connections. */
   const streams = new Map<string, Set<() => void>>()
   const origins = (
@@ -503,6 +512,51 @@ export function buildApp(options: BuildOptions) {
       return c.json({ error: 'Decision must be approve or deny.' }, 400)
     }
     return c.json(agent.decide(c.req.param('id'), decision))
+  })
+
+  /** Every chat's reminders and check-ins, soonest first. */
+  app.get('/api/schedules', (c) => c.json({ schedules: listSchedules(db) }))
+
+  app.get('/api/sessions/:id/schedules', (c) => {
+    const session = getSession(db, c.req.param('id'))
+    if (!session) return c.json({ error: 'Session not found.' }, 404)
+    return c.json({ schedules: listSchedules(db, session.id) })
+  })
+
+  /** Same shape the agent's create_schedule tool takes; times are in the background-updates time zone. */
+  app.post('/api/sessions/:id/schedules', async (c) => {
+    const session = getSession(db, c.req.param('id'))
+    if (!session) return c.json({ error: 'Session not found.' }, 404)
+    const parsed = parseScheduleInput(await readJson(c), { timeZone: getWakePolicy(db).timeZone, now: Date.now() })
+    if (typeof parsed === 'string') return c.json({ error: parsed }, 400)
+    const schedule = createSchedule(db, { sessionId: session.id, ...parsed, createdBy: 'user' }, Date.now())
+    if (typeof schedule === 'string') return c.json({ error: schedule }, 409)
+    scheduler.changed()
+    return c.json({ schedule }, 201)
+  })
+
+  app.patch('/api/schedules/:id', async (c) => {
+    const body = await readJson(c)
+    if (typeof body?.enabled !== 'boolean') return c.json({ error: 'Send enabled: true or false.' }, 400)
+    const schedule = setScheduleEnabled(db, c.req.param('id'), body.enabled, Date.now())
+    if (schedule === null) return c.json({ error: 'Schedule not found.' }, 404)
+    if (typeof schedule === 'string') return c.json({ error: schedule }, 409)
+    scheduler.changed()
+    return c.json({ schedule })
+  })
+
+  app.delete('/api/schedules/:id', (c) => {
+    if (!deleteSchedule(db, c.req.param('id'))) return c.json({ error: 'Schedule not found.' }, 404)
+    scheduler.changed()
+    return c.json({ ok: true })
+  })
+
+  /** Fires an active schedule now, to try it out. Its regular runs stay as they were. */
+  app.post('/api/schedules/:id/run', (c) => {
+    if (!getSchedule(db, c.req.param('id'))) return c.json({ error: 'Schedule not found.' }, 404)
+    const result = scheduler.runNow(c.req.param('id'))
+    if (!result) return c.json({ error: 'Resume the schedule first.' }, 409)
+    return c.json(result, 202)
   })
 
   /** Rules for background updates: master switch, quiet hours, limits. */

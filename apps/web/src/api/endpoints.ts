@@ -7,6 +7,7 @@ import type {
   Provider,
   Session,
   SlashCommand,
+  Schedule,
   ToolDecision,
   WakePolicy,
   WakePolicyPayload,
@@ -115,6 +116,29 @@ export function getWakePolicy() {
 /** Fields left out keep their current value. */
 export function saveWakePolicy(changes: Partial<WakePolicy>) {
   return request<WakePolicyPayload>('/api/wake-policy', { method: 'PUT', body: json(changes) })
+}
+
+const schedulePath = (id: string) => `/api/schedules/${encodeURIComponent(id)}`
+
+/** Every chat's reminders and check-ins, soonest first. */
+export async function listSchedules() {
+  const payload = await request<{ schedules: Schedule[] }>('/api/schedules')
+  return payload.schedules
+}
+
+/** Resuming picks the next run from now. */
+export async function setScheduleEnabled(id: string, enabled: boolean) {
+  const payload = await request<{ schedule: Schedule }>(schedulePath(id), { method: 'PATCH', body: json({ enabled }) })
+  return payload.schedule
+}
+
+export function deleteSchedule(id: string) {
+  return request<unknown>(schedulePath(id), { method: 'DELETE' })
+}
+
+/** Fires it now to try it out; its regular runs stay as they were. */
+export function runSchedule(id: string) {
+  return request<unknown>(`${schedulePath(id)}/run`, { method: 'POST' })
 }
 
 // Models

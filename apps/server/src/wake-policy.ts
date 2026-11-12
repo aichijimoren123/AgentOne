@@ -4,6 +4,10 @@
  * back or drop it; whether to speak is always the model's call.
  */
 
+import { parseClock, serverTimeZone, validTimeZone, zonedParts } from './zoned-time.ts'
+
+export { serverTimeZone }
+
 export type WakePolicy = {
   /** Master switch. Off: events are recorded and dropped without asking the model. */
   enabled: boolean
@@ -28,10 +32,6 @@ export type PolicyVerdict =
 export const HOUR_MS = 60 * 60 * 1000
 export const DAY_MS = 24 * HOUR_MS
 const MAX_LIMIT = 1000
-
-export function serverTimeZone() {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-}
 
 export function defaultWakePolicy(): WakePolicy {
   return { enabled: true, quietHours: null, timeZone: serverTimeZone(), maxPerChatPerHour: 3, maxPerDay: 20 }
@@ -89,7 +89,9 @@ export function quietHoursEnd(policy: Pick<WakePolicy, 'quietHours' | 'timeZone'
   const start = parseClock(policy.quietHours.start)
   const end = parseClock(policy.quietHours.end)
   if (start === null || end === null || start === end) return null
-  const { minutes, intoMinuteMs } = clockIn(policy.timeZone, now)
+  const clock = zonedParts(policy.timeZone, now)
+  const minutes = clock.hour * 60 + clock.minute
+  const intoMinuteMs = clock.second * 1000 + (((now % 1000) + 1000) % 1000)
   const inside = start < end ? minutes >= start && minutes < end : minutes >= start || minutes < end
   if (!inside) return null
   const ahead = (end - minutes + 1440) % 1440
@@ -159,34 +161,5 @@ export function storedWakePolicy(raw: string | null): WakePolicy {
     return typeof parsed === 'string' ? defaults : parsed
   } catch {
     return defaults
-  }
-}
-
-function parseClock(value: string): number | null {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value)
-  return match ? Number(match[1]) * 60 + Number(match[2]) : null
-}
-
-function clockIn(timeZone: string, now: number) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(new Date(now))
-  const part = (type: string) => Number(parts.find((item) => item.type === type)?.value ?? 0)
-  return {
-    minutes: (part('hour') % 24) * 60 + part('minute'),
-    intoMinuteMs: part('second') * 1000 + (((now % 1000) + 1000) % 1000),
-  }
-}
-
-function validTimeZone(timeZone: string) {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone })
-    return true
-  } catch {
-    return false
   }
 }

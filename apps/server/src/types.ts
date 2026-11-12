@@ -1,3 +1,4 @@
+import type { ScheduleSpec } from './schedule.ts'
 import type { WakeHold } from './wake-policy.ts'
 
 export const VERSION = '0.2.0'
@@ -179,6 +180,25 @@ export type WakeEventDTO = {
   finishedAt: number | null
 }
 
+/** A recurring or one-off reminder for one chat. When due it becomes a wake event from `schedule`. */
+export type ScheduleDTO = {
+  id: string
+  sessionId: string
+  sessionTitle: string
+  note: string
+  spec: ScheduleSpec
+  /** "Every weekday at 09:00 (Asia/Shanghai)". */
+  description: string
+  enabled: boolean
+  /** Null when it will not fire again (paused, or a one-off that already fired). */
+  nextRunAt: number | null
+  lastRunAt: number | null
+  runCount: number
+  /** `model` when the agent set it up with its schedule tool during a chat. */
+  createdBy: 'user' | 'model'
+  createdAt: number
+}
+
 /** Per-chat stream events. */
 export type ProjectionEvent = {
   type: 'projection'
@@ -202,3 +222,4 @@ export type GlobalEvent =
   | { type: 'projects' }
   | { type: 'models' }
   | { type: 'wake-policy' }
+  | { type: 'schedules' }

@@ -24,6 +24,7 @@ import {
 } from './db.ts'
 import type { Hub } from './hub.ts'
 import { messageToolNames, isMessageTool, messageToolsExtension } from './message-tools.ts'
+import { scheduleToolNames, scheduleToolsExtension } from './schedule-tools.ts'
 import { sourceSnapshot } from './message-projection.ts'
 import {
   bindRestoredDisplaySources,
@@ -52,9 +53,11 @@ export class HttpError extends Error {
 }
 
 /** Explicit built-in and local extension tools declared to the model. */
-const TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', ...messageToolNames]
+const TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', ...messageToolNames, ...scheduleToolNames]
 /** Tools that change the machine. Each call waits for an explicit approve in the browser. */
 const GATED_TOOLS = new Set(['bash', 'edit', 'write'])
+/** Refused outright when a background event drives the turn: nobody is there to approve, and no wake may set up more wake-ups. */
+const WAKE_BLOCKED_TOOLS = new Set([...GATED_TOOLS, ...scheduleToolNames])
 /** Keep huge tool output (a `cat` of a lockfile) out of SQLite and the SSE stream. */
 const MAX_TOOL_OUTPUT = 32_000
 const TOOL_UPDATE_INTERVAL_MS = 200
@@ -62,7 +65,7 @@ const TOOL_UPDATE_INTERVAL_MS = 200
 export const WAKE_CUSTOM_TYPE = 'agent-desk.wake'
 /** Nobody is there to approve, so a wake turn never changes the machine. */
 const WAKE_BLOCKED_REASON =
-  'Blocked: this turn was started by a background event, not by the user, so it cannot change files or run commands. Tell the user what you would do and let them ask for it.'
+  'Blocked: this turn was started by a background event, not by the user, so it cannot change files, run commands or change schedules. Tell the user what you would do and let them ask for it.'
 
 type PiModel = NonNullable<AgentSession['model']>
 
@@ -83,6 +86,8 @@ type AgentOptions = {
   sessionDir: string
   /** Models to offer even when pi does not list them as available (tests, demo provider). */
   extraModels?: PiModel[]
+  /** The agent created or cancelled a schedule with its tools. */
+  onSchedulesChanged?: () => void
 }
 
 /** One live pi session, bound to one desk session. */
@@ -126,7 +131,15 @@ function emptyFailure(message: AssistantMessage) {
 
 type Waiter = { sessionId: string; resolve: (decision: Decision) => void }
 
-export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extraModels = [] }: AgentOptions) {
+export function createAgent({
+  db,
+  hub,
+  modelRuntime,
+  agentDir,
+  sessionDir,
+  extraModels = [],
+  onSchedulesChanged = () => {},
+}: AgentOptions) {
   recoverDisplaySources(db)
   const lives = new Map<string, Promise<Live>>()
   /** Desk sessions with a turn in flight, from the POST until pi settles. */
@@ -188,7 +201,8 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
   function approvalGate(sessionId: string, getLive: () => Live | undefined) {
     return (pi: ExtensionAPI) => {
       pi.on('tool_call', async (event, ctx) => {
-        if (!GATED_TOOLS.has(event.toolName)) return undefined
+        const wake = getLive()?.mode === 'wake'
+        if (!GATED_TOOLS.has(event.toolName) && !(wake && WAKE_BLOCKED_TOOLS.has(event.toolName))) return undefined
         const live = getLive()
         if (!live) return { block: true, reason: 'The desk lost track of this session.' }
 
@@ -322,6 +336,7 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
       agentDir,
       extensionFactories: [
         messageToolsExtension({ endsTurn: (toolCallId) => endsTurnAfter(live, toolCallId) }),
+        scheduleToolsExtension({ db, sessionId, now: Date.now, onChange: () => onSchedulesChanged() }),
         approvalGate(sessionId, () => live),
       ],
     })
