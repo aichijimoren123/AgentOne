@@ -166,6 +166,23 @@ export function cancelTask(id: string) {
   return request<unknown>(`/api/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
 }
 
+/** The server's push key, and the endpoints this device has registered. */
+export function getPush() {
+  return request<{ publicKey: string; endpoints: string[] }>('/api/push')
+}
+
+export function savePushSubscription(subscription: PushSubscriptionJSON) {
+  return request<unknown>('/api/push/subscription', { method: 'POST', body: json(subscription) })
+}
+
+export function removePushSubscription(endpoint?: string) {
+  return request<unknown>('/api/push/subscription', { method: 'DELETE', body: json({ endpoint }) })
+}
+
+export function testPush() {
+  return request<unknown>('/api/push/test', { method: 'POST' })
+}
+
 const schedulePath = (id: string) => `/api/schedules/${encodeURIComponent(id)}`
 
 /** Every chat's reminders and check-ins, soonest first. */

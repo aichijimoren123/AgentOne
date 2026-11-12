@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
+import { navigate } from '@/hooks/use-hash-route'
 import { useNotice } from '@/hooks/use-notice'
 import { useSessionStream } from '@/hooks/use-session-stream'
+import { listenForOpenRequests } from '@/lib/push'
 import { readStored, writeStored } from '@/lib/storage'
 import { appendToken, mergeSnapshot, replaceProjection, upsertMessage, upsertSession } from '@/lib/transcript'
 import type { ImageDraft, Message, ModelList, ModelOption, Project, Session, ToolDecision } from '@/types'
@@ -156,6 +158,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [setNewChatProject],
   )
   const openSession = useCallback((id: string) => setActiveSessionId(id), [])
+
+  // A clicked notification names the chat that spoke up.
+  useEffect(
+    () =>
+      listenForOpenRequests((id) => {
+        setActiveSessionId(id)
+        navigate('')
+      }),
+    [],
+  )
 
   const renameSession = useCallback(async (id: string, title: string) => {
     const trimmed = title.trim()

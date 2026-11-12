@@ -39,7 +39,7 @@ const SECTIONS: Section[] = [
     id: 'background',
     label: 'Background updates',
     icon: BellRing,
-    keywords: 'wake proactive notifications notify quiet hours do not disturb limits mute events schedules reminders timers webhooks',
+    keywords: 'wake proactive notifications notify push quiet hours do not disturb limits mute events schedules reminders timers webhooks',
     render: () => <BackgroundSection />,
   },
   {

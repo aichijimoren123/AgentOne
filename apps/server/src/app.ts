@@ -48,6 +48,7 @@ import { getWake, getWakePolicy, listActivity, listWakes, saveWakePolicy } from 
 import { parseWakePolicy, serverTimeZone } from './wake-policy.ts'
 import { createTaskRunner, type TaskRunner } from './tasks.ts'
 import { listTasks } from './task-store.ts'
+import { createPusher, type Pusher } from './push.ts'
 import {
   createWebhook,
   deleteWebhook,
@@ -79,6 +80,7 @@ type BuildOptions = {
   waker: Waker
   scheduler: Scheduler
   tasks: TaskRunner
+  pusher: Pusher
   models: ModelService
   attachments: AttachmentStore
   admin: AdminGate
@@ -131,12 +133,23 @@ export function createApp(options: CreateAppOptions) {
     extraModels: options.extraModels,
   })
   const admin = createAdminGate({ onCode: (notice) => options.onAdminCode?.(notice) })
+  const pusher = createPusher({ db, subject: process.env.AGENT_DESK_PUSH_SUBJECT })
   const waker = createWaker({
     db,
     hub,
     agent,
     modelRuntime: options.modelRuntime,
     defaultModel: async () => (await models.listModels()).defaultModel,
+    onNotified: (sessionId, batchId) => {
+      const session = getSession(db, sessionId)
+      const said = listMessages(db, sessionId).find(
+        (message) => message.role === 'assistant' && message.wake?.batchId === batchId && message.content.trim(),
+      )
+      if (!session || !said) return
+      void pusher
+        .notify({ title: session.title, body: plainPreview(said.content), sessionId, tag: sessionId })
+        .catch((error: unknown) => console.error('push failed', error))
+    },
   })
   const tasks = createTaskRunner({ db, hub, enqueue: (input) => waker.enqueue(input) })
   const scheduler = createScheduler({ db, hub, waker, startTasks: () => tasks.pump() })
@@ -148,6 +161,7 @@ export function createApp(options: CreateAppOptions) {
     waker,
     scheduler,
     tasks,
+    pusher,
     models,
     attachments: createAttachmentStore(options.dataDir),
     admin,
@@ -163,6 +177,7 @@ export function createApp(options: CreateAppOptions) {
     waker,
     scheduler,
     tasks,
+    pusher,
     getPairingCode: () => pairingCode,
     close: async () => {
       scheduler.dispose()
@@ -176,7 +191,7 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent, waker, scheduler, tasks, models, attachments, admin } = options
+  const { db, hub, agent, waker, scheduler, tasks, pusher, models, attachments, admin } = options
   /** Open SSE streams per device, so revoking a device also cuts its live connections. */
   const streams = new Map<string, Set<() => void>>()
   const origins = (
@@ -623,6 +638,34 @@ export function buildApp(options: BuildOptions) {
     return c.json({ task })
   })
 
+  // Push notifications for this device.
+  app.get('/api/push', (c) => {
+    const endpoints = pusher.subscribed(c.get('device').id)
+    return c.json({ publicKey: pusher.publicKey, endpoints })
+  })
+
+  app.post('/api/push/subscription', async (c) => {
+    const error = pusher.subscribe(c.get('device').id, await readJson(c))
+    if (error) return c.json({ error }, 400)
+    return c.json({ ok: true }, 201)
+  })
+
+  app.delete('/api/push/subscription', async (c) => {
+    const body = await readJson(c)
+    pusher.unsubscribe(c.get('device').id, typeof body?.endpoint === 'string' ? body.endpoint : undefined)
+    return c.json({ ok: true })
+  })
+
+  /** Sends a notification to this device, to check that it arrives. */
+  app.post('/api/push/test', async (c) => {
+    const sent = await pusher.notify(
+      { title: 'Agent Desk', body: 'Notifications work on this device.', tag: 'test' },
+      c.get('device').id,
+    )
+    if (!sent) return c.json({ error: 'No subscription on this device accepted it. Turn notifications off and on again.' }, 409)
+    return c.json({ ok: true, sent })
+  })
+
   /** Every chat's reminders and check-ins, soonest first. */
   app.get('/api/schedules', (c) => c.json({ schedules: listSchedules(db) }))
 
@@ -796,6 +839,20 @@ function statusOf(status: number): ContentfulStatusCode {
     return status
   }
   return 500
+}
+
+/** A notification line from Markdown: no markup, one line, short. */
+export function plainPreview(markdown: string, max = 180) {
+  const text = markdown
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
+    .replace(/[*_~]{1,3}([^*_~]+)[*_~]{1,3}/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`
 }
 
 async function readJson(c: { req: { json: () => Promise<unknown> } }) {

@@ -69,6 +69,8 @@ type WakerOptions = {
   modelRuntime: ModelRuntime
   /** Model for chats that never picked one (no turn yet). */
   defaultModel: () => Promise<string | null>
+  /** A wake turn finished and said something: tell devices that are not looking (push). */
+  onNotified?: (sessionId: string, batchId: string) => void
   now?: () => number
 }
 
@@ -77,7 +79,15 @@ type WakerOptions = {
  * worth saying, and only then runs a turn in that chat. One batch per chat at a time; a busy chat
  * keeps its events until its turn settles. A decision to stay silent leaves no trace in the chat.
  */
-export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = Date.now }: WakerOptions) {
+export function createWaker({
+  db,
+  hub,
+  agent,
+  modelRuntime,
+  defaultModel,
+  onNotified = () => {},
+  now = Date.now,
+}: WakerOptions) {
   const draining = new Map<string, Promise<void>>()
   const again = new Set<string>()
   const speaking = new Set<string>()
@@ -241,6 +251,11 @@ export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = 
         markWakes(db, batch.batchId, 'notified', now())
         const woke = markSessionWoke(db, session.id, now())
         if (woke) hub.publish(session.id, { type: 'session', session: woke })
+        try {
+          onNotified(session.id, batch.batchId)
+        } catch (error) {
+          console.error('could not deliver a notification', error)
+        }
         return
       }
       case 'aborted':

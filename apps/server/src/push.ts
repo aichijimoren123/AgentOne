@@ -1,0 +1,198 @@
+import {
+  createCipheriv,
+  createECDH,
+  createPrivateKey,
+  generateKeyPairSync,
+  hkdfSync,
+  randomBytes,
+  sign,
+  type JsonWebKey,
+} from 'node:crypto'
+import type { Database } from 'bun:sqlite'
+import { getSetting, setSetting } from './db.ts'
+
+/**
+ * Web Push (RFC 8030) with encrypted payloads (RFC 8291) and VAPID (RFC 8292), so a device gets a
+ * system notification when a chat speaks up while no desk tab is open. The browser's push service
+ * only ever sees ciphertext.
+ */
+
+const KEYS_SETTING = 'push.vapid'
+const RECORD_SIZE = 4096
+/** Endpoints that fail this many times in a row are dropped. */
+const MAX_FAILURES = 5
+const TTL_SECONDS = 24 * 60 * 60
+
+type VapidKeys = { publicKey: string; privateJwk: JsonWebKey }
+
+export type PushSubscriptionInput = { endpoint: string; keys: { p256dh: string; auth: string } }
+export type PushMessage = { title: string; body: string; sessionId?: string; tag?: string }
+
+type SubscriptionRow = { endpoint: string; device_id: string; p256dh: string; auth: string; failures: number }
+
+export function createPusher({
+  db,
+  subject = 'mailto:agent-desk@localhost',
+  send = fetch,
+  now = Date.now,
+}: {
+  db: Database
+  /** Who runs this push sender, as push services ask (a mailto: or https: URL). */
+  subject?: string
+  send?: typeof fetch
+  now?: () => number
+}) {
+  const keys = loadKeys(db)
+
+  async function deliver(row: SubscriptionRow, message: PushMessage) {
+    const body = encryptPayload(Buffer.from(JSON.stringify(message)), row.p256dh, row.auth)
+    let status = 0
+    try {
+      const response = await send(row.endpoint, {
+        method: 'POST',
+        headers: {
+          TTL: String(TTL_SECONDS),
+          Urgency: 'normal',
+          'Content-Encoding': 'aes128gcm',
+          'Content-Type': 'application/octet-stream',
+          Authorization: vapidAuthorization(row.endpoint, keys, subject, now()),
+          ...(message.tag ? { Topic: topicOf(message.tag) } : {}),
+        },
+        body,
+      })
+      status = response.status
+    } catch {
+      status = 0
+    }
+    if (status >= 200 && status < 300) {
+      db.query('UPDATE push_subscriptions SET last_sent_at = ?, failures = 0 WHERE endpoint = ?').run(now(), row.endpoint)
+      return true
+    }
+    // Gone means the browser unsubscribed or the user cleared site data.
+    if (status === 404 || status === 410 || row.failures + 1 >= MAX_FAILURES) {
+      db.query('DELETE FROM push_subscriptions WHERE endpoint = ?').run(row.endpoint)
+    } else {
+      db.query('UPDATE push_subscriptions SET failures = failures + 1 WHERE endpoint = ?').run(row.endpoint)
+    }
+    return false
+  }
+
+  return {
+    /** The application server key browsers subscribe with (base64url, uncompressed P-256 point). */
+    publicKey: keys.publicKey,
+
+    /** Saves this device's subscription. A message when it does not look like one. */
+    subscribe(deviceId: string, input: unknown): string | null {
+      const parsed = parseSubscription(input)
+      if (typeof parsed === 'string') return parsed
+      db.query(
+        `INSERT INTO push_subscriptions (endpoint, device_id, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(endpoint) DO UPDATE SET device_id = excluded.device_id, p256dh = excluded.p256dh, auth = excluded.auth, failures = 0`,
+      ).run(parsed.endpoint, deviceId, parsed.keys.p256dh, parsed.keys.auth, now())
+      return null
+    },
+
+    /** Removes this device's subscription (one endpoint, or all of them). */
+    unsubscribe(deviceId: string, endpoint?: string) {
+      if (endpoint) db.query('DELETE FROM push_subscriptions WHERE device_id = ? AND endpoint = ?').run(deviceId, endpoint)
+      else db.query('DELETE FROM push_subscriptions WHERE device_id = ?').run(deviceId)
+    },
+
+    subscribed(deviceId: string) {
+      return db.query<{ endpoint: string }, [string]>('SELECT endpoint FROM push_subscriptions WHERE device_id = ?').all(deviceId).map((row) => row.endpoint)
+    },
+
+    /** Sends to every subscribed device, or to one. Resolves with how many deliveries were accepted. */
+    async notify(message: PushMessage, deviceId?: string) {
+      const rows = deviceId
+        ? db.query<SubscriptionRow, [string]>('SELECT * FROM push_subscriptions WHERE device_id = ?').all(deviceId)
+        : db.query<SubscriptionRow, []>('SELECT * FROM push_subscriptions').all()
+      const results = await Promise.all(rows.map((row) => deliver(row, message)))
+      return results.filter(Boolean).length
+    },
+  }
+}
+
+export type Pusher = ReturnType<typeof createPusher>
+
+/** aes128gcm content coding of one record, keyed from the subscription (RFC 8291 section 3). */
+export function encryptPayload(plaintext: Buffer, p256dh: string, auth: string) {
+  const userAgentPublic = Buffer.from(p256dh, 'base64url')
+  const authSecret = Buffer.from(auth, 'base64url')
+  const ephemeral = createECDH('prime256v1')
+  ephemeral.generateKeys()
+  const serverPublic = ephemeral.getPublicKey()
+  const shared = ephemeral.computeSecret(userAgentPublic)
+  const keyInfo = Buffer.concat([Buffer.from('WebPush: info\0'), userAgentPublic, serverPublic])
+  const ikm = Buffer.from(hkdfSync('sha256', shared, authSecret, keyInfo, 32))
+  const salt = randomBytes(16)
+  const contentKey = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16))
+  const nonce = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12))
+  const cipher = createCipheriv('aes-128-gcm', contentKey, nonce)
+  // One record, so the padding delimiter is 2 ("last record").
+  const sealed = Buffer.concat([cipher.update(Buffer.concat([plaintext, Buffer.from([2])])), cipher.final(), cipher.getAuthTag()])
+  const header = Buffer.alloc(21)
+  salt.copy(header, 0)
+  header.writeUInt32BE(RECORD_SIZE, 16)
+  header.writeUInt8(serverPublic.length, 20)
+  return Buffer.concat([header, serverPublic, sealed])
+}
+
+/** `vapid t=<ES256 JWT>, k=<public key>` for the endpoint's push service. */
+export function vapidAuthorization(endpoint: string, keys: VapidKeys, subject: string, now: number) {
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const unsigned = `${encode({ typ: 'JWT', alg: 'ES256' })}.${encode({
+    aud: new URL(endpoint).origin,
+    exp: Math.floor(now / 1000) + 12 * 60 * 60,
+    sub: subject,
+  })}`
+  const key = createPrivateKey({ key: keys.privateJwk, format: 'jwk' })
+  const signature = sign('sha256', Buffer.from(unsigned), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')
+  return `vapid t=${unsigned}.${signature}, k=${keys.publicKey}`
+}
+
+/** The desk's VAPID key pair, made once and kept in the database. */
+function loadKeys(db: Database): VapidKeys {
+  const stored = getSetting(db, KEYS_SETTING)
+  if (stored) {
+    try {
+      const keys = JSON.parse(stored) as VapidKeys
+      if (keys.publicKey && keys.privateJwk?.d) return keys
+    } catch {
+      // Make new ones below; old subscriptions stop working and browsers subscribe again.
+    }
+  }
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const jwk = publicKey.export({ format: 'jwk' })
+  const raw = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x as string, 'base64url'), Buffer.from(jwk.y as string, 'base64url')])
+  const keys: VapidKeys = { publicKey: raw.toString('base64url'), privateJwk: privateKey.export({ format: 'jwk' }) }
+  setSetting(db, KEYS_SETTING, JSON.stringify(keys))
+  return keys
+}
+
+function parseSubscription(input: unknown): PushSubscriptionInput | string {
+  const value = input as Partial<PushSubscriptionInput> | null
+  const endpoint = typeof value?.endpoint === 'string' ? value.endpoint : ''
+  let url: URL
+  try {
+    url = new URL(endpoint)
+  } catch {
+    return 'That is not a push subscription.'
+  }
+  const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost'
+  if (endpoint.length > 2048 || !(url.protocol === 'https:' || (url.protocol === 'http:' && local))) {
+    return 'Push endpoints must be https addresses.'
+  }
+  const p256dh = typeof value?.keys?.p256dh === 'string' ? value.keys.p256dh : ''
+  const auth = typeof value?.keys?.auth === 'string' ? value.keys.auth : ''
+  const point = Buffer.from(p256dh, 'base64url')
+  if (point.length !== 65 || point[0] !== 4 || Buffer.from(auth, 'base64url').length !== 16) {
+    return 'The subscription keys are not valid.'
+  }
+  return { endpoint, keys: { p256dh, auth } }
+}
+
+/** Push services accept a short URL-safe topic; a newer message with the same topic replaces an undelivered one. */
+function topicOf(tag: string) {
+  return tag.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'desk'
+}

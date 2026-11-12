@@ -265,7 +265,11 @@ export function pairDevice(db: Database, id: string, label: string, token: strin
 }
 
 export function revokeDevice(db: Database, id: string) {
-  db.query(`UPDATE devices SET token_hash = NULL WHERE id = ?`).run(id)
+  db.transaction(() => {
+    db.query(`UPDATE devices SET token_hash = NULL WHERE id = ?`).run(id)
+    // A signed-out browser gets no more notifications.
+    db.query(`DELETE FROM push_subscriptions WHERE device_id = ?`).run(id)
+  })()
 }
 
 export function findDeviceByToken(db: Database, token: string) {
@@ -764,7 +768,16 @@ function migrateWake(db: Database) {
       finished_at INTEGER
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_run ON tasks(schedule_id, scheduled_for);
-    CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, created_at);`)
+    CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, created_at);
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY,
+      device_id TEXT NOT NULL REFERENCES devices(id),
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      last_sent_at INTEGER,
+      failures INTEGER NOT NULL DEFAULT 0
+    );`)
     // Columns added after the wake tables first shipped.
     addColumns(db, 'wake_events', [['urgent', 'INTEGER NOT NULL DEFAULT 0']])
     addColumns(db, 'wake_schedules', [['command', 'TEXT'], ['timeout_ms', 'INTEGER'], ['urgent', 'INTEGER NOT NULL DEFAULT 0']])

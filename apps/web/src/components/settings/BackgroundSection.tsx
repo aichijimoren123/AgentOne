@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { useServerEvents } from '@/state/events-context'
 import type { WakePolicy } from '@/types'
+import { NotificationsGroup } from './NotificationsGroup'
 import { SchedulesList } from './SchedulesList'
 import { WebhooksGroup } from './WebhooksGroup'
 import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
@@ -76,6 +77,8 @@ export function BackgroundSection() {
           />
         </SettingsRow>
       </SettingsGroup>
+
+      <NotificationsGroup />
 
       <SettingsGroup
         title="Quiet hours"

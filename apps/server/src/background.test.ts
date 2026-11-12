@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { createHmac } from 'node:crypto'
+import { createDecipheriv, createECDH, createHmac, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,8 +10,9 @@ import {
   type FauxProviderHandle,
 } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
-import { createApp } from './app.ts'
+import { createApp, plainPreview } from './app.ts'
 import { openDatabase } from './db.ts'
+import { encryptPayload } from './push.ts'
 import { enqueueWake } from './wake-store.ts'
 import type { MessageDTO, SessionDTO, TaskDTO, WakeActivityDTO, WakeEventDTO, WebhookDTO } from './types.ts'
 
@@ -397,7 +398,118 @@ test('deleting a chat stops its running tasks', async () => {
 })
 
 // ---------------------------------------------------------------------------------------------
+// Push
+
+test('push payloads decrypt with the subscription keys (RFC 8291)', () => {
+  const browser = createECDH('prime256v1')
+  browser.generateKeys()
+  const auth = randomBytes(16)
+  const sealed = encryptPayload(Buffer.from('{"title":"hi"}'), browser.getPublicKey().toString('base64url'), auth.toString('base64url'))
+  expect(decrypt(sealed, browser, auth)).toBe('{"title":"hi"}')
+  expect(plainPreview('**Build** [failed](http://x): `exit 3`')).toBe('Build failed: exit 3')
+})
+
+test('a device subscribes, gets an encrypted, signed notification when a chat speaks up, and is dropped when gone', async () => {
+  const received: { headers: Headers; body: Buffer; path: string }[] = []
+  let status = 201
+  const service = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(req) {
+      received.push({ headers: req.headers, body: Buffer.from(await req.arrayBuffer()), path: new URL(req.url).pathname })
+      return new Response(null, { status })
+    },
+  })
+  try {
+    const cookie = await pair()
+    const { publicKey, endpoints } = await getJson('/api/push', cookie)
+    expect(endpoints).toEqual([])
+    const browser = createECDH('prime256v1')
+    browser.generateKeys()
+    const auth = randomBytes(16)
+    const subscription = {
+      endpoint: `http://127.0.0.1:${service.port}/push/abc`,
+      keys: { p256dh: browser.getPublicKey().toString('base64url'), auth: auth.toString('base64url') },
+    }
+    expect((await post('/api/push/subscription', { ...subscription, endpoint: 'http://example.com/x' }, cookie)).status).toBe(400)
+    expect((await post('/api/push/subscription', { ...subscription, keys: { p256dh: 'abc', auth: 'x' } }, cookie)).status).toBe(400)
+    expect((await post('/api/push/subscription', subscription, cookie)).status).toBe(201)
+    expect((await getJson('/api/push', cookie)).endpoints).toEqual([subscription.endpoint])
+
+    expect((await post('/api/push/test', {}, cookie)).status).toBe(200)
+    expect(received).toHaveLength(1)
+    const first = received[0]
+    expect(first.headers.get('content-encoding')).toBe('aes128gcm')
+    expect(first.headers.get('ttl')).toBe('86400')
+    expect(JSON.parse(decrypt(first.body, browser, auth))).toMatchObject({ title: 'Agent Desk', tag: 'test' })
+    checkVapid(first.headers.get('authorization') ?? '', publicKey, `http://127.0.0.1:${service.port}`)
+
+    faux.setResponses([decide(true, 'x'), say('**Deploy 12** is live.')])
+    const id = await newSession(cookie)
+    await post(`/api/sessions/${id}/wake`, { summary: 'Deploy 12' }, cookie)
+    await desk.waker.idle()
+    await waitFor(async () => received.length === 2)
+    expect(JSON.parse(decrypt(received[1].body, browser, auth))).toEqual({
+      title: 'New chat',
+      body: 'Deploy 12 is live.',
+      sessionId: id,
+      tag: id,
+    })
+
+    // The browser unsubscribed: the push service says gone, and the desk forgets the endpoint.
+    status = 410
+    expect((await post('/api/push/test', {}, cookie)).status).toBe(409)
+    expect((await getJson('/api/push', cookie)).endpoints).toEqual([])
+
+    // Revoking a device drops its subscriptions.
+    status = 201
+    await post('/api/push/subscription', subscription, cookie)
+    const me = (await getJson('/api/me', cookie)).device.id
+    desk.db.query('UPDATE devices SET token_hash = token_hash WHERE id = ?').run(me)
+    const { revokeDevice } = await import('./db.ts')
+    revokeDevice(desk.db, me)
+    expect(desk.db.query('SELECT COUNT(*) AS n FROM push_subscriptions').get()).toEqual({ n: 0 })
+  } finally {
+    service.stop(true)
+  }
+})
+
+// ---------------------------------------------------------------------------------------------
 // Helpers
+
+function decrypt(sealed: Buffer, browser: ReturnType<typeof createECDH>, auth: Buffer) {
+  const salt = sealed.subarray(0, 16)
+  const idLength = sealed[20]
+  const serverPublic = sealed.subarray(21, 21 + idLength)
+  const ciphertext = sealed.subarray(21 + idLength)
+  const shared = browser.computeSecret(serverPublic)
+  const keyInfo = Buffer.concat([Buffer.from('WebPush: info\0'), browser.getPublicKey(), serverPublic])
+  const ikm = Buffer.from(hkdfSync('sha256', shared, auth, keyInfo, 32))
+  const key = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16))
+  const nonce = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12))
+  const decipher = createDecipheriv('aes-128-gcm', key, nonce)
+  decipher.setAuthTag(ciphertext.subarray(-16))
+  const plain = Buffer.concat([decipher.update(ciphertext.subarray(0, -16)), decipher.final()])
+  let end = plain.length - 1
+  while (plain[end] === 0) end--
+  expect(plain[end]).toBe(2)
+  return plain.subarray(0, end).toString('utf8')
+}
+
+function checkVapid(header: string, publicKey: string, audience: string) {
+  const match = /^vapid t=([^,]+), k=(.+)$/.exec(header)
+  expect(match).not.toBeNull()
+  const [token, key] = [match![1], match![2]]
+  expect(key).toBe(publicKey)
+  const [head, claims, signature] = token.split('.')
+  expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({ aud: audience, sub: 'mailto:agent-desk@localhost' })
+  const raw = Buffer.from(publicKey, 'base64url')
+  const verifier = createPublicKey({
+    key: { kty: 'EC', crv: 'P-256', x: raw.subarray(1, 33).toString('base64url'), y: raw.subarray(33).toString('base64url') },
+    format: 'jwk',
+  })
+  expect(verify('sha256', Buffer.from(`${head}.${claims}`), { key: verifier, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64url'))).toBe(true)
+}
 
 async function pair() {
   const response = await post('/api/pair', { code: desk.getPairingCode(), label: 'Test browser' })
