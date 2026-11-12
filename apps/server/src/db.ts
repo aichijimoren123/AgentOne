@@ -692,7 +692,17 @@ function migrateWake(db: Database) {
     );
     CREATE INDEX IF NOT EXISTS idx_schedules_due ON wake_schedules(enabled, next_run_at);
     CREATE INDEX IF NOT EXISTS idx_schedules_session ON wake_schedules(session_id);`)
+    // Columns added after the wake tables first shipped.
+    addColumns(db, 'wake_events', [['urgent', 'INTEGER NOT NULL DEFAULT 0']])
+    addColumns(db, 'wake_schedules', [['urgent', 'INTEGER NOT NULL DEFAULT 0']])
   })()
+}
+
+function addColumns(db: Database, table: string, columns: [string, string][]) {
+  const existing = db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all().map((column) => column.name)
+  for (const [name, type] of columns) {
+    if (!existing.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
+  }
 }
 
 export function getSetting(db: Database, key: string) {

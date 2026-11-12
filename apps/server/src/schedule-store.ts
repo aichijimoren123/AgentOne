@@ -21,6 +21,7 @@ type ScheduleRow = {
   run_count: number
   created_by: 'user' | 'model'
   created_at: number
+  urgent: number
 }
 
 const SELECT = `SELECT w.*, s.title AS session_title FROM wake_schedules w JOIN sessions s ON s.id = w.session_id`
@@ -28,7 +29,13 @@ const SELECT = `SELECT w.*, s.title AS session_title FROM wake_schedules w JOIN 
 /** Stores a schedule, or says why not (limits). The first run is computed from `now`. */
 export function createSchedule(
   db: Database,
-  input: { sessionId: string; note: string; spec: ScheduleSpec; createdBy: 'user' | 'model' },
+  input: {
+    sessionId: string
+    note: string
+    spec: ScheduleSpec
+    createdBy: 'user' | 'model'
+    urgent?: boolean
+  },
   now: number,
 ): ScheduleDTO | string {
   return db.transaction((): ScheduleDTO | string => {
@@ -44,9 +51,18 @@ export function createSchedule(
     if (first === null) return 'That schedule would never fire.'
     const id = createId('sched')
     db.query(
-      `INSERT INTO wake_schedules (id, session_id, note, spec, enabled, next_run_at, created_by, created_at)
-       VALUES (?, ?, ?, ?, 1, ?, ?, ?)`,
-    ).run(id, input.sessionId, input.note, JSON.stringify(input.spec), first, input.createdBy, now)
+      `INSERT INTO wake_schedules (id, session_id, note, spec, enabled, next_run_at, created_by, created_at, urgent)
+       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      input.sessionId,
+      input.note,
+      JSON.stringify(input.spec),
+      first,
+      input.createdBy,
+      now,
+      input.urgent ? 1 : 0,
+    )
     return getSchedule(db, id) as ScheduleDTO
   })()
 }
@@ -134,6 +150,7 @@ export function fireSchedule(db: Database, id: string, now: number, manual = fal
         occurredAt: scheduledFor,
         // A repeating run that waits (quiet hours, limits) is replaced by the next one, not stacked.
         expiresAt: repeats(schedule.spec) ? following : null,
+        urgent: schedule.urgent,
       },
       now,
     )
@@ -165,5 +182,6 @@ function toScheduleDTO(row: ScheduleRow): ScheduleDTO {
     runCount: row.run_count,
     createdBy: row.created_by,
     createdAt: row.created_at,
+    urgent: row.urgent !== 0,
   }
 }

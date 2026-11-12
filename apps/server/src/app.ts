@@ -478,7 +478,18 @@ export function buildApp(options: BuildOptions) {
         }
         expiresAt = Date.now() + ms
       }
-      const result = waker.enqueue({ sessionId: session.id, source: 'manual', summary, payload, dedupeKey, expiresAt })
+      if (body?.urgent !== undefined && typeof body.urgent !== 'boolean') {
+        return c.json({ error: 'urgent must be true or false.' }, 400)
+      }
+      const result = waker.enqueue({
+        sessionId: session.id,
+        source: 'manual',
+        summary,
+        payload,
+        dedupeKey,
+        expiresAt,
+        urgent: body?.urgent === true,
+      })
       return c.json(result, result.created ? 202 : 200)
     },
   )

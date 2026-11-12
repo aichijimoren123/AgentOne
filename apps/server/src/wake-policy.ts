@@ -47,12 +47,14 @@ export function evaluateWakePolicy(input: {
   now: number
   chatTurns: number[]
   dayTurns: number[]
+  /** Every event in the batch is marked urgent by its source: quiet hours do not apply. */
+  urgent?: boolean
 }): PolicyVerdict {
   const { policy, now } = input
   if (!policy.enabled) return { action: 'suppress', reason: 'Background updates are turned off.' }
   if (!input.chatEnabled) return { action: 'suppress', reason: 'Background updates are muted for this chat.' }
 
-  const quietEnd = quietHoursEnd(policy, now)
+  const quietEnd = input.urgent ? null : quietHoursEnd(policy, now)
   if (quietEnd !== null) {
     return {
       action: 'defer',

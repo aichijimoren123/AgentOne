@@ -28,6 +28,10 @@ test('a request names exactly one kind of time, in the given zone', () => {
   expect(parseScheduleInput({ note: 'Stand up', inMinutes: 30 }, context)).toEqual({
     note: 'Stand up',
     spec: { kind: 'once', at: utc('2026-03-03T02:30:00'), timeZone: 'Asia/Shanghai' },
+    urgent: false,
+  })
+  expect(parseScheduleInput({ note: 'CI red?', everyMinutes: 60, duringQuietHours: true }, context)).toMatchObject({
+    urgent: true,
   })
   expect(parseScheduleInput({ note: 'Ship', at: '2026-03-04 09:30' }, context)).toMatchObject({
     spec: { kind: 'once', at: utc('2026-03-04T01:30:00') },
@@ -57,6 +61,7 @@ test('a request names exactly one kind of time, in the given zone', () => {
     { note: 'x', inMinutes: 5, days: ['mon'] },
     { note: 'x', everyMinutes: 10 },
     { note: 'x'.repeat(501), inMinutes: 5 },
+    { note: 'x', inMinutes: 5, duringQuietHours: 'yes' },
   ]
   for (const input of errors) expect(typeof parseScheduleInput(input, context)).toBe('string')
   expect(parseScheduleInput({ note: 'x', at: '2026-03-03 09:00' }, context)).toContain('already passed')

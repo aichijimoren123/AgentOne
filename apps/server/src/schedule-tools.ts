@@ -55,6 +55,10 @@ export function scheduleToolsExtension(context: Context) {
           description: 'With dailyAt only: just these weekdays.',
         },
         everyMinutes: { type: 'integer', minimum: MIN_INTERVAL_MINUTES, description: 'Repeat every this many minutes.' },
+        duringQuietHours: {
+          type: 'boolean',
+          description: 'Only when the user explicitly asks to be told even during their quiet hours.',
+        },
       },
       required: ['note'],
       additionalProperties: false,

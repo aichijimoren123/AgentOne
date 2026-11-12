@@ -56,6 +56,8 @@ export type Schedule = {
   /** `model` when the agent set it up during a chat. */
   createdBy: 'user' | 'model'
   createdAt: number
+  /** Its events go out during quiet hours. */
+  urgent: boolean
 }
 
 export type MessageRole = 'user' | 'assistant' | 'tool'

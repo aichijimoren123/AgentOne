@@ -468,6 +468,7 @@ test('event data cannot close its block, and only a well-formed decide call coun
         attempts: 1,
         batchId: 'b',
         hold: null,
+        urgent: false,
         reason: null,
         error: null,
         createdAt: 0,

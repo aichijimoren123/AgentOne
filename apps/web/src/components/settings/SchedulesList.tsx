@@ -71,7 +71,8 @@ export function SchedulesList() {
           label={<span className="break-words">{schedule.note}</span>}
           hint={
             <>
-              {schedule.description} ·{' '}
+              {schedule.description}
+              {schedule.urgent ? ' · goes out during quiet hours' : ''} ·{' '}
               <button
                 type="button"
                 className="underline decoration-border-strong underline-offset-2 hover:text-foreground"

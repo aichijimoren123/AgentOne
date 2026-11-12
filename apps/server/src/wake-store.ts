@@ -25,6 +25,7 @@ type WakeRow = {
   hold: WakeHold | null
   reason: string | null
   error: string | null
+  urgent: number
   created_at: number
   finished_at: number | null
 }
@@ -39,6 +40,8 @@ export type WakeInput = {
   occurredAt?: number
   availableAt?: number
   expiresAt?: number | null
+  /** Goes out during quiet hours. Only set from the user's own configuration, never from event data. */
+  urgent?: boolean
 }
 
 export type WakeBatch = { batchId: string; sessionId: string; events: WakeEventDTO[] }
@@ -51,8 +54,8 @@ export function enqueueWake(db: Database, input: WakeInput, now: number): { even
     .query(
       `INSERT OR IGNORE INTO wake_events (
         id, session_id, source, dedupe_key, summary, payload, occurred_at, available_at, expires_at,
-        status, attempts, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?)`,
+        status, attempts, urgent, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
     )
     .run(
       id,
@@ -64,6 +67,7 @@ export function enqueueWake(db: Database, input: WakeInput, now: number): { even
       input.occurredAt ?? now,
       input.availableAt ?? now,
       input.expiresAt ?? null,
+      input.urgent ? 1 : 0,
       now,
     )
   const row = db
@@ -171,6 +175,18 @@ export function holdWakes(db: Database, batchId: string, hold: WakeHold, until: 
   ).run(hold, until, reason, batchId)
 }
 
+/** Holds some events of a claimed batch (the ones quiet hours apply to); the rest stay claimed. */
+export function holdWakeIds(db: Database, ids: string[], hold: WakeHold, until: number, reason: string) {
+  const statement = db.query(
+    `UPDATE wake_events
+     SET status = 'pending', batch_id = NULL, attempts = MAX(attempts - 1, 0), hold = ?, available_at = ?, reason = ?
+     WHERE id = ? AND status IN ('judging', 'speaking')`,
+  )
+  db.transaction(() => {
+    for (const id of ids) statement.run(hold, until, reason, id)
+  })()
+}
+
 /** Rules changed: everything a rule was holding is due again (and is checked again). Returns the chats. */
 export function releaseHeldWakes(db: Database, now: number, sessionId?: string) {
   const held = `status = 'pending' AND hold IS NOT NULL${sessionId ? ' AND session_id = ?' : ''}`
@@ -274,6 +290,7 @@ function toWakeDTO(row: WakeRow): WakeEventDTO {
     batchId: row.batch_id,
     hold: row.hold,
     reason: row.reason,
+    urgent: row.urgent !== 0,
     error: row.error,
     createdAt: row.created_at,
     finishedAt: row.finished_at,

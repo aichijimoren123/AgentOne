@@ -29,13 +29,18 @@ export type ScheduleInput = {
   dailyAt?: unknown
   days?: unknown
   everyMinutes?: unknown
+  /** Its events go out even during quiet hours. */
+  duringQuietHours?: unknown
+}
+
+export type ParsedSchedule = {
+  note: string
+  spec: ScheduleSpec
+  urgent: boolean
 }
 
 /** Checks a request for a schedule. Returns the note and spec, or a message saying what is wrong. */
-export function parseScheduleInput(
-  input: unknown,
-  context: { timeZone: string; now: number },
-): { note: string; spec: ScheduleSpec } | string {
+export function parseScheduleInput(input: unknown, context: { timeZone: string; now: number }): ParsedSchedule | string {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return 'Send the schedule as an object.'
   const body = input as ScheduleInput
   const note = typeof body.note === 'string' ? body.note.trim() : ''
@@ -44,6 +49,15 @@ export function parseScheduleInput(
   const { timeZone, now } = context
   if (!validTimeZone(timeZone)) return 'The time zone is not known.'
 
+  if (body.duringQuietHours !== undefined && typeof body.duringQuietHours !== 'boolean') {
+    return 'duringQuietHours must be true or false.'
+  }
+  const extra = { urgent: body.duringQuietHours === true }
+  const parsed = parseWhen(body, note, timeZone, now)
+  return typeof parsed === 'string' ? parsed : { ...parsed, ...extra }
+}
+
+function parseWhen(body: ScheduleInput, note: string, timeZone: string, now: number): { note: string; spec: ScheduleSpec } | string {
   const given = (['inMinutes', 'at', 'dailyAt', 'everyMinutes'] as const).filter((key) => body[key] !== undefined)
   if (given.length !== 1) return 'Give exactly one of inMinutes, at, dailyAt or everyMinutes.'
   if (body.days !== undefined && given[0] !== 'dailyAt') return 'days only goes with dailyAt.'

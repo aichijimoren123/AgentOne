@@ -175,6 +175,8 @@ export type WakeEventDTO = {
   hold: WakeHold | null
   /** Why the model chose to speak or stay silent, or which rule held or dropped the event. */
   reason: string | null
+  /** Set by the user on its source (a webhook, a schedule): goes out even during quiet hours. Limits still apply. */
+  urgent: boolean
   error: string | null
   createdAt: number
   finishedAt: number | null
@@ -197,6 +199,8 @@ export type ScheduleDTO = {
   /** `model` when the agent set it up with its schedule tool during a chat. */
   createdBy: 'user' | 'model'
   createdAt: number
+  /** Its events go out even during quiet hours. */
+  urgent: boolean
 }
 
 /** Per-chat stream events. */

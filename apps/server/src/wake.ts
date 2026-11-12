@@ -11,6 +11,7 @@ import {
   enqueueWake,
   getWake,
   getWakePolicy,
+  holdWakeIds,
   holdWakes,
   interruptedWakes,
   markWakes,
@@ -175,7 +176,8 @@ export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = 
 
     let decision: WakeDecision
     try {
-      decision = await judge(modelId, session, batch.events)
+      // Re-read: a rule may have held some of the claimed events back.
+      decision = await judge(modelId, session, batchEvents(db, batch.batchId))
     } catch (error) {
       if (disposed) requeueWakes(db, batch.batchId)
       else retryWakes(db, batch.batchId, errorText(error), now())
@@ -227,16 +229,28 @@ export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = 
     }
   }
 
-  /** Applies the desk's rules to a claimed batch. False when a rule held it back or dropped it. */
+  /**
+   * Applies the desk's rules to a claimed batch. False when a rule held it back or dropped it. During
+   * quiet hours the urgent events of a mixed batch go on alone and the others wait.
+   */
   function passesRules(batch: WakeBatch, session: SessionDTO) {
     const at = now()
-    const verdict = evaluateWakePolicy({
-      policy: getWakePolicy(db),
-      chatEnabled: session.wakeEnabled,
-      now: at,
-      chatTurns: wakeTurnTimes(db, at - HOUR_MS, at, session.id),
-      dayTurns: wakeTurnTimes(db, at - DAY_MS, at),
-    })
+    const events = batchEvents(db, batch.batchId)
+    const check = (urgent: boolean) =>
+      evaluateWakePolicy({
+        policy: getWakePolicy(db),
+        chatEnabled: session.wakeEnabled,
+        now: at,
+        chatTurns: wakeTurnTimes(db, at - HOUR_MS, at, session.id),
+        dayTurns: wakeTurnTimes(db, at - DAY_MS, at),
+        urgent,
+      })
+    let verdict = check(events.length > 0 && events.every((event) => event.urgent))
+    if (verdict.action === 'defer' && verdict.hold === 'quiet-hours' && events.some((event) => event.urgent)) {
+      const waiting = events.filter((event) => !event.urgent)
+      holdWakeIds(db, waiting.map((event) => event.id), verdict.hold, verdict.until, verdict.reason)
+      verdict = check(true)
+    }
     if (verdict.action === 'suppress') markWakes(db, batch.batchId, 'suppressed', at, { reason: verdict.reason })
     if (verdict.action === 'defer') holdWakes(db, batch.batchId, verdict.hold, verdict.until, verdict.reason)
     return verdict.action === 'allow'
