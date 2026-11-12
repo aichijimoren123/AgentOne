@@ -23,7 +23,15 @@ import {
   updateToolMessage,
 } from './db.ts'
 import type { Hub } from './hub.ts'
-import type { AttachmentDTO, Decision, MessageDTO, SessionDTO, ToolInput } from './types.ts'
+import type {
+  AttachmentDTO,
+  CommandDTO,
+  ContextUsageDTO,
+  Decision,
+  MessageDTO,
+  SessionDTO,
+  ToolInput,
+} from './types.ts'
 
 export class HttpError extends Error {
   constructor(
@@ -303,6 +311,42 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
     }
   }
 
+  async function runCompaction(sessionId: string, model: PiModel) {
+    try {
+      const live = await getLive(sessionId, model)
+      const current = live.session.model
+      if (!current || modelKey(current) !== modelKey(model)) await live.session.setModel(model)
+      const result = await live.session.compact()
+      const after = result.estimatedTokensAfter
+      const sizes = after
+        ? `${formatTokens(result.tokensBefore)} → ${formatTokens(after)} tokens`
+        : `${formatTokens(result.tokensBefore)} tokens summarized`
+      publishMessage(
+        insertMessage(db, {
+          sessionId,
+          role: 'assistant',
+          content: `_Context compacted · ${sizes}._`,
+          status: 'complete',
+        }),
+      )
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error)
+      const expected = error instanceof HttpError || /nothing to compact|already compacted/i.test(text)
+      if (!expected) console.error('pi compaction failed', error)
+      publishMessage(
+        insertMessage(db, {
+          sessionId,
+          role: 'assistant',
+          content: `**Could not compact the context.** ${text}`,
+          status: 'complete',
+        }),
+      )
+    } finally {
+      running.delete(sessionId)
+      publishSession(setSessionStatus(db, sessionId, 'settled'))
+    }
+  }
+
   return {
     isBusy(sessionId: string) {
       return running.has(sessionId)
@@ -348,6 +392,65 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
         running.delete(sessionId)
         throw error
       }
+    },
+
+    /** Skills and prompt templates pi would expand for a message in this folder. */
+    async listCommands(workspacePath: string): Promise<CommandDTO[]> {
+      const cwd = expandHome(workspacePath)
+      if (!existsSync(cwd) || !statSync(cwd).isDirectory()) return []
+      const loader = new DefaultResourceLoader({
+        cwd,
+        agentDir,
+        noExtensions: true,
+        noThemes: true,
+        noContextFiles: true,
+      })
+      await loader.reload()
+      const scopeOf = (scope: string): CommandDTO['scope'] => (scope === 'project' ? 'project' : 'user')
+      const prompts: CommandDTO[] = loader.getPrompts().prompts.map((prompt) => ({
+        kind: 'prompt',
+        name: prompt.name,
+        description: prompt.description,
+        argumentHint: prompt.argumentHint ?? null,
+        scope: scopeOf(prompt.sourceInfo.scope),
+      }))
+      const skills: CommandDTO[] = loader.getSkills().skills.map((skill) => ({
+        kind: 'skill',
+        name: `skill:${skill.name}`,
+        description: skill.description,
+        argumentHint: null,
+        scope: scopeOf(skill.sourceInfo.scope),
+      }))
+      const byName = (a: CommandDTO, b: CommandDTO) => a.name.localeCompare(b.name)
+      return [...prompts.sort(byName), ...skills.sort(byName)]
+    },
+
+    /** How full the context is. `null` until pi has the chat loaded (after a turn since the server started). */
+    async contextUsage(sessionId: string): Promise<ContextUsageDTO | null> {
+      if (!getSession(db, sessionId)) throw new HttpError(404, 'Session not found.')
+      const live = await lives.get(sessionId)?.catch(() => null)
+      const usage = live?.session.getContextUsage()
+      if (!usage) return null
+      return { tokens: usage.tokens, contextWindow: usage.contextWindow, percent: usage.percent }
+    },
+
+    /**
+     * Summarizes older turns so the chat fits the context window again. Runs in the background like a
+     * turn: the chat shows as working, then a note with the before and after sizes lands in the transcript.
+     */
+    startCompaction(sessionId: string, modelId: string) {
+      const session = getSession(db, sessionId)
+      if (!session) throw new HttpError(404, 'Session not found.')
+      if (running.has(sessionId)) {
+        throw new HttpError(409, 'The agent is still working in this chat. Wait for it or stop it first.')
+      }
+      if (!getPiSessionFile(db, sessionId)) throw new HttpError(400, 'Nothing to compact yet. Send a message first.')
+      const model = resolveModel(modelId)
+      running.add(sessionId)
+      const next = setSessionStatus(db, sessionId, 'working')
+      publishSession(next)
+      void runCompaction(sessionId, model)
+      return { session: next ?? session }
     },
 
     decide(toolId: string, decision: Decision) {
@@ -407,6 +510,12 @@ export function acceptsImages(model: { input?: readonly string[] }) {
 
 export function modelKey(model: { provider: string; id: string }) {
   return `${model.provider}/${model.id}`
+}
+
+function formatTokens(count: number) {
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`
+  if (count >= 1_000) return `${Math.round(count / 1_000)}k`
+  return String(count)
 }
 
 export function expandHome(path: string) {

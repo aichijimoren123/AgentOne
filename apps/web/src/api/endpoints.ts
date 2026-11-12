@@ -1,4 +1,15 @@
-import type { DeviceListItem, Message, ModelList, Project, Provider, Session, ToolDecision, Whoami } from '@/types'
+import type {
+  ContextUsage,
+  DeviceListItem,
+  Message,
+  ModelList,
+  Project,
+  Provider,
+  Session,
+  SlashCommand,
+  ToolDecision,
+  Whoami,
+} from '@/types'
 import { deviceLabel } from '@/lib/device-label'
 import { request } from './client'
 
@@ -51,6 +62,12 @@ export async function createProject(name: string, workspacePath: string) {
     body: json({ name, workspacePath }),
   })
   return payload.project
+}
+
+/** Skills and prompt templates pi finds for this project (its folder plus pi's config directory). */
+export async function listCommands(projectId: string) {
+  const payload = await request<{ commands: SlashCommand[] }>(`/api/projects/${encodeURIComponent(projectId)}/commands`)
+  return payload.commands
 }
 
 export async function listSessions() {
@@ -138,6 +155,21 @@ export function decideToolCall(toolId: string, decision: ToolDecision) {
 
 export function stopSession(sessionId: string) {
   return request<unknown>(`${sessionPath(sessionId)}/abort`, { method: 'POST' })
+}
+
+/** `null` until pi has loaded the chat (its first turn since the server started). */
+export async function getContextUsage(sessionId: string) {
+  const payload = await request<{ usage: ContextUsage | null }>(`${sessionPath(sessionId)}/context`)
+  return payload.usage
+}
+
+/** Summarizes older turns in the background; the chat shows as working until it is done. */
+export async function compactSession(sessionId: string, model: string) {
+  const payload = await request<{ session: Session }>(`${sessionPath(sessionId)}/compact`, {
+    method: 'POST',
+    body: json({ model }),
+  })
+  return payload.session
 }
 
 /** Server-sent events: `snapshot`, then `upsert` / `token` / `session` as the agent works. */

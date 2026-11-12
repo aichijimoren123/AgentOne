@@ -555,6 +555,69 @@ test('images attached to a message reach the model and are served back', async (
   expect(messages.at(-1).content).toBe('A single pixel.')
 })
 
+test('slash commands list project prompts and skills, and a template expands when sent', async () => {
+  mkdirSync(join(workspace, '.pi', 'prompts'), { recursive: true })
+  writeFileSync(
+    join(workspace, '.pi', 'prompts', 'explain.md'),
+    '---\ndescription: Explain a file\nargument-hint: <file>\n---\nExplain $1 in one line.\n',
+  )
+  mkdirSync(join(workspace, '.pi', 'skills', 'tidy'), { recursive: true })
+  writeFileSync(
+    join(workspace, '.pi', 'skills', 'tidy', 'SKILL.md'),
+    '---\nname: tidy\ndescription: Tidy up the code.\n---\nKeep it tidy.\n',
+  )
+  const cookie = await pair()
+  const { projects } = await getJson('/api/projects', cookie)
+  const { commands } = await getJson(`/api/projects/${projects[0].id}/commands`, cookie)
+  expect(commands).toContainEqual({
+    kind: 'prompt',
+    name: 'explain',
+    description: 'Explain a file',
+    argumentHint: '<file>',
+    scope: 'project',
+  })
+  expect(commands).toContainEqual(
+    expect.objectContaining({ kind: 'skill', name: 'skill:tidy', description: 'Tidy up the code.' }),
+  )
+
+  let seen = ''
+  faux.setResponses([
+    (context) => {
+      const last = context.messages.at(-1)
+      if (last?.role === 'user') {
+        seen =
+          typeof last.content === 'string'
+            ? last.content
+            : last.content.map((part) => ('text' in part ? part.text : '')).join('')
+      }
+      return fauxAssistantMessage('Done.')
+    },
+  ])
+  const sessionId = await newSession(cookie)
+  await post(`/api/sessions/${sessionId}/messages`, { content: '/explain notes.txt', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+  expect(seen).toContain('Explain notes.txt in one line.')
+})
+
+test('compacting needs a started chat, and a failure lands in the transcript', async () => {
+  faux.setResponses([fauxAssistantMessage('Hi.')])
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+  const early = await post(`/api/sessions/${sessionId}/compact`, { model: MODEL }, cookie)
+  expect(early.status).toBe(400)
+
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Hello', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+  const usage = await getJson(`/api/sessions/${sessionId}/context`, cookie)
+  expect(usage.usage?.contextWindow).toBeGreaterThan(0)
+
+  const compact = await post(`/api/sessions/${sessionId}/compact`, { model: MODEL }, cookie)
+  expect(compact.status).toBe(202)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+  const note = await waitForMessage(sessionId, cookie, (message) => /compact/i.test(message.content))
+  expect(note.role).toBe('assistant')
+})
+
 async function pair(label = 'Test browser') {
   const response = await post('/api/pair', { code: desk.getPairingCode(), label })
   expect(response.status).toBe(200)

@@ -141,6 +141,22 @@ export type Me = {
   local: boolean
 }
 
+/** A skill (`skill:name`) or prompt template (`name`) pi expands when a message starts with `/name`. */
+export type SlashCommand = {
+  kind: 'skill' | 'prompt'
+  name: string
+  description: string
+  argumentHint: string | null
+  scope: 'project' | 'user'
+}
+
+/** How full the model's context window is, as pi estimates it. */
+export type ContextUsage = {
+  tokens: number | null
+  contextWindow: number
+  percent: number | null
+}
+
 /** Events on the global stream, sent to every paired browser. */
 export type GlobalEvent =
   | { type: 'session'; session: Session }

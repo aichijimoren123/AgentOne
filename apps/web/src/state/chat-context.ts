@@ -48,6 +48,8 @@ export type ChatContextValue = {
   sendMessage: (content: string, images?: ImageDraft[]) => Promise<void>
   decideToolCall: (toolId: string, decision: ToolDecision) => Promise<void>
   stop: () => Promise<void>
+  /** Summarizes older turns of the active chat so it fits the context window again. Throws on refusal. */
+  compact: () => Promise<void>
 
   notice: string | null
   dismissNotice: () => void

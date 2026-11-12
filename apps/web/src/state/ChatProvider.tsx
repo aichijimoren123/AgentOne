@@ -228,6 +228,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   }, [activeSessionId, notify])
 
+  const compact = useCallback(async () => {
+    if (!activeSessionId) throw new Error('Start the chat first.')
+    if (!model) throw new Error('No model is available. Add an API key in Settings → Models.')
+    const session = await api.compactSession(activeSessionId, model)
+    setSessions((list) => upsertSession(list, session))
+  }, [activeSessionId, model])
+
   const activeSession = sessions.find((session) => session.id === activeSessionId) ?? null
   const isActiveTranscript = activeSessionId !== null && transcript?.sessionId === activeSessionId
   const messages = isActiveTranscript ? transcript.messages : NO_MESSAGES
@@ -266,6 +273,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       sendMessage,
       decideToolCall,
       stop,
+      compact,
       notice,
       dismissNotice,
     }),
@@ -298,6 +306,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       sendMessage,
       decideToolCall,
       stop,
+      compact,
       notice,
       dismissNotice,
     ],

@@ -104,6 +104,28 @@ export type DeviceDTO = {
   lastSeenAt: number | null
 }
 
+/**
+ * A slash command pi expands when it starts a message: a skill (`/skill:name`) or a prompt
+ * template (`/name`), found in the project folder and pi's config directory.
+ */
+export type CommandDTO = {
+  kind: 'skill' | 'prompt'
+  /** What to type after the slash, such as `skill:review` or `fix-tests`. */
+  name: string
+  description: string
+  /** Shown after the name for prompt templates that take arguments, such as `<file>`. */
+  argumentHint: string | null
+  /** `project` when the file lives in the workspace, `user` when it comes from pi's config directory. */
+  scope: 'project' | 'user'
+}
+
+/** How full the model's context window is, as pi estimates it. */
+export type ContextUsageDTO = {
+  tokens: number | null
+  contextWindow: number
+  percent: number | null
+}
+
 /** Per-chat stream events. */
 export type ServerEvent =
   | { type: 'token'; messageId: string; delta: string }

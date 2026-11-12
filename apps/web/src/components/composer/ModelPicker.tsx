@@ -12,6 +12,8 @@ type ModelPickerProps = {
   models: ModelOption[]
   value: string | null
   onChange: (model: string) => void
+  /** Bump to open the picker from elsewhere (the `/model` command). */
+  openRequest?: number
 }
 
 const triggerClass =
@@ -130,23 +132,25 @@ function groupModels(models: ModelOption[], multipleProviders: boolean): GroupBu
  * Desktop uses a clean searchable list with a side detail card on hover/keyboard focus;
  * phones use a bottom sheet with search.
  */
-export function ModelPicker({ models, value, onChange }: ModelPickerProps) {
+export function ModelPicker({ models, value, onChange, openRequest = 0 }: ModelPickerProps) {
   const isPhone = useMediaQuery('(max-width: 767px)')
   const current = models.find((model) => model.id === value)
   if (!current) return null
 
-  if (isPhone) return <ModelSheet models={models} current={current} onChange={onChange} />
-  return <ModelPopover models={models} current={current} onChange={onChange} />
+  if (isPhone) return <ModelSheet models={models} current={current} onChange={onChange} openRequest={openRequest} />
+  return <ModelPopover models={models} current={current} onChange={onChange} openRequest={openRequest} />
 }
 
 function ModelPopover({
   models,
   current,
   onChange,
+  openRequest,
 }: {
   models: ModelOption[]
   current: ModelOption
   onChange: (model: string) => void
+  openRequest: number
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -189,6 +193,14 @@ function ModelPopover({
     setOpen(false)
     setQuery('')
   }
+
+  const handledRequest = useRef(openRequest)
+  useEffect(() => {
+    if (openRequest === handledRequest.current) return
+    handledRequest.current = openRequest
+    handleOpenChange(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request should open it
+  }, [openRequest])
 
   function onInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'ArrowDown') {
@@ -383,13 +395,22 @@ function ModelSheet({
   models,
   current,
   onChange,
+  openRequest,
 }: {
   models: ModelOption[]
   current: ModelOption
   onChange: (model: string) => void
+  openRequest: number
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+
+  const handledRequest = useRef(openRequest)
+  useEffect(() => {
+    if (openRequest === handledRequest.current) return
+    handledRequest.current = openRequest
+    setOpen(true)
+  }, [openRequest])
 
   const multipleProviders = useMemo(() => new Set(models.map((m) => m.provider)).size > 1, [models])
   const visible = useMemo(() => filterModels(models, query), [models, query])

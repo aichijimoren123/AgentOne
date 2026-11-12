@@ -331,6 +331,12 @@ export function buildApp(options: BuildOptions) {
     return c.json({ project: { ...project, branch: gitBranch(workspacePath) } }, 201)
   })
 
+  app.get('/api/projects/:id/commands', async (c) => {
+    const project = getProject(db, c.req.param('id'))
+    if (!project) return c.json({ error: 'Project not found.' }, 404)
+    return c.json({ commands: await agent.listCommands(project.workspacePath) })
+  })
+
   app.get('/api/sessions', (c) => c.json({ sessions: listSessions(db) }))
 
   app.post('/api/sessions', async (c) => {
@@ -405,6 +411,15 @@ export function buildApp(options: BuildOptions) {
   })
 
   app.post('/api/sessions/:id/abort', async (c) => c.json(await agent.abort(c.req.param('id'))))
+
+  app.get('/api/sessions/:id/context', async (c) => c.json({ usage: await agent.contextUsage(c.req.param('id')) }))
+
+  app.post('/api/sessions/:id/compact', async (c) => {
+    const body = await readJson(c)
+    const model = typeof body?.model === 'string' ? body.model : ''
+    if (!model) return c.json({ error: 'Pick a model first.' }, 400)
+    return c.json(agent.startCompaction(c.req.param('id'), model), 202)
+  })
 
   app.post('/api/tool-calls/:id/decision', async (c) => {
     const body = await readJson(c)
