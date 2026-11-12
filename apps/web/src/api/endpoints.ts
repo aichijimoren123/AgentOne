@@ -9,6 +9,7 @@ import type {
   SlashCommand,
   Schedule,
   ToolDecision,
+  Webhook,
   WakePolicy,
   WakePolicyPayload,
   Whoami,
@@ -116,6 +117,31 @@ export function getWakePolicy() {
 /** Fields left out keep their current value. */
 export function saveWakePolicy(changes: Partial<WakePolicy>) {
   return request<WakePolicyPayload>('/api/wake-policy', { method: 'PUT', body: json(changes) })
+}
+
+export async function listWebhooks() {
+  const payload = await request<{ webhooks: Webhook[] }>('/api/webhooks')
+  return payload.webhooks
+}
+
+/** Admin action. The secret comes back this once. */
+export function createWebhook(sessionId: string, name: string, urgent: boolean) {
+  return request<{ webhook: Webhook; secret: string }>('/api/webhooks', {
+    method: 'POST',
+    body: json({ sessionId, name, urgent }),
+  })
+}
+
+export async function updateWebhook(id: string, changes: { enabled?: boolean; urgent?: boolean }) {
+  const payload = await request<{ webhook: Webhook }>(`/api/webhooks/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: json(changes),
+  })
+  return payload.webhook
+}
+
+export function deleteWebhook(id: string) {
+  return request<unknown>(`/api/webhooks/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
 const schedulePath = (id: string) => `/api/schedules/${encodeURIComponent(id)}`

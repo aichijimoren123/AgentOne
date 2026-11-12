@@ -48,6 +48,19 @@ import { getWake, getWakePolicy, listWakes, saveWakePolicy } from './wake-store.
 import { parseWakePolicy, serverTimeZone } from './wake-policy.ts'
 import { createTaskRunner, type TaskRunner } from './tasks.ts'
 import { listTasks } from './task-store.ts'
+import {
+  createWebhook,
+  deleteWebhook,
+  deliveryEvent,
+  getWebhook,
+  listWebhooks,
+  MAX_WEBHOOK_BODY,
+  recentDeliveries,
+  recordDelivery,
+  updateWebhook,
+  verifyDelivery,
+  WEBHOOK_RATE_PER_HOUR,
+} from './webhooks.ts'
 import { VERSION, type DeviceDTO } from './types.ts'
 
 const COOKIE = 'agent_desk_token'
@@ -197,6 +210,8 @@ export function buildApp(options: BuildOptions) {
     if (c.req.path === '/api/health' || c.req.path === '/api/pair' || c.req.path === '/api/whoami') {
       return next()
     }
+    // Outside services sign their deliveries instead of holding a pairing cookie.
+    if (c.req.path.startsWith('/api/hooks/')) return next()
     const token = getCookie(c, COOKIE)
     if (!token) return c.json({ error: 'This browser is not paired.' }, 401)
     const row = findDeviceByToken(db, token)
@@ -534,6 +549,66 @@ export function buildApp(options: BuildOptions) {
       return c.json({ error: 'Decision must be approve or deny.' }, 400)
     }
     return c.json(agent.decide(c.req.param('id'), decision))
+  })
+
+  // Webhooks: outside services post events for one chat. Creating one opens a door from outside,
+  // so devices other than this machine need an admin code.
+  app.get('/api/webhooks', (c) => c.json({ webhooks: listWebhooks(db) }))
+
+  app.post('/api/webhooks', admin.require('Create a webhook that outside services can post to'), async (c) => {
+    const body = await readJson(c)
+    const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
+    if (!getSession(db, sessionId)) return c.json({ error: 'Pick the chat it wakes.' }, 400)
+    const name = clipText(body?.name, 80)
+    if (!name) return c.json({ error: 'Give the webhook a short name, such as "GitHub CI".' }, 400)
+    if (body?.urgent !== undefined && typeof body.urgent !== 'boolean') return c.json({ error: 'urgent must be true or false.' }, 400)
+    const created = createWebhook(db, { sessionId, name, urgent: body?.urgent === true }, Date.now())
+    if (typeof created === 'string') return c.json({ error: created }, 409)
+    hub.broadcast({ type: 'webhooks' })
+    return c.json(created, 201)
+  })
+
+  app.patch('/api/webhooks/:id', async (c) => {
+    if (!getWebhook(db, c.req.param('id'))) return c.json({ error: 'Webhook not found.' }, 404)
+    const body = await readJson(c)
+    const changes: { enabled?: boolean; urgent?: boolean } = {}
+    for (const key of ['enabled', 'urgent'] as const) {
+      if (body?.[key] === undefined) continue
+      if (typeof body[key] !== 'boolean') return c.json({ error: `${key} must be true or false.` }, 400)
+      changes[key] = body[key] as boolean
+    }
+    if (!Object.keys(changes).length) return c.json({ error: 'Send enabled or urgent.' }, 400)
+    const webhook = updateWebhook(db, c.req.param('id'), changes)
+    hub.broadcast({ type: 'webhooks' })
+    return c.json({ webhook })
+  })
+
+  app.delete('/api/webhooks/:id', (c) => {
+    if (!deleteWebhook(db, c.req.param('id'))) return c.json({ error: 'Webhook not found.' }, 404)
+    hub.broadcast({ type: 'webhooks' })
+    return c.json({ ok: true })
+  })
+
+  /**
+   * Where outside services deliver. Signed with the hook's secret (see `verifyDelivery`). Unknown,
+   * switched off and badly signed all look the same from outside.
+   */
+  app.post('/api/hooks/:id', async (c) => {
+    const declared = Number(c.req.header('content-length') ?? 0)
+    if (declared > MAX_WEBHOOK_BODY) return c.json({ error: 'Too large.' }, 413)
+    const body = new Uint8Array(await c.req.arrayBuffer())
+    if (body.length > MAX_WEBHOOK_BODY) return c.json({ error: 'Too large.' }, 413)
+    const headers = c.req.raw.headers
+    const hook = verifyDelivery(db, c.req.param('id'), headers, body)
+    if (!hook) return c.json({ error: 'Not accepted.' }, 401)
+    const now = Date.now()
+    if (recentDeliveries(db, hook.id, now) >= WEBHOOK_RATE_PER_HOUR) {
+      return c.json({ error: `More than ${WEBHOOK_RATE_PER_HOUR} deliveries in an hour.` }, 429)
+    }
+    const { event, created } = waker.enqueue(deliveryEvent(hook, headers, body, now))
+    recordDelivery(db, hook.id, now)
+    hub.broadcast({ type: 'webhooks' })
+    return c.json({ ok: true, duplicate: !created, id: event.id }, created ? 202 : 200)
   })
 
   // Background tasks: commands the user approved in a chat, and scheduled checks.

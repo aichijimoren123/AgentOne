@@ -6,6 +6,7 @@ import { Switch } from '@/components/ui/switch'
 import { useServerEvents } from '@/state/events-context'
 import type { WakePolicy } from '@/types'
 import { SchedulesList } from './SchedulesList'
+import { WebhooksGroup } from './WebhooksGroup'
 import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
 
 const DEFAULT_QUIET = { start: '22:00', end: '08:00' }
@@ -119,6 +120,8 @@ export function BackgroundSection() {
       </SettingsGroup>
 
       <SchedulesList />
+
+      <WebhooksGroup />
 
       <SettingsGroup title="Limits" footer="Updates over a limit wait until there is room again. Leave a field empty for no limit.">
         <SettingsRow label="Per chat, per hour">

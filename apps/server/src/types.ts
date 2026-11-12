@@ -207,6 +207,23 @@ export type ScheduleDTO = {
   urgent: boolean
 }
 
+/** An address outside services post events to. The secret is only shown when it is created. */
+export type WebhookDTO = {
+  id: string
+  sessionId: string
+  sessionTitle: string
+  name: string
+  /** Path to post to, relative to the desk's address. */
+  path: string
+  /** Last four characters, to tell secrets apart. */
+  secretHint: string
+  urgent: boolean
+  enabled: boolean
+  useCount: number
+  lastUsedAt: number | null
+  createdAt: number
+}
+
 export type TaskStatus = 'queued' | 'running' | 'done' | 'failed' | 'timed_out' | 'cancelled' | 'interrupted'
 
 /** A command running in the background for a chat. When it ends, the result is a wake event. */
@@ -253,4 +270,5 @@ export type GlobalEvent =
   | { type: 'models' }
   | { type: 'wake-policy' }
   | { type: 'schedules' }
+  | { type: 'webhooks' }
   | { type: 'tasks' }

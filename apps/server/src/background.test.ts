@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { createHmac } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,10 +13,11 @@ import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createApp } from './app.ts'
 import { openDatabase } from './db.ts'
 import { enqueueWake } from './wake-store.ts'
-import type { MessageDTO, SessionDTO, TaskDTO, WakeEventDTO } from './types.ts'
+import type { MessageDTO, SessionDTO, TaskDTO, WakeEventDTO, WebhookDTO } from './types.ts'
 
 const MODEL = 'faux/faux-1'
 const LOCAL = '127.0.0.1'
+const PHONE = '192.168.1.23'
 
 let desk: ReturnType<typeof createApp>
 let dir: string
@@ -85,6 +87,80 @@ test('an urgent event goes out during quiet hours; the ordinary one next to it w
   expect(judged).toContain('Production is down')
   expect(judged).not.toContain('Nightly report')
   expect((await post(`/api/sessions/${id}/wake`, { summary: 'x', urgent: 'yes' }, cookie)).status).toBe(400)
+})
+
+// ---------------------------------------------------------------------------------------------
+// Webhooks
+
+test('webhooks need an admin code off this machine, and show their secret once', async () => {
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  expect((await post('/api/webhooks', { sessionId: id, name: 'CI' }, cookie, PHONE)).status).toBe(403)
+  expect((await post('/api/webhooks', { sessionId: 'sess_missing', name: 'CI' }, cookie)).status).toBe(400)
+  expect((await post('/api/webhooks', { sessionId: id, name: '' }, cookie)).status).toBe(400)
+  const created = await post('/api/webhooks', { sessionId: id, name: 'CI' }, cookie)
+  expect(created.status).toBe(201)
+  const { webhook, secret } = await readJson(created)
+  expect(secret.length).toBeGreaterThan(20)
+  expect(webhook).toMatchObject({ name: 'CI', sessionId: id, path: `/api/hooks/${webhook.id}`, secretHint: secret.slice(-4) })
+  const listed = JSON.stringify(await getJson('/api/webhooks', cookie))
+  expect(listed).not.toContain(secret)
+})
+
+test('a signed delivery becomes a wake event; bad signatures, repeats, switched-off hooks and floods do not', async () => {
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  const { webhook, secret } = await readJson(await post('/api/webhooks', { sessionId: id, name: 'GitHub', urgent: true }, cookie))
+  const hook = webhook as WebhookDTO
+  const body = JSON.stringify({ action: 'completed', repository: { full_name: 'acme/app' }, workflow_run: { conclusion: 'failure' } })
+  const signed = (value: string, extra: Record<string, string> = {}) => ({
+    'x-hub-signature-256': `sha256=${createHmac('sha256', secret).update(value).digest('hex')}`,
+    'x-github-event': 'workflow_run',
+    ...extra,
+  })
+
+  let judged = ''
+  faux.setResponses([
+    (context) => {
+      judged = JSON.stringify(context)
+      return decide(false, 'Noted.')
+    },
+  ])
+  expect((await deliver(hook.path, body, {})).status).toBe(401)
+  expect((await deliver(hook.path, body, { 'x-hub-signature-256': 'sha256=00' })).status).toBe(401)
+  expect((await deliver('/api/hooks/hook_missing', body, signed(body))).status).toBe(401)
+  const first = await deliver(hook.path, body, signed(body, { 'x-github-delivery': 'd-1' }))
+  expect(first.status).toBe(202)
+  const again = await deliver(hook.path, body, signed(body, { 'x-github-delivery': 'd-1' }))
+  expect(again.status).toBe(200)
+  expect((await readJson(again)).duplicate).toBe(true)
+  await desk.waker.idle()
+
+  const [wake] = (await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[]
+  expect(wake).toMatchObject({ source: 'webhook', summary: 'GitHub: GitHub workflow_run completed in acme/app', urgent: true, status: 'silent' })
+  expect(judged).toContain('failure')
+  // Both deliveries count, the repeat included.
+  expect((await getJson('/api/webhooks', cookie)).webhooks[0]).toMatchObject({ useCount: 2 })
+
+  // A plain bearer secret works too; the summary comes from the body.
+  faux.setResponses([decide(false, 'Fine.')])
+  const plain = await deliver(hook.path, JSON.stringify({ title: 'Backup done' }), { authorization: `Bearer ${secret}` })
+  expect(plain.status).toBe(202)
+  await desk.waker.idle()
+  expect(((await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[])[0].summary).toBe('GitHub: Backup done')
+
+  expect((await deliver(hook.path, 'x'.repeat(70 * 1024), { authorization: `Bearer ${secret}` })).status).toBe(413)
+
+  for (let i = 0; i < 60; i++) {
+    enqueueWake(desk.db, { sessionId: id, source: 'webhook', summary: 'flood', dedupeKey: `hook:${hook.id}:flood-${i}` }, Date.now())
+  }
+  desk.db.query(`UPDATE wake_events SET status = 'cancelled' WHERE summary = 'flood'`).run()
+  expect((await deliver(hook.path, '{"title":"one more"}', { authorization: `Bearer ${secret}` })).status).toBe(429)
+
+  expect((await patch(`/api/webhooks/${hook.id}`, { enabled: false }, cookie)).status).toBe(200)
+  expect((await deliver(hook.path, '{}', { authorization: `Bearer ${secret}` })).status).toBe(401)
+  expect((await request(`/api/webhooks/${hook.id}`, 'DELETE', cookie)).status).toBe(200)
+  expect((await getJson('/api/webhooks', cookie)).webhooks).toEqual([])
 })
 
 // ---------------------------------------------------------------------------------------------
@@ -271,6 +347,9 @@ function request(path: string, method: string, cookie: string, body?: unknown, a
 const post = (path: string, body: unknown, cookie = '', address = LOCAL) => request(path, 'POST', cookie, body, address)
 const patch = (path: string, body: unknown, cookie: string) => request(path, 'PATCH', cookie, body)
 const put = (path: string, body: unknown, cookie: string) => request(path, 'PUT', cookie, body)
+/** A delivery from outside: no cookie, a raw body. */
+const deliver = (path: string, body: string, headers: Record<string, string>) =>
+  request(path, 'POST', '', body, '140.82.112.1', { 'content-type': 'application/json', ...headers })
 
 async function getJson(path: string, cookie: string) {
   const response = await request(path, 'GET', cookie)

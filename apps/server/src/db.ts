@@ -358,6 +358,7 @@ export function deleteSession(db: Database, id: string): { piSessionFile: string
     db.query(`DELETE FROM display_sources WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM wake_events WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM wake_schedules WHERE session_id = ?`).run(id)
+    db.query(`DELETE FROM webhooks WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM tasks WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM messages WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM sessions WHERE id = ?`).run(id)
@@ -693,6 +694,18 @@ function migrateWake(db: Database) {
     );
     CREATE INDEX IF NOT EXISTS idx_schedules_due ON wake_schedules(enabled, next_run_at);
     CREATE INDEX IF NOT EXISTS idx_schedules_session ON wake_schedules(session_id);
+    CREATE TABLE IF NOT EXISTS webhooks (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      name TEXT NOT NULL,
+      secret TEXT NOT NULL,
+      urgent INTEGER NOT NULL DEFAULT 0,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      use_count INTEGER NOT NULL DEFAULT 0,
+      last_used_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_webhooks_session ON webhooks(session_id);
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY,
       session_id TEXT NOT NULL REFERENCES sessions(id),

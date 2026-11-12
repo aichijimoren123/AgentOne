@@ -26,6 +26,20 @@ export type Session = {
   wakeEnabled: boolean
 }
 
+export type Webhook = {
+  id: string
+  sessionId: string
+  sessionTitle: string
+  name: string
+  path: string
+  secretHint: string
+  urgent: boolean
+  enabled: boolean
+  useCount: number
+  lastUsedAt: number | null
+  createdAt: number
+}
+
 /** Rules for background updates, shared by every chat. Times are `HH:MM` in `timeZone`. */
 export type WakePolicy = {
   enabled: boolean
@@ -206,5 +220,6 @@ export type GlobalEvent =
   | { type: 'models' }
   | { type: 'wake-policy' }
   | { type: 'schedules' }
+  | { type: 'webhooks' }
 
 export type Whoami = { paired: false } | ({ paired: true } & Me)
