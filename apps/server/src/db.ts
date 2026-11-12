@@ -48,6 +48,11 @@ type MessageRow = {
   status: MessageStatus
   attachments: string | null
   created_at: number
+  display_order: number
+  item_order: number
+  source_id: string | null
+  source_entry_id: string | null
+  item_key: string | null
 }
 
 type DeviceRow = {
@@ -154,6 +159,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   if (!columns.some((column) => column.name === 'attachments')) {
     db.exec(`ALTER TABLE messages ADD COLUMN attachments TEXT`)
   }
+  migrateDisplayProjection(db)
   settleInterruptedWork(db)
   const { n } = db.query(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }
   if (n === 0) createProject(db, basename(defaultWorkspace) || 'Workspace', defaultWorkspace)
@@ -340,6 +346,7 @@ export function deleteSession(db: Database, id: string): { piSessionFile: string
   const piSessionFile = getPiSessionFile(db, id)
   const attachments = listMessages(db, id).flatMap((message) => message.attachments)
   db.transaction(() => {
+    db.query(`DELETE FROM display_sources WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM messages WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM sessions WHERE id = ?`).run(id)
   })()
@@ -364,10 +371,16 @@ export function setSessionStatus(db: Database, id: string, status: SessionStatus
 export function listMessages(db: Database, sessionId: string): MessageDTO[] {
   const rows = db
     .query(
-      `SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`,
+      `SELECT * FROM messages WHERE session_id = ? ORDER BY display_order ASC, item_order ASC, rowid ASC`,
     )
     .all(sessionId) as MessageRow[]
   return rows.map(toMessageDTO)
+}
+
+export function listSourceMessages(db: Database, sourceId: string): MessageDTO[] {
+  return db.query<MessageRow, [string]>(
+    'SELECT * FROM messages WHERE source_id = ? ORDER BY item_order ASC, rowid ASC',
+  ).all(sourceId).map(toMessageDTO)
 }
 
 export function getMessage(db: Database, id: string) {
@@ -388,14 +401,17 @@ export function insertMessage(
     attachments?: AttachmentDTO[]
     status: MessageStatus
     createdAt?: number
+    order?: { group: number; position: number }
+    projection?: { sourceId: string; sourceEntryId: string | null; key: string }
   },
 ): MessageDTO {
   const id = input.id ?? createId('msg')
   const createdAt = input.createdAt ?? nextMessageTime()
   db.query(
     `INSERT INTO messages (
-      id, session_id, role, content, tool_name, tool_input, tool_status, attachments, status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, session_id, role, content, tool_name, tool_input, tool_status, attachments, status, created_at,
+      display_order, item_order, source_id, source_entry_id, item_key
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.sessionId,
@@ -407,6 +423,11 @@ export function insertMessage(
     input.attachments?.length ? JSON.stringify(input.attachments) : null,
     input.status,
     createdAt,
+    input.order?.group ?? nextDisplayOrder(db, input.sessionId),
+    input.order?.position ?? 0,
+    input.projection?.sourceId ?? null,
+    input.projection?.sourceEntryId ?? null,
+    input.projection?.key ?? null,
   )
   const message = getMessage(db, id)
   if (!message) throw new Error('Message insert did not persist.')
@@ -524,6 +545,8 @@ function toMessageDTO(row: MessageRow): MessageDTO {
     toolStatus: row.tool_status,
     status: row.status,
     createdAt: row.created_at,
+    order: { group: row.display_order, position: row.item_order },
+    ...(row.source_id && row.item_key ? { projection: { sourceId: row.source_id, sourceEntryId: row.source_entry_id, key: row.item_key } } : {}),
   }
 }
 
@@ -547,3 +570,38 @@ function slugify(name: string) {
   return slug || 'project'
 }
 
+
+/** Additive migration: never increment the historical destructive v2 migration. */
+function migrateDisplayProjection(db: Database) {
+  db.transaction(() => {
+    const columns = db.query<{ name: string }, []>('PRAGMA table_info(messages)').all()
+    const additions = [
+      ['display_order', 'INTEGER NOT NULL DEFAULT 0'], ['item_order', 'INTEGER NOT NULL DEFAULT 0'],
+      ['source_id', 'TEXT'], ['source_entry_id', 'TEXT'], ['item_key', 'TEXT'],
+    ]
+    for (const [name, type] of additions) {
+      if (!columns.some((column) => column.name === name)) db.exec(`ALTER TABLE messages ADD COLUMN ${name} ${type}`)
+    }
+    if (!columns.some((column) => column.name === 'display_order')) {
+      db.exec('UPDATE messages SET display_order = rowid')
+    }
+    db.exec(`CREATE TABLE IF NOT EXISTS display_sources (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      entry_id TEXT,
+      display_order INTEGER NOT NULL,
+      snapshot TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_display_source_item ON messages(source_id, item_key);
+    CREATE INDEX IF NOT EXISTS idx_display_sources_session ON display_sources(session_id);`)
+  })()
+}
+
+export function nextDisplayOrder(db: Database, sessionId: string): number {
+  const row = db.query<{ n: number }, [string, string]>(`SELECT COALESCE(MAX(n), 0) + 1 AS n FROM (
+    SELECT display_order AS n FROM messages WHERE session_id = ?
+    UNION ALL SELECT display_order AS n FROM display_sources WHERE session_id = ?
+  )`).get(sessionId, sessionId)
+  if (!row) throw new Error('Could not allocate display order')
+  return row.n
+}

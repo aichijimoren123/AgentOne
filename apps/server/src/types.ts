@@ -44,6 +44,8 @@ export type AttachmentDTO = {
 }
 
 export type MessageDTO = {
+  order?: { group: number; position: number }
+  projection?: { sourceId: string; sourceEntryId: string | null; key: string }
   id: string
   sessionId: string
   role: MessageRole
@@ -127,7 +129,16 @@ export type ContextUsageDTO = {
 }
 
 /** Per-chat stream events. */
+export type ProjectionEvent = {
+  type: 'projection'
+  sourceId: string
+  // Entire authoritative source replacement, including rebind/order changes and retractions.
+  messages: MessageDTO[]
+  retractedIds: string[]
+}
+
 export type ServerEvent =
+  | ProjectionEvent
   | { type: 'token'; messageId: string; delta: string }
   | { type: 'message'; message: MessageDTO }
   | { type: 'session'; session: SessionDTO }
