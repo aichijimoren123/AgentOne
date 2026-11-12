@@ -1,6 +1,6 @@
 # Phase 1: message lines on official Pi
 
-`message-tools.ts` registers the desk's `send_message({ text })` through the official
+`message-tools.ts` registers the desk's `send_message({ text, last? })` through the official
 Pi extension API, loaded by `DefaultResourceLoader.extensionFactories` in `agent.ts`.
 It returns only `ok`; it does not inject messages. The registration list owns local
 presentation metadata because official Pi 1.5.1 has no presentation flag or bubble events.
@@ -72,4 +72,33 @@ Quiet hours (`HH:MM` in an IANA zone) and limits (per chat per rolling hour, all
 24 h, counted per batch) → back to `pending` with `hold` and a later `available_at`, not an
 attempt. Changing the policy (`PUT /api/wake-policy`) or a chat's switch (`PATCH /api/sessions/:id`
 `{ wakeEnabled }`) re-checks held events at once. Policy lives in `desk_settings`.
-Schedules, webhooks, task sources and push delivery are not built yet.
+Schedules (`schedule.ts`, `schedule-store.ts`, `scheduler.ts`): one-off (`inMinutes`/`at`), daily at
+a local time with optional weekdays (DST-safe), or every N ≥ 15 minutes, stored in `wake_schedules`.
+One timer for the soonest run; a due run becomes a `schedule` wake event and moves the schedule on
+in one transaction (dedupe key `schedule:<id>:<scheduledFor>`), so a crash neither repeats nor
+loses it. Runs missed while the server was down collapse into one late event. A waiting repeat
+expires at the next run instead of stacking. The agent manages them with `create_schedule`,
+`list_schedules`, `cancel_schedule` (ordinary tool rows, limited to its own chat, refused in wake
+turns). HTTP: `GET /api/schedules`, `GET|POST /api/sessions/:id/schedules`,
+`PATCH|DELETE /api/schedules/:id`, `POST /api/schedules/:id/run`.
+A schedule may carry an approved `command` (a check): firing queues a task instead of an event.
+
+Tasks (`tasks.ts`, `task-store.ts`, `task-tools.ts`): `start_background_task` is gated like bash;
+the runner spawns `bash -c` in its own process group in the workspace (4 at once, 20 queued+running,
+timeout, output tail). The end becomes a `task` wake event (`dedupe task:<id>`) with exit code,
+status and output; cancelled tasks wake nobody; restart reports running ones as interrupted.
+
+Webhooks (`webhooks.ts`): `POST /api/hooks/:id` outside cookie auth, HMAC-SHA256 of the raw body
+(`X-Hub-Signature-256` / `X-Agent-Desk-Signature`) or `Authorization: Bearer <secret>`; 64 KB, 60
+per hour, dedupe by delivery id or body hash per 10 minutes. Creating one needs an admin code.
+
+Urgent (set by the user on a webhook or schedule, never by event data) skips quiet hours only.
+Wake turns tag their rows (`messages.wake`), set `sessions.run_kind = 'wake'` and
+`last_wake_at`; a user message during one is queued (`pending`) and moved below it when it ends.
+A messages-only step with one call marked `last` returns `terminate` and ends the turn; an empty
+error reply right after a messages-only step ends it too, with no error row and no retry.
+Recovery marks a delivered batch `notified` when its rows already showed text.
+
+Push (`push.ts`): VAPID keys in `desk_settings`, RFC 8291 aes128gcm, per-device subscriptions
+(dropped on 404/410 or revoke). Sent after a notifying wake turn; `apps/web/public/sw.js` shows it
+unless a desk tab is focused. Needs https or localhost in the browser.

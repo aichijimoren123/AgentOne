@@ -7,7 +7,7 @@
 两项能力分阶段交付：
 
 - 第一阶段已完成：会话运行期间，通过本地 `send_message` 工具产生独立助手消息行。
-- 第二阶段部分实现：手动触发入口、持久队列、模型判断是否值得打扰、发出主动消息已完成（见 5.0）；定时、外部事件、任务完成等触发源和系统推送尚未实现。
+- 第二阶段已实现（见 5.0）：持久唤醒队列、规则预检（开关、免打扰、频率预算）、模型判断是否值得打扰、主动发言；触发源包括手动、定时、webhook、后台任务完成；送达包括对话内标记、未读提示和 Web Push。
 
 本文对应 MC1 上的 `/Users/albertmo/Projects/AI/agent-desk`，分支为 `feat/send-message-bubbles`。实现基线是 `4fffce6043d0a9afe380fa62690f8a351df963b9`，简称 `4fffce60`。第一阶段代码 HEAD 是 `d2b93d07039cd20ab7167e4a304d1fd665ae35e8`，包含 `a000c32`、`841200c`、`d2b93d0` 三个本地提交。
 
@@ -47,7 +47,9 @@ Pi 的 JSONL 是模型上下文的规范记录。SQLite 中多条助手行只是
 
 `messageToolsExtension()` 通过 `pi.registerTool()` 注册 `send_message`。`agent.ts` 将它加入 `DefaultResourceLoader` 的 `extensionFactories`，与现有审批扩展一起加载，并把 `messageToolNames` 加入显式 `TOOLS` 名单。
 
-调用契约是 `send_message({ text: string })`。`text` 必填，不允许额外参数；schema 没有非空限制。一次完整调用对应一条独立助手消息。空白内容仍受现有 UI 的空行过滤，不保证出现可见空气泡。
+调用契约是 `send_message({ text: string, last?: boolean })`。`text` 必填，`last` 可选，不允许其他参数；schema 没有非空限制。一次完整调用对应一条独立助手消息。空白内容仍受现有 UI 的空行过滤，不保证出现可见空气泡。
+
+`last: true` 标记这次回复的最后一条消息：某一步里全是消息调用、且其中一条带 `last` 时，执行结果带 `terminate`，回合在这一步结束，不再多调用一次模型。模型没有标 `last` 时，如果紧跟在纯消息步骤之后的回复是空的错误（有的代理会把空回复报成 502），按正常结束处理：不显示错误行，也取消重试。错误回复在重放上下文时会被丢弃，不影响后续回合。真实模型（`cursor/gemini-4-carbon`）验收时，模型逐步发出三条消息，并自行在第三条上标了 `last`。
 
 工具标注 `exposure: "model-only"`，执行函数只返回文本 `ok`。它不调用 `pi.sendMessage()`，也不重复返回消息正文。消息工具卡片和 `ok` 不出现在可见 transcript 中。
 
@@ -133,7 +135,7 @@ bun run dev
 
 ## 5. 第二阶段：唤醒层
 
-### 5.0 已实装部分（手动触发 MVP）
+### 5.0 已实装部分
 
 已落地 5.4 中的第 2、3 步，以及第 5 步中与手动入口相关的验收：
 
@@ -144,7 +146,7 @@ bun run dev
 - 判断失败按 30s 起指数退避，最多 3 次；生成回合失败不重试，避免重复通知。重启时 judging 批次重新排队；speaking 批次若 Pi JSONL 中已有同 `batchId` 的 custom entry 则不再重放，否则重新排队。
 - 入口：`POST /api/sessions/:id/wake`（非本机设备需 admin 验证码）、`GET /api/sessions/:id/wakes`（审计）、`POST /api/wakes/:id/cancel`。
 - 前端只改了 `WorkingStatus` 的计时起点；唤醒回合没有用户行时，从会话进入 working 的时间起算。
-- 测试：`apps/server/src/wake.test.ts`、`apps/server/src/wake-policy.test.ts`。
+- 测试：`apps/server/src/wake.test.ts`、`apps/server/src/wake-policy.test.ts`、`apps/server/src/schedule.test.ts`、`apps/server/src/background.test.ts`。
 
 规则预检（`apps/server/src/wake-policy.ts`）已实装。规则只能拦下或推迟事件，不能替模型决定发言，在判断前和发言前各检查一次：
 
@@ -155,7 +157,40 @@ bun run dev
 - 规则存于新表 `desk_settings`。`wake_events` 因 CHECK 约束新增 `suppressed` 和 `hold` 列，迁移时整表重建并原样复制已有行。
 - 接口：`GET/PUT /api/wake-policy`；`PATCH /api/sessions/:id` 接受 `wakeEnabled`。
 
-尚未实现：定时、webhook、任务完成三种触发源；Web Push；转录中的“来自事件”标记；紧急事件绕过免打扰。
+定时触发源已实装（`schedule.ts`、`schedule-store.ts`、`scheduler.ts`、`schedule-tools.ts`）：
+
+- **三种规则**：一次性（`inMinutes` 或本地时间 `at`）、每天固定时刻（可限定星期，按时区计算并处理夏令时）、每 N 分钟（至少 15）。每会话最多 20 个启用中的计划，全部最多 100 个。
+- **触发**：只用一个定时器对准最近一次运行。到期时在同一个事务里写入 `source = 'schedule'` 的唤醒事件并推进下次运行时间，去重键为 `schedule:<id>:<计划时间>`，崩溃既不会重复触发也不会丢失。此后照常走规则预检和模型判断。
+- **错过与堆积**：服务停机期间错过的多次运行，启动后只补发一次，payload 带 `lateMinutes`，由模型判断是否还有意义。重复计划产生的事件在下一次运行时过期，免打扰期间不会堆积。
+- **模型工具**：`create_schedule`、`list_schedules`、`cancel_schedule`，用户说“每天 9 点提醒我”时由模型创建，在对话里显示为普通工具行。只能操作本会话的计划，唤醒回合中一律拒绝，防止事件内容诱导模型不断追加唤醒。
+- **界面**：设置页 “Background updates” 新增 Schedules 列表，可暂停或恢复、立即运行、删除，点会话名跳转到对应会话。恢复时从当前时间重新计算，不补发暂停期间的运行。
+- **接口**：`GET /api/schedules`、`GET|POST /api/sessions/:id/schedules`、`PATCH|DELETE /api/schedules/:id`、`POST /api/schedules/:id/run`。
+- **检查型计划**：计划可带一条经用户审批的命令（`create_schedule` 的 `command` 参数，带命令时该调用需要审批，HTTP 接口不接受）。到点时先运行命令，再把退出码和输出作为事件内容交给模型判断，因此可以做到“没问题就不说话”。会话静音或总开关关闭时命令不运行。
+
+后台任务触发源已实装（`tasks.ts`、`task-store.ts`、`task-tools.ts`）：
+
+- 模型工具 `start_background_task({ command, note, timeoutMinutes? })` 与 bash 一样需要用户审批，唤醒回合中一律拒绝。
+- 命令用 `bash -c` 在会话工作目录、独立进程组中运行，最多同时 4 个、排队加运行最多 20 个，有超时，保留输出尾部。
+- 结束后生成 `source = 'task'` 的唤醒事件：标题是用户的说明，payload 带退出码、状态和输出尾部。用户主动取消的不唤醒；服务重启时仍在运行的任务记为 interrupted 并唤醒会话。
+- 设置页新增 Activity 分区，列出后台任务（可停止、查看输出）和最近的唤醒事件（来源、会话、去向和理由，等待中的可取消）。
+
+Webhook 触发源已实装（`webhooks.ts`）：
+
+- `POST /api/hooks/:id` 不走配对 cookie，按 hook 的密钥校验：原始 body 的 HMAC-SHA256（`X-Hub-Signature-256`，即 GitHub 的格式，或 `X-Agent-Desk-Signature`），或 `Authorization: Bearer <secret>`。未知、已关闭和签名错误一律返回同样的 401。
+- 单次最大 64KB，每个 hook 每小时最多 60 次；按投递 ID（如 `X-GitHub-Delivery`）去重，没有 ID 时按 body 哈希加 10 分钟窗口去重。
+- 在设置页创建（其他设备需要 admin 验证码），密钥只在创建时显示一次，附带可直接运行的 curl 示例。
+
+其余已实装：
+
+- **紧急事件**：只能由用户在 webhook 或计划上设置（`urgent` / `duringQuietHours`），不会从事件内容读取。紧急事件可以绕过免打扰，频率预算照常生效；一批里混有普通事件时，普通事件继续等待。
+- **转录标记**：唤醒回合写出的行带 `wake` 标签，界面在第一行上方显示“Reminder / Webhook / Background task · 事件说明”。侧边栏对主动发言后还没打开过的会话显示未读圆点。
+- **唤醒回合中用户发消息**：不再返回 409。消息以 pending 显示，并注明会在后台更新结束后发出；回合结束后移到其输出下方再开始处理。同一时间只能排一条。
+- **唤醒回合结束**：唤醒提示要求模型在最后一条消息上标 `last: true`，回合就此结束；模型可以逐步发多条消息。重启恢复时，如果这批事件已经在对话里留下文字，就标为 notified。
+- **Web Push**：VAPID 密钥存于 `desk_settings`，按 RFC 8291 加密，订阅按设备保存，收到 404/410 或设备被撤销时删除。唤醒回合发言后推送会话标题和第一条消息预览；`apps/web/public/sw.js` 负责显示，有聚焦的 desk 标签页时不弹。设置页可开关并发送测试通知。浏览器只在 https 或 localhost 下允许订阅，手机通过局域网 http 访问时不可用。
+
+真实模型验收（隔离实例，模型 `magpie/cursor/gemini-4-carbon`）：后台任务完成后会话被唤醒并汇报结果；部署失败的 webhook 被判断为需要通知并用中文发言；例行日志轮转的 webhook 保持沉默并给出理由；检查型计划在文件存在时保持沉默、删除后报告异常。浏览器通知的权限需要用户本人在提示框里允许，这一步没有代为完成。
+
+尚未实现：唤醒事件按会话的审计界面（目前只有全局 Activity 列表和 API）；Web Push 以外的送达渠道。
 
 以下 5.1–5.4 为原方案，保留作为后续步骤的依据。
 
