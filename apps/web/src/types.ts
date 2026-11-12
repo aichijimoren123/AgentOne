@@ -11,6 +11,8 @@ export type Project = {
 }
 
 export type SessionStatus = 'working' | 'settled'
+/** What a working chat is busy with. A message sent during a `wake` turn waits for it. */
+export type RunKind = 'turn' | 'wake' | 'compaction'
 
 export type Session = {
   id: string
@@ -24,6 +26,47 @@ export type Session = {
   updatedAt: number
   /** Background events may make this chat speak up. */
   wakeEnabled: boolean
+  /** When the chat last spoke up on its own; unread until this browser opens it. */
+  lastWakeAt: number | null
+  runKind: RunKind | null
+}
+
+export type WakeSource = 'manual' | 'schedule' | 'webhook' | 'task'
+
+/** On rows written in a turn a background event started. */
+export type WakeTag = {
+  batchId: string
+  source: WakeSource
+  summary: string
+  count: number
+}
+
+export type WakeStatus =
+  | 'pending'
+  | 'judging'
+  | 'speaking'
+  | 'silent'
+  | 'suppressed'
+  | 'notified'
+  | 'failed'
+  | 'expired'
+  | 'cancelled'
+
+/** One background event and what became of it. */
+export type WakeActivity = {
+  id: string
+  sessionId: string
+  sessionTitle: string
+  source: WakeSource
+  summary: string
+  status: WakeStatus
+  hold: 'quiet-hours' | 'chat-limit' | 'daily-limit' | null
+  availableAt: number
+  reason: string | null
+  error: string | null
+  urgent: boolean
+  createdAt: number
+  finishedAt: number | null
 }
 
 export type Webhook = {
@@ -38,6 +81,23 @@ export type Webhook = {
   useCount: number
   lastUsedAt: number | null
   createdAt: number
+}
+
+export type TaskStatus = 'queued' | 'running' | 'done' | 'failed' | 'timed_out' | 'cancelled' | 'interrupted'
+
+export type BackgroundTask = {
+  id: string
+  sessionId: string
+  sessionTitle: string
+  command: string
+  note: string
+  origin: 'agent' | 'schedule'
+  status: TaskStatus
+  exitCode: number | null
+  output: string
+  createdAt: number
+  startedAt: number | null
+  finishedAt: number | null
 }
 
 /** Rules for background updates, shared by every chat. Times are `HH:MM` in `timeZone`. */
@@ -119,6 +179,8 @@ export type ImageDraft = {
 export type Message = {
   order?: { group: number; position: number }
   projection?: { sourceId: string; sourceEntryId: string | null; key: string }
+  /** Written in a turn a background event started. */
+  wake?: WakeTag
   id: string
   sessionId: string
   role: MessageRole
@@ -220,6 +282,8 @@ export type GlobalEvent =
   | { type: 'models' }
   | { type: 'wake-policy' }
   | { type: 'schedules' }
+  | { type: 'wakes' }
   | { type: 'webhooks' }
+  | { type: 'tasks' }
 
 export type Whoami = { paired: false } | ({ paired: true } & Me)

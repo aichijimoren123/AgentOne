@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite'
 import { createId, getSetting, setSetting } from './db.ts'
 import { storedWakePolicy, type WakeHold, type WakePolicy } from './wake-policy.ts'
-import type { WakeEventDTO, WakeSource, WakeStatus } from './types.ts'
+import type { WakeActivityDTO, WakeEventDTO, WakeSource, WakeStatus } from './types.ts'
 
 const POLICY_KEY = 'wake.policy'
 
@@ -80,6 +80,18 @@ export function enqueueWake(db: Database, input: WakeInput, now: number): { even
 export function getWake(db: Database, id: string) {
   const row = db.query<WakeRow, [string]>('SELECT * FROM wake_events WHERE id = ?').get(id)
   return row ? toWakeDTO(row) : null
+}
+
+/** Newest first across every chat, for the activity list. */
+export function listActivity(db: Database, limit = 50): WakeActivityDTO[] {
+  return db
+    .query<WakeRow & { session_title: string }, [number]>(
+      `SELECT w.*, s.title AS session_title FROM wake_events w JOIN sessions s ON s.id = w.session_id
+       ORDER BY w.created_at DESC, w.rowid DESC LIMIT ?`,
+    )
+    .all(limit)
+    // The list does not show event data, and webhook bodies can be large; the per-chat audit has it.
+    .map((row) => ({ ...toWakeDTO(row), payload: null, sessionTitle: row.session_title }))
 }
 
 /** Newest first, for the audit trail. */

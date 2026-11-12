@@ -78,6 +78,7 @@ export function Composer() {
     projects,
     newChatProject,
     isWorking,
+    messages,
     models,
     modelsLoaded,
     model,
@@ -111,11 +112,15 @@ export function Composer() {
     if (window.matchMedia('(pointer: fine)').matches) textareaRef.current?.focus()
   }, [activeSessionId])
 
-  const busy = sending || isWorking
+  // While the chat answers a background event, one message can be sent; it goes once that is done.
+  const waking = activeSession?.runKind === 'wake'
+  const waitingMessage = messages.some((item) => item.role === 'user' && item.status === 'pending')
+  const busy = sending || (isWorking && !(waking && !waitingMessage))
   const noModels = modelsLoaded && models.length === 0
   const ready = images.filter((image) => image.state === 'done')
   const preparing = images.some((image) => image.state === 'processing')
   const hasContent = draft.trim().length > 0 || ready.length > 0
+  const showStop = isWorking && activeSessionId !== null && !(waking && hasContent && !waitingMessage)
   const canSend = hasContent && !busy && !preparing && model !== null
   const project = isNew ? null : projects.find((item) => item.id === activeSession?.projectId)
   const notice = error ?? (noModels ? 'No models yet. Add an API key in Settings → Models.' : null)
@@ -509,7 +514,7 @@ export function Composer() {
 
             <ModelPicker models={models} value={model} onChange={setModel} openRequest={modelRequest} />
 
-            {isWorking && activeSessionId ? (
+            {showStop ? (
               <Button
                 type="button"
                 size="icon"

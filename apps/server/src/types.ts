@@ -4,6 +4,8 @@ import type { WakeHold } from './wake-policy.ts'
 export const VERSION = '0.2.0'
 
 export type SessionStatus = 'working' | 'settled'
+/** What a `working` chat is busy with. A message sent during a `wake` turn waits for it instead of being refused. */
+export type RunKind = 'turn' | 'wake' | 'compaction'
 export type MessageRole = 'user' | 'assistant' | 'tool'
 export type MessageStatus = 'complete' | 'streaming' | 'pending'
 /**
@@ -36,6 +38,9 @@ export type SessionDTO = {
   updatedAt: number
   /** Background events may make this chat speak up (still subject to the model and the desk's rules). */
   wakeEnabled: boolean
+  /** When the chat last spoke up on its own. Browsers compare it with when they last opened the chat. */
+  lastWakeAt: number | null
+  runKind: RunKind | null
 }
 
 /** Global rules for background updates. See `wake-policy.ts`. */
@@ -51,8 +56,19 @@ export type AttachmentDTO = {
   size: number
 }
 
+/** Marks rows written in a turn a background event started, so the chat can say where they came from. */
+export type WakeTag = {
+  batchId: string
+  source: WakeSource
+  /** The event, or the first of several. */
+  summary: string
+  /** How many events the turn answered. */
+  count: number
+}
+
 export type MessageDTO = {
   order?: { group: number; position: number }
+  wake?: WakeTag
   projection?: { sourceId: string; sourceEntryId: string | null; key: string }
   id: string
   sessionId: string
@@ -207,6 +223,9 @@ export type ScheduleDTO = {
   urgent: boolean
 }
 
+/** A wake event with the chat it belongs to, for the activity list. */
+export type WakeActivityDTO = WakeEventDTO & { sessionTitle: string }
+
 /** An address outside services post events to. The secret is only shown when it is created. */
 export type WebhookDTO = {
   id: string
@@ -270,5 +289,6 @@ export type GlobalEvent =
   | { type: 'models' }
   | { type: 'wake-policy' }
   | { type: 'schedules' }
+  | { type: 'wakes' }
   | { type: 'webhooks' }
   | { type: 'tasks' }

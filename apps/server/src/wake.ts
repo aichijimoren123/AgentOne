@@ -2,7 +2,7 @@ import type { AssistantMessage, Context, Tool } from '@earendil-works/pi-ai'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { Database } from 'bun:sqlite'
 import type { Agent } from './agent.ts'
-import { getSession, getSessionModel, listMessages } from './db.ts'
+import { getSession, getSessionModel, listMessages, markSessionWoke } from './db.ts'
 import type { Hub } from './hub.ts'
 import {
   batchEvents,
@@ -105,7 +105,16 @@ export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = 
       } catch (error) {
         console.error('could not check a wake against the pi transcript', error)
       }
-      if (delivered) {
+      // What the chat already showed from this turn decides how it ended.
+      const said = listMessages(db, batch.sessionId).some(
+        (message) => message.role === 'assistant' && message.wake?.batchId === batch.batchId && message.content.trim(),
+      )
+      if (delivered && said) {
+        markWakes(db, batch.batchId, 'notified', now(), {
+          error: 'The server stopped before the turn ended; what it said had already reached the chat.',
+        })
+        markSessionWoke(db, batch.sessionId, now())
+      } else if (delivered) {
         markWakes(db, batch.batchId, 'failed', now(), {
           error: 'The server stopped during this turn. Not repeated, so the user is not told twice.',
         })
@@ -161,8 +170,17 @@ export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = 
     while (!disposed && !agent.isBusy(sessionId)) {
       const batch = claimWakes(db, sessionId, now())
       if (!batch) return
-      await handle(batch)
+      try {
+        await handle(batch)
+      } finally {
+        changed()
+      }
     }
+  }
+
+  /** The activity list in every browser refreshes. */
+  function changed() {
+    if (!disposed) hub.broadcast({ type: 'wakes' })
   }
 
   async function handle(batch: WakeBatch) {
@@ -198,13 +216,16 @@ export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = 
     if (!current || !passesRules(batch, current)) return
 
     markWakes(db, batch.batchId, 'speaking', now(), { reason: decision.reason })
+    changed()
     speaking.add(session.id)
+    const events = batchEvents(db, batch.batchId)
     let outcome: Awaited<ReturnType<Agent['runWake']>>
     try {
       outcome = await agent.runWake(session.id, {
         batchId: batch.batchId,
-        content: wakePrompt(batchEvents(db, batch.batchId), decision.reason),
+        content: wakePrompt(events, decision.reason),
         modelId,
+        tag: { batchId: batch.batchId, source: events[0]?.source ?? 'manual', summary: events[0]?.summary ?? '', count: events.length },
       })
     } catch (error) {
       outcome = { status: 'error', error: errorText(error) }
@@ -216,9 +237,12 @@ export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = 
         // The user started a turn while we were deciding. Decide again afterwards, with that in view.
         requeueWakes(db, batch.batchId)
         return
-      case 'completed':
+      case 'completed': {
         markWakes(db, batch.batchId, 'notified', now())
+        const woke = markSessionWoke(db, session.id, now())
+        if (woke) hub.publish(session.id, { type: 'session', session: woke })
         return
+      }
       case 'aborted':
         markWakes(db, batch.batchId, disposed ? 'failed' : 'cancelled', now(), {
           error: disposed ? 'The server stopped during this turn.' : 'Stopped before it finished.',
@@ -310,12 +334,17 @@ export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = 
     /** Stores an event and starts on it when its chat is free. A repeated dedupe key returns the first event. */
     enqueue(input: WakeInput) {
       const result = enqueueWake(db, input, now())
-      if (result.created) kick(input.sessionId)
+      if (result.created) {
+        changed()
+        kick(input.sessionId)
+      }
       return result
     },
 
     cancel(id: string) {
-      return cancelWake(db, id, now()) ? getWake(db, id) : null
+      if (!cancelWake(db, id, now())) return null
+      changed()
+      return getWake(db, id)
     },
 
     /**
@@ -329,6 +358,7 @@ export function createWaker({ db, hub, agent, modelRuntime, defaultModel, now = 
 
     /** Events for this chat were stored by someone else (the scheduler). Start on them when free. */
     wakeUp(sessionId: string) {
+      changed()
       kick(sessionId)
     },
 

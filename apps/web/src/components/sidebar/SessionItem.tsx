@@ -28,8 +28,9 @@ type SessionItemProps = {
 }
 
 export function SessionItem({ session, now, active, onSelect }: SessionItemProps) {
-  const { renameSession, deleteSession, setSessionWake } = useChat()
+  const { renameSession, deleteSession, setSessionWake, unreadIds } = useChat()
   const working = session.status === 'working'
+  const unread = !working && unreadIds.has(session.id)
   const [editing, setEditing] = useState(false)
   const [draftTitle, setDraftTitle] = useState(session.title)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -113,8 +114,13 @@ export function SessionItem({ session, now, active, onSelect }: SessionItemProps
             <span aria-hidden="true" className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent-blue" />
             <span className="sr-only">(working)</span>
           </>
+        ) : unread ? (
+          <>
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent-blue" />
+            <span className="sr-only">(new background update)</span>
+          </>
         ) : null}
-        <span className="min-w-0 flex-1 truncate">{session.title}</span>
+        <span className={cn('min-w-0 flex-1 truncate', unread && 'font-medium text-foreground')}>{session.title}</span>
         {session.wakeEnabled ? null : (
           <>
             <BellOff aria-hidden="true" className="size-3 shrink-0 text-muted-foreground/70" />

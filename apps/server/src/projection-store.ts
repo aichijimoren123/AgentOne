@@ -2,14 +2,22 @@ import type { SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { Database } from 'bun:sqlite'
 import { createId, insertMessage, listSourceMessages, nextDisplayOrder } from './db.ts'
 import { displayItems, parseDisplaySource, sourceSnapshot, type DisplaySource } from './message-projection.ts'
-import type { ProjectionEvent } from './types.ts'
+import type { ProjectionEvent, WakeTag } from './types.ts'
 
-type SourceRow = { id: string; session_id: string; entry_id: string | null; display_order: number; snapshot: string }
+type SourceRow = {
+  id: string
+  session_id: string
+  entry_id: string | null
+  display_order: number
+  snapshot: string
+  wake: string | null
+}
 
-export function createDisplaySource(db: Database, sessionId: string, snapshot: DisplaySource): string {
+/** `wake` tags every row this source makes: it belongs to a turn a background event started. */
+export function createDisplaySource(db: Database, sessionId: string, snapshot: DisplaySource, wake: WakeTag | null = null): string {
   const id = createId('source')
-  db.query('INSERT INTO display_sources (id, session_id, display_order, snapshot) VALUES (?, ?, ?, ?)')
-    .run(id, sessionId, nextDisplayOrder(db, sessionId), JSON.stringify(snapshot))
+  db.query('INSERT INTO display_sources (id, session_id, display_order, snapshot, wake) VALUES (?, ?, ?, ?, ?)')
+    .run(id, sessionId, nextDisplayOrder(db, sessionId), JSON.stringify(snapshot), wake ? JSON.stringify(wake) : null)
   return id
 }
 
@@ -48,6 +56,7 @@ export function rebuildDisplaySource(db: Database, id: string): ProjectionEvent 
           toolStatus: item.tool ? 'running' : null,
           order: { group: source.display_order, position: item.position },
           projection: { sourceId: id, sourceEntryId: source.entry_id, key: item.key },
+          wake: source.wake ? (JSON.parse(source.wake) as WakeTag) : null,
         })
       }
       // Ordinary tool output and approval state are owned by the execution path, not projection.

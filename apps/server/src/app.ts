@@ -44,7 +44,7 @@ import { createWaker, type Waker } from './wake.ts'
 import { createScheduler, type Scheduler } from './scheduler.ts'
 import { parseScheduleInput } from './schedule.ts'
 import { createSchedule, deleteSchedule, getSchedule, listSchedules, setScheduleEnabled } from './schedule-store.ts'
-import { getWake, getWakePolicy, listWakes, saveWakePolicy } from './wake-store.ts'
+import { getWake, getWakePolicy, listActivity, listWakes, saveWakePolicy } from './wake-store.ts'
 import { parseWakePolicy, serverTimeZone } from './wake-policy.ts'
 import { createTaskRunner, type TaskRunner } from './tasks.ts'
 import { listTasks } from './task-store.ts'
@@ -550,6 +550,9 @@ export function buildApp(options: BuildOptions) {
     }
     return c.json(agent.decide(c.req.param('id'), decision))
   })
+
+  /** What background events did lately, across chats: held, dropped, silent, said. */
+  app.get('/api/wakes', (c) => c.json({ wakes: listActivity(db) }))
 
   // Webhooks: outside services post events for one chat. Creating one opens a door from outside,
   // so devices other than this machine need an admin code.

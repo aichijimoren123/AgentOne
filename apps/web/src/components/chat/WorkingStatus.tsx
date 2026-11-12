@@ -64,7 +64,13 @@ export function WorkingStatus() {
     )
   }
 
-  const label = runningTool ? (READING[runningTool] ?? `Running ${runningTool}`) : isStreaming ? 'Writing' : 'Thinking'
+  const label = runningTool
+    ? (READING[runningTool] ?? `Running ${runningTool}`)
+    : isStreaming
+      ? 'Writing'
+      : activeSession?.runKind === 'wake'
+        ? 'Looking at a background update'
+        : 'Thinking'
 
   return (
     <Marker role="status" className="text-[13px]">

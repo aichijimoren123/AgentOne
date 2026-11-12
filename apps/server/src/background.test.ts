@@ -13,7 +13,7 @@ import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createApp } from './app.ts'
 import { openDatabase } from './db.ts'
 import { enqueueWake } from './wake-store.ts'
-import type { MessageDTO, SessionDTO, TaskDTO, WakeEventDTO, WebhookDTO } from './types.ts'
+import type { MessageDTO, SessionDTO, TaskDTO, WakeActivityDTO, WakeEventDTO, WebhookDTO } from './types.ts'
 
 const MODEL = 'faux/faux-1'
 const LOCAL = '127.0.0.1'
@@ -58,6 +58,83 @@ const decide = (notify: boolean, reason: string) =>
 const say = (text: string) => fauxAssistantMessage([fauxToolCall('send_message', { text, last: true })], { stopReason: 'toolUse' })
 const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
   fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: 'toolUse' })
+
+// ---------------------------------------------------------------------------------------------
+// Where a message came from
+
+test('rows a wake turn writes say which event they answer; the chat is marked as having spoken up', async () => {
+  faux.setResponses([decide(true, 'Asked for.'), call('bash', { command: 'true' }), say('The deploy finished.')])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  await post(`/api/sessions/${id}/wake`, { summary: 'Deploy 9 finished' }, cookie)
+  await desk.waker.idle()
+
+  const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+  const said = messages.find((message: MessageDTO) => message.content === 'The deploy finished.')
+  const tool = messages.find((message: MessageDTO) => message.role === 'tool')
+  const [wake] = (await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[]
+  const tag = { batchId: wake.batchId, source: 'manual', summary: 'Deploy 9 finished', count: 1 }
+  expect(said.wake).toEqual(tag)
+  expect(tool.wake).toEqual(tag)
+  const session = (await getJson('/api/sessions', cookie)).sessions[0] as SessionDTO
+  expect(session.lastWakeAt).toBeGreaterThan(0)
+  expect(session.runKind).toBeNull()
+
+  const activity = (await getJson('/api/wakes', cookie)).wakes as WakeActivityDTO[]
+  expect(activity[0]).toMatchObject({ id: wake.id, status: 'notified', sessionTitle: 'New chat' })
+
+  // A turn the user started carries no tag.
+  faux.setResponses([fauxAssistantMessage('Hi.')])
+  await post(`/api/sessions/${id}/messages`, { content: 'Hello', model: MODEL }, cookie)
+  await waitForSettled(id, cookie)
+  const reply = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.find((message: MessageDTO) => message.content === 'Hi.')
+  expect(reply.wake).toBeUndefined()
+})
+
+test('a message sent during a wake turn waits for it, then goes below what the turn wrote', async () => {
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  let entered = () => {}
+  const inside = new Promise<void>((resolve) => (entered = resolve))
+  faux.setResponses([
+    decide(true, 'Worth it.'),
+    async () => {
+      entered()
+      await released
+      return say('From the background.')
+    },
+    fauxAssistantMessage('Answer to you.'),
+  ])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  await post(`/api/sessions/${id}/wake`, { summary: 'Something happened' }, cookie)
+  await inside
+  const working = (await getJson('/api/sessions', cookie)).sessions[0] as SessionDTO
+  expect(working).toMatchObject({ status: 'working', runKind: 'wake' })
+
+  const sent = await post(`/api/sessions/${id}/messages`, { content: 'What is going on?', model: MODEL }, cookie)
+  expect(sent.status).toBe(202)
+  const body = await readJson(sent)
+  expect(body.queued).toBe(true)
+  expect(body.userMessage.status).toBe('pending')
+  expect((await post(`/api/sessions/${id}/messages`, { content: 'And again', model: MODEL }, cookie)).status).toBe(409)
+  expect((await post(`/api/sessions/${id}/compact`, { model: MODEL }, cookie)).status).toBe(409)
+
+  release()
+  await desk.waker.idle()
+  await waitFor(async () => {
+    const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+    return messages.some((message: MessageDTO) => message.content === 'Answer to you.')
+  })
+  await waitForSettled(id, cookie)
+  const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+  const rows = messages.map((message: MessageDTO) => [message.role, message.content, message.status] as const)
+  expect(rows.filter(([, content]: readonly [string, string, string]) => content)).toEqual([
+    ['assistant', 'From the background.', 'complete'],
+    ['user', 'What is going on?', 'complete'],
+    ['assistant', 'Answer to you.', 'complete'],
+  ])
+})
 
 // ---------------------------------------------------------------------------------------------
 // Urgent events
@@ -197,7 +274,7 @@ test('an approved background task runs, and its result wakes the chat', async ()
   expect(wake.payload).toMatchObject({ taskId: task.id, exitCode: 3, status: 'failed', result: 'The command failed with exit code 3.' })
   expect(woke).toContain('exit code')
   const said = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.find((message: MessageDTO) => message.content.startsWith('The build failed'))
-  expect(said).toBeTruthy()
+  expect(said.wake.source).toBe('task')
 })
 
 test('a denied task never runs; a wake turn cannot start one', async () => {

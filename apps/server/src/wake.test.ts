@@ -283,8 +283,9 @@ test('after a restart a delivered wake is never repeated and an undecided one ru
   desk = open()
   const settled = await waitForWakes(id, cookie, (list) => list.every((wake) => !['pending', 'judging', 'speaking'].includes(wake.status)))
   const byId = new Map(settled.map((wake) => [wake.id, wake]))
-  expect(byId.get(delivered.id)?.status).toBe('failed')
-  expect(byId.get(delivered.id)?.error).toContain('Not repeated')
+  // It had already said something: that counts as told, and it is not said again.
+  expect(byId.get(delivered.id)?.status).toBe('notified')
+  expect(byId.get(delivered.id)?.error).toContain('already reached the chat')
   expect(byId.get(undecided.id)?.status).toBe('silent')
   expect(byId.get(unsent.id)?.status).toBe('silent')
   expect(byId.get(undecided.id)?.attempts).toBe(1)

@@ -9,9 +9,10 @@ import {
 } from '@/components/ui/message-scroller'
 import { orderMessages } from '@/lib/transcript'
 import { useChat } from '@/state/chat-context'
-import type { Message } from '@/types'
+import type { Message, WakeTag } from '@/types'
 import { MessageItem } from './MessageItem'
 import { ToolTrace } from './ToolTrace'
+import { WakeMarker } from './WakeMarker'
 import { WorkingStatus } from './WorkingStatus'
 
 /**
@@ -33,7 +34,11 @@ export function MessageList() {
           >
             {messagesLoaded ? (
               rows.map((row) =>
-                row.kind === 'tools' ? (
+                row.kind === 'wake' ? (
+                  <MessageScrollerItem key={`wake:${row.tag.batchId}`} messageId={`wake:${row.tag.batchId}`} scrollAnchor>
+                    <WakeMarker tag={row.tag} />
+                  </MessageScrollerItem>
+                ) : row.kind === 'tools' ? (
                   <MessageScrollerItem key={row.tools[0].id} messageId={row.tools[0].id}>
                     <ToolTrace tools={row.tools} onDecide={decideToolCall} workspace={activeSession?.workspacePath} />
                   </MessageScrollerItem>
@@ -67,12 +72,25 @@ export function MessageList() {
   )
 }
 
-type Row = { kind: 'message'; message: Message } | { kind: 'tools'; tools: Message[] }
+type Row =
+  | { kind: 'message'; message: Message }
+  | { kind: 'tools'; tools: Message[] }
+  | { kind: 'wake'; tag: WakeTag }
 
-/** Back-to-back tool calls read as one trace; empty replies (text still to come) are skipped. */
+/**
+ * Back-to-back tool calls read as one trace; empty replies (text still to come) are skipped. What a
+ * background event made the chat write starts with a marker naming the event, which also anchors it
+ * the way a user message anchors a turn.
+ */
 function groupRows(messages: Message[]): Row[] {
   const rows: Row[] = []
+  let batch: string | null = null
   for (const message of messages) {
+    const visible = message.role === 'tool' || message.content.trim() || message.role === 'user'
+    if (visible) {
+      if (message.wake && message.wake.batchId !== batch) rows.push({ kind: 'wake', tag: message.wake })
+      batch = message.wake?.batchId ?? null
+    }
     if (message.role === 'tool') {
       const last = rows.at(-1)
       if (last?.kind === 'tools') last.tools.push(message)

@@ -17,6 +17,7 @@ import {
   getPiSessionFile,
   getSession,
   insertMessage,
+  moveMessageToEnd,
   setPiSessionFile,
   setSessionModel,
   setSessionStatus,
@@ -44,6 +45,7 @@ import type {
   SessionDTO,
   TaskDTO,
   ToolInput,
+  WakeTag,
 } from './types.ts'
 
 export class HttpError extends Error {
@@ -112,6 +114,8 @@ type Live = {
   lastToolUpdate: Map<string, number>
   /** `wake` while a background event, not the user, is driving the turn. */
   mode: 'user' | 'wake'
+  /** The wake turn's tag, put on every row it writes. */
+  wake: WakeTag | null
   /** How the latest assistant message ended, to tell a wake turn's outcome. */
   lastStop: { reason: string; error: string | null } | null
   /** The step whose tool calls are running now. */
@@ -159,6 +163,8 @@ export function createAgent({
   const running = new Set<string>()
   /** Desk tool message id → the approval the gate is waiting on. */
   const waiters = new Map<string, Waiter>()
+  /** A message the user sent while a wake turn was running; it starts when that turn settles. */
+  const queued = new Map<string, () => void>()
 
   const publishMessage = (message: MessageDTO | null) => {
     if (message) hub.publish(message.sessionId, { type: 'message', message })
@@ -190,6 +196,7 @@ export function createAgent({
       toolInput: toToolInput(args),
       toolStatus: 'running',
       status: 'streaming',
+      wake: live.wake,
     })
     live.tools.set(toolCallId, message.id)
     publishMessage(message)
@@ -267,7 +274,8 @@ export function createAgent({
       case 'message_start': {
         if (event.message.role !== 'assistant') return
         const completed = new Set<string>()
-        live.source = { id: createDisplaySource(db, sessionId, sourceSnapshot(event.message, completed, messageToolNames, false)), completed }
+        const snapshot = sourceSnapshot(event.message, completed, messageToolNames, false)
+        live.source = { id: createDisplaySource(db, sessionId, snapshot, live.wake), completed }
         return
       }
       case 'message_update': {
@@ -381,6 +389,7 @@ export function createAgent({
       tools: new Map(),
       lastToolUpdate: new Map(),
       mode: 'user',
+      wake: null,
       lastStop: null,
       step: null,
       dispose: () => {
@@ -485,19 +494,20 @@ export function createAgent({
      */
     async runWake(
       sessionId: string,
-      input: { batchId: string; content: string; modelId: string },
+      input: { batchId: string; content: string; modelId: string; tag?: WakeTag },
     ): Promise<WakeOutcome> {
       if (!getSession(db, sessionId)) throw new HttpError(404, 'Session not found.')
       if (running.has(sessionId)) return { status: 'busy' }
       const model = resolveModel(input.modelId)
       running.add(sessionId)
-      publishSession(setSessionStatus(db, sessionId, 'working'))
+      publishSession(setSessionStatus(db, sessionId, 'working', undefined, 'wake'))
       let live: Live | undefined
       try {
         live = await getLive(sessionId, model)
         const current = live.session.model
         if (!current || modelKey(current) !== modelKey(model)) await live.session.setModel(model)
         live.mode = 'wake'
+        live.wake = input.tag ?? null
         live.lastStop = null
         live.step = null
         await live.session.sendCustomMessage(
@@ -513,9 +523,16 @@ export function createAgent({
         if (!(error instanceof HttpError)) console.error('pi wake turn failed', error)
         return { status: 'error', error: error instanceof Error ? error.message : String(error) }
       } finally {
-        if (live) live.mode = 'user'
+        if (live) {
+          live.mode = 'user'
+          live.wake = null
+        }
         running.delete(sessionId)
-        publishSession(setSessionStatus(db, sessionId, 'settled'))
+        const next = queued.get(sessionId)
+        queued.delete(sessionId)
+        // A message the user sent meanwhile goes now, without the chat settling in between.
+        if (next) next()
+        else publishSession(setSessionStatus(db, sessionId, 'settled'))
       }
     },
 
@@ -546,35 +563,46 @@ export function createAgent({
     ) {
       const session = getSession(db, sessionId)
       if (!session) throw new HttpError(404, 'Session not found.')
-      if (running.has(sessionId)) {
-        throw new HttpError(409, 'The agent is still working in this chat. Wait for it or stop it first.')
-      }
       const model = resolveModel(modelId)
       if (images.length && !acceptsImages(model)) {
         throw new HttpError(400, `${model.name || model.id} cannot read images. Pick another model or remove them.`)
       }
-
-      running.add(sessionId)
-      try {
-        setSessionModel(db, sessionId, modelKey(model))
-        const userMessage = insertMessage(db, {
-          sessionId,
-          role: 'user',
-          content: userText,
-          attachments,
-          status: 'complete',
-        })
-        publishMessage(userMessage)
-        const title =
-          session.title === 'New chat' ? titleFromPrompt(userText || (images.length ? 'Image' : '')) : undefined
+      const title = session.title === 'New chat' ? titleFromPrompt(userText || (images.length ? 'Image' : '')) : undefined
+      const begin = () => {
+        running.add(sessionId)
         const next = setSessionStatus(db, sessionId, 'working', title)
         publishSession(next)
         void runTurn(sessionId, userText, model, images)
-        return { session: next ?? session, userMessage }
-      } catch (error) {
-        running.delete(sessionId)
-        throw error
+        return next
       }
+
+      if (running.has(sessionId)) {
+        // The chat is answering a background event, not the user: take the message and send it after.
+        if (session.runKind !== 'wake' || queued.has(sessionId)) {
+          throw new HttpError(409, 'The agent is still working in this chat. Wait for it or stop it first.')
+        }
+        setSessionModel(db, sessionId, modelKey(model))
+        const waiting = insertMessage(db, { sessionId, role: 'user', content: userText, attachments, status: 'pending' })
+        publishMessage(waiting)
+        queued.set(sessionId, () => {
+          // Below whatever the background turn wrote, as it is answered after it.
+          publishMessage(moveMessageToEnd(db, waiting.id, 'complete'))
+          begin()
+        })
+        return { session, userMessage: waiting, queued: true }
+      }
+
+      setSessionModel(db, sessionId, modelKey(model))
+      const userMessage = insertMessage(db, {
+        sessionId,
+        role: 'user',
+        content: userText,
+        attachments,
+        status: 'complete',
+      })
+      publishMessage(userMessage)
+      const next = begin()
+      return { session: next ?? session, userMessage }
     },
 
     /** Skills and prompt templates pi would expand for a message in this folder. */
@@ -630,7 +658,7 @@ export function createAgent({
       if (!getPiSessionFile(db, sessionId)) throw new HttpError(400, 'Nothing to compact yet. Send a message first.')
       const model = resolveModel(modelId)
       running.add(sessionId)
-      const next = setSessionStatus(db, sessionId, 'working')
+      const next = setSessionStatus(db, sessionId, 'working', undefined, 'compaction')
       publishSession(next)
       void runCompaction(sessionId, model)
       return { session: next ?? session }
@@ -664,6 +692,7 @@ export function createAgent({
       const pending = lives.get(sessionId)
       lives.delete(sessionId)
       running.delete(sessionId)
+      queued.delete(sessionId)
       if (pending) {
         const live = await pending.catch(() => null)
         if (live) {

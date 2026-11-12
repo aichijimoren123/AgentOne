@@ -24,6 +24,8 @@ export type ChatContextValue = {
   isStreaming: boolean
   /** The agent is busy in the active chat: streaming, running a tool, or waiting on approval. */
   isWorking: boolean
+  /** Chats that spoke up on their own since this browser last had them open. */
+  unreadIds: ReadonlySet<string>
 
   /** Enabled models, the ones the composer offers. Empty when pi has no credentials. */
   models: ModelOption[]

@@ -11,6 +11,8 @@ import { useServerEvents } from './events-context'
 
 const MODEL_KEY = 'agent-desk.model'
 const PROJECT_KEY = 'agent-desk.project'
+/** Per chat: the last background update this browser has seen. */
+const SEEN_KEY = 'agent-desk.seen-wakes'
 const NO_MESSAGES: Message[] = []
 
 /** Messages tagged with the chat they belong to, so a stale list is never shown for another chat. */
@@ -29,6 +31,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [modelsLoaded, setModelsLoaded] = useState(false)
   const [storedModel, setStoredModel] = useState<string | null>(() => readStored(MODEL_KEY))
   const [storedProject, setStoredProject] = useState<string | null>(() => readStored(PROJECT_KEY))
+  const [seen, setSeen] = useState<Record<string, number>>(() => readSeen())
   const { notice, notify, dismiss: dismissNotice } = useNotice()
 
   useEffect(() => {
@@ -249,6 +252,27 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const isStreaming = messages.some((item) => item.role === 'assistant' && item.status === 'streaming')
   const isWorking = activeSession?.status === 'working' || isStreaming || pendingToolCall !== null
 
+  // Having the chat open is reading it, including updates that arrive while it is open.
+  const activeWake = activeSession?.lastWakeAt ?? null
+  useEffect(() => {
+    if (!activeSessionId || activeWake === null) return
+    setSeen((current) => {
+      if ((current[activeSessionId] ?? 0) >= activeWake) return current
+      const next = { ...current, [activeSessionId]: activeWake }
+      writeStored(SEEN_KEY, JSON.stringify(next))
+      return next
+    })
+  }, [activeSessionId, activeWake])
+  const unreadIds = useMemo(
+    () =>
+      new Set(
+        sessions
+          .filter((session) => session.id !== activeSessionId && session.lastWakeAt !== null && session.lastWakeAt > (seen[session.id] ?? 0))
+          .map((session) => session.id),
+      ),
+    [activeSessionId, seen, sessions],
+  )
+
   const value = useMemo<ChatContextValue>(
     () => ({
       projects,
@@ -264,6 +288,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       pendingToolCall,
       isStreaming,
       isWorking,
+      unreadIds,
       models,
       allModels,
       defaultModel,
@@ -298,6 +323,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       pendingToolCall,
       isStreaming,
       isWorking,
+      unreadIds,
       models,
       allModels,
       defaultModel,
@@ -321,4 +347,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   )
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
+}
+
+function readSeen(): Record<string, number> {
+  try {
+    const parsed: unknown = JSON.parse(readStored(SEEN_KEY) ?? '{}')
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, number>) : {}
+  } catch {
+    return {}
+  }
 }

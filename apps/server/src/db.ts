@@ -9,6 +9,8 @@ import type {
   MessageRole,
   MessageStatus,
   ProjectDTO,
+  RunKind,
+  WakeTag,
   SessionDTO,
   SessionStatus,
   ToolInput,
@@ -36,6 +38,8 @@ type SessionRow = {
   project_slug: string
   workspace_path: string
   wake_enabled: number
+  last_wake_at: number | null
+  run_kind: RunKind | null
 }
 
 type MessageRow = {
@@ -54,6 +58,7 @@ type MessageRow = {
   source_id: string | null
   source_entry_id: string | null
   item_key: string | null
+  wake: string | null
 }
 
 type DeviceRow = {
@@ -79,7 +84,9 @@ const SESSION_SELECT = `
     p.name AS project_name,
     p.slug AS project_slug,
     p.workspace_path,
-    s.wake_enabled
+    s.wake_enabled,
+    s.last_wake_at,
+    s.run_kind
   FROM sessions s
   JOIN projects p ON p.id = s.project_id
 `
@@ -178,7 +185,7 @@ function settleInterruptedWork(db: Database) {
         content = CASE WHEN content = '' THEN 'Interrupted: the server stopped before this finished.' ELSE content END
     WHERE role = 'tool' AND tool_status IN ('pending', 'running');
     UPDATE messages SET status = 'complete' WHERE status != 'complete';
-    UPDATE sessions SET status = 'settled' WHERE status = 'working';
+    UPDATE sessions SET status = 'settled', run_kind = NULL WHERE status = 'working';
   `)
 }
 
@@ -366,18 +373,27 @@ export function deleteSession(db: Database, id: string): { piSessionFile: string
   return { piSessionFile, attachments }
 }
 
-export function setSessionStatus(db: Database, id: string, status: SessionStatus, title?: string) {
+/** `kind` says what the chat is busy with while `working`; it is cleared when it settles. */
+export function setSessionStatus(db: Database, id: string, status: SessionStatus, title?: string, kind: RunKind = 'turn') {
   const now = Date.now()
+  const runKind = status === 'working' ? kind : null
   if (title) {
-    db.query(`UPDATE sessions SET status = ?, title = ?, updated_at = ? WHERE id = ?`).run(
+    db.query(`UPDATE sessions SET status = ?, run_kind = ?, title = ?, updated_at = ? WHERE id = ?`).run(
       status,
+      runKind,
       title,
       now,
       id,
     )
   } else {
-    db.query(`UPDATE sessions SET status = ?, updated_at = ? WHERE id = ?`).run(status, now, id)
+    db.query(`UPDATE sessions SET status = ?, run_kind = ?, updated_at = ? WHERE id = ?`).run(status, runKind, now, id)
   }
+  return getSession(db, id)
+}
+
+/** The chat spoke up on its own; browsers show it as unread until someone opens it. */
+export function markSessionWoke(db: Database, id: string, at: number) {
+  db.query(`UPDATE sessions SET last_wake_at = ? WHERE id = ?`).run(at, id)
   return getSession(db, id)
 }
 
@@ -416,6 +432,8 @@ export function insertMessage(
     createdAt?: number
     order?: { group: number; position: number }
     projection?: { sourceId: string; sourceEntryId: string | null; key: string }
+    /** Set on rows a background event made the chat write. */
+    wake?: WakeTag | null
   },
 ): MessageDTO {
   const id = input.id ?? createId('msg')
@@ -423,8 +441,8 @@ export function insertMessage(
   db.query(
     `INSERT INTO messages (
       id, session_id, role, content, tool_name, tool_input, tool_status, attachments, status, created_at,
-      display_order, item_order, source_id, source_entry_id, item_key
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      display_order, item_order, source_id, source_entry_id, item_key, wake
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.sessionId,
@@ -441,6 +459,7 @@ export function insertMessage(
     input.projection?.sourceId ?? null,
     input.projection?.sourceEntryId ?? null,
     input.projection?.key ?? null,
+    input.wake ? JSON.stringify(input.wake) : null,
   )
   const message = getMessage(db, id)
   if (!message) throw new Error('Message insert did not persist.')
@@ -531,6 +550,8 @@ function toSessionDTO(row: SessionRow): SessionDTO {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     wakeEnabled: row.wake_enabled !== 0,
+    lastWakeAt: row.last_wake_at,
+    runKind: row.run_kind,
   }
 }
 
@@ -572,8 +593,26 @@ function toMessageDTO(row: MessageRow): MessageDTO {
     status: row.status,
     createdAt: row.created_at,
     order: { group: row.display_order, position: row.item_order },
+    ...(row.wake ? { wake: parseWakeTag(row.wake) } : {}),
     ...(row.source_id && row.item_key ? { projection: { sourceId: row.source_id, sourceEntryId: row.source_entry_id, key: row.item_key } } : {}),
   }
+}
+
+function parseWakeTag(raw: string): WakeTag | undefined {
+  try {
+    const tag = JSON.parse(raw) as WakeTag
+    return typeof tag.batchId === 'string' && typeof tag.summary === 'string' ? tag : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Moves a row to the end of the transcript (a message that waited for a background turn to finish). */
+export function moveMessageToEnd(db: Database, id: string, status: MessageStatus) {
+  const message = getMessage(db, id)
+  if (!message) return null
+  db.query(`UPDATE messages SET display_order = ?, status = ? WHERE id = ?`).run(nextDisplayOrder(db, message.sessionId), status, id)
+  return getMessage(db, id)
 }
 
 function uniqueSlug(db: Database, name: string) {
@@ -729,6 +768,9 @@ function migrateWake(db: Database) {
     // Columns added after the wake tables first shipped.
     addColumns(db, 'wake_events', [['urgent', 'INTEGER NOT NULL DEFAULT 0']])
     addColumns(db, 'wake_schedules', [['command', 'TEXT'], ['timeout_ms', 'INTEGER'], ['urgent', 'INTEGER NOT NULL DEFAULT 0']])
+    addColumns(db, 'messages', [['wake', 'TEXT']])
+    addColumns(db, 'display_sources', [['wake', 'TEXT']])
+    addColumns(db, 'sessions', [['last_wake_at', 'INTEGER'], ['run_kind', 'TEXT']])
   })()
 }
 

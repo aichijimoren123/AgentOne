@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowUpRight, BellRing, BookOpen, Box, Laptop, Search, Settings, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowLeft, ArrowUpRight, BellRing, BookOpen, Box, Laptop, Search, Settings, type LucideIcon } from 'lucide-react'
 import { UserMenu } from '@/components/sidebar/UserMenu'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { navigate } from '@/hooks/use-hash-route'
 import { cn } from '@/lib/utils'
+import { ActivitySection } from './ActivitySection'
 import { BackgroundSection } from './BackgroundSection'
 import { DevicesSection } from './DevicesSection'
 import { GeneralSection } from './GeneralSection'
@@ -40,6 +41,13 @@ const SECTIONS: Section[] = [
     icon: BellRing,
     keywords: 'wake proactive notifications notify quiet hours do not disturb limits mute events schedules reminders timers webhooks',
     render: () => <BackgroundSection />,
+  },
+  {
+    id: 'activity',
+    label: 'Activity',
+    icon: Activity,
+    keywords: 'background tasks commands jobs running events history audit log',
+    render: () => <ActivitySection />,
   },
   {
     id: 'devices',

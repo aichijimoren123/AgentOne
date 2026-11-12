@@ -7,8 +7,10 @@ import type {
   Provider,
   Session,
   SlashCommand,
+  BackgroundTask,
   Schedule,
   ToolDecision,
+  WakeActivity,
   Webhook,
   WakePolicy,
   WakePolicyPayload,
@@ -119,6 +121,17 @@ export function saveWakePolicy(changes: Partial<WakePolicy>) {
   return request<WakePolicyPayload>('/api/wake-policy', { method: 'PUT', body: json(changes) })
 }
 
+/** Background events across chats, newest first. */
+export async function listActivity() {
+  const payload = await request<{ wakes: WakeActivity[] }>('/api/wakes')
+  return payload.wakes
+}
+
+/** Drops an event that is still waiting. */
+export function cancelWake(id: string) {
+  return request<unknown>(`/api/wakes/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
+}
+
 export async function listWebhooks() {
   const payload = await request<{ webhooks: Webhook[] }>('/api/webhooks')
   return payload.webhooks
@@ -142,6 +155,15 @@ export async function updateWebhook(id: string, changes: { enabled?: boolean; ur
 
 export function deleteWebhook(id: string) {
   return request<unknown>(`/api/webhooks/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function listTasks() {
+  const payload = await request<{ tasks: BackgroundTask[] }>('/api/tasks')
+  return payload.tasks
+}
+
+export function cancelTask(id: string) {
+  return request<unknown>(`/api/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
 }
 
 const schedulePath = (id: string) => `/api/schedules/${encodeURIComponent(id)}`
@@ -202,13 +224,14 @@ export function removeProviderKey(providerId: string) {
 
 // Chat
 
+/** `queued` when the chat was answering a background event: the message goes once that is done. */
 export function sendMessage(
   sessionId: string,
   content: string,
   model: string,
   images: { mimeType: string; data: string; name: string }[] = [],
 ) {
-  return request<{ session: Session; userMessage: Message }>(`${sessionPath(sessionId)}/messages`, {
+  return request<{ session: Session; userMessage: Message; queued?: boolean }>(`${sessionPath(sessionId)}/messages`, {
     method: 'POST',
     body: json({ content, model, images }),
   })
