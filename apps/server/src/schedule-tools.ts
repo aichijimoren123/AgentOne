@@ -39,6 +39,7 @@ export function scheduleToolsExtension(context: Context) {
       'When it fires you are woken with the note and decide whether to tell the user; you can read files then, but not run commands or edit.',
       `Give exactly one of: inMinutes (once, relative), at (once, local "YYYY-MM-DD HH:MM"), dailyAt ("HH:MM", optionally with days), everyMinutes (at least ${MIN_INTERVAL_MINUTES}).`,
       "Times are in the user's time zone. Call list_schedules first if you need the current local time.",
+      'For a check whose answer a command can give (CI status, disk space, an HTTP probe), set command: it runs on the schedule and you are woken with its exit code and output, so nothing is said when all is well. The user approves the command once, when you create it.',
     ].join(' '),
     promptSnippet: 'Set a reminder or recurring check-in for this chat',
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -55,6 +56,8 @@ export function scheduleToolsExtension(context: Context) {
           description: 'With dailyAt only: just these weekdays.',
         },
         everyMinutes: { type: 'integer', minimum: MIN_INTERVAL_MINUTES, description: 'Repeat every this many minutes.' },
+        command: { type: 'string', description: 'Optional: a shell command to run in the project at each run; its result is what you are woken with.' },
+        timeoutMinutes: { type: 'integer', minimum: 1, maximum: 60, description: 'With command: stop it after this many minutes. Default 5.' },
         duringQuietHours: {
           type: 'boolean',
           description: 'Only when the user explicitly asks to be told even during their quiet hours.',
@@ -69,7 +72,8 @@ export function scheduleToolsExtension(context: Context) {
       const created = createSchedule(db, { sessionId, ...parsed, createdBy: 'model' }, now())
       if (typeof created === 'string') throw new Error(created)
       onChange()
-      return ok(`Scheduled ${created.id}: ${created.description}. ${nextLine(created)} Now: ${clock()}.`)
+      const check = created.command ? ` It runs \`${created.command}\` each time.` : ''
+      return ok(`Scheduled ${created.id}: ${created.description}.${check} ${nextLine(created)} Now: ${clock()}.`)
     },
   }
 
@@ -83,7 +87,8 @@ export function scheduleToolsExtension(context: Context) {
     async execute() {
       const schedules = listSchedules(db, sessionId)
       const lines = schedules.map(
-        (item) => `- ${item.id}: "${item.note}" — ${item.description}. ${item.enabled ? nextLine(item) : 'Paused or finished.'}`,
+        (item) =>
+          `- ${item.id}: "${item.note}" — ${item.description}.${item.command ? ` Runs \`${item.command}\`.` : ''} ${item.enabled ? nextLine(item) : 'Paused or finished.'}`,
       )
       return ok([`Now: ${clock()}.`, schedules.length ? 'Schedules:' : 'No schedules in this chat.', ...lines].join('\n'))
     },

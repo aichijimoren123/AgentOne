@@ -25,6 +25,8 @@ import {
 import type { Hub } from './hub.ts'
 import { messageToolNames, isMessageTool, messageToolsExtension } from './message-tools.ts'
 import { scheduleToolNames, scheduleToolsExtension } from './schedule-tools.ts'
+import type { TaskInput } from './task-store.ts'
+import { taskToolNames, taskToolsExtension } from './task-tools.ts'
 import { sourceSnapshot } from './message-projection.ts'
 import {
   bindRestoredDisplaySources,
@@ -40,6 +42,7 @@ import type {
   Decision,
   MessageDTO,
   SessionDTO,
+  TaskDTO,
   ToolInput,
 } from './types.ts'
 
@@ -53,9 +56,16 @@ export class HttpError extends Error {
 }
 
 /** Explicit built-in and local extension tools declared to the model. */
-const TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', ...messageToolNames, ...scheduleToolNames]
+const TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', ...messageToolNames, ...scheduleToolNames, ...taskToolNames]
 /** Tools that change the machine. Each call waits for an explicit approve in the browser. */
-const GATED_TOOLS = new Set(['bash', 'edit', 'write'])
+const GATED_TOOLS = new Set(['bash', 'edit', 'write', ...taskToolNames])
+
+/** A call needs approval: it changes the machine now, or sets up a command that will run unattended later. */
+function needsApproval(toolName: string, input: unknown) {
+  if (GATED_TOOLS.has(toolName)) return true
+  const command = (input as { command?: unknown } | null)?.command
+  return toolName === 'create_schedule' && typeof command === 'string' && command.trim() !== ''
+}
 /** Refused outright when a background event drives the turn: nobody is there to approve, and no wake may set up more wake-ups. */
 const WAKE_BLOCKED_TOOLS = new Set([...GATED_TOOLS, ...scheduleToolNames])
 /** Keep huge tool output (a `cat` of a lockfile) out of SQLite and the SSE stream. */
@@ -88,6 +98,8 @@ type AgentOptions = {
   extraModels?: PiModel[]
   /** The agent created or cancelled a schedule with its tools. */
   onSchedulesChanged?: () => void
+  /** Queues an approved background command for a chat. */
+  startTask?: (input: TaskInput) => TaskDTO | string
 }
 
 /** One live pi session, bound to one desk session. */
@@ -139,6 +151,7 @@ export function createAgent({
   sessionDir,
   extraModels = [],
   onSchedulesChanged = () => {},
+  startTask = () => 'Background tasks are not available.',
 }: AgentOptions) {
   recoverDisplaySources(db)
   const lives = new Map<string, Promise<Live>>()
@@ -202,7 +215,7 @@ export function createAgent({
     return (pi: ExtensionAPI) => {
       pi.on('tool_call', async (event, ctx) => {
         const wake = getLive()?.mode === 'wake'
-        if (!GATED_TOOLS.has(event.toolName) && !(wake && WAKE_BLOCKED_TOOLS.has(event.toolName))) return undefined
+        if (!needsApproval(event.toolName, event.input) && !(wake && WAKE_BLOCKED_TOOLS.has(event.toolName))) return undefined
         const live = getLive()
         if (!live) return { block: true, reason: 'The desk lost track of this session.' }
 
@@ -337,6 +350,7 @@ export function createAgent({
       extensionFactories: [
         messageToolsExtension({ endsTurn: (toolCallId) => endsTurnAfter(live, toolCallId) }),
         scheduleToolsExtension({ db, sessionId, now: Date.now, onChange: () => onSchedulesChanged() }),
+        taskToolsExtension({ sessionId, start: (input) => startTask(input) }),
         approvalGate(sessionId, () => live),
       ],
     })

@@ -10,9 +10,11 @@ import {
 } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createApp } from './app.ts'
+import { openDatabase } from './db.ts'
 import { enqueueWake } from './wake-store.ts'
-import type { WakeEventDTO } from './types.ts'
+import type { MessageDTO, SessionDTO, TaskDTO, WakeEventDTO } from './types.ts'
 
+const MODEL = 'faux/faux-1'
 const LOCAL = '127.0.0.1'
 
 let desk: ReturnType<typeof createApp>
@@ -52,6 +54,8 @@ const decide = (notify: boolean, reason: string) =>
   fauxAssistantMessage([fauxToolCall('decide', { notify, reason })], { stopReason: 'toolUse' })
 /** The final message of a reply: the turn ends with it. */
 const say = (text: string) => fauxAssistantMessage([fauxToolCall('send_message', { text, last: true })], { stopReason: 'toolUse' })
+const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
+  fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: 'toolUse' })
 
 // ---------------------------------------------------------------------------------------------
 // Urgent events
@@ -84,6 +88,162 @@ test('an urgent event goes out during quiet hours; the ordinary one next to it w
 })
 
 // ---------------------------------------------------------------------------------------------
+// Background tasks
+
+test('an approved background task runs, and its result wakes the chat', async () => {
+  let woke = ''
+  faux.setResponses([
+    call('start_background_task', { command: 'echo building; echo broken >&2; exit 3', note: 'Tell the user how the build went' }),
+    fauxAssistantMessage('It is running; I will tell you when it ends.'),
+    decide(true, 'They are waiting on the build.'),
+    (context) => {
+      woke = JSON.stringify(context.messages.at(-1))
+      return say('The build failed with exit code 3: "broken".')
+    },
+  ])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  await post(`/api/sessions/${id}/messages`, { content: 'Run the build in the background', model: MODEL }, cookie)
+  const pending = await waitForMessage(id, cookie, (message) => message.toolStatus === 'pending')
+  expect(pending.toolName).toBe('start_background_task')
+  expect((await getJson('/api/tasks', cookie)).tasks).toEqual([])
+  await post(`/api/tool-calls/${pending.id}/decision`, { decision: 'approve' }, cookie)
+  await waitForSettled(id, cookie)
+  await desk.tasks.idle()
+  await waitFor(async () => (await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes[0]?.status === 'notified')
+
+  const [task] = (await getJson('/api/tasks', cookie)).tasks as TaskDTO[]
+  expect(task).toMatchObject({ status: 'failed', exitCode: 3, origin: 'agent', sessionId: id })
+  expect(task.output).toContain('building')
+  expect(task.output).toContain('broken')
+  const [wake] = (await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[]
+  expect(wake).toMatchObject({ source: 'task', summary: 'Tell the user how the build went' })
+  expect(wake.payload).toMatchObject({ taskId: task.id, exitCode: 3, status: 'failed', result: 'The command failed with exit code 3.' })
+  expect(woke).toContain('exit code')
+  const said = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.find((message: MessageDTO) => message.content.startsWith('The build failed'))
+  expect(said).toBeTruthy()
+})
+
+test('a denied task never runs; a wake turn cannot start one', async () => {
+  faux.setResponses([call('start_background_task', { command: 'touch denied-marker', note: 'x' }), fauxAssistantMessage('OK.')])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  await post(`/api/sessions/${id}/messages`, { content: 'Run it', model: MODEL }, cookie)
+  const pending = await waitForMessage(id, cookie, (message) => message.toolStatus === 'pending')
+  await post(`/api/tool-calls/${pending.id}/decision`, { decision: 'deny' }, cookie)
+  await waitForSettled(id, cookie)
+  expect((await getJson('/api/tasks', cookie)).tasks).toEqual([])
+
+  faux.setResponses([decide(true, 'x'), call('start_background_task', { command: 'touch wake-marker', note: 'x' }), say('I would rerun it.')])
+  await post(`/api/sessions/${id}/wake`, { summary: 'Rerun?' }, cookie)
+  await desk.waker.idle()
+  expect((await getJson('/api/tasks', cookie)).tasks).toEqual([])
+  const tools = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.filter((message: MessageDTO) => message.role === 'tool')
+  expect(tools.at(-1)).toMatchObject({ toolName: 'start_background_task', toolStatus: 'denied' })
+})
+
+test('tasks time out, can be cancelled without a wake, and are reported as interrupted after a restart', async () => {
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  faux.setResponses([decide(false, 'Timed out, noted.')])
+  const slow = desk.tasks.start({ sessionId: id, command: 'sleep 10', note: 'Slow job', origin: 'agent', timeoutMs: 200 }) as TaskDTO
+  await desk.tasks.idle()
+  await desk.waker.idle()
+  expect((await getJson('/api/tasks', cookie)).tasks.find((task: TaskDTO) => task.id === slow.id).status).toBe('timed_out')
+  let wakes = (await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[]
+  expect(wakes[0]).toMatchObject({ summary: 'Slow job', payload: { status: 'timed_out', result: 'The command was stopped after 0 minutes.' } })
+
+  const cancel = desk.tasks.start({ sessionId: id, command: 'sleep 10', note: 'Cancel me', origin: 'agent', timeoutMs: 60_000 }) as TaskDTO
+  await waitFor(async () => (await getJson('/api/tasks', cookie)).tasks.some((task: TaskDTO) => task.id === cancel.id && task.status === 'running'))
+  expect((await post(`/api/tasks/${cancel.id}/cancel`, {}, cookie)).status).toBe(200)
+  await desk.tasks.idle()
+  expect((await post(`/api/tasks/${cancel.id}/cancel`, {}, cookie)).status).toBe(409)
+  expect((await getJson('/api/tasks', cookie)).tasks.find((task: TaskDTO) => task.id === cancel.id).status).toBe('cancelled')
+  wakes = (await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes
+  expect(wakes).toHaveLength(1)
+
+  const cut = desk.tasks.start({ sessionId: id, command: 'sleep 10', note: 'Long deploy', origin: 'agent', timeoutMs: 60_000 }) as TaskDTO
+  await waitFor(async () => (await getJson('/api/tasks', cookie)).tasks.some((task: TaskDTO) => task.id === cut.id && task.status === 'running'))
+  await desk.close()
+  // And one the previous process never got to record (it crashed).
+  const db = openDatabase(join(dir, 'data'), workspace)
+  db.query(
+    `INSERT INTO tasks (id, session_id, command, note, origin, status, timeout_ms, created_at, started_at)
+     VALUES ('task_crashed', ?, 'true', 'Crashed job', 'agent', 'running', 60000, 1, 1)`,
+  ).run(id)
+  db.close()
+  faux.setResponses([decide(false, 'Interrupted, noted.')])
+  desk = open()
+  const interruptedWakes = async () =>
+    ((await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[]).filter(
+      (wake) => (wake.payload as { status?: string } | null)?.status === 'interrupted',
+    )
+  await waitFor(async () => {
+    const list = await interruptedWakes()
+    return list.length === 2 && list.every((wake) => wake.status === 'silent')
+  })
+  const all = (await getJson('/api/tasks', cookie)).tasks as TaskDTO[]
+  expect(all.find((task) => task.id === cut.id)?.status).toBe('interrupted')
+  expect(all.find((task) => task.id === 'task_crashed')?.status).toBe('interrupted')
+  const interrupted = await interruptedWakes()
+  expect(interrupted.map((wake) => wake.summary).sort()).toEqual(['Crashed job', 'Long deploy'])
+  expect((interrupted[0].payload as { result: string }).result).toBe('The command was interrupted because the desk server stopped.')
+})
+
+test('a scheduled check needs approval, runs its command, and stays quiet when nothing is wrong', async () => {
+  faux.setResponses([
+    call('create_schedule', { note: 'Tell me only if the nightly build is red', dailyAt: '07:00', command: 'echo all green' }),
+    fauxAssistantMessage('I will check every morning.'),
+  ])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  await post(`/api/sessions/${id}/messages`, { content: 'Check the nightly build each morning', model: MODEL }, cookie)
+  const pending = await waitForMessage(id, cookie, (message) => message.toolStatus === 'pending')
+  expect(pending.toolName).toBe('create_schedule')
+  expect((await getJson('/api/schedules', cookie)).schedules).toEqual([])
+  await post(`/api/tool-calls/${pending.id}/decision`, { decision: 'approve' }, cookie)
+  await waitForSettled(id, cookie)
+  const [schedule] = (await getJson('/api/schedules', cookie)).schedules
+  expect(schedule).toMatchObject({ command: 'echo all green', createdBy: 'model' })
+
+  let judged = ''
+  faux.setResponses([
+    (context) => {
+      judged = JSON.stringify(context)
+      return decide(false, 'All green.')
+    },
+  ])
+  desk.db.query('UPDATE wake_schedules SET next_run_at = ? WHERE id = ?').run(Date.now() - 1000, schedule.id)
+  desk.scheduler.check()
+  await desk.tasks.idle()
+  await waitFor(async () => (await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes[0]?.status === 'silent')
+  const [task] = (await getJson('/api/tasks', cookie)).tasks as TaskDTO[]
+  expect(task).toMatchObject({ origin: 'schedule', scheduleId: schedule.id, status: 'done', exitCode: 0 })
+  expect(judged).toContain('all green')
+  expect(judged).toContain('scheduledCheck')
+
+  // Muted: the check does not even run.
+  await patch(`/api/sessions/${id}`, { wakeEnabled: false }, cookie)
+  desk.db.query('UPDATE wake_schedules SET next_run_at = ? WHERE id = ?').run(Date.now() - 1000, schedule.id)
+  desk.scheduler.check()
+  await desk.tasks.idle()
+  expect((await getJson('/api/tasks', cookie)).tasks).toHaveLength(1)
+  expect(((await getJson('/api/schedules', cookie)).schedules[0].nextRunAt as number) > Date.now()).toBe(true)
+
+  expect((await post(`/api/sessions/${id}/schedules`, { note: 'x', everyMinutes: 60, command: 'true' }, cookie)).status).toBe(400)
+})
+
+test('deleting a chat stops its running tasks', async () => {
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  const task = desk.tasks.start({ sessionId: id, command: 'sleep 10', note: 'x', origin: 'agent', timeoutMs: 60_000 }) as TaskDTO
+  await waitFor(async () => (await getJson('/api/tasks', cookie)).tasks.some((item: TaskDTO) => item.id === task.id && item.status === 'running'))
+  expect((await request(`/api/sessions/${id}`, 'DELETE', cookie)).status).toBe(200)
+  await desk.tasks.idle()
+  expect((await getJson('/api/tasks', cookie)).tasks).toEqual([])
+})
+
+// ---------------------------------------------------------------------------------------------
 // Helpers
 
 async function pair() {
@@ -109,6 +269,7 @@ function request(path: string, method: string, cookie: string, body?: unknown, a
 }
 
 const post = (path: string, body: unknown, cookie = '', address = LOCAL) => request(path, 'POST', cookie, body, address)
+const patch = (path: string, body: unknown, cookie: string) => request(path, 'PATCH', cookie, body)
 const put = (path: string, body: unknown, cookie: string) => request(path, 'PUT', cookie, body)
 
 async function getJson(path: string, cookie: string) {
@@ -119,4 +280,25 @@ async function getJson(path: string, cookie: string) {
 
 function readJson(response: Response): Promise<any> {
   return response.json() as Promise<any>
+}
+
+async function waitFor(check: () => Promise<boolean>) {
+  const started = Date.now()
+  while (!(await check())) {
+    if (Date.now() - started > 8_000) throw new Error('condition not reached')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
+function waitForSettled(id: string, cookie: string) {
+  return waitFor(async () => (await getJson('/api/sessions', cookie)).sessions.find((session: SessionDTO) => session.id === id)?.status === 'settled')
+}
+
+async function waitForMessage(id: string, cookie: string, predicate: (message: MessageDTO) => boolean): Promise<MessageDTO> {
+  let found: MessageDTO | undefined
+  await waitFor(async () => {
+    found = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.find(predicate)
+    return Boolean(found)
+  })
+  return found!
 }

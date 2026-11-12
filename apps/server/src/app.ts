@@ -46,6 +46,8 @@ import { parseScheduleInput } from './schedule.ts'
 import { createSchedule, deleteSchedule, getSchedule, listSchedules, setScheduleEnabled } from './schedule-store.ts'
 import { getWake, getWakePolicy, listWakes, saveWakePolicy } from './wake-store.ts'
 import { parseWakePolicy, serverTimeZone } from './wake-policy.ts'
+import { createTaskRunner, type TaskRunner } from './tasks.ts'
+import { listTasks } from './task-store.ts'
 import { VERSION, type DeviceDTO } from './types.ts'
 
 const COOKIE = 'agent_desk_token'
@@ -63,6 +65,7 @@ type BuildOptions = {
   agent: Agent
   waker: Waker
   scheduler: Scheduler
+  tasks: TaskRunner
   models: ModelService
   attachments: AttachmentStore
   admin: AdminGate
@@ -96,7 +99,9 @@ export function createApp(options: CreateAppOptions) {
     agentDir: options.agentDir,
     sessionDir: join(options.dataDir, 'pi-sessions'),
     extraModels: options.extraModels,
+    // Late-bound: the scheduler and the task runner are made after the agent they serve.
     onSchedulesChanged: () => scheduler.changed(),
+    startTask: (input) => tasks.start(input),
   })
 
   let pairingCode = ''
@@ -120,7 +125,8 @@ export function createApp(options: CreateAppOptions) {
     modelRuntime: options.modelRuntime,
     defaultModel: async () => (await models.listModels()).defaultModel,
   })
-  const scheduler = createScheduler({ db, hub, waker })
+  const tasks = createTaskRunner({ db, hub, enqueue: (input) => waker.enqueue(input) })
+  const scheduler = createScheduler({ db, hub, waker, startTasks: () => tasks.pump() })
 
   const app = buildApp({
     db,
@@ -128,6 +134,7 @@ export function createApp(options: CreateAppOptions) {
     agent,
     waker,
     scheduler,
+    tasks,
     models,
     attachments: createAttachmentStore(options.dataDir),
     admin,
@@ -142,10 +149,13 @@ export function createApp(options: CreateAppOptions) {
     agent,
     waker,
     scheduler,
+    tasks,
     getPairingCode: () => pairingCode,
     close: async () => {
       scheduler.dispose()
       await waker.dispose()
+      // After the waker: interrupted tasks are recorded as events for the next start, not judged now.
+      tasks.dispose()
       await agent.dispose()
       db.close()
     },
@@ -153,7 +163,7 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent, waker, scheduler, models, attachments, admin } = options
+  const { db, hub, agent, waker, scheduler, tasks, models, attachments, admin } = options
   /** Open SSE streams per device, so revoking a device also cuts its live connections. */
   const streams = new Map<string, Set<() => void>>()
   const origins = (
@@ -399,6 +409,7 @@ export function buildApp(options: BuildOptions) {
     const id = c.req.param('id')
     if (!getSession(db, id)) return c.json({ error: 'Session not found.' }, 404)
     await agent.closeSession(id)
+    tasks.discardSession(id)
     const removed = deleteSession(db, id)
     if (removed) {
       attachments.remove(removed.attachments)
@@ -525,6 +536,15 @@ export function buildApp(options: BuildOptions) {
     return c.json(agent.decide(c.req.param('id'), decision))
   })
 
+  // Background tasks: commands the user approved in a chat, and scheduled checks.
+  app.get('/api/tasks', (c) => c.json({ tasks: listTasks(db) }))
+
+  app.post('/api/tasks/:id/cancel', (c) => {
+    const task = tasks.cancel(c.req.param('id'))
+    if (!task) return c.json({ error: 'That task is not running.' }, 409)
+    return c.json({ task })
+  })
+
   /** Every chat's reminders and check-ins, soonest first. */
   app.get('/api/schedules', (c) => c.json({ schedules: listSchedules(db) }))
 
@@ -540,6 +560,10 @@ export function buildApp(options: BuildOptions) {
     if (!session) return c.json({ error: 'Session not found.' }, 404)
     const parsed = parseScheduleInput(await readJson(c), { timeZone: getWakePolicy(db).timeZone, now: Date.now() })
     if (typeof parsed === 'string') return c.json({ error: parsed }, 400)
+    if (parsed.command) {
+      // A command that runs unattended is approved in the chat, where the agent asks for it.
+      return c.json({ error: 'Ask the agent in the chat for a scheduled check; it will ask you to approve the command.' }, 400)
+    }
     const schedule = createSchedule(db, { sessionId: session.id, ...parsed, createdBy: 'user' }, Date.now())
     if (typeof schedule === 'string') return c.json({ error: schedule }, 409)
     scheduler.changed()

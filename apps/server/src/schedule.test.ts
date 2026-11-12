@@ -28,9 +28,13 @@ test('a request names exactly one kind of time, in the given zone', () => {
   expect(parseScheduleInput({ note: 'Stand up', inMinutes: 30 }, context)).toEqual({
     note: 'Stand up',
     spec: { kind: 'once', at: utc('2026-03-03T02:30:00'), timeZone: 'Asia/Shanghai' },
+    command: null,
+    timeoutMs: null,
     urgent: false,
   })
-  expect(parseScheduleInput({ note: 'CI red?', everyMinutes: 60, duringQuietHours: true }, context)).toMatchObject({
+  expect(parseScheduleInput({ note: 'CI red?', everyMinutes: 60, command: 'gh run list -L 1', timeoutMinutes: 2, duringQuietHours: true }, context)).toMatchObject({
+    command: 'gh run list -L 1',
+    timeoutMs: 120_000,
     urgent: true,
   })
   expect(parseScheduleInput({ note: 'Ship', at: '2026-03-04 09:30' }, context)).toMatchObject({
@@ -61,6 +65,9 @@ test('a request names exactly one kind of time, in the given zone', () => {
     { note: 'x', inMinutes: 5, days: ['mon'] },
     { note: 'x', everyMinutes: 10 },
     { note: 'x'.repeat(501), inMinutes: 5 },
+    { note: 'x', inMinutes: 5, command: '  ' },
+    { note: 'x', inMinutes: 5, timeoutMinutes: 3 },
+    { note: 'x', inMinutes: 5, command: 'true', timeoutMinutes: 90 },
     { note: 'x', inMinutes: 5, duringQuietHours: 'yes' },
   ]
   for (const input of errors) expect(typeof parseScheduleInput(input, context)).toBe('string')
@@ -124,8 +131,8 @@ test('a due run fires once, missed runs collapse, a one-off ends, and a waiting 
     const late = t0 + 3 * 60 * 60_000
     const fired = fireSchedule(db, once.id, late)!
     expect(fired.created).toBe(true)
-    expect(fired.event).toMatchObject({ source: 'schedule', summary: 'Once', occurredAt: t0 + 60_000, expiresAt: null })
-    expect(fired.event.payload).toMatchObject({ scheduleId: once.id, lateMinutes: 179, setUpBy: 'the user' })
+    expect(fired.event!).toMatchObject({ source: 'schedule', summary: 'Once', occurredAt: t0 + 60_000, expiresAt: null })
+    expect(fired.event!.payload).toMatchObject({ scheduleId: once.id, lateMinutes: 179, setUpBy: 'the user' })
     expect(getSchedule(db, once.id)).toMatchObject({ enabled: false, nextRunAt: null, runCount: 1, lastRunAt: late })
     expect(fireSchedule(db, once.id, late + 1)).toBeNull()
     // Even if the same run were somehow due again, it is one event.
@@ -133,10 +140,10 @@ test('a due run fires once, missed runs collapse, a one-off ends, and a waiting 
     expect(fireSchedule(db, once.id, late + 2)?.created).toBe(false)
 
     const every = createSchedule(db, { sessionId, note: 'Poll', spec: { kind: 'interval', everyMinutes: 15 }, createdBy: 'model' }, t0) as ScheduleDTO
-    const first = fireSchedule(db, every.id, t0 + 15 * 60_000)!.event
+    const first = fireSchedule(db, every.id, t0 + 15 * 60_000)!.event!
     expect(first.expiresAt).toBe(t0 + 30 * 60_000)
     expect(first.payload).toMatchObject({ setUpBy: 'the assistant, when the user asked' })
-    const second = fireSchedule(db, every.id, t0 + 30 * 60_000)!.event
+    const second = fireSchedule(db, every.id, t0 + 30 * 60_000)!.event!
     // Claimed at the second run: the first one has expired instead of stacking up.
     const batch = claimWakes(db, sessionId, t0 + 30 * 60_000)!
     expect(batch.events.map((event) => event.id)).toContain(second.id)

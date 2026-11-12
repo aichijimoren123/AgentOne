@@ -1,9 +1,13 @@
 import type { Database } from 'bun:sqlite'
-import { createId } from './db.ts'
+import { createId, getSession } from './db.ts'
 import { describeSchedule, nextRun, parseStoredSpec, repeats, type ScheduleSpec } from './schedule.ts'
-import type { ScheduleDTO } from './types.ts'
-import { enqueueWake } from './wake-store.ts'
+import { createTask, type StoredTask } from './task-store.ts'
+import type { ScheduleDTO, WakeEventDTO } from './types.ts'
+import { enqueueWake, getWakePolicy } from './wake-store.ts'
 import { formatZoned } from './zoned-time.ts'
+
+/** A scheduled check that sets no timeout gets this long. */
+export const DEFAULT_CHECK_TIMEOUT_MS = 5 * 60_000
 
 /** Enough for real reminders; a runaway agent cannot fill the desk with timers. */
 export const MAX_SCHEDULES_PER_CHAT = 20
@@ -21,6 +25,8 @@ type ScheduleRow = {
   run_count: number
   created_by: 'user' | 'model'
   created_at: number
+  command: string | null
+  timeout_ms: number | null
   urgent: number
 }
 
@@ -34,6 +40,8 @@ export function createSchedule(
     note: string
     spec: ScheduleSpec
     createdBy: 'user' | 'model'
+    command?: string | null
+    timeoutMs?: number | null
     urgent?: boolean
   },
   now: number,
@@ -51,8 +59,8 @@ export function createSchedule(
     if (first === null) return 'That schedule would never fire.'
     const id = createId('sched')
     db.query(
-      `INSERT INTO wake_schedules (id, session_id, note, spec, enabled, next_run_at, created_by, created_at, urgent)
-       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+      `INSERT INTO wake_schedules (id, session_id, note, spec, enabled, next_run_at, created_by, created_at, command, timeout_ms, urgent)
+       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       input.sessionId,
@@ -61,6 +69,8 @@ export function createSchedule(
       first,
       input.createdBy,
       now,
+      input.command ?? null,
+      input.command ? (input.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS) : null,
       input.urgent ? 1 : 0,
     )
     return getSchedule(db, id) as ScheduleDTO
@@ -113,13 +123,23 @@ export function nextScheduleTime(db: Database) {
   return db.query<{ at: number | null }, []>('SELECT MIN(next_run_at) AS at FROM wake_schedules WHERE enabled = 1').get()?.at ?? null
 }
 
+export type FireResult = {
+  /** Something new was queued (not a repeat of a run already handled). */
+  created: boolean
+  /** A reminder: the wake event. */
+  event?: WakeEventDTO
+  /** A check: the task that will produce the event when it ends. */
+  task?: StoredTask
+}
+
 /**
- * Turns one due run into a wake event and moves the schedule on, in one transaction: a crash never
- * fires a run twice or loses it. Missed runs (server off) collapse into this one. `manual` fires an
- * active schedule now without moving it. Returns the event, or null when nothing was due.
+ * Turns one due run into a wake event (or, for a check, a queued task whose result becomes the
+ * event) and moves the schedule on, in one transaction: a crash never fires a run twice or loses it.
+ * Missed runs (server off) collapse into this one. `manual` fires an active schedule now without
+ * moving it. Null when nothing was due.
  */
-export function fireSchedule(db: Database, id: string, now: number, manual = false) {
-  return db.transaction(() => {
+export function fireSchedule(db: Database, id: string, now: number, manual = false): FireResult | null {
+  return db.transaction((): FireResult | null => {
     const schedule = getSchedule(db, id)
     if (!schedule) return null
     if (!schedule.enabled) {
@@ -130,30 +150,61 @@ export function fireSchedule(db: Database, id: string, now: number, manual = fal
     const scheduledFor = manual ? now : schedule.nextRunAt
     if (scheduledFor === null || (!manual && scheduledFor > now)) return null
     const following = manual ? schedule.nextRunAt : nextRun(schedule.spec, now)
-    const timeZone = schedule.spec.kind === 'interval' ? null : schedule.spec.timeZone
-    const lateMinutes = Math.floor((now - scheduledFor) / 60_000)
-    const { event, created } = enqueueWake(
-      db,
-      {
-        sessionId: schedule.sessionId,
-        source: 'schedule',
-        summary: schedule.note,
-        payload: {
-          scheduleId: schedule.id,
-          schedule: schedule.description,
-          scheduledFor: timeZone ? `${formatZoned(scheduledFor, timeZone)} (${timeZone})` : new Date(scheduledFor).toISOString(),
-          ...(lateMinutes >= 5 ? { lateMinutes } : {}),
-          ...(manual ? { runNow: true } : {}),
-          setUpBy: schedule.createdBy === 'model' ? 'the assistant, when the user asked' : 'the user',
+    // A repeating run that waits (quiet hours, limits) is replaced by the next one, not stacked.
+    const expiresAt = repeats(schedule.spec) ? following : null
+
+    let result: FireResult
+    if (schedule.command) {
+      // A check runs a command on the machine. With background updates off for this chat there is
+      // nobody to tell, so it does not run at all.
+      const policy = getWakePolicy(db)
+      const session = getSession(db, schedule.sessionId)
+      if (!policy.enabled || !session?.wakeEnabled) {
+        result = { created: false }
+      } else {
+        const task = createTask(
+          db,
+          {
+            sessionId: schedule.sessionId,
+            command: schedule.command,
+            note: schedule.note,
+            origin: 'schedule',
+            scheduleId: schedule.id,
+            scheduledFor,
+            timeoutMs: schedule.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
+            urgent: schedule.urgent,
+            expiresAt,
+          },
+          now,
+        )
+        result = { created: task !== null, task: task ?? undefined }
+      }
+    } else {
+      const timeZone = schedule.spec.kind === 'interval' ? null : schedule.spec.timeZone
+      const lateMinutes = Math.floor((now - scheduledFor) / 60_000)
+      const { event, created } = enqueueWake(
+        db,
+        {
+          sessionId: schedule.sessionId,
+          source: 'schedule',
+          summary: schedule.note,
+          payload: {
+            scheduleId: schedule.id,
+            schedule: schedule.description,
+            scheduledFor: timeZone ? `${formatZoned(scheduledFor, timeZone)} (${timeZone})` : new Date(scheduledFor).toISOString(),
+            ...(lateMinutes >= 5 ? { lateMinutes } : {}),
+            ...(manual ? { runNow: true } : {}),
+            setUpBy: schedule.createdBy === 'model' ? 'the assistant, when the user asked' : 'the user',
+          },
+          dedupeKey: `schedule:${schedule.id}:${manual ? `now:${now}` : scheduledFor}`,
+          occurredAt: scheduledFor,
+          expiresAt,
+          urgent: schedule.urgent,
         },
-        dedupeKey: `schedule:${schedule.id}:${manual ? `now:${now}` : scheduledFor}`,
-        occurredAt: scheduledFor,
-        // A repeating run that waits (quiet hours, limits) is replaced by the next one, not stacked.
-        expiresAt: repeats(schedule.spec) ? following : null,
-        urgent: schedule.urgent,
-      },
-      now,
-    )
+        now,
+      )
+      result = { created, event }
+    }
     if (!manual) {
       db.query(
         `UPDATE wake_schedules SET last_run_at = ?, run_count = run_count + 1, next_run_at = ?, enabled = ? WHERE id = ?`,
@@ -161,7 +212,7 @@ export function fireSchedule(db: Database, id: string, now: number, manual = fal
     } else {
       db.query('UPDATE wake_schedules SET last_run_at = ?, run_count = run_count + 1 WHERE id = ?').run(now, id)
     }
-    return { event, created }
+    return result
   })()
 }
 
@@ -182,6 +233,8 @@ function toScheduleDTO(row: ScheduleRow): ScheduleDTO {
     runCount: row.run_count,
     createdBy: row.created_by,
     createdAt: row.created_at,
+    command: row.command,
     urgent: row.urgent !== 0,
+    timeoutMs: row.timeout_ms,
   }
 }

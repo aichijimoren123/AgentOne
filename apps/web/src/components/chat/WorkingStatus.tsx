@@ -14,6 +14,7 @@ const TOOL_NAMES: Record<string, string> = {
   ls: 'a folder listing',
   create_schedule: 'a schedule',
   cancel_schedule: 'a schedule change',
+  start_background_task: 'a background task',
 }
 
 const READING: Record<string, string> = {
@@ -27,6 +28,7 @@ const READING: Record<string, string> = {
   create_schedule: 'Scheduling',
   list_schedules: 'Checking schedules',
   cancel_schedule: 'Cancelling a schedule',
+  start_background_task: 'Starting a background task',
 }
 
 /**

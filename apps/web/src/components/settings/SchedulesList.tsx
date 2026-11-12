@@ -80,6 +80,13 @@ export function SchedulesList() {
               >
                 {schedule.sessionTitle}
               </button>
+              {schedule.command ? (
+                <>
+                  <br />
+                  Runs <code className="font-mono text-[12px] break-all text-foreground/75">{schedule.command.split('\n')[0]}</code> and
+                  speaks up only if the result needs you
+                </>
+              ) : null}
               <br />
               {nextLine(schedule, now)}
               {ran === schedule.id ? ' · Sent to the chat' : ''}

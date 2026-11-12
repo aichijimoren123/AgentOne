@@ -199,8 +199,34 @@ export type ScheduleDTO = {
   /** `model` when the agent set it up with its schedule tool during a chat. */
   createdBy: 'user' | 'model'
   createdAt: number
+  /** A check: this command runs on the schedule and its result is the event. Approved by the user. */
+  command: string | null
+  /** For a check: how long the command may run. */
+  timeoutMs: number | null
   /** Its events go out even during quiet hours. */
   urgent: boolean
+}
+
+export type TaskStatus = 'queued' | 'running' | 'done' | 'failed' | 'timed_out' | 'cancelled' | 'interrupted'
+
+/** A command running in the background for a chat. When it ends, the result is a wake event. */
+export type TaskDTO = {
+  id: string
+  sessionId: string
+  sessionTitle: string
+  command: string
+  note: string
+  /** `agent`: started in a chat after approval. `schedule`: a scheduled check. */
+  origin: 'agent' | 'schedule'
+  scheduleId: string | null
+  status: TaskStatus
+  exitCode: number | null
+  timeoutMs: number
+  /** The last part of stdout and stderr. */
+  output: string
+  createdAt: number
+  startedAt: number | null
+  finishedAt: number | null
 }
 
 /** Per-chat stream events. */
@@ -227,3 +253,4 @@ export type GlobalEvent =
   | { type: 'models' }
   | { type: 'wake-policy' }
   | { type: 'schedules' }
+  | { type: 'tasks' }

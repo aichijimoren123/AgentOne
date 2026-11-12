@@ -358,6 +358,7 @@ export function deleteSession(db: Database, id: string): { piSessionFile: string
     db.query(`DELETE FROM display_sources WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM wake_events WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM wake_schedules WHERE session_id = ?`).run(id)
+    db.query(`DELETE FROM tasks WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM messages WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM sessions WHERE id = ?`).run(id)
   })()
@@ -691,10 +692,30 @@ function migrateWake(db: Database) {
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_schedules_due ON wake_schedules(enabled, next_run_at);
-    CREATE INDEX IF NOT EXISTS idx_schedules_session ON wake_schedules(session_id);`)
+    CREATE INDEX IF NOT EXISTS idx_schedules_session ON wake_schedules(session_id);
+    CREATE TABLE IF NOT EXISTS tasks (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      command TEXT NOT NULL,
+      note TEXT NOT NULL,
+      origin TEXT NOT NULL CHECK (origin IN ('agent', 'schedule')),
+      schedule_id TEXT,
+      scheduled_for INTEGER,
+      status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed', 'timed_out', 'cancelled', 'interrupted')),
+      exit_code INTEGER,
+      timeout_ms INTEGER NOT NULL,
+      urgent INTEGER NOT NULL DEFAULT 0,
+      expires_at INTEGER,
+      output TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      started_at INTEGER,
+      finished_at INTEGER
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_run ON tasks(schedule_id, scheduled_for);
+    CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, created_at);`)
     // Columns added after the wake tables first shipped.
     addColumns(db, 'wake_events', [['urgent', 'INTEGER NOT NULL DEFAULT 0']])
-    addColumns(db, 'wake_schedules', [['urgent', 'INTEGER NOT NULL DEFAULT 0']])
+    addColumns(db, 'wake_schedules', [['command', 'TEXT'], ['timeout_ms', 'INTEGER'], ['urgent', 'INTEGER NOT NULL DEFAULT 0']])
   })()
 }
 

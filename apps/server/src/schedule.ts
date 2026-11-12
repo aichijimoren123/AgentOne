@@ -29,6 +29,9 @@ export type ScheduleInput = {
   dailyAt?: unknown
   days?: unknown
   everyMinutes?: unknown
+  /** A check: run this command on the schedule and wake the chat with its result. */
+  command?: unknown
+  timeoutMinutes?: unknown
   /** Its events go out even during quiet hours. */
   duringQuietHours?: unknown
 }
@@ -36,8 +39,13 @@ export type ScheduleInput = {
 export type ParsedSchedule = {
   note: string
   spec: ScheduleSpec
+  command: string | null
+  timeoutMs: number | null
   urgent: boolean
 }
+
+const MAX_COMMAND = 4_000
+const MAX_CHECK_MINUTES = 60
 
 /** Checks a request for a schedule. Returns the note and spec, or a message saying what is wrong. */
 export function parseScheduleInput(input: unknown, context: { timeZone: string; now: number }): ParsedSchedule | string {
@@ -49,10 +57,25 @@ export function parseScheduleInput(input: unknown, context: { timeZone: string; 
   const { timeZone, now } = context
   if (!validTimeZone(timeZone)) return 'The time zone is not known.'
 
+  let command: string | null = null
+  if (body.command !== undefined) {
+    if (typeof body.command !== 'string' || !body.command.trim()) return 'command must be a shell command.'
+    if (body.command.length > MAX_COMMAND) return `Keep command under ${MAX_COMMAND} characters; put long scripts in a file.`
+    command = body.command
+  }
+  let timeoutMs: number | null = null
+  if (body.timeoutMinutes !== undefined) {
+    const minutes = body.timeoutMinutes
+    if (!command) return 'timeoutMinutes only goes with command.'
+    if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > MAX_CHECK_MINUTES) {
+      return `timeoutMinutes must be a whole number from 1 to ${MAX_CHECK_MINUTES}.`
+    }
+    timeoutMs = minutes * 60_000
+  }
   if (body.duringQuietHours !== undefined && typeof body.duringQuietHours !== 'boolean') {
     return 'duringQuietHours must be true or false.'
   }
-  const extra = { urgent: body.duringQuietHours === true }
+  const extra = { command, timeoutMs, urgent: body.duringQuietHours === true }
   const parsed = parseWhen(body, note, timeZone, now)
   return typeof parsed === 'string' ? parsed : { ...parsed, ...extra }
 }

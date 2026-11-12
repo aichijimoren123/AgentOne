@@ -56,6 +56,8 @@ export type Schedule = {
   /** `model` when the agent set it up during a chat. */
   createdBy: 'user' | 'model'
   createdAt: number
+  /** A check: this command runs on the schedule and its result is the event. */
+  command: string | null
   /** Its events go out during quiet hours. */
   urgent: boolean
 }

@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import type { Hub } from './hub.ts'
-import { dueSchedules, fireSchedule, getSchedule, nextScheduleTime, setScheduleEnabled } from './schedule-store.ts'
+import { dueSchedules, fireSchedule, getSchedule, nextScheduleTime, setScheduleEnabled, type FireResult } from './schedule-store.ts'
 import type { Waker } from './wake.ts'
 
 /** Timers drift and machines sleep; never wait longer than this before looking again. */
@@ -10,7 +10,20 @@ const MAX_TIMER_MS = 60 * 60 * 1000
  * Fires due schedules as wake events. One timer for the soonest run; anything missed while the server
  * was off fires once at startup. What happens next (rules, the model's decision) is the waker's job.
  */
-export function createScheduler({ db, hub, waker, now = Date.now }: { db: Database; hub: Hub; waker: Waker; now?: () => number }) {
+export function createScheduler({
+  db,
+  hub,
+  waker,
+  startTasks,
+  now = Date.now,
+}: {
+  db: Database
+  hub: Hub
+  waker: Waker
+  /** A scheduled check queued a task: let the task runner start it. */
+  startTasks: () => void
+  now?: () => number
+}) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
 
@@ -31,8 +44,10 @@ export function createScheduler({ db, hub, waker, now = Date.now }: { db: Databa
     arm()
   }
 
-  function followUp(sessionId: string, result: { created: boolean } | null) {
-    if (result?.created) waker.wakeUp(sessionId)
+  function followUp(sessionId: string, result: FireResult | null) {
+    if (!result?.created) return
+    if (result.task) startTasks()
+    else waker.wakeUp(sessionId)
   }
 
   function arm() {
@@ -60,7 +75,7 @@ export function createScheduler({ db, hub, waker, now = Date.now }: { db: Databa
       if (!schedule || !result) return null
       followUp(schedule.sessionId, result)
       hub.broadcast({ type: 'schedules' })
-      return { event: result.event, schedule: getSchedule(db, id) }
+      return { event: result.event ?? null, task: result.task ?? null, schedule: getSchedule(db, id) }
     },
 
     /** For tests: run the due check as the timer would. */

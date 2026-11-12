@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import {
+  Timer,
   CalendarClock,
   CalendarX,
   ChevronRight,
@@ -85,10 +86,22 @@ const TOOLS: Record<string, ToolCopy> = {
   ls: { icon: FolderOpen, done: 'Listed', running: 'Listing', failed: 'Failed to list', ask: 'List', effect: 'The agent lists this folder.' },
   create_schedule: { icon: CalendarClock, done: 'Scheduled', running: 'Scheduling', failed: 'Could not schedule', ask: 'Schedule', effect: 'The chat will wake up for it.' },
   list_schedules: { icon: CalendarClock, done: 'Checked schedules', running: 'Checking schedules', failed: 'Could not check schedules', ask: 'Check schedules', effect: 'The agent reads this chat\'s schedules.' },
+  start_background_task: { icon: Timer, done: 'Started in the background', running: 'Starting', failed: 'Could not start', ask: 'Run in the background', effect: 'It runs in this project; the chat wakes up when it ends.' },
   cancel_schedule: { icon: CalendarX, done: 'Cancelled schedule', running: 'Cancelling schedule', failed: 'Could not cancel schedule', ask: 'Cancel schedule', effect: 'The schedule is removed.' },
 }
 
-function copyFor(name: string): ToolCopy {
+/** A schedule with a command is a check that runs unattended, so it reads (and is approved) like one. */
+const SCHEDULED_CHECK: ToolCopy = {
+  icon: CalendarClock,
+  done: 'Scheduled a check:',
+  running: 'Scheduling a check:',
+  failed: 'Could not schedule',
+  ask: 'Run on a schedule',
+  effect: 'It runs on its schedule in this project without asking again; you hear about the result.',
+}
+
+function copyFor(name: string, input: ToolInput = {}): ToolCopy {
+  if (name === 'create_schedule' && text(input.command)) return SCHEDULED_CHECK
   return (
     TOOLS[name] ?? {
       icon: Wrench,
@@ -126,7 +139,9 @@ function subjectOf(name: string, input: ToolInput, workspace?: string) {
     case 'ls':
       return path || '.'
     case 'create_schedule':
-      return text(input.note)
+      return text(input.command) || text(input.note)
+    case 'start_background_task':
+      return text(input.command).split('\n')[0] ?? ''
     case 'cancel_schedule':
       return text(input.id)
     case 'list_schedules':
@@ -139,7 +154,7 @@ function subjectOf(name: string, input: ToolInput, workspace?: string) {
 function ToolLine({ tool, workspace }: { tool: Message; workspace?: string }) {
   const name = tool.toolName ?? 'tool'
   const input = tool.toolInput ?? {}
-  const copy = copyFor(name)
+  const copy = copyFor(name, input)
   const Icon = copy.icon
   const subject = subjectOf(name, input, workspace)
   const status = tool.toolStatus
@@ -151,7 +166,11 @@ function ToolLine({ tool, workspace }: { tool: Message; workspace?: string }) {
   const title = (
     <>
       {verb}{' '}
-      {subject ? <span className={name === 'bash' ? 'font-mono text-[12px]' : undefined}>{subject}</span> : null}
+      {subject ? (
+        <span className={name === 'bash' || name === 'start_background_task' || copy === SCHEDULED_CHECK ? 'font-mono text-[12px]' : undefined}>
+          {subject}
+        </span>
+      ) : null}
     </>
   )
   const line = (
@@ -218,9 +237,10 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
   const [showDetails, setShowDetails] = useState(false)
   const name = tool.toolName ?? 'tool'
   const input = tool.toolInput ?? {}
-  const copy = copyFor(name)
+  const copy = copyFor(name, input)
   const Icon = copy.icon
   const subject = subjectOf(name, input, workspace)
+  const commandLike = name === 'bash' || name === 'start_background_task' || copy === SCHEDULED_CHECK
 
   async function decide(decision: ToolDecision) {
     setDeciding(true)
@@ -232,7 +252,7 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
   }
 
   const preview =
-    name === 'bash' ? (
+    commandLike ? (
       <Command command={text(input.command)} />
     ) : name === 'edit' ? (
       <EditDiffs input={input} />
@@ -250,7 +270,7 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
           <span className="min-w-0 truncate">
             {copy.ask}{' '}
             {subject ? (
-              <span className={name === 'bash' ? 'font-mono text-[12.5px]' : undefined}>{subject}</span>
+              <span className={commandLike ? 'font-mono text-[12.5px]' : undefined}>{subject}</span>
             ) : (
               name
             )}
