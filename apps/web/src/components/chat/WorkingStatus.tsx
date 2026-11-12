@@ -29,15 +29,17 @@ const READING: Record<string, string> = {
  * "typing…" line in a messenger: waiting on you, running a tool, writing, or thinking.
  */
 export function WorkingStatus() {
-  const { messages, pendingToolCall, isStreaming } = useChat()
+  const { messages, pendingToolCall, isStreaming, activeSession } = useChat()
   const now = useNow(1000)
 
+  // A run started by a background event has no user message; the session turned "working" when it began.
+  const runStartedAt = activeSession?.status === 'working' ? activeSession.updatedAt : 0
   const { startedAt, runningTool } = useMemo(() => {
     let lastUser = 0
     for (const message of messages) if (message.role === 'user') lastUser = Math.max(lastUser, message.createdAt)
     const running = messages.find((message) => message.role === 'tool' && message.toolStatus === 'running')
-    return { startedAt: lastUser, runningTool: running?.toolName ?? null }
-  }, [messages])
+    return { startedAt: Math.max(lastUser, runStartedAt), runningTool: running?.toolName ?? null }
+  }, [messages, runStartedAt])
 
   const elapsed = startedAt ? formatElapsed(now - startedAt) : null
 

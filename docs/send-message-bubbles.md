@@ -7,7 +7,7 @@
 两项能力分阶段交付：
 
 - 第一阶段已完成：会话运行期间，通过本地 `send_message` 工具产生独立助手消息行。
-- 第二阶段尚未实现：唤醒会话、判断是否值得打扰、发出主动消息。下文第二阶段全部是方案，不代表当前已有调度器、后台执行器或系统推送。
+- 第二阶段部分实现：手动触发入口、持久队列、模型判断是否值得打扰、发出主动消息已完成（见 5.0）；定时、外部事件、任务完成等触发源和系统推送尚未实现。
 
 本文对应 MC1 上的 `/Users/albertmo/Projects/AI/agent-desk`，分支为 `feat/send-message-bubbles`。实现基线是 `4fffce6043d0a9afe380fa62690f8a351df963b9`，简称 `4fffce60`。第一阶段代码 HEAD 是 `d2b93d07039cd20ab7167e4a304d1fd665ae35e8`，包含 `a000c32`、`841200c`、`d2b93d0` 三个本地提交。
 
@@ -131,7 +131,24 @@ bun run dev
 - 当前 SSE 只将数据推到已连接界面，断线后依靠恢复；不是浏览器关闭时的操作系统通知。
 - 第一阶段没有后台唤醒能力。没有调用 send_message 也不等于静默，普通助手文本仍会显示。
 
-## 5. 第二阶段：唤醒层方案，尚未实装
+## 5. 第二阶段：唤醒层
+
+### 5.0 已实装部分（手动触发 MVP）
+
+已落地 5.4 中的第 2、3 步，以及第 5 步中与手动入口相关的验收：
+
+- `apps/server/src/wake-store.ts`：`wake_events` 表（增量迁移，不提升 `SCHEMA_VERSION`），以 `(session_id, dedupe_key)` 唯一索引去重；原子领取、退避重试、过期、取消和重启恢复查询。`sessions` 新增 `last_model` 列，供后台唤醒时沿用用户上次选择的模型。
+- `apps/server/src/wake.ts`：每会话一个处理循环，一次领取所有到期事件为一批。判断阶段用 `modelRuntime.completeSimple()` 和唯一的 `decide({ notify, reason })` 工具，不写入 Pi 会话；输出格式不合法即视为静默。静默只写 `wake_events.reason`，不产生任何消息行。
+- `apps/server/src/agent.ts`：`runWake()` 调用官方 `sendCustomMessage({ customType: 'agent-desk.wake', details: { batchId } }, { triggerTurn: true })`，不插入用户行，复用 `running` 互斥和第一阶段投影链路。唤醒回合中 bash、edit、write 直接被拒（标记 denied，不终止回合），模型仍可通过 send_message 告知用户。
+- 会话忙时事件保持 pending，待该会话 `settled` 后再处理；判断期间用户抢先开始回合时整批退回重判。
+- 判断失败按 30s 起指数退避，最多 3 次；生成回合失败不重试，避免重复通知。重启时 judging 批次重新排队；speaking 批次若 Pi JSONL 中已有同 `batchId` 的 custom entry 则不再重放，否则重新排队。
+- 入口：`POST /api/sessions/:id/wake`（非本机设备需 admin 验证码）、`GET /api/sessions/:id/wakes`（审计）、`POST /api/wakes/:id/cancel`。
+- 前端只改了 `WorkingStatus` 的计时起点；唤醒回合没有用户行时，从会话进入 working 的时间起算。
+- 测试：`apps/server/src/wake.test.ts`。
+
+尚未实现：定时、webhook、任务完成三种触发源；免打扰、频率预算和按会话关闭；Web Push；转录中的“来自事件”标记。
+
+以下 5.1–5.4 为原方案，保留作为后续步骤的依据。
 
 ### 5.1 入口和持久任务
 

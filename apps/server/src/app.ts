@@ -39,6 +39,8 @@ import { gitBranch } from './git.ts'
 import { createModelService, type ModelService } from './models.ts'
 import { createAttachmentStore, type AttachmentStore } from './attachments.ts'
 import { createHub, type Hub } from './hub.ts'
+import { createWaker, type Waker } from './wake.ts'
+import { getWake, listWakes } from './wake-store.ts'
 import { VERSION, type DeviceDTO } from './types.ts'
 
 const COOKIE = 'agent_desk_token'
@@ -54,6 +56,7 @@ type BuildOptions = {
   db: Database
   hub: Hub
   agent: Agent
+  waker: Waker
   models: ModelService
   attachments: AttachmentStore
   admin: AdminGate
@@ -103,11 +106,19 @@ export function createApp(options: CreateAppOptions) {
     extraModels: options.extraModels,
   })
   const admin = createAdminGate({ onCode: (notice) => options.onAdminCode?.(notice) })
+  const waker = createWaker({
+    db,
+    hub,
+    agent,
+    modelRuntime: options.modelRuntime,
+    defaultModel: async () => (await models.listModels()).defaultModel,
+  })
 
   const app = buildApp({
     db,
     hub,
     agent,
+    waker,
     models,
     attachments: createAttachmentStore(options.dataDir),
     admin,
@@ -120,8 +131,10 @@ export function createApp(options: CreateAppOptions) {
     app,
     db,
     agent,
+    waker,
     getPairingCode: () => pairingCode,
     close: async () => {
+      await waker.dispose()
       await agent.dispose()
       db.close()
     },
@@ -129,7 +142,7 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent, models, attachments, admin } = options
+  const { db, hub, agent, waker, models, attachments, admin } = options
   /** Open SSE streams per device, so revoking a device also cuts its live connections. */
   const streams = new Map<string, Set<() => void>>()
   const origins = (
@@ -411,6 +424,55 @@ export function buildApp(options: BuildOptions) {
   })
 
   app.post('/api/sessions/:id/abort', async (c) => c.json(await agent.abort(c.req.param('id'))))
+
+  /**
+   * Hands this chat a background event, as a scheduler or webhook later will. The model decides whether
+   * it is worth saying; nothing is written to the chat when it is not. Spends model tokens, so devices
+   * other than this machine need an admin code.
+   */
+  app.post(
+    '/api/sessions/:id/wake',
+    admin.require('Wake a chat with a test event (the model may answer in it)'),
+    async (c) => {
+      const session = getSession(db, c.req.param('id'))
+      if (!session) return c.json({ error: 'Session not found.' }, 404)
+      const body = await readJson(c)
+      const summary = clipText(body?.summary, 500)
+      if (!summary) return c.json({ error: 'Describe the event in a summary of up to 500 characters.' }, 400)
+      const payload = body?.payload
+      if (payload !== undefined && JSON.stringify(payload).length > 8000) {
+        return c.json({ error: 'The payload is too large.' }, 400)
+      }
+      let dedupeKey: string | undefined
+      if (body?.dedupeKey !== undefined) {
+        dedupeKey = clipText(body.dedupeKey, 200) ?? undefined
+        if (!dedupeKey) return c.json({ error: 'dedupeKey must be a short string.' }, 400)
+      }
+      let expiresAt: number | null = null
+      if (body?.expiresInMs !== undefined) {
+        const ms = body.expiresInMs
+        if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) {
+          return c.json({ error: 'expiresInMs must be a positive number.' }, 400)
+        }
+        expiresAt = Date.now() + ms
+      }
+      const result = waker.enqueue({ sessionId: session.id, source: 'manual', summary, payload, dedupeKey, expiresAt })
+      return c.json(result, result.created ? 202 : 200)
+    },
+  )
+
+  app.get('/api/sessions/:id/wakes', (c) => {
+    const session = getSession(db, c.req.param('id'))
+    if (!session) return c.json({ error: 'Session not found.' }, 404)
+    return c.json({ wakes: listWakes(db, session.id) })
+  })
+
+  app.post('/api/wakes/:id/cancel', (c) => {
+    if (!getWake(db, c.req.param('id'))) return c.json({ error: 'Wake event not found.' }, 404)
+    const wake = waker.cancel(c.req.param('id'))
+    if (!wake) return c.json({ error: 'That event is not waiting anymore.' }, 409)
+    return c.json({ wake })
+  })
 
   app.get('/api/sessions/:id/context', async (c) => c.json({ usage: await agent.contextUsage(c.req.param('id')) }))
 

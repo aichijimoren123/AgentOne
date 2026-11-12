@@ -160,6 +160,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
     db.exec(`ALTER TABLE messages ADD COLUMN attachments TEXT`)
   }
   migrateDisplayProjection(db)
+  migrateWake(db)
   settleInterruptedWork(db)
   const { n } = db.query(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }
   if (n === 0) createProject(db, basename(defaultWorkspace) || 'Workspace', defaultWorkspace)
@@ -347,6 +348,7 @@ export function deleteSession(db: Database, id: string): { piSessionFile: string
   const attachments = listMessages(db, id).flatMap((message) => message.attachments)
   db.transaction(() => {
     db.query(`DELETE FROM display_sources WHERE session_id = ?`).run(id)
+    db.query(`DELETE FROM wake_events WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM messages WHERE session_id = ?`).run(id)
     db.query(`DELETE FROM sessions WHERE id = ?`).run(id)
   })()
@@ -477,6 +479,18 @@ export function setPiSessionFile(db: Database, sessionId: string, file: string) 
   db.query(`UPDATE sessions SET pi_session_file = ? WHERE id = ?`).run(file, sessionId)
 }
 
+/** The model the user last picked in this chat, so a background wake can answer with the same one. */
+export function setSessionModel(db: Database, sessionId: string, model: string) {
+  db.query(`UPDATE sessions SET last_model = ? WHERE id = ?`).run(model, sessionId)
+}
+
+export function getSessionModel(db: Database, sessionId: string) {
+  const row = db.query(`SELECT last_model FROM sessions WHERE id = ?`).get(sessionId) as {
+    last_model: string | null
+  } | null
+  return row?.last_model ?? null
+}
+
 export function getPiSessionFile(db: Database, sessionId: string) {
   const row = db.query(`SELECT pi_session_file FROM sessions WHERE id = ?`).get(sessionId) as {
     pi_session_file: string | null
@@ -594,6 +608,37 @@ function migrateDisplayProjection(db: Database) {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_display_source_item ON messages(source_id, item_key);
     CREATE INDEX IF NOT EXISTS idx_display_sources_session ON display_sources(session_id);`)
+  })()
+}
+
+/** Additive, like the display projection: the wake queue and the model a chat last used. */
+function migrateWake(db: Database) {
+  db.transaction(() => {
+    const columns = db.query<{ name: string }, []>('PRAGMA table_info(sessions)').all()
+    if (!columns.some((column) => column.name === 'last_model')) db.exec('ALTER TABLE sessions ADD COLUMN last_model TEXT')
+    db.exec(`CREATE TABLE IF NOT EXISTS wake_events (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      source TEXT NOT NULL CHECK (source IN ('manual', 'schedule', 'webhook', 'task')),
+      dedupe_key TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      payload TEXT,
+      occurred_at INTEGER NOT NULL,
+      available_at INTEGER NOT NULL,
+      expires_at INTEGER,
+      status TEXT NOT NULL CHECK (status IN (
+        'pending', 'judging', 'speaking', 'silent', 'notified', 'failed', 'expired', 'cancelled'
+      )),
+      attempts INTEGER NOT NULL DEFAULT 0,
+      batch_id TEXT,
+      reason TEXT,
+      error TEXT,
+      created_at INTEGER NOT NULL,
+      finished_at INTEGER
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_wake_dedupe ON wake_events(session_id, dedupe_key);
+    CREATE INDEX IF NOT EXISTS idx_wake_status ON wake_events(status, available_at);
+    CREATE INDEX IF NOT EXISTS idx_wake_batch ON wake_events(batch_id);`)
   })()
 }
 

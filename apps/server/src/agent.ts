@@ -18,6 +18,7 @@ import {
   getSession,
   insertMessage,
   setPiSessionFile,
+  setSessionModel,
   setSessionStatus,
   updateToolMessage,
 } from './db.ts'
@@ -57,8 +58,20 @@ const GATED_TOOLS = new Set(['bash', 'edit', 'write'])
 /** Keep huge tool output (a `cat` of a lockfile) out of SQLite and the SSE stream. */
 const MAX_TOOL_OUTPUT = 32_000
 const TOOL_UPDATE_INTERVAL_MS = 200
+/** `customType` of the session entry a wake turn starts from. Its `details.batchId` names the wake batch. */
+export const WAKE_CUSTOM_TYPE = 'agent-desk.wake'
+/** Nobody is there to approve, so a wake turn never changes the machine. */
+const WAKE_BLOCKED_REASON =
+  'Blocked: this turn was started by a background event, not by the user, so it cannot change files or run commands. Tell the user what you would do and let them ask for it.'
 
 type PiModel = NonNullable<AgentSession['model']>
+
+/** How a wake turn ended. `busy` means it never started because the chat was already running. */
+export type WakeOutcome =
+  | { status: 'busy' }
+  | { status: 'completed' }
+  | { status: 'aborted' }
+  | { status: 'error'; error: string }
 
 type AgentOptions = {
   db: Database
@@ -80,6 +93,10 @@ type Live = {
   /** pi tool call id → desk message id, for calls that have not finished. */
   tools: Map<string, string>
   lastToolUpdate: Map<string, number>
+  /** `wake` while a background event, not the user, is driving the turn. */
+  mode: 'user' | 'wake'
+  /** How the latest assistant message ended, to tell a wake turn's outcome. */
+  lastStop: { reason: string; error: string | null } | null
   dispose: () => void
 }
 
@@ -152,6 +169,11 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
         if (!live) return { block: true, reason: 'The desk lost track of this session.' }
 
         const messageId = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.input)
+        if (live.mode === 'wake') {
+          // Not terminated: the model can still tell the user what it found.
+          publishMessage(updateToolMessage(db, messageId, 'denied', ''))
+          return { block: true, reason: WAKE_BLOCKED_REASON }
+        }
         publishMessage(updateToolMessage(db, messageId, 'pending'))
         const decision = await waitForDecision(sessionId, messageId, ctx.signal)
         if (decision === 'deny') {
@@ -207,6 +229,7 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
       }
       case 'message_end': {
         if (event.message.role !== 'assistant' || !live.source) return
+        live.lastStop = { reason: event.message.stopReason, error: event.message.errorMessage ?? null }
         projectAssistant(sessionId, live, event.message, true)
         live.pendingBindings.push({ id: live.source.id, message: event.message })
         live.source = null
@@ -289,6 +312,8 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
       pendingBindings: [],
       tools: new Map(),
       lastToolUpdate: new Map(),
+      mode: 'user',
+      lastStop: null,
       dispose: () => {
         unsubscribe()
         session.dispose()
@@ -379,6 +404,64 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
       return running.has(sessionId)
     },
 
+    /** `provider/model` to a pi model. Throws an HttpError the user can act on when it is unknown. */
+    resolveModel,
+
+    /**
+     * Runs one turn started by background events instead of the user. No user row is written: pi records
+     * `content` as a custom session entry the model reads as context, and whatever the model says goes
+     * through the same projection as any turn. Resolves when the turn has settled. Never waits for an
+     * approval: bash, edit and write are refused for the whole turn.
+     */
+    async runWake(
+      sessionId: string,
+      input: { batchId: string; content: string; modelId: string },
+    ): Promise<WakeOutcome> {
+      if (!getSession(db, sessionId)) throw new HttpError(404, 'Session not found.')
+      if (running.has(sessionId)) return { status: 'busy' }
+      const model = resolveModel(input.modelId)
+      running.add(sessionId)
+      publishSession(setSessionStatus(db, sessionId, 'working'))
+      let live: Live | undefined
+      try {
+        live = await getLive(sessionId, model)
+        const current = live.session.model
+        if (!current || modelKey(current) !== modelKey(model)) await live.session.setModel(model)
+        live.mode = 'wake'
+        live.lastStop = null
+        await live.session.sendCustomMessage(
+          { customType: WAKE_CUSTOM_TYPE, content: input.content, display: true, details: { batchId: input.batchId } },
+          { triggerTurn: true },
+        )
+        bindSources(sessionId, live)
+        const stop = live.lastStop as Live['lastStop']
+        if (stop?.reason === 'aborted') return { status: 'aborted' }
+        if (stop?.reason === 'error') return { status: 'error', error: stop.error ?? 'The model returned an error.' }
+        return { status: 'completed' }
+      } catch (error) {
+        if (!(error instanceof HttpError)) console.error('pi wake turn failed', error)
+        return { status: 'error', error: error instanceof Error ? error.message : String(error) }
+      } finally {
+        if (live) live.mode = 'user'
+        running.delete(sessionId)
+        publishSession(setSessionStatus(db, sessionId, 'settled'))
+      }
+    },
+
+    /** Whether a wake batch already reached this chat's pi transcript, so recovery never replays it. */
+    wakeDelivered(sessionId: string, batchId: string) {
+      const file = getPiSessionFile(db, sessionId)
+      if (!file || !existsSync(file)) return false
+      return SessionManager.open(file, sessionDir)
+        .getEntries()
+        .some(
+          (entry) =>
+            entry.type === 'custom_message' &&
+            entry.customType === WAKE_CUSTOM_TYPE &&
+            (entry.details as { batchId?: unknown } | undefined)?.batchId === batchId,
+        )
+    },
+
     /**
      * `images` go to the model; `attachments` are the same images already saved for display.
      * Saving happens first so a refused turn does not leave files behind (the caller cleans up).
@@ -402,6 +485,7 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
 
       running.add(sessionId)
       try {
+        setSessionModel(db, sessionId, modelKey(model))
         const userMessage = insertMessage(db, {
           sessionId,
           role: 'user',

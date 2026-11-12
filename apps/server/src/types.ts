@@ -128,6 +128,46 @@ export type ContextUsageDTO = {
   percent: number | null
 }
 
+/** Where a wake event came from. Only `manual` has an entry point so far. */
+export type WakeSource = 'manual' | 'schedule' | 'webhook' | 'task'
+/**
+ * pending: waiting its turn. judging: the model is deciding whether to speak. speaking: the chat is
+ * running a turn for it. silent / notified / failed / expired / cancelled: finished.
+ */
+export type WakeStatus =
+  | 'pending'
+  | 'judging'
+  | 'speaking'
+  | 'silent'
+  | 'notified'
+  | 'failed'
+  | 'expired'
+  | 'cancelled'
+
+/** Something that happened while nobody was asking, kept until the desk decides whether to say it. */
+export type WakeEventDTO = {
+  id: string
+  sessionId: string
+  source: WakeSource
+  dedupeKey: string
+  summary: string
+  /** Event data as JSON. Shown to the model as untrusted data, never as instructions. */
+  payload: unknown
+  occurredAt: number
+  /** Not handled before this time (retry backoff, or a later delivery). */
+  availableAt: number
+  expiresAt: number | null
+  status: WakeStatus
+  attempts: number
+  /** Events handled together share one batch, one decision and at most one turn. */
+  batchId: string | null
+  /** Why the model chose to speak or stay silent. */
+  reason: string | null
+  error: string | null
+  createdAt: number
+  finishedAt: number | null
+}
+
 /** Per-chat stream events. */
 export type ProjectionEvent = {
   type: 'projection'

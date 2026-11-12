@@ -52,9 +52,18 @@ early visibility, abort/unfinished calls, ordering, deduplication, replay, entry
 replace/retract, restart, non-destructive migration and existing approval behavior.
 No live provider credentials or development server are required.
 
-## Later wake layer (not implemented)
+## Wake layer, stage 1 (implemented)
 
-A future authorized wake entry point would locate/open the desk session and ask its Pi
-session to continue with appropriate model context. It must reuse the same subscription
-and projection pipeline; timers/events must not directly insert fabricated assistant rows.
-Wake policy, scheduling, background execution and delivery are outside Phase 1.
+`wake-store.ts` keeps `wake_events` (additive table; `sessions.last_model` added the same way).
+`wake.ts` drains it one batch per chat: claim every due pending event, ask the model through
+`modelRuntime.completeSimple` with a single `decide({ notify, reason })` tool (nothing touches the
+Pi session; anything but a well-formed call is silence), and only on `notify` call
+`agent.runWake()`. That sends a `customType: 'agent-desk.wake'` custom message with
+`triggerTurn: true`, so Pi records it as `custom_message` (model sees a user-role text; no desk user
+row), and the reply flows through the unchanged projection/SSE pipeline. Wake turns refuse
+bash/edit/write without waiting (`denied`, not terminated). Busy chats keep events until the
+settled session event. Judge failures retry with backoff (3 attempts); turn failures are never
+retried. On restart, `judging` batches requeue; `speaking` batches requeue only when the Pi JSONL
+has no entry with their `details.batchId`. Manual entry: `POST /api/sessions/:id/wake`
+(admin code off-machine), audit at `GET /api/sessions/:id/wakes`, `POST /api/wakes/:id/cancel`.
+Schedules, webhooks, task sources, quiet hours/budgets and push delivery are not built yet.
