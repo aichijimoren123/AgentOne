@@ -1,3 +1,4 @@
+import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -12,8 +13,6 @@ import {
   type ModelRuntime,
 } from '@earendil-works/pi-coding-agent'
 import {
-  appendMessageContent,
-  completeMessage,
   getMessage,
   getPiSessionFile,
   getSession,
@@ -23,6 +22,15 @@ import {
   updateToolMessage,
 } from './db.ts'
 import type { Hub } from './hub.ts'
+import { messageToolNames, isMessageTool, messageToolsExtension } from './message-tools.ts'
+import { sourceSnapshot } from './message-projection.ts'
+import {
+  bindRestoredDisplaySources,
+  createDisplaySource,
+  recordDisplaySource,
+  rebindDisplaySource,
+  recoverDisplaySources,
+} from './projection-store.ts'
 import type {
   AttachmentDTO,
   CommandDTO,
@@ -42,8 +50,8 @@ export class HttpError extends Error {
   }
 }
 
-/** Built-in pi tools the agent gets. */
-const TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls']
+/** Explicit built-in and local extension tools declared to the model. */
+const TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', ...messageToolNames]
 /** Tools that change the machine. Each call waits for an explicit approve in the browser. */
 const GATED_TOOLS = new Set(['bash', 'edit', 'write'])
 /** Keep huge tool output (a `cat` of a lockfile) out of SQLite and the SSE stream. */
@@ -67,8 +75,8 @@ type AgentOptions = {
 /** One live pi session, bound to one desk session. */
 type Live = {
   session: AgentSession
-  /** Desk message receiving the current assistant text, created on the first text delta. */
-  assistantMessageId: string | null
+  source: { id: string; completed: Set<string> } | null
+  pendingBindings: { id: string; message: AssistantMessage }[]
   /** pi tool call id → desk message id, for calls that have not finished. */
   tools: Map<string, string>
   lastToolUpdate: Map<string, number>
@@ -78,6 +86,7 @@ type Live = {
 type Waiter = { sessionId: string; resolve: (decision: Decision) => void }
 
 export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extraModels = [] }: AgentOptions) {
+  recoverDisplaySources(db)
   const lives = new Map<string, Promise<Live>>()
   /** Desk sessions with a turn in flight, from the POST until pi settles. */
   const running = new Set<string>()
@@ -156,48 +165,60 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
     }
   }
 
+  function bindSources(sessionId: string, live: Live) {
+    if (!live.pendingBindings.length) return
+    const entries = live.session.sessionManager.getEntries()
+    live.pendingBindings = live.pendingBindings.filter((pending) => {
+      const entry = entries.find((entry) => entry.type === 'message' && entry.message === pending.message)
+      if (!entry) return true // SDK public message_end precedes its own persistence.
+      hub.publish(sessionId, rebindDisplaySource(db, pending.id, entry.id))
+      return false
+    })
+  }
+
+  function projectAssistant(sessionId: string, live: Live, message: AssistantMessage, final: boolean) {
+    const source = live.source
+    if (!source) return
+    const event = recordDisplaySource(db, source.id, sourceSnapshot(message, source.completed, messageToolNames, final))
+    for (const item of event.messages) {
+      if (item.role === 'tool' && item.projection?.key.startsWith('call:')) {
+        live.tools.set(item.projection.key.slice(5), item.id)
+      }
+    }
+    hub.publish(sessionId, event)
+  }
+
   function handleEvent(sessionId: string, live: Live, event: AgentSessionEvent) {
+    bindSources(sessionId, live)
     switch (event.type) {
       case 'message_start': {
-        if (event.message.role === 'assistant') live.assistantMessageId = null
+        if (event.message.role !== 'assistant') return
+        const completed = new Set<string>()
+        live.source = { id: createDisplaySource(db, sessionId, sourceSnapshot(event.message, completed, messageToolNames, false)), completed }
         return
       }
       case 'message_update': {
-        const update = event.assistantMessageEvent
-        if (update.type !== 'text_delta' || !update.delta) return
-        if (!live.assistantMessageId) {
-          const message = insertMessage(db, { sessionId, role: 'assistant', status: 'streaming' })
-          live.assistantMessageId = message.id
-          publishMessage(message)
+        if (event.message.role !== 'assistant') return
+        if (event.assistantMessageEvent.type === 'toolcall_end') {
+          live.source?.completed.add(event.assistantMessageEvent.toolCall.id)
         }
-        appendMessageContent(db, live.assistantMessageId, update.delta)
-        hub.publish(sessionId, { type: 'token', messageId: live.assistantMessageId, delta: update.delta })
+        projectAssistant(sessionId, live, event.message, false)
         return
       }
       case 'message_end': {
-        const message = event.message
-        if (message.role !== 'assistant') return
-        let id = live.assistantMessageId
-        const note =
-          message.stopReason === 'error'
-            ? `**The model returned an error.** ${message.errorMessage ?? 'No details.'}`
-            : message.stopReason === 'aborted'
-              ? '_Stopped._'
-              : null
-        if (note) {
-          if (!id) id = insertMessage(db, { sessionId, role: 'assistant', status: 'streaming' }).id
-          const current = getMessage(db, id)?.content ?? ''
-          appendMessageContent(db, id, current.trim() ? `\n\n${note}` : note)
-        }
-        if (id) publishMessage(completeMessage(db, id))
-        live.assistantMessageId = null
+        if (event.message.role !== 'assistant' || !live.source) return
+        projectAssistant(sessionId, live, event.message, true)
+        live.pendingBindings.push({ id: live.source.id, message: event.message })
+        live.source = null
         return
       }
       case 'tool_execution_start': {
+        if (isMessageTool(event.toolName)) return
         ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.args)
         return
       }
       case 'tool_execution_update': {
+        if (isMessageTool(event.toolName)) return
         const id = live.tools.get(event.toolCallId)
         if (!id) return
         const now = Date.now()
@@ -208,6 +229,7 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
         return
       }
       case 'tool_execution_end': {
+        if (isMessageTool(event.toolName)) return
         const id = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, null)
         live.tools.delete(event.toolCallId)
         live.lastToolUpdate.delete(id)
@@ -239,7 +261,7 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
     const resourceLoader = new DefaultResourceLoader({
       cwd,
       agentDir,
-      extensionFactories: [approvalGate(sessionId, () => live)],
+      extensionFactories: [messageToolsExtension, approvalGate(sessionId, () => live)],
     })
     await resourceLoader.reload()
 
@@ -247,6 +269,9 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
     const sessionManager =
       file && existsSync(file) ? SessionManager.open(file, sessionDir) : SessionManager.create(cwd, sessionDir)
 
+    for (const event of bindRestoredDisplaySources(db, sessionId, sessionManager.getEntries())) {
+      hub.publish(sessionId, event)
+    }
     const { session } = await createAgentSession({
       cwd,
       agentDir,
@@ -260,7 +285,8 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
 
     const current: Live = {
       session,
-      assistantMessageId: null,
+      source: null,
+      pendingBindings: [],
       tools: new Map(),
       lastToolUpdate: new Map(),
       dispose: () => {
@@ -301,6 +327,7 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
           ? { images: images.map((image) => ({ type: 'image' as const, data: image.data, mimeType: image.mimeType })) }
           : undefined,
       )
+      bindSources(sessionId, live)
     } catch (error) {
       // An HttpError is a problem the user can fix (missing folder, unknown model); it shows in the chat.
       if (!(error instanceof HttpError)) console.error('pi turn failed', error)
@@ -382,6 +409,7 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
           attachments,
           status: 'complete',
         })
+        publishMessage(userMessage)
         const title =
           session.title === 'New chat' ? titleFromPrompt(userText || (images.length ? 'Image' : '')) : undefined
         const next = setSessionStatus(db, sessionId, 'working', title)

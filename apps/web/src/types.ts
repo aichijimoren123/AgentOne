@@ -65,6 +65,8 @@ export type ImageDraft = {
 }
 
 export type Message = {
+  order?: { group: number; position: number }
+  projection?: { sourceId: string; sourceEntryId: string | null; key: string }
   id: string
   sessionId: string
   role: MessageRole

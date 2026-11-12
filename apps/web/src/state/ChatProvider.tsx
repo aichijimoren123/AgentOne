@@ -4,7 +4,7 @@ import * as api from '@/api/endpoints'
 import { useNotice } from '@/hooks/use-notice'
 import { useSessionStream } from '@/hooks/use-session-stream'
 import { readStored, writeStored } from '@/lib/storage'
-import { appendToken, mergeSnapshot, upsertMessage, upsertSession } from '@/lib/transcript'
+import { appendToken, mergeSnapshot, replaceProjection, upsertMessage, upsertSession } from '@/lib/transcript'
 import type { ImageDraft, Message, ModelList, ModelOption, Project, Session, ToolDecision } from '@/types'
 import { ChatContext, type ChatContextValue } from './chat-context'
 import { useServerEvents } from './events-context'
@@ -136,6 +136,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     onMessage: (sessionId, message) => updateMessages(sessionId, (list) => upsertMessage(list, message)),
     onToken: (sessionId, messageId, delta) =>
       updateMessages(sessionId, (list) => appendToken(list, sessionId, messageId, delta)),
+    onProjection: (sessionId, event) => updateMessages(sessionId, (list) => replaceProjection(list, event)),
     onSession: (session) => setSessions((list) => upsertSession(list, session)),
   })
 

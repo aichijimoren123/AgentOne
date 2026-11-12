@@ -7,6 +7,7 @@ export type SessionStreamHandlers = {
   onSnapshot: (sessionId: string, session: Session, messages: Message[]) => void
   onMessage: (sessionId: string, message: Message) => void
   onToken: (sessionId: string, messageId: string, delta: string) => void
+  onProjection: (sessionId: string, event: { sourceId: string; messages: Message[]; retractedIds: string[] }) => void
   onSession: (session: Session) => void
 }
 
@@ -24,7 +25,7 @@ export function useSessionStream(sessionId: string | null, handlers: SessionStre
     if (!sessionId) return
     const id = sessionId
     // The server names message events "upsert" because "message" is EventSource's default type.
-    return openEventStream(sessionStreamUrl(id), ['snapshot', 'upsert', 'token', 'session'], (type, data) => {
+    return openEventStream(sessionStreamUrl(id), ['snapshot', 'upsert', 'token', 'projection', 'session'], (type, data) => {
       const handlers = handlersRef.current
       switch (type) {
         case 'snapshot': {
@@ -38,6 +39,8 @@ export function useSessionStream(sessionId: string | null, handlers: SessionStre
           const token = data as { messageId: string; delta: string }
           return handlers.onToken(id, token.messageId, token.delta)
         }
+        case 'projection':
+          return handlers.onProjection(id, data as { sourceId: string; messages: Message[]; retractedIds: string[] })
         case 'session':
           return handlers.onSession((data as { session: Session }).session)
       }

@@ -12,6 +12,7 @@ import {
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createApp } from './app.ts'
 import { resultText, titleFromPrompt } from './agent.ts'
+import { mergeSnapshot, orderMessages, replaceProjection, upsertMessage } from '../../web/src/lib/transcript'
 import type { AdminCodeNotice } from './admin.ts'
 import type { MessageDTO, SessionDTO } from './types.ts'
 
@@ -144,6 +145,129 @@ test('text streams in and read-only tools run without asking', async () => {
   expect(tool.content).toContain('second line')
   expect(messages[3].content).toBe('The file has two lines.')
   expect(messages.every((message: MessageDTO) => message.status === 'complete')).toBe(true)
+})
+
+test('local message tool is loaded, renders separate rows, and keeps the Pi transcript canonical', async () => {
+  let sawTool = false
+  let sawAck = false
+  let assistantCalls = 0
+  faux.setResponses([
+    (context) => {
+      sawTool = context.messages.some((message) => message.role === 'system' && message.toolsAdded?.some((tool) => tool.name === 'send_message'))
+      return fauxAssistantMessage([
+        fauxText('First'),
+        fauxToolCall('send_message', { text: 'First' }, { id: 'first' }),
+        fauxToolCall('read', { path: 'notes.txt' }, { id: 'read-notes' }),
+        fauxToolCall('send_message', { text: 'Second' }, { id: 'second' }),
+        fauxText('Tail'),
+      ], { stopReason: 'toolUse' })
+    },
+    (context) => {
+      const assistants = context.messages.filter((message) => message.role === 'assistant')
+      assistantCalls = assistants.length
+      sawAck = context.messages.some((message) => message.role === 'toolResult' && message.toolName === 'send_message'
+        && message.content.some((part) => part.type === 'text' && part.text === 'ok'))
+      return fauxAssistantMessage('Done.')
+    },
+  ])
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+  const stream = await readEvents(`/api/sessions/${sessionId}/stream`, cookie, (text) => text.includes('Done.') && /"type":"session","session":\{[^\n]*"status":"settled"/.test(text))
+  try {
+    await post(`/api/sessions/${sessionId}/messages`, { content: 'Send two lines', model: MODEL }, cookie)
+    await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+    const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+    expect(sawTool).toBe(true)
+    expect(sawAck).toBe(true)
+    expect(assistantCalls).toBe(1)
+    expect(messages.map((message: MessageDTO) => message.role)).toEqual(['user', 'assistant', 'tool', 'assistant', 'assistant', 'assistant'])
+    expect(messages.filter((message: MessageDTO) => message.role === 'assistant').map((message: MessageDTO) => message.content)).toEqual(['First', 'Second', 'Tail', 'Done.'])
+    expect(messages.filter((message: MessageDTO) => message.role === 'tool').map((message: MessageDTO) => message.toolName)).toEqual(['read'])
+    expect(messages[2].toolStatus).toBe('done')
+    expect(new Set(messages.slice(1, 5).map((message: MessageDTO) => message.projection?.sourceId)).size).toBe(1)
+    expect(messages[5].projection.sourceId).not.toBe(messages[1].projection.sourceId)
+    expect(messages[2].content).toContain('second line')
+    expect(messages.slice(1).every((message: MessageDTO) => message.projection?.sourceEntryId)).toBe(true)
+    const { text } = await stream.done
+    expect(text).toContain('event: projection')
+    expect(text).toContain('retractedIds')
+    expect(text).not.toContain('"toolName":"send_message"')
+    expect(text).not.toContain('"content":"ok"')
+    let replay: MessageDTO[] = []
+    for (const frame of text.split('\n\n')) {
+      const kind = frame.match(/^event: (.+)$/m)?.[1]
+      const json = frame.match(/^data: (.+)$/m)?.[1]
+      if (!json) continue
+      const payload = JSON.parse(json)
+      if (kind === 'snapshot') replay = mergeSnapshot(replay, payload.messages)
+      else if (kind === 'upsert') replay = upsertMessage(replay, payload.message)
+      else if (kind === 'projection') replay = replaceProjection(replay, payload)
+    }
+    expect(orderMessages(replay)).toEqual(messages)
+    const before = messages.map((message: MessageDTO) => ({ id: message.id, content: message.content, order: message.order }))
+    await desk.close()
+    desk = open()
+    const after = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+    expect(after.messages.map((message: MessageDTO) => ({ id: message.id, content: message.content, order: message.order }))).toEqual(before)
+  } finally {
+    await stream.close()
+  }
+})
+
+test('a message appears at argument completion before message_end; abort never reveals a partial next call', async () => {
+  faux = fauxProvider({ tokensPerSecond: 100, tokenSize: { min: 5, max: 5 } })
+  runtime.registerNativeProvider(faux.provider)
+  faux.setResponses([fauxAssistantMessage([
+    fauxToolCall('send_message', { text: 'Visible now' }, { id: 'ready' }),
+    fauxToolCall('send_message', { text: 'unfinished '.repeat(2_000) }, { id: 'partial' }),
+  ], { stopReason: 'toolUse' })])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  await post(`/api/sessions/${id}/messages`, { content: 'Hi', model: MODEL }, cookie)
+  const visible = await waitForMessage(id, cookie, (message) => message.content === 'Visible now')
+  expect(visible.status).toBe('streaming')
+  expect(visible.projection?.sourceEntryId).toBeNull()
+  expect((await post(`/api/sessions/${id}/abort`, {}, cookie)).status).toBe(200)
+  await waitForSession(id, cookie, (session) => session.status === 'settled')
+  const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+  expect(messages.filter((message: MessageDTO) => message.role === 'tool')).toEqual([])
+  expect(messages.some((message: MessageDTO) => message.content.includes('unfinished'))).toBe(false)
+  expect(messages.some((message: MessageDTO) => message.content === 'Visible now')).toBe(true)
+  expect(messages.every((message: MessageDTO) => message.status === 'complete')).toBe(true)
+  await desk.close()
+  desk = open()
+  const restored = await getJson(`/api/sessions/${id}/messages`, cookie)
+  expect(restored.messages).toEqual(messages)
+})
+
+test('automatic retries keep attempt sources separate and do not duplicate successful message rows', async () => {
+  mkdirSync(join(dir, 'pi-agent'), { recursive: true })
+  writeFileSync(join(dir, 'pi-agent', 'settings.json'), JSON.stringify({ retry: { enabled: true, maxRetries: 1, baseDelayMs: 1, maxAgentDelayMs: 1 } }))
+  faux.setResponses([
+    fauxAssistantMessage('partial attempt', { stopReason: 'error', errorMessage: '503 overloaded' }),
+    fauxAssistantMessage(fauxToolCall('send_message', { text: 'Recovered' }, { id: 'retry-message' }), { stopReason: 'toolUse' }),
+    fauxAssistantMessage('Done after retry.'),
+  ])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  await post(`/api/sessions/${id}/messages`, { content: 'Hi', model: MODEL }, cookie)
+  await waitForSession(id, cookie, (session) => session.status === 'settled')
+  const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+  expect(messages.filter((message: MessageDTO) => message.content === 'Recovered')).toHaveLength(1)
+  expect(messages.at(-1).content).toBe('Done after retry.')
+  expect(new Set(messages.filter((message: MessageDTO) => message.projection).map((message: MessageDTO) => message.projection?.sourceId)).size).toBe(3)
+  expect(messages.filter((message: MessageDTO) => message.role === 'tool')).toEqual([])
+  expect(messages.slice(1).every((message: MessageDTO) => message.projection?.sourceEntryId && message.status === 'complete')).toBe(true)
+})
+
+test('ordinary multi-block text keeps the old empty joiner without message tools', async () => {
+  faux.setResponses([fauxAssistantMessage([fauxText('one'), fauxText('two')])])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  await post(`/api/sessions/${id}/messages`, { content: 'Hi', model: MODEL }, cookie)
+  await waitForSession(id, cookie, (session) => session.status === 'settled')
+  const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+  expect(messages.map((message: MessageDTO) => message.content)).toEqual(['Hi', 'onetwo'])
 })
 
 test('bash waits for approval, then runs in the workspace', async () => {
