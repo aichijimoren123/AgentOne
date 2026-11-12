@@ -260,6 +260,69 @@ test('automatic retries keep attempt sources separate and do not duplicate succe
   expect(messages.slice(1).every((message: MessageDTO) => message.projection?.sourceEntryId && message.status === 'complete')).toBe(true)
 })
 
+test('a reply sent one message per step ends at the message marked last, with no further model call', async () => {
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('send_message', { text: 'Hi there' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxToolCall('send_message', { text: 'I am the desk agent' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxToolCall('send_message', { text: 'What shall we do?', last: true })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('This must never be asked for.'),
+  ])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  await post(`/api/sessions/${id}/messages`, { content: 'Say hi in three messages', model: MODEL }, cookie)
+  await waitForSession(id, cookie, (session) => session.status === 'settled')
+  const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+  expect(messages.map((message: MessageDTO) => [message.role, message.content])).toEqual([
+    ['user', 'Say hi in three messages'],
+    ['assistant', 'Hi there'],
+    ['assistant', 'I am the desk agent'],
+    ['assistant', 'What shall we do?'],
+  ])
+  expect(faux.getPendingResponseCount()).toBe(1)
+})
+
+test('last only ends the turn when the step is messages only', async () => {
+  faux.setResponses([
+    fauxAssistantMessage(
+      [fauxToolCall('send_message', { text: 'Reading it', last: true }), fauxToolCall('read', { path: 'notes.txt' })],
+      { stopReason: 'toolUse' },
+    ),
+    fauxAssistantMessage('It has two lines.'),
+  ])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  await post(`/api/sessions/${id}/messages`, { content: 'Read notes', model: MODEL }, cookie)
+  await waitForSession(id, cookie, (session) => session.status === 'settled')
+  const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+  expect(messages.at(-1).content).toBe('It has two lines.')
+  expect(faux.getPendingResponseCount()).toBe(0)
+})
+
+test('an empty error reply right after the messages ends the turn quietly, without retrying', async () => {
+  mkdirSync(join(dir, 'pi-agent'), { recursive: true })
+  writeFileSync(join(dir, 'pi-agent', 'settings.json'), JSON.stringify({ retry: { enabled: true, maxRetries: 3, baseDelayMs: 1, maxAgentDelayMs: 1 } }))
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('send_message', { text: 'One' }), fauxToolCall('send_message', { text: 'Two' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('', { stopReason: 'error', errorMessage: '502 an empty reply, you can retry your request' }),
+    fauxAssistantMessage([fauxToolCall('send_message', { text: 'One' })], { stopReason: 'toolUse' }),
+  ])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  await post(`/api/sessions/${id}/messages`, { content: 'Two messages', model: MODEL }, cookie)
+  await waitForSession(id, cookie, (session) => session.status === 'settled')
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+  expect(messages.map((message: MessageDTO) => message.content)).toEqual(['Two messages', 'One', 'Two'])
+  expect(faux.getPendingResponseCount()).toBe(1)
+
+  // A genuine failure that is not right after messages still shows.
+  faux.setResponses([fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'bad request' })])
+  await post(`/api/sessions/${id}/messages`, { content: 'Again', model: MODEL }, cookie)
+  await waitForSession(id, cookie, (session) => session.status === 'settled')
+  const after = await getJson(`/api/sessions/${id}/messages`, cookie)
+  expect(after.messages.at(-1).content).toContain('The model returned an error')
+})
+
 test('ordinary multi-block text keeps the old empty joiner without message tools', async () => {
   faux.setResponses([fauxAssistantMessage([fauxText('one'), fauxText('two')])])
   const cookie = await pair()

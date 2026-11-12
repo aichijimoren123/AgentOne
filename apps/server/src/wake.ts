@@ -339,7 +339,7 @@ export function wakePrompt(events: WakeEventDTO[], reason: string) {
     '',
     `A check already decided the user should hear about this now. Reason: ${reason}`,
     '',
-    'Tell the user what matters with send_message: one short message per point, in the language this chat uses. Do not repeat those messages as plain text. bash, edit and write are blocked in this turn; if something needs changing, say what you would do and let the user ask for it.',
+    'Tell the user what matters with send_message: one short message per point, in the language this chat uses, with last: true on the final one. Do not repeat those messages as plain text. bash, edit and write are blocked in this turn; if something needs changing, say what you would do and let the user ask for it.',
   ].join('\n')
 }
 

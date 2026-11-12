@@ -54,8 +54,8 @@ function open() {
 
 const decide = (notify: boolean, reason: string) =>
   fauxAssistantMessage([fauxToolCall('decide', { notify, reason })], { stopReason: 'toolUse' })
-const say = (text: string) => fauxAssistantMessage([fauxToolCall('send_message', { text })], { stopReason: 'toolUse' })
-const quiet = () => fauxAssistantMessage([])
+/** The final message of a reply: the turn ends with it. */
+const say = (text: string) => fauxAssistantMessage([fauxToolCall('send_message', { text, last: true })], { stopReason: 'toolUse' })
 
 test('a wake the model judges worth saying runs a turn with no user row, on the same pipeline', async () => {
   let judged = ''
@@ -70,7 +70,6 @@ test('a wake the model judges worth saying runs a turn with no user row, on the 
       woke = JSON.stringify(context.messages.at(-1))
       return say('Build #42 failed on main: the auth tests time out.')
     },
-    quiet(),
   ])
   const cookie = await pair()
   const id = await newSession(cookie)
@@ -167,7 +166,6 @@ test('a busy chat keeps its events until the turn settles; expired and cancelled
     fauxAssistantMessage('Ran it.'),
     decide(true, 'They are waiting on the deploy.'),
     say('Deploy 8 is live.'),
-    quiet(),
   ])
   const cookie = await pair()
   const id = await newSession(cookie)
@@ -181,7 +179,7 @@ test('a busy chat keeps its events until the turn settles; expired and cancelled
   const dropped = await readJson(await post(`/api/sessions/${id}/wake`, { summary: 'Never mind' }, cookie))
   await desk.waker.idle()
   expect((await wakes(id, cookie)).every((wake) => wake.status === 'pending')).toBe(true)
-  expect(faux.getPendingResponseCount()).toBe(4)
+  expect(faux.getPendingResponseCount()).toBe(3)
 
   const cancelled = await post(`/api/wakes/${dropped.event.id}/cancel`, {}, cookie)
   expect(cancelled.status).toBe(200)
@@ -212,7 +210,6 @@ test('a wake turn refuses bash, edit and write without waiting for anyone, and k
       toolResult = JSON.stringify(context.messages.at(-1))
       return say('The build broke. I can rerun it if you want.')
     },
-    quiet(),
   ])
   const cookie = await pair()
   const id = await newSession(cookie)
@@ -260,7 +257,7 @@ test('a failed decision is retried with backoff, then given up', async () => {
 })
 
 test('after a restart a delivered wake is never repeated and an undecided one runs again', async () => {
-  faux.setResponses([decide(true, 'Worth it.'), say('Once.'), quiet()])
+  faux.setResponses([decide(true, 'Worth it.'), say('Once.')])
   const cookie = await pair()
   const id = await newSession(cookie)
   await post(`/api/sessions/${id}/wake`, { summary: 'Delivered event' }, cookie)
@@ -357,7 +354,6 @@ test('quiet hours hold events without a model call; ending them early sends what
       return decide(true, 'Morning summary.')
     },
     say('Two things happened overnight.'),
-    quiet(),
   ])
   await post(`/api/sessions/${id}/wake`, { summary: 'First overnight event' }, cookie)
   await post(`/api/sessions/${id}/wake`, { summary: 'Second overnight event' }, cookie)
@@ -369,7 +365,7 @@ test('quiet hours hold events without a model call; ending them early sends what
   ])
   expect(held[0].availableAt).toBeGreaterThan(now + 60 * 60_000)
   expect(held[0].attempts).toBe(0)
-  expect(faux.getPendingResponseCount()).toBe(3)
+  expect(faux.getPendingResponseCount()).toBe(2)
 
   await put('/api/wake-policy', { quietHours: null }, cookie)
   const done = await waitForWakes(id, cookie, (list) => list.every((wake) => wake.status === 'notified'))
@@ -385,20 +381,20 @@ test('a chat over its hourly limit waits for room; raising the limit lets it thr
   const cookie = await pair()
   await put('/api/wake-policy', { maxPerChatPerHour: 1 }, cookie)
   const id = await newSession(cookie)
-  faux.setResponses([decide(true, 'First.'), say('First update.'), quiet()])
+  faux.setResponses([decide(true, 'First.'), say('First update.')])
   await post(`/api/sessions/${id}/wake`, { summary: 'Event one' }, cookie)
   await desk.waker.idle()
   const [first] = await wakes(id, cookie)
   expect(first.status).toBe('notified')
 
-  faux.setResponses([decide(true, 'Second.'), say('Second update.'), quiet()])
+  faux.setResponses([decide(true, 'Second.'), say('Second update.')])
   await post(`/api/sessions/${id}/wake`, { summary: 'Event two' }, cookie)
   await desk.waker.idle()
   let second = (await wakes(id, cookie))[0]
   expect(second.status).toBe('pending')
   expect(second.hold).toBe('chat-limit')
   expect(second.availableAt).toBe(first.finishedAt! + 60 * 60_000)
-  expect(faux.getPendingResponseCount()).toBe(3)
+  expect(faux.getPendingResponseCount()).toBe(2)
 
   // Another chat has its own hourly budget.
   const other = await newSession(cookie)
@@ -428,7 +424,7 @@ test('the daily limit counts every chat', async () => {
   await put('/api/wake-policy', { maxPerDay: 1, maxPerChatPerHour: null }, cookie)
   const a = await newSession(cookie)
   const b = await newSession(cookie)
-  faux.setResponses([decide(true, 'A.'), say('From A.'), quiet()])
+  faux.setResponses([decide(true, 'A.'), say('From A.')])
   await post(`/api/sessions/${a}/wake`, { summary: 'A event' }, cookie)
   await desk.waker.idle()
   await post(`/api/sessions/${b}/wake`, { summary: 'B event' }, cookie)
@@ -437,6 +433,22 @@ test('the daily limit counts every chat', async () => {
   const [held] = await wakes(b, cookie)
   expect(held.hold).toBe('daily-limit')
   expect(held.reason).toContain('24 hours')
+})
+
+test('a wake turn can send several messages one step at a time, and counts as told when the last reply is an empty error', async () => {
+  faux.setResponses([
+    decide(true, 'Two things.'),
+    fauxAssistantMessage([fauxToolCall('send_message', { text: 'The build failed.' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxToolCall('send_message', { text: 'The flaky test is auth.spec.' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('', { stopReason: 'error', errorMessage: '502 an empty reply' }),
+  ])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  await post(`/api/sessions/${id}/wake`, { summary: 'CI failed' }, cookie)
+  await desk.waker.idle()
+  const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+  expect(messages.map((message: MessageDTO) => message.content)).toEqual(['The build failed.', 'The flaky test is auth.spec.'])
+  expect((await wakes(id, cookie))[0].status).toBe('notified')
 })
 
 test('event data cannot close its block, and only a well-formed decide call counts', () => {

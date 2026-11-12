@@ -97,7 +97,31 @@ type Live = {
   mode: 'user' | 'wake'
   /** How the latest assistant message ended, to tell a wake turn's outcome. */
   lastStop: { reason: string; error: string | null } | null
+  /** The step whose tool calls are running now. */
+  step: AssistantMessage | null
   dispose: () => void
+}
+
+/** Every call in the step is a message (and there is at least one). */
+function messagesOnly(message: AssistantMessage) {
+  const calls = message.content.filter((block) => block.type === 'toolCall')
+  return calls.length > 0 && calls.every((call) => isMessageTool(call.name))
+}
+
+/** A step of messages only, one of them marked `last`, ends the turn once the messages are out. */
+function endsTurnAfter(live: Live | undefined, toolCallId: string) {
+  const step = live?.step
+  if (!step || !messagesOnly(step)) return false
+  const calls = step.content.filter((block) => block.type === 'toolCall')
+  return calls.some((call) => call.id === toolCallId) && calls.some((call) => (call.arguments as { last?: unknown }).last === true)
+}
+
+/** A reply with nothing in it that the provider reported as an error. */
+function emptyFailure(message: AssistantMessage) {
+  return (
+    message.stopReason === 'error' &&
+    !message.content.some((block) => block.type === 'toolCall' || (block.type === 'text' && block.text.trim()))
+  )
 }
 
 type Waiter = { sessionId: string; resolve: (decision: Decision) => void }
@@ -229,8 +253,20 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
       }
       case 'message_end': {
         if (event.message.role !== 'assistant' || !live.source) return
-        live.lastStop = { reason: event.message.stopReason, error: event.message.errorMessage ?? null }
-        projectAssistant(sessionId, live, event.message, true)
+        const previous = live.step
+        live.step = event.message
+        if (previous && messagesOnly(previous) && emptyFailure(event.message)) {
+          // The model already said its piece and had nothing to add; some providers turn that empty
+          // reply into an error. End the turn as finished: no error row, and no retry that could
+          // only repeat the messages.
+          live.lastStop = { reason: 'stop', error: null }
+          const quiet = { ...sourceSnapshot(event.message, live.source.completed, messageToolNames, true), state: 'complete' as const, note: null }
+          hub.publish(sessionId, recordDisplaySource(db, live.source.id, quiet))
+          void live.session.abort().catch(() => {})
+        } else {
+          live.lastStop = { reason: event.message.stopReason, error: event.message.errorMessage ?? null }
+          projectAssistant(sessionId, live, event.message, true)
+        }
         live.pendingBindings.push({ id: live.source.id, message: event.message })
         live.source = null
         return
@@ -284,7 +320,10 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
     const resourceLoader = new DefaultResourceLoader({
       cwd,
       agentDir,
-      extensionFactories: [messageToolsExtension, approvalGate(sessionId, () => live)],
+      extensionFactories: [
+        messageToolsExtension({ endsTurn: (toolCallId) => endsTurnAfter(live, toolCallId) }),
+        approvalGate(sessionId, () => live),
+      ],
     })
     await resourceLoader.reload()
 
@@ -314,6 +353,7 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
       lastToolUpdate: new Map(),
       mode: 'user',
       lastStop: null,
+      step: null,
       dispose: () => {
         unsubscribe()
         session.dispose()
@@ -346,6 +386,7 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
       const live = await getLive(sessionId, model)
       const current = live.session.model
       if (!current || modelKey(current) !== modelKey(model)) await live.session.setModel(model)
+      live.step = null
       await live.session.prompt(
         text,
         images.length
@@ -429,6 +470,7 @@ export function createAgent({ db, hub, modelRuntime, agentDir, sessionDir, extra
         if (!current || modelKey(current) !== modelKey(model)) await live.session.setModel(model)
         live.mode = 'wake'
         live.lastStop = null
+        live.step = null
         await live.session.sendCustomMessage(
           { customType: WAKE_CUSTOM_TYPE, content: input.content, display: true, details: { batchId: input.batchId } },
           { triggerTurn: true },
