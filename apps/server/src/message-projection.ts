@@ -26,6 +26,7 @@ export type DisplayItem = {
 
 export function sourceSnapshot(message: AssistantMessage, completed: ReadonlySet<string>, messageTools: string[], final: boolean): DisplaySource {
   const interrupted = ['error', 'aborted', 'length'].includes(message.stopReason)
+  const hasMessageTools = message.content.some((block) => block.type === 'toolCall' && messageTools.includes(block.name))
   return {
     timestamp: message.timestamp,
     blocks: message.content.map((block): DisplayBlock => {
@@ -39,7 +40,7 @@ export function sourceSnapshot(message: AssistantMessage, completed: ReadonlySet
     note: !final ? null : message.stopReason === 'error'
       ? `**The model returned an error.** ${message.errorMessage ?? 'No details.'}`
       : message.stopReason === 'aborted' ? '_Stopped._'
-      : message.stopReason === 'length' ? '_Response truncated._' : null,
+      : message.stopReason === 'length' && hasMessageTools ? '_Response truncated._' : null,
   }
 }
 

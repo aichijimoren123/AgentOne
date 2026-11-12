@@ -37,6 +37,8 @@ test('without message tools the legacy text joiner and text-before-tool layout s
   const items = displayItems(sourceSnapshot(message, new Set(['r']), ['send_message'], true))
   expect(items.map((item) => item.key)).toEqual(['text', 'call:r'])
   expect(items[0].content).toBe('ab')
+  message.stopReason = 'length'
+  expect(displayItems(sourceSnapshot(message, new Set(['r']), ['send_message'], true))[0].content).toBe('ab')
 })
 
 test('complete-looking partial JSON is never shown before toolcall_end, even on interrupted final messages', () => {
