@@ -431,7 +431,7 @@ export function Composer() {
             aria-controls={slashOpen ? 'slash-menu' : undefined}
             aria-activedescendant={slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined}
             aria-autocomplete="list"
-            className="block min-h-[44px] w-full resize-none bg-transparent px-1.5 text-[14px] leading-[22px] outline-none placeholder:text-muted-foreground/80"
+            className="block min-h-[48px] w-full resize-none bg-transparent px-1.5 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80"
             onChange={(event) => {
               setDraft(event.target.value)
               setSlashIndex(0)

@@ -30,7 +30,7 @@ export function ChatHeader({ sidebarOpen, onOpenSidebar }: ChatHeaderProps) {
       )}
       {activeSession ? (
         <div className="flex min-w-0 items-baseline gap-2 px-1.5">
-          <h1 className="min-w-0 truncate text-[13.5px] font-medium text-foreground">
+          <h1 className="min-w-0 truncate text-[14px] font-medium text-foreground">
             {activeSession.title}
           </h1>
           <span className="hidden shrink-0 text-[12px] text-muted-foreground sm:inline">
