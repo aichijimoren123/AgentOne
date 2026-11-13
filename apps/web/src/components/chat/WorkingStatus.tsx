@@ -1,87 +1,42 @@
 import { useMemo } from 'react'
-import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/marker'
+import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace'
 import { Spinner } from '@/components/ui/spinner'
 import { useNow } from '@/hooks/use-now'
 import { useChat } from '@/state/chat-context'
 
-const TOOL_NAMES: Record<string, string> = {
-  bash: 'a shell command',
-  read: 'a file',
-  edit: 'an edit',
-  write: 'a file write',
-  grep: 'a search',
-  find: 'a file search',
-  ls: 'a folder listing',
-  create_schedule: 'a schedule',
-  cancel_schedule: 'a schedule change',
-  start_background_task: 'a background task',
-}
-
-const READING: Record<string, string> = {
-  bash: 'Running a command',
-  read: 'Reading a file',
-  edit: 'Editing a file',
-  write: 'Writing a file',
-  grep: 'Searching',
-  find: 'Finding files',
-  ls: 'Listing a folder',
-  create_schedule: 'Scheduling',
-  list_schedules: 'Checking schedules',
-  cancel_schedule: 'Cancelling a schedule',
-  start_background_task: 'Starting a background task',
-}
-
 /**
- * What the agent is doing right now, in one line at the end of the transcript, like a
- * "typing…" line in a messenger: waiting on you, running a tool, writing, or thinking.
+ * Shown at the end of the transcript while the agent is thinking before any tool call or reply row
+ * has appeared (or while streaming after pure prose), using `Trace` so its typography, shimmer, and
+ * alignment match `Worked for …` seamlessly.
  */
 export function WorkingStatus() {
-  const { messages, pendingToolCall, isStreaming, activeSession } = useChat()
+  const { messages, isStreaming, activeSession } = useChat()
   const now = useNow(1000)
 
-  // A run started by a background event has no user message; the session turned "working" when it began.
   const runStartedAt = activeSession?.status === 'working' ? activeSession.updatedAt : 0
-  const { startedAt, runningTool } = useMemo(() => {
+  const startedAt = useMemo(() => {
     let lastUser = 0
     for (const message of messages) if (message.role === 'user') lastUser = Math.max(lastUser, message.createdAt)
-    const running = messages.find((message) => message.role === 'tool' && message.toolStatus === 'running')
-    return { startedAt: Math.max(lastUser, runStartedAt), runningTool: running?.toolName ?? null }
+    return Math.max(lastUser, runStartedAt)
   }, [messages, runStartedAt])
 
-  const elapsed = startedAt ? formatElapsed(now - startedAt) : null
+  const elapsedMs = startedAt ? Math.max(0, now - startedAt) : 0
+  const elapsed = elapsedMs >= 1000 ? formatElapsed(elapsedMs) : null
 
-  if (pendingToolCall) {
-    const what = TOOL_NAMES[pendingToolCall.toolName ?? ''] ?? pendingToolCall.toolName ?? 'a tool call'
-    return (
-      <Marker role="status" className="text-[13px]">
-        <MarkerIcon className="flex items-center justify-center">
-          <span className="size-1.5 rounded-full bg-warning" />
-        </MarkerIcon>
-        <MarkerContent>
-          <span className="text-foreground/80">Waiting for you</span> to approve {what}
-        </MarkerContent>
-      </Marker>
-    )
-  }
+  if (isStreaming) return null
 
-  const label = runningTool
-    ? (READING[runningTool] ?? `Running ${runningTool}`)
-    : isStreaming
-      ? 'Writing'
-      : activeSession?.runKind === 'wake'
-        ? 'Looking at a background update'
-        : 'Thinking'
+  const label = activeSession?.runKind === 'wake' ? 'Checking background update' : 'Thinking'
 
   return (
-    <Marker role="status" className="text-[13px]">
-      <MarkerIcon>
-        <Spinner className="size-4" aria-hidden="true" />
-      </MarkerIcon>
-      <MarkerContent>
-        <span className="text-foreground/80">Agent</span> {label.toLowerCase()}…
-        {elapsed ? <span className="ml-1.5 tabular-nums text-muted-foreground/70">{elapsed}</span> : null}
-      </MarkerContent>
-    </Marker>
+    <Trace role="status">
+      <TraceLine status="running">
+        <TraceIcon>
+          <Spinner className="size-3.5" aria-hidden="true" />
+        </TraceIcon>
+        <TraceTitle>{label}</TraceTitle>
+        {elapsed ? <TraceDescription>{elapsed}</TraceDescription> : null}
+      </TraceLine>
+    </Trace>
   )
 }
 

@@ -11,18 +11,22 @@ import { orderMessages } from '@/lib/transcript'
 import { useChat } from '@/state/chat-context'
 import type { Message, WakeTag } from '@/types'
 import { MessageItem } from './MessageItem'
-import { ToolTrace } from './ToolTrace'
+import { TurnView, type TurnGroup, type TurnStep } from './TurnTrace'
 import { WakeMarker } from './WakeMarker'
 import { WorkingStatus } from './WorkingStatus'
 
 /**
  * The transcript. Each user message anchors a turn, so a new question settles near the top and the
  * reply streams in under it; the view follows the reply while the reader stays at the bottom.
- * While the agent works, a status row sits at the end of the transcript, just above the composer.
+ * All intermediate work within a turn folds into a Whole Turn `Trace` ("Worked for …"), with the
+ * final reply prose below it.
  */
 export function MessageList() {
   const { activeSessionId, activeSession, messages, messagesLoaded, decideToolCall, isWorking } = useChat()
-  const rows = useMemo(() => groupRows(orderMessages(messages)), [messages])
+  const rows = useMemo(() => groupRows(orderMessages(messages), isWorking), [messages, isWorking])
+  const lastRow = rows.at(-1)
+  // Avoid showing a duplicate bottom WorkingStatus row when a live TurnView is already showing active work.
+  const turnShowsWorking = isWorking && lastRow?.kind === 'turn' && lastRow.turn.live && lastRow.turn.work.length > 0
 
   return (
     <MessageScrollerProvider key={activeSessionId ?? 'new'} autoScroll defaultScrollPosition="end" scrollPreviousItemPeek={48}>
@@ -38,17 +42,13 @@ export function MessageList() {
                   <MessageScrollerItem key={`wake:${row.tag.batchId}`} messageId={`wake:${row.tag.batchId}`} scrollAnchor>
                     <WakeMarker tag={row.tag} />
                   </MessageScrollerItem>
-                ) : row.kind === 'tools' ? (
-                  <MessageScrollerItem key={row.tools[0].id} messageId={row.tools[0].id}>
-                    <ToolTrace tools={row.tools} onDecide={decideToolCall} workspace={activeSession?.workspacePath} />
+                ) : row.kind === 'user' ? (
+                  <MessageScrollerItem key={row.message.id} messageId={row.message.id} scrollAnchor>
+                    <MessageItem message={row.message} />
                   </MessageScrollerItem>
                 ) : (
-                  <MessageScrollerItem
-                    key={row.message.id}
-                    messageId={row.message.id}
-                    scrollAnchor={row.message.role === 'user'}
-                  >
-                    <MessageItem message={row.message} />
+                  <MessageScrollerItem key={row.turn.id} messageId={row.turn.id}>
+                    <TurnView turn={row.turn} onDecide={decideToolCall} workspace={activeSession?.workspacePath} />
                   </MessageScrollerItem>
                 ),
               )
@@ -59,7 +59,7 @@ export function MessageList() {
                 </p>
               </MessageScrollerItem>
             )}
-            {isWorking ? (
+            {isWorking && !turnShowsWorking ? (
               <MessageScrollerItem messageId="working-status">
                 <WorkingStatus />
               </MessageScrollerItem>
@@ -73,32 +73,102 @@ export function MessageList() {
 }
 
 type Row =
-  | { kind: 'message'; message: Message }
-  | { kind: 'tools'; tools: Message[] }
+  | { kind: 'user'; message: Message }
   | { kind: 'wake'; tag: WakeTag }
+  | { kind: 'turn'; turn: TurnGroup }
 
 /**
- * Back-to-back tool calls read as one trace; empty replies (text still to come) are skipped. What a
- * background event made the chat write starts with a marker naming the event, which also anchors it
- * the way a user message anchors a turn.
+ * Groups ordered messages into user bubbles, wake markers, and assistant `TurnGroup`s.
+ * Within each assistant turn:
+ * - Everything up to and including the last tool call is intermediate `work` (rendered inside the
+ *   collapsible `Worked for …` trace, interleaving `ToolTrace` runs and intermediate commentary).
+ * - Assistant text rows after the last tool call become `finalMessages` (rendered directly below
+ *   the trace, full width). If a turn never called any tools, all its text is `finalMessages`.
  */
-function groupRows(messages: Message[]): Row[] {
+function groupRows(messages: Message[], isWorking: boolean): Row[] {
   const rows: Row[] = []
-  let batch: string | null = null
+  let activeWakeBatch: string | null = null
+  let pendingAnchorTime: number | null = null
+  let turnItems: Message[] = []
+
+  function flushTurn(live: boolean) {
+    if (turnItems.length === 0) return
+    const turn = buildTurnGroup(turnItems, pendingAnchorTime, live)
+    turnItems = []
+    if (turn) rows.push({ kind: 'turn', turn })
+  }
+
   for (const message of messages) {
-    const visible = message.role === 'tool' || message.content.trim() || message.role === 'user'
-    if (visible) {
-      if (message.wake && message.wake.batchId !== batch) rows.push({ kind: 'wake', tag: message.wake })
-      batch = message.wake?.batchId ?? null
+    const visible = message.role === 'tool' || Boolean(message.content.trim()) || message.role === 'user'
+    if (!visible) continue
+
+    const wakeBatch = message.wake?.batchId ?? null
+    if (wakeBatch && wakeBatch !== activeWakeBatch) {
+      flushTurn(false)
+      rows.push({ kind: 'wake', tag: message.wake! })
+      pendingAnchorTime = message.createdAt
+    } else if (!wakeBatch && activeWakeBatch) {
+      flushTurn(false)
     }
-    if (message.role === 'tool') {
-      const last = rows.at(-1)
-      if (last?.kind === 'tools') last.tools.push(message)
-      else rows.push({ kind: 'tools', tools: [message] })
+    activeWakeBatch = wakeBatch
+
+    if (message.role === 'user') {
+      // A user message waiting on a running background turn sits at the bottom as pending; flush prior turn first.
+      flushTurn(false)
+      rows.push({ kind: 'user', message })
+      pendingAnchorTime = message.status === 'pending' ? null : message.createdAt
       continue
     }
-    if (message.role === 'assistant' && !message.content.trim()) continue
-    rows.push({ kind: 'message', message })
+
+    turnItems.push(message)
   }
+
+  // The trailing turn is live when the session is working and the last row isn't a pending user message.
+  const trailingUser = rows.at(-1)?.kind === 'user'
+  flushTurn(isWorking && !trailingUser)
+
   return rows
+}
+
+function buildTurnGroup(items: Message[], anchorTime: number | null, live: boolean): TurnGroup | null {
+  let lastToolIdx = -1
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i].role === 'tool') {
+      lastToolIdx = i
+      break
+    }
+  }
+
+  const workSlice = lastToolIdx >= 0 ? items.slice(0, lastToolIdx + 1) : []
+  const finalSlice = lastToolIdx >= 0 ? items.slice(lastToolIdx + 1) : items
+
+  const work: TurnStep[] = []
+  for (const item of workSlice) {
+    if (item.role === 'tool') {
+      const prev = work.at(-1)
+      if (prev?.kind === 'tools') prev.tools.push(item)
+      else work.push({ kind: 'tools', tools: [item] })
+    } else if (item.role === 'assistant' && item.content.trim()) {
+      work.push({ kind: 'text', message: item })
+    }
+  }
+
+  const finalMessages = finalSlice.filter((m) => m.role === 'assistant' && Boolean(m.content.trim()))
+  if (work.length === 0 && finalMessages.length === 0) return null
+
+  const firstTime = items[0].createdAt
+  const startedAt = anchorTime !== null && anchorTime <= firstTime ? anchorTime : firstTime
+  let endedAt = startedAt
+  for (const item of items) {
+    if (item.createdAt > endedAt) endedAt = item.createdAt
+  }
+
+  return {
+    id: `turn:${items[0].id}`,
+    work,
+    finalMessages,
+    startedAt,
+    endedAt,
+    live,
+  }
 }

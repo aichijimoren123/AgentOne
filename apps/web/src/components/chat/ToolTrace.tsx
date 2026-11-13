@@ -27,6 +27,7 @@ import {
   TraceCollapsible,
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
+  TraceDescription,
   TraceIcon,
   TraceLine,
   TraceTitle,
@@ -37,9 +38,11 @@ import type { Message, ToolDecision, ToolInput } from '@/types'
 type Decide = (toolId: string, decision: ToolDecision) => Promise<void>
 
 /**
- * A run of tool calls as one trace: a line per call ("Ran ls", "Read notes.txt"), with the output
- * folded under it. A call waiting for approval is a question, so it is a card with Approve and
- * Deny instead of a line, as in shadcn's Tool pattern.
+ * A run of tool calls as one trace. Follows shadcn's Whole Turn three-level composition:
+ * - Consecutive calls of the same kind (e.g. 3 `read`s, 2 `bash` commands, 4 searches) fold under a
+ *   middle-level summary row (`Read 3 files`, `Ran 2 commands`), unless one is running or needs approval.
+ * - Single calls and calls inside a summary render as individual `TraceLine` / `TraceCollapsible` rows
+ *   with diff line counts (`+N −M`) or output line counts in `TraceDescription`.
  */
 export function ToolTrace({
   tools,
@@ -51,17 +54,136 @@ export function ToolTrace({
   /** The project folder; titles show paths relative to it. */
   workspace?: string
 }) {
+  const clusters = clusterTools(tools)
+
   return (
     <Trace>
-      {tools.map((tool) =>
-        tool.toolStatus === 'pending' ? (
-          <ApprovalCard key={tool.id} tool={tool} onDecide={onDecide} workspace={workspace} />
+      {clusters.map((cluster) =>
+        cluster.kind === 'pending' ? (
+          <ApprovalCard key={cluster.tool.id} tool={cluster.tool} onDecide={onDecide} workspace={workspace} />
+        ) : cluster.tools.length === 1 ? (
+          <ToolLine key={cluster.tools[0].id} tool={cluster.tools[0]} workspace={workspace} />
         ) : (
-          <ToolLine key={tool.id} tool={tool} workspace={workspace} />
+          <ToolGroupRow key={cluster.tools[0].id} groupKey={cluster.groupKey} tools={cluster.tools} workspace={workspace} />
         ),
       )}
     </Trace>
   )
+}
+
+type ClusterGroup = 'bash' | 'read' | 'edit' | 'search'
+
+type ToolCluster =
+  | { kind: 'pending'; tool: Message }
+  | { kind: 'group'; groupKey: ClusterGroup | null; tools: Message[] }
+
+function clusterGroupOf(name: string | null): ClusterGroup | null {
+  switch (name) {
+    case 'bash':
+      return 'bash'
+    case 'read':
+      return 'read'
+    case 'edit':
+    case 'write':
+      return 'edit'
+    case 'grep':
+    case 'find':
+    case 'ls':
+      return 'search'
+    default:
+      return null
+  }
+}
+
+function clusterTools(tools: Message[]): ToolCluster[] {
+  const out: ToolCluster[] = []
+  for (const tool of tools) {
+    if (tool.toolStatus === 'pending') {
+      out.push({ kind: 'pending', tool })
+      continue
+    }
+    const groupKey = clusterGroupOf(tool.toolName)
+    const last = out.at(-1)
+    if (groupKey && last?.kind === 'group' && last.groupKey === groupKey) {
+      last.tools.push(tool)
+    } else {
+      out.push({ kind: 'group', groupKey, tools: [tool] })
+    }
+  }
+  return out
+}
+
+function ToolGroupRow({
+  groupKey,
+  tools,
+  workspace,
+}: {
+  groupKey: ClusterGroup | null
+  tools: Message[]
+  workspace?: string
+}) {
+  const running = tools.some((t) => t.toolStatus === 'running')
+  const [userOpen, setUserOpen] = useState<boolean>()
+  const open = userOpen ?? running
+
+  const { icon: Icon, title } = summarizeCluster(groupKey, tools.length, running)
+  const status: 'running' | undefined = running ? 'running' : undefined
+  const totalStat = groupKey === 'edit' ? sumDiffStats(tools) : null
+
+  return (
+    <TraceCollapsible open={open} onOpenChange={setUserOpen}>
+      <TraceCollapsibleTrigger>
+        <TraceLine status={status}>
+          <TraceIcon>
+            <Icon />
+          </TraceIcon>
+          <TraceTitle>{title}</TraceTitle>
+          {totalStat ? <TraceDescription className="font-mono text-[12px]">{totalStat}</TraceDescription> : null}
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent keepMounted>
+        <Trace>
+          {tools.map((tool) => (
+            <ToolLine key={tool.id} tool={tool} workspace={workspace} />
+          ))}
+        </Trace>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  )
+}
+
+function summarizeCluster(
+  groupKey: ClusterGroup | null,
+  count: number,
+  running: boolean,
+): { icon: LucideIcon; title: string } {
+  switch (groupKey) {
+    case 'bash':
+      return {
+        icon: SquareTerminal,
+        title: running ? `Running ${count} commands` : `Ran ${count} commands`,
+      }
+    case 'read':
+      return {
+        icon: FileText,
+        title: running ? `Reading ${count} files` : `Read ${count} files`,
+      }
+    case 'edit':
+      return {
+        icon: FilePen,
+        title: running ? `Editing ${count} files` : `Edited ${count} files`,
+      }
+    case 'search':
+      return {
+        icon: Search,
+        title: running ? `Exploring ${count} paths` : `Explored ${count} paths`,
+      }
+    default:
+      return {
+        icon: Wrench,
+        title: running ? `Running ${count} tools` : `Used ${count} tools`,
+      }
+  }
 }
 
 type ToolCopy = {
@@ -151,6 +273,49 @@ function subjectOf(name: string, input: ToolInput, workspace?: string) {
   }
 }
 
+function diffCountsOf(tool: Message): { added: number; removed: number } | null {
+  if (tool.toolStatus === 'error' || tool.toolStatus === 'denied') return null
+  const input = tool.toolInput ?? {}
+  if (tool.toolName === 'edit' && Array.isArray(input.edits)) {
+    let added = 0
+    let removed = 0
+    for (const raw of input.edits) {
+      const edit = (raw ?? {}) as Record<string, unknown>
+      const before = text(edit.oldText)
+      const after = text(edit.newText)
+      if (before) removed += before.split('\n').length
+      if (after) added += after.split('\n').length
+    }
+    if (added > 0 || removed > 0) return { added, removed }
+  }
+  if (tool.toolName === 'write') {
+    const content = text(input.content)
+    if (content) return { added: content.split('\n').length, removed: 0 }
+  }
+  return null
+}
+
+function formatDiffCounts(counts: { added: number; removed: number }): string {
+  const parts: string[] = []
+  if (counts.added > 0) parts.push(`+${counts.added}`)
+  if (counts.removed > 0) parts.push(`−${counts.removed}`)
+  return parts.join(' ')
+}
+
+function sumDiffStats(tools: Message[]): string | null {
+  let added = 0
+  let removed = 0
+  for (const tool of tools) {
+    const counts = diffCountsOf(tool)
+    if (counts) {
+      added += counts.added
+      removed += counts.removed
+    }
+  }
+  if (added === 0 && removed === 0) return null
+  return formatDiffCounts({ added, removed })
+}
+
 function ToolLine({ tool, workspace }: { tool: Message; workspace?: string }) {
   const name = tool.toolName ?? 'tool'
   const input = tool.toolInput ?? {}
@@ -158,8 +323,6 @@ function ToolLine({ tool, workspace }: { tool: Message; workspace?: string }) {
   const Icon = copy.icon
   const subject = subjectOf(name, input, workspace)
   const status = tool.toolStatus
-  // Read once: Base UI warns if an uncontrolled Collapsible's default changes after mount.
-  const [startOpen] = useState(status === 'error')
 
   const verb =
     status === 'running' ? copy.running : status === 'error' ? copy.failed : status === 'denied' ? 'Denied' : copy.done
@@ -173,21 +336,22 @@ function ToolLine({ tool, workspace }: { tool: Message; workspace?: string }) {
       ) : null}
     </>
   )
+  const diffCounts = diffCountsOf(tool)
   const line = (
-    <TraceLine status={status === 'running' ? 'running' : status === 'error' ? 'error' : undefined}>
+    <TraceLine status={status === 'running' ? 'running' : undefined}>
       <TraceIcon>
         <Icon />
       </TraceIcon>
       <TraceTitle>{title}</TraceTitle>
+      {diffCounts ? <TraceDescription className="font-mono text-[12px]">{formatDiffCounts(diffCounts)}</TraceDescription> : null}
     </TraceLine>
   )
 
-  const details = status === 'denied' ? null : <ToolDetails tool={tool} />
+  const details = status === 'denied' ? null : buildToolDetails(tool)
   if (!details) return line
 
   return (
-    // Folded by default, like the reference; a call that had already failed when it loaded starts open.
-    <TraceCollapsible defaultOpen={startOpen}>
+    <TraceCollapsible>
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
       <TraceCollapsibleContent>{details}</TraceCollapsibleContent>
     </TraceCollapsible>
@@ -195,7 +359,7 @@ function ToolLine({ tool, workspace }: { tool: Message; workspace?: string }) {
 }
 
 /** What a finished (or running) call did: its input when that matters, then its output. */
-function ToolDetails({ tool }: { tool: Message }): ReactNode {
+function buildToolDetails(tool: Message): ReactNode {
   const name = tool.toolName ?? 'tool'
   const input = tool.toolInput ?? {}
   const output = tool.content
@@ -380,10 +544,10 @@ function FileContent({ path, content }: { path: string; content: string }) {
   )
 }
 
-function Output({ output, error, language }: { output: string; error: boolean; language: string }) {
-  const lines = useHighlightedCode(output, error ? 'text' : language)
+function Output({ output, language }: { output: string; error?: boolean; language: string }) {
+  const lines = useHighlightedCode(output, language)
   return (
-    <CodeBlock size="sm" variant={error ? 'destructive' : 'default'} className={error ? undefined : block}>
+    <CodeBlock size="sm" className={block}>
       <CodeBlockActions>
         <CodeBlockCopyButton value={output} />
       </CodeBlockActions>

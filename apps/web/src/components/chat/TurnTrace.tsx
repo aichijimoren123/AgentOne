@@ -1,0 +1,182 @@
+import { useState } from 'react'
+import { Message as MessageRow, MessageContent } from '@/components/ui/message'
+import {
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceDescription,
+  TraceLine,
+  TraceTitle,
+} from '@/components/ui/trace'
+import { useNow } from '@/hooks/use-now'
+import type { Message, ToolDecision } from '@/types'
+import { AssistantMessage } from './AssistantMessage'
+import { ToolTrace } from './ToolTrace'
+
+type Decide = (toolId: string, decision: ToolDecision) => Promise<void>
+
+export type TurnStep =
+  | { kind: 'tools'; tools: Message[] }
+  | { kind: 'text'; message: Message }
+
+export type TurnGroup = {
+  id: string
+  /** Intermediate work (tool calls and commentary before the final answer) that folds under "Worked for …". */
+  work: TurnStep[]
+  /** The concluding assistant message(s) shown directly under the collapsed/expanded work trace. */
+  finalMessages: Message[]
+  /** When the turn started (`user.createdAt`, or the first item's `createdAt` for wake turns). */
+  startedAt: number
+  /** Latest timestamp across items in the turn, used to compute settled duration. */
+  endedAt: number
+  /** Whether this is the active turn at the bottom of a currently working session. */
+  live: boolean
+}
+
+/**
+ * Renders one assistant turn using shadcn's Whole Turn `Trace` composition:
+ * - Intermediate steps (grouped tool runs + intermediate commentary) fold under a Cursor-style
+ *   `Worked for …` `TraceCollapsible` trigger (open while live or awaiting approval, collapsed once settled).
+ * - Final reply prose sits below the `TraceCollapsible` in full document measure.
+ */
+export function TurnView({
+  turn,
+  onDecide,
+  workspace,
+}: {
+  turn: TurnGroup
+  onDecide: Decide
+  workspace?: string
+}) {
+  const hasWork = turn.work.length > 0
+  const hasPendingApproval = turn.work.some(
+    (step) => step.kind === 'tools' && step.tools.some((tool) => tool.toolStatus === 'pending'),
+  )
+
+  return (
+    <MessageRow>
+      <MessageContent className="gap-3.5">
+        {hasWork ? (
+          <WorkCollapsible
+            turn={turn}
+            hasPendingApproval={hasPendingApproval}
+            onDecide={onDecide}
+            workspace={workspace}
+          />
+        ) : null}
+        {turn.finalMessages.map((message) => (
+          <AssistantMessage
+            key={message.id}
+            content={message.content}
+            streaming={message.status === 'streaming'}
+          />
+        ))}
+      </MessageContent>
+    </MessageRow>
+  )
+}
+
+function WorkCollapsible({
+  turn,
+  hasPendingApproval,
+  onDecide,
+  workspace,
+}: {
+  turn: TurnGroup
+  hasPendingApproval: boolean
+  onDecide: Decide
+  workspace?: string
+}) {
+  const [userOpen, setUserOpen] = useState<boolean>()
+  const now = useNow(1000)
+
+  // While the agent is still in its working phase (no final reply streaming yet) or needs approval,
+  // keep the trace open unless the user explicitly toggled it. Once settled (or writing final reply),
+  // collapse neatly into "Worked for …" like Cursor.
+  const activelyStepping = turn.live && turn.finalMessages.length === 0
+  const autoOpen = hasPendingApproval || activelyStepping
+  const open = hasPendingApproval ? true : (userOpen ?? autoOpen)
+
+  const allTools = turn.work.flatMap((step) => (step.kind === 'tools' ? step.tools : []))
+  const runningTool = allTools.find((tool) => tool.toolStatus === 'running')
+
+  const durationMs = Math.max(0, (activelyStepping ? now : turn.endedAt) - turn.startedAt)
+  const durationLabel = formatDuration(durationMs)
+
+  const status: 'running' | undefined = activelyStepping ? 'running' : undefined
+
+  let headline: string
+  if (hasPendingApproval) {
+    headline = 'Waiting for approval'
+  } else if (activelyStepping) {
+    headline = runningTool ? activeToolSummary(runningTool.toolName) : 'Working'
+  } else {
+    headline = durationMs >= 1000 ? `Worked for ${durationLabel}` : buildStepCountSummary(allTools.length)
+  }
+
+  return (
+    <TraceCollapsible open={open} onOpenChange={setUserOpen}>
+      <TraceCollapsibleTrigger>
+        <TraceLine status={status}>
+          <TraceTitle>{headline}</TraceTitle>
+          {activelyStepping && !hasPendingApproval && durationMs >= 1000 ? (
+            <TraceDescription>{durationLabel}</TraceDescription>
+          ) : null}
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent keepMounted className="flex flex-col gap-2.5">
+        {turn.work.map((step) =>
+          step.kind === 'tools' ? (
+            <ToolTrace
+              key={step.tools[0].id}
+              tools={step.tools}
+              onDecide={onDecide}
+              workspace={workspace}
+            />
+          ) : (
+            <div key={step.message.id} className="text-foreground/85 [&_p]:mb-2 [&_p:last-child]:mb-0">
+              <AssistantMessage
+                content={step.message.content}
+                streaming={step.message.status === 'streaming'}
+              />
+            </div>
+          ),
+        )}
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  )
+}
+
+function activeToolSummary(toolName: string | null): string {
+  switch (toolName) {
+    case 'bash':
+      return 'Running command'
+    case 'read':
+      return 'Reading files'
+    case 'edit':
+    case 'write':
+      return 'Editing files'
+    case 'grep':
+    case 'find':
+    case 'ls':
+      return 'Exploring workspace'
+    default:
+      return 'Working'
+  }
+}
+
+function buildStepCountSummary(toolCount: number): string {
+  if (toolCount <= 0) return 'Worked'
+  return toolCount === 1 ? 'Completed 1 step' : `Completed ${toolCount} steps`
+}
+
+function formatDuration(ms: number): string {
+  const totalSeconds = Math.max(1, Math.round(ms / 1000))
+  if (totalSeconds < 60) return `${totalSeconds}s`
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  if (minutes < 60) return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  const remMinutes = minutes % 60
+  return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`
+}
