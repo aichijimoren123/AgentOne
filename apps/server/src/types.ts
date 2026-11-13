@@ -1,7 +1,7 @@
 import type { ScheduleSpec } from './schedule.ts'
 import type { WakeHold } from './wake-policy.ts'
 
-export const VERSION = '0.2.0'
+export const VERSION = '0.3.0'
 
 export type SessionStatus = 'working' | 'settled'
 /** What a `working` chat is busy with. A message sent during a `wake` turn waits for it instead of being refused. */

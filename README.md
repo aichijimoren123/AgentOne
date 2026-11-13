@@ -4,7 +4,7 @@
 
 浏览器 ↔ 本机 Hono 服务 ↔ pi agent（read / bash / edit / write / grep / find / ls）
 
-会话、项目和配对信息写在本地 SQLite；pi 自己的对话记录（JSONL）在 `data/pi-sessions/`，服务重启后上下文还在。两者都在 `data/`，不进 git。
+会话、项目和配对信息写在本地 `data/` SQLite（不进 git）；pi 的对话记录（JSONL）直接写在 `~/.pi/agent/sessions/`，与 `pi` 命令行共用并自动双向增量同步，服务重启后上下文还在。
 
 ## 环境
 
@@ -50,11 +50,13 @@ bun run typecheck
 - 回复和工具输出经 SSE 实时推送，连接静默断开后会自动重连
 - `bash`、`edit`、`write` 会先停下等你批准；拒绝后本轮结束，你可以换个说法。`read`、`grep`、`find`、`ls` 直接运行
 - 输入框的停止按钮会中断当前一轮
-- 代理工作时，对话末尾有一行状态（思考中、运行命令、等你批准），带已用时间
+- 代理工作时，工具调用与中间过程归入可折叠的整轮 `Worked for …` Trace（运行中与待批准时自动展开，最终回复到达后收起），对话末尾显示实时状态与已用时间；支持通过 `send_message` 拆出独立消息段
+- 后台唤醒（Wake）：支持定时提醒与检查（Schedule）、签名 Webhook、经批准的后台任务完成回调；事件先经过免打扰时段与频率预算，再由模型判断是否值得开口，需要时主动发消息并经 Web Push 推送通知
+- 与 `pi` 命令行共享会话：自动发现并增量同步 `~/.pi/agent/sessions/` 下的 CLI 对话记录
 - 输入框的 “+” 可以附图（也能粘贴或拖入），前提是所选模型支持图片；图片存在 `data/attachments/`
 - 斜杠命令：在输入框开头打 `/` 弹出命令列表（方向键选、Enter / Tab 确认、Esc 关闭），也可以从 “+” 打开；手机上 “+” 是一个可搜索的底部抽屉。内置 `/compact`（压缩上下文，显示已用百分比）、`/model`、`/new`、`/images`、代理工作时的 `/stop`；另外列出 pi 在项目 `.pi/` 和 `~/.pi/agent` 里找到的 prompt 模板（`/name`）和技能（`/skill:name`），选中后填入输入框，发送时由 pi 展开
 - 设备配对后才能访问接口
-- 设置页（左下角菜单 → Settings）：本机信息与存储位置；Models 里管理服务商 API key、选择输入框里出现哪些模型和默认模型（写入 pi 的 `settings.json`，命令行也生效）；已配对设备（可吊销）
+- 设置页（左下角菜单 → Settings）：本机信息与存储位置；Models 里管理服务商 API key、选择输入框里出现哪些模型和默认模型（写入 pi 的 `settings.json`，命令行也生效）；Background 与 Activity 管理免打扰、定时任务、Webhook、Web Push 与唤醒记录；已配对设备（可吊销）
 - 管理操作（吊销设备、添加项目、保存或删除 API key，以后还有装插件）：在服务端本机的浏览器里直接生效；从手机等其他设备发起时，服务端终端会打印一次性确认码，输入后只放行这一次操作。本机判断依赖 Vite 代理的 `X-Forwarded-For`（`xfwd: true`），不要换成不带这个头的代理
 - 所有已配对浏览器共享一条全局事件流（`/api/events`），在别的设备上新建或改名的对话会实时出现在侧栏
 
@@ -73,4 +75,4 @@ bun install
 bun run dev
 ```
 
-Open <http://127.0.0.1:3000> and enter the one-time code printed by the server. pi works in the repo root (override with `AGENT_DESK_WORKSPACE`). `bash`, `edit`, and `write` calls wait for approval in the browser; read-only tools run directly. Set `AGENT_DESK_DEMO=1` for an offline demo model. Admin actions (revoking devices, adding projects) apply directly from a browser on the server machine; from any other device they need a one-time code printed in the server terminal. SQLite and pi's session files live in `data/`.
+Open <http://127.0.0.1:3000> and enter the one-time code printed by the server. pi works in the repo root (override with `AGENT_DESK_WORKSPACE`). `bash`, `edit`, and `write` calls wait for approval in the browser; read-only tools run directly. Set `AGENT_DESK_DEMO=1` for an offline demo model. Admin actions (revoking devices, adding projects) apply directly from a browser on the server machine; from any other device they need a one-time code printed in the server terminal. SQLite lives in `data/`; pi's session files are shared with the `pi` CLI under `~/.pi/agent/sessions/`.
