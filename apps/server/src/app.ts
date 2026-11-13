@@ -6,7 +6,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import type { Context } from 'hono'
 import { existsSync, rmSync, statSync } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute } from 'node:path'
 import type { Database } from 'bun:sqlite'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createAdminGate, isLocalRequest, type AdminCodeNotice, type AdminGate } from './admin.ts'
@@ -24,7 +24,6 @@ import {
   listDevices,
   listMessages,
   listProjects,
-  listSessions,
   normalizePairingCode,
   openDatabase,
   pairDevice,
@@ -40,6 +39,7 @@ import { gitBranch } from './git.ts'
 import { createModelService, type ModelService } from './models.ts'
 import { createAttachmentStore, type AttachmentStore } from './attachments.ts'
 import { createHub, type Hub } from './hub.ts'
+import { discoverPiSessions, syncSessionFromPiFile } from './pi-session-sync.ts'
 import { createWaker, type Waker } from './wake.ts'
 import { createScheduler, type Scheduler } from './scheduler.ts'
 import { parseScheduleInput } from './schedule.ts'
@@ -107,12 +107,13 @@ export function createApp(options: CreateAppOptions) {
   const pairingTtlMs = options.pairingTtlMs ?? 10 * 60 * 1000
   const db = openDatabase(options.dataDir, options.defaultWorkspace)
   const hub = createHub()
+  const attachments = createAttachmentStore(options.dataDir)
   const agent = createAgent({
     db,
     hub,
     modelRuntime: options.modelRuntime,
     agentDir: options.agentDir,
-    sessionDir: join(options.dataDir, 'pi-sessions'),
+    attachments,
     extraModels: options.extraModels,
     // Late-bound: the scheduler and the task runner are made after the agent they serve.
     onSchedulesChanged: () => scheduler.changed(),
@@ -163,7 +164,7 @@ export function createApp(options: CreateAppOptions) {
     tasks,
     pusher,
     models,
-    attachments: createAttachmentStore(options.dataDir),
+    attachments,
     admin,
     dataDir: options.dataDir,
     agentDir: options.agentDir,
@@ -374,9 +375,19 @@ export function buildApp(options: BuildOptions) {
     return c.json(await models.listModels())
   })
 
-  app.get('/api/projects', (c) =>
-    c.json({ projects: listProjects(db).map((project) => ({ ...project, branch: gitBranch(project.workspacePath) })) }),
-  )
+  const syncDeps = {
+    db,
+    agentDir: options.agentDir,
+    attachments,
+    hub,
+    isBusy: (id: string) => agent.isBusy(id),
+    expandHome,
+  }
+
+  app.get('/api/projects', (c) => {
+    discoverPiSessions(syncDeps)
+    return c.json({ projects: listProjects(db).map((project) => ({ ...project, branch: gitBranch(project.workspacePath) })) })
+  })
 
   // A project names a folder the agent can read, edit, and run commands in.
   app.post('/api/projects', admin.require('Add a project folder the agent can work in'), async (c) => {
@@ -391,6 +402,7 @@ export function buildApp(options: BuildOptions) {
       return c.json({ error: `There is no folder at ${workspacePath} on the server machine.` }, 400)
     }
     const project = createProject(db, name, workspacePath)
+    discoverPiSessions(syncDeps)
     hub.broadcast({ type: 'projects' })
     return c.json({ project: { ...project, branch: gitBranch(workspacePath) } }, 201)
   })
@@ -401,7 +413,7 @@ export function buildApp(options: BuildOptions) {
     return c.json({ commands: await agent.listCommands(project.workspacePath) })
   })
 
-  app.get('/api/sessions', (c) => c.json({ sessions: listSessions(db) }))
+  app.get('/api/sessions', (c) => c.json({ sessions: discoverPiSessions(syncDeps) }))
 
   app.post('/api/sessions', async (c) => {
     const body = await readJson(c)
@@ -426,7 +438,10 @@ export function buildApp(options: BuildOptions) {
       return c.json({ error: 'wakeEnabled must be true or false.' }, 400)
     }
     let session = existing
-    if (title) session = renameSession(db, existing.id, title) ?? session
+    if (title) {
+      session = renameSession(db, existing.id, title) ?? session
+      agent.renameInPi(existing.id, title)
+    }
     if (hasWake) {
       session = setSessionWake(db, existing.id, body?.wakeEnabled === true) ?? session
       waker.rulesChanged(existing.id)
@@ -450,8 +465,10 @@ export function buildApp(options: BuildOptions) {
   })
 
   app.get('/api/sessions/:id/messages', (c) => {
-    const session = getSession(db, c.req.param('id'))
-    if (!session) return c.json({ error: 'Session not found.' }, 404)
+    const existing = getSession(db, c.req.param('id'))
+    if (!existing) return c.json({ error: 'Session not found.' }, 404)
+    syncSessionFromPiFile(syncDeps, existing.id)
+    const session = getSession(db, existing.id) ?? existing
     return c.json({ session, messages: listMessages(db, session.id) })
   })
 
@@ -731,10 +748,13 @@ export function buildApp(options: BuildOptions) {
     const session = getSession(db, c.req.param('id'))
     if (!session) return c.json({ error: 'Session not found.' }, 404)
     return openStream(c, {
-      initial: () => ({
-        event: 'snapshot',
-        data: { session: getSession(db, session.id), messages: listMessages(db, session.id) },
-      }),
+      initial: () => {
+        syncSessionFromPiFile(syncDeps, session.id)
+        return {
+          event: 'snapshot',
+          data: { session: getSession(db, session.id), messages: listMessages(db, session.id) },
+        }
+      },
       subscribe: (send) =>
         hub.subscribe(session.id, (event) =>
           // "message" is EventSource's default event, so named upserts use their own type.

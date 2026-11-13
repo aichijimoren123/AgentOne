@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createId } from './db.ts'
 import { HttpError, type TurnImage } from './agent.ts'
@@ -52,6 +52,20 @@ export function createAttachmentStore(dataDir: string) {
     return saved
   }
 
+  /** Idempotently writes a deterministic attachment extracted from a Pi JSONL session file. */
+  function saveDeterministic(id: string, mimeType: string, data: string): AttachmentDTO | null {
+    if (!TYPES[mimeType] || !data) return null
+    const target = pathOf(id, mimeType)
+    const existing = Bun.file(target)
+    if (existing.size > 0) {
+      return { id, mimeType, name: null, size: existing.size }
+    }
+    const bytes = Buffer.from(data, 'base64')
+    if (bytes.length === 0 || bytes.length > MAX_BYTES) return null
+    writeFileSync(target, bytes)
+    return { id, mimeType, name: null, size: bytes.length }
+  }
+
   function remove(attachments: AttachmentDTO[]) {
     for (const item of attachments) rmSync(pathOf(item.id, item.mimeType), { force: true })
   }
@@ -66,7 +80,7 @@ export function createAttachmentStore(dataDir: string) {
     return null
   }
 
-  return { parse, save, remove, file }
+  return { parse, save, saveDeterministic, remove, file }
 }
 
 export type AttachmentStore = ReturnType<typeof createAttachmentStore>

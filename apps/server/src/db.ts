@@ -336,6 +336,11 @@ export function getSession(db: Database, id: string) {
   return row ? toSessionDTO(row) : null
 }
 
+export function getSessionByPiFile(db: Database, file: string) {
+  const row = db.query(`${SESSION_SELECT} WHERE s.pi_session_file = ?`).get(file) as SessionRow | null
+  return row ? toSessionDTO(row) : null
+}
+
 export function createSession(db: Database, projectId: string, title: string): SessionDTO {
   const now = Date.now()
   const id = createId('sess')
@@ -346,6 +351,24 @@ export function createSession(db: Database, projectId: string, title: string): S
   const session = getSession(db, id)
   if (!session) throw new Error('Session insert did not persist.')
   return session
+}
+
+export function createSessionWithFile(
+  db: Database,
+  input: { projectId: string; title: string; piSessionFile: string; createdAt: number; updatedAt: number },
+): SessionDTO {
+  const id = createId('sess')
+  db.query(
+    `INSERT INTO sessions (id, project_id, title, status, pi_session_file, created_at, updated_at)
+     VALUES (?, ?, ?, 'settled', ?, ?, ?)`,
+  ).run(id, input.projectId, input.title, input.piSessionFile, input.createdAt, input.updatedAt)
+  const session = getSession(db, id)
+  if (!session) throw new Error('Session insert did not persist.')
+  return session
+}
+
+export function touchSessionUpdatedAt(db: Database, id: string, updatedAt: number) {
+  db.query(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(updatedAt, id)
 }
 
 export function renameSession(db: Database, id: string, title: string) {
@@ -530,6 +553,43 @@ export function getPiSessionFile(db: Database, sessionId: string) {
     pi_session_file: string | null
   } | null
   return row?.pi_session_file ?? null
+}
+
+export type PiSyncState = {
+  file: string | null
+  offset: number
+  mtime: number
+  leafId: string | null
+}
+
+export function getPiSyncState(db: Database, sessionId: string): PiSyncState | null {
+  const row = db
+    .query(
+      `SELECT pi_session_file, pi_sync_offset, pi_sync_mtime, pi_leaf_id FROM sessions WHERE id = ?`,
+    )
+    .get(sessionId) as {
+    pi_session_file: string | null
+    pi_sync_offset: number
+    pi_sync_mtime: number
+    pi_leaf_id: string | null
+  } | null
+  if (!row) return null
+  return {
+    file: row.pi_session_file,
+    offset: row.pi_sync_offset ?? 0,
+    mtime: row.pi_sync_mtime ?? 0,
+    leafId: row.pi_leaf_id ?? null,
+  }
+}
+
+export function setPiSyncState(
+  db: Database,
+  sessionId: string,
+  state: { offset: number; mtime: number; leafId: string | null },
+) {
+  db.query(
+    `UPDATE sessions SET pi_sync_offset = ?, pi_sync_mtime = ?, pi_leaf_id = ? WHERE id = ?`,
+  ).run(state.offset, state.mtime, state.leafId, sessionId)
 }
 
 function toProjectDTO(row: ProjectRow): ProjectDTO {
@@ -783,7 +843,14 @@ function migrateWake(db: Database) {
     addColumns(db, 'wake_schedules', [['command', 'TEXT'], ['timeout_ms', 'INTEGER'], ['urgent', 'INTEGER NOT NULL DEFAULT 0']])
     addColumns(db, 'messages', [['wake', 'TEXT']])
     addColumns(db, 'display_sources', [['wake', 'TEXT']])
-    addColumns(db, 'sessions', [['last_wake_at', 'INTEGER'], ['run_kind', 'TEXT']])
+    addColumns(db, 'sessions', [
+      ['last_wake_at', 'INTEGER'],
+      ['run_kind', 'TEXT'],
+      ['pi_sync_offset', 'INTEGER NOT NULL DEFAULT 0'],
+      ['pi_sync_mtime', 'INTEGER NOT NULL DEFAULT 0'],
+      ['pi_leaf_id', 'TEXT'],
+    ])
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_pi_file ON sessions(pi_session_file)`)
   })()
 }
 

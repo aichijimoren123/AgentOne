@@ -17,14 +17,18 @@ import {
   getPiSessionFile,
   getSession,
   insertMessage,
+  listMessages,
   moveMessageToEnd,
   setPiSessionFile,
+  setPiSyncState,
   setSessionModel,
   setSessionStatus,
   updateToolMessage,
 } from './db.ts'
+import type { AttachmentStore } from './attachments.ts'
 import type { Hub } from './hub.ts'
 import { messageToolNames, isMessageTool, messageToolsExtension } from './message-tools.ts'
+import { ensurePiProjectSessionDir, syncSessionFromPiFile } from './pi-session-sync.ts'
 import { scheduleToolNames, scheduleToolsExtension } from './schedule-tools.ts'
 import type { TaskInput } from './task-store.ts'
 import { taskToolNames, taskToolsExtension } from './task-tools.ts'
@@ -92,10 +96,11 @@ type AgentOptions = {
   db: Database
   hub: Hub
   modelRuntime: ModelRuntime
-  /** pi's config directory (credentials, settings, global skills). Defaults to ~/.pi/agent. */
+  /** pi's config directory (credentials, settings, global skills, and shared sessions). Defaults to ~/.pi/agent. */
   agentDir: string
-  /** Where pi writes one JSONL transcript per desk session. */
-  sessionDir: string
+  /** Optional override directory; when omitted, shares `<agentDir>/sessions/<encoded-cwd>/` with the `pi` CLI. */
+  sessionDir?: string
+  attachments?: AttachmentStore
   /** Models to offer even when pi does not list them as available (tests, demo provider). */
   extraModels?: PiModel[]
   /** The agent created or cancelled a schedule with its tools. */
@@ -120,6 +125,8 @@ type Live = {
   lastStop: { reason: string; error: string | null } | null
   /** The step whose tool calls are running now. */
   step: AssistantMessage | null
+  /** File `(size, mtimeMs)` after the latest Desk turn or load, so external CLI edits trigger a reload. */
+  fileMark: { size: number; mtime: number } | null
   dispose: () => void
 }
 
@@ -153,6 +160,7 @@ export function createAgent({
   modelRuntime,
   agentDir,
   sessionDir,
+  attachments: attachmentStore,
   extraModels = [],
   onSchedulesChanged = () => {},
   startTask = () => 'Background tasks are not available.',
@@ -334,9 +342,57 @@ export function createAgent({
     }
   }
 
-  function getLive(sessionId: string, model: PiModel): Promise<Live> {
+  function recordLiveCursor(sessionId: string, live: Live) {
+    const file = live.session.sessionFile
+    if (!file) return
+    setPiSessionFile(db, sessionId, file)
+    if (!existsSync(file)) {
+      live.fileMark = null
+      return
+    }
+    try {
+      const stats = statSync(file)
+      const mark = { size: stats.size, mtime: Math.trunc(stats.mtimeMs) }
+      live.fileMark = mark
+      setPiSyncState(db, sessionId, {
+        offset: mark.size,
+        mtime: mark.mtime,
+        leafId: live.session.sessionManager.getLeafId(),
+      })
+    } catch {
+      live.fileMark = null
+    }
+  }
+
+  function hasExternalFileChange(sessionId: string, live: Live): boolean {
+    const file = live.session.sessionFile ?? getPiSessionFile(db, sessionId)
+    if (!file || !existsSync(file)) return false
+    try {
+      const stats = statSync(file)
+      const size = stats.size
+      const mtime = Math.trunc(stats.mtimeMs)
+      if (!live.fileMark) return size > 0
+      return live.fileMark.size !== size || live.fileMark.mtime !== mtime
+    } catch {
+      return false
+    }
+  }
+
+  async function getLive(sessionId: string, model: PiModel): Promise<Live> {
     const cached = lives.get(sessionId)
-    if (cached) return cached
+    if (cached) {
+      const existing = await cached.catch(() => null)
+      if (existing) {
+        if (!hasExternalFileChange(sessionId, existing)) return existing
+        lives.delete(sessionId)
+        existing.dispose()
+        if (attachmentStore) {
+          syncSessionFromPiFile({ db, agentDir, attachments: attachmentStore, hub, expandHome }, sessionId)
+        }
+      } else {
+        lives.delete(sessionId)
+      }
+    }
     const created = openLive(sessionId, model)
     lives.set(sessionId, created)
     created.catch(() => lives.delete(sessionId))
@@ -349,6 +405,10 @@ export function createAgent({
     const cwd = expandHome(desk.workspacePath)
     if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
       throw new HttpError(400, `The workspace folder ${desk.workspacePath} does not exist on this machine.`)
+    }
+
+    if (attachmentStore) {
+      syncSessionFromPiFile({ db, agentDir, attachments: attachmentStore, hub, expandHome }, sessionId)
     }
 
     let live: Live | undefined
@@ -364,9 +424,10 @@ export function createAgent({
     })
     await resourceLoader.reload()
 
+    const targetDir = sessionDir ?? ensurePiProjectSessionDir(cwd, agentDir)
     const file = getPiSessionFile(db, sessionId)
     const sessionManager =
-      file && existsSync(file) ? SessionManager.open(file, sessionDir) : SessionManager.create(cwd, sessionDir)
+      file && existsSync(file) ? SessionManager.open(file, targetDir, cwd) : SessionManager.create(cwd, targetDir)
 
     for (const event of bindRestoredDisplaySources(db, sessionId, sessionManager.getEntries())) {
       hub.publish(sessionId, event)
@@ -392,11 +453,13 @@ export function createAgent({
       wake: null,
       lastStop: null,
       step: null,
+      fileMark: null,
       dispose: () => {
         unsubscribe()
         session.dispose()
       },
     }
+    recordLiveCursor(sessionId, current)
     live = current
     const unsubscribe = session.subscribe((event) => {
       try {
@@ -419,9 +482,20 @@ export function createAgent({
     publishMessage(message)
   }
 
-  async function runTurn(sessionId: string, text: string, model: PiModel, images: TurnImage[]) {
+  async function runTurn(sessionId: string, text: string, model: PiModel, images: TurnImage[], userMessageId?: string) {
+    let live: Live | undefined
     try {
-      const live = await getLive(sessionId, model)
+      live = await getLive(sessionId, model)
+      // If external CLI turns arrived just before this user message, keep the user row after them.
+      if (userMessageId) {
+        const tailOrder = listMessages(db, sessionId)
+          .filter((m) => m.id !== userMessageId)
+          .reduce((max, m) => Math.max(max, m.order?.group ?? 0), 0)
+        const mine = getMessage(db, userMessageId)
+        if (mine && (mine.order?.group ?? 0) <= tailOrder) {
+          publishMessage(moveMessageToEnd(db, userMessageId, 'complete'))
+        }
+      }
       const current = live.session.model
       if (!current || modelKey(current) !== modelKey(model)) await live.session.setModel(model)
       live.step = null
@@ -432,22 +506,26 @@ export function createAgent({
           : undefined,
       )
       bindSources(sessionId, live)
+      recordLiveCursor(sessionId, live)
     } catch (error) {
       // An HttpError is a problem the user can fix (missing folder, unknown model); it shows in the chat.
       if (!(error instanceof HttpError)) console.error('pi turn failed', error)
       failTurn(sessionId, error)
     } finally {
+      if (live) recordLiveCursor(sessionId, live)
       running.delete(sessionId)
       publishSession(setSessionStatus(db, sessionId, 'settled'))
     }
   }
 
   async function runCompaction(sessionId: string, model: PiModel) {
+    let live: Live | undefined
     try {
-      const live = await getLive(sessionId, model)
+      live = await getLive(sessionId, model)
       const current = live.session.model
       if (!current || modelKey(current) !== modelKey(model)) await live.session.setModel(model)
       const result = await live.session.compact()
+      recordLiveCursor(sessionId, live)
       const after = result.estimatedTokensAfter
       const sizes = after
         ? `${formatTokens(result.tokensBefore)} → ${formatTokens(after)} tokens`
@@ -515,6 +593,7 @@ export function createAgent({
           { triggerTurn: true },
         )
         bindSources(sessionId, live)
+        recordLiveCursor(sessionId, live)
         const stop = live.lastStop as Live['lastStop']
         if (stop?.reason === 'aborted') return { status: 'aborted' }
         if (stop?.reason === 'error') return { status: 'error', error: stop.error ?? 'The model returned an error.' }
@@ -524,6 +603,7 @@ export function createAgent({
         return { status: 'error', error: error instanceof Error ? error.message : String(error) }
       } finally {
         if (live) {
+          recordLiveCursor(sessionId, live)
           live.mode = 'user'
           live.wake = null
         }
@@ -550,6 +630,31 @@ export function createAgent({
         )
     },
 
+    /** Persists a session title into Pi's `.jsonl` (`session_info`) when a transcript file exists. */
+    renameInPi(sessionId: string, title: string) {
+      if (running.has(sessionId)) return
+      const file = getPiSessionFile(db, sessionId)
+      if (!file || !existsSync(file)) return
+      try {
+        const manager = SessionManager.open(file, sessionDir)
+        manager.appendSessionInfo(title)
+        const stats = statSync(file)
+        setPiSyncState(db, sessionId, {
+          offset: stats.size,
+          mtime: Math.trunc(stats.mtimeMs),
+          leafId: manager.getLeafId(),
+        })
+        // Invalidate cached live session so its next turn sees the updated leafId.
+        const cached = lives.get(sessionId)
+        if (cached) {
+          lives.delete(sessionId)
+          void cached.then((live) => live.dispose()).catch(() => {})
+        }
+      } catch (error) {
+        console.error('could not persist session name to pi transcript', error)
+      }
+    },
+
     /**
      * `images` go to the model; `attachments` are the same images already saved for display.
      * Saving happens first so a refused turn does not leave files behind (the caller cleans up).
@@ -568,11 +673,11 @@ export function createAgent({
         throw new HttpError(400, `${model.name || model.id} cannot read images. Pick another model or remove them.`)
       }
       const title = session.title === 'New chat' ? titleFromPrompt(userText || (images.length ? 'Image' : '')) : undefined
-      const begin = () => {
+      const begin = (userMessageId: string) => {
         running.add(sessionId)
         const next = setSessionStatus(db, sessionId, 'working', title)
         publishSession(next)
-        void runTurn(sessionId, userText, model, images)
+        void runTurn(sessionId, userText, model, images, userMessageId)
         return next
       }
 
@@ -587,9 +692,13 @@ export function createAgent({
         queued.set(sessionId, () => {
           // Below whatever the background turn wrote, as it is answered after it.
           publishMessage(moveMessageToEnd(db, waiting.id, 'complete'))
-          begin()
+          begin(waiting.id)
         })
         return { session, userMessage: waiting, queued: true }
+      }
+
+      if (attachmentStore) {
+        syncSessionFromPiFile({ db, agentDir, attachments: attachmentStore, hub, expandHome }, sessionId)
       }
 
       setSessionModel(db, sessionId, modelKey(model))
@@ -601,7 +710,7 @@ export function createAgent({
         status: 'complete',
       })
       publishMessage(userMessage)
-      const next = begin()
+      const next = begin(userMessage.id)
       return { session: next ?? session, userMessage }
     },
 

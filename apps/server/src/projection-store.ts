@@ -14,10 +14,16 @@ type SourceRow = {
 }
 
 /** `wake` tags every row this source makes: it belongs to a turn a background event started. */
-export function createDisplaySource(db: Database, sessionId: string, snapshot: DisplaySource, wake: WakeTag | null = null): string {
+export function createDisplaySource(
+  db: Database,
+  sessionId: string,
+  snapshot: DisplaySource,
+  wake: WakeTag | null = null,
+  entryId: string | null = null,
+): string {
   const id = createId('source')
-  db.query('INSERT INTO display_sources (id, session_id, display_order, snapshot, wake) VALUES (?, ?, ?, ?, ?)')
-    .run(id, sessionId, nextDisplayOrder(db, sessionId), JSON.stringify(snapshot), wake ? JSON.stringify(wake) : null)
+  db.query('INSERT INTO display_sources (id, session_id, entry_id, display_order, snapshot, wake) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, sessionId, entryId, nextDisplayOrder(db, sessionId), JSON.stringify(snapshot), wake ? JSON.stringify(wake) : null)
   return id
 }
 
