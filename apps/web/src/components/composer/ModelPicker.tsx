@@ -17,7 +17,7 @@ type ModelPickerProps = {
 }
 
 const triggerClass =
-  'h-7 max-w-64 gap-1 rounded-full bg-transparent px-2.5 text-[12.5px] font-normal text-foreground/80 hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground'
+  'h-6 max-w-64 gap-1 rounded-full bg-secondary/80 px-2.5 text-[12px] font-normal text-foreground/80 hover:bg-surface-active hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground'
 
 type ModelDisplay = {
   /** Base model title, rendered dark (e.g. "Claude Opus 4.7", "Grok 4.7", "GPT-5.6 Sol"). */

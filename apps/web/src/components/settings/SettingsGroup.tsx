@@ -22,7 +22,7 @@ export function SettingsGroup({
       {title ? (
         <h2 className="mb-2 px-2 text-[11.5px] font-medium tracking-[0.01em] text-muted-foreground">{title}</h2>
       ) : null}
-      <div className="rounded-xl border border-border-subtle bg-surface-subtle px-3.5">
+      <div className="rounded-xl border border-border bg-card px-3.5">
         <div className="divide-y divide-border-subtle">{children}</div>
       </div>
       {footer ? <div className="mt-2 px-2 text-[12px] leading-relaxed text-muted-foreground">{footer}</div> : null}

@@ -5,18 +5,18 @@ colors:
   graphite-ink: "#191919"
   slate-secondary: "#525252"
   muted-stone: "#686868"
-  paper-canvas: "#ffffff"
+  paper-canvas: "#f9f9f9"
   crisp-sheet: "#ffffff"
-  recessed-rail: "#ffffff"
-  subtle-well: "#f7f7f8"
-  composer-well: "#f2f2f3"
-  active-pill: "#eaeaea"
-  message-bubble: "#efefef"
-  hairline-border: "#e6e6e6"
+  recessed-rail: "#ededed"
+  subtle-well: "#f3f3f4"
+  composer-well: "#efefef"
+  active-pill: "#dcdcdc"
+  message-bubble: "#ececec"
+  hairline-border: "#e5e5e5"
   hairline-subtle: "rgb(0 0 0 / 0.06)"
   scrollbar-thumb: "rgb(0 0 0 / 0.16)"
   scrollbar-thumb-hover: "rgb(0 0 0 / 0.28)"
-  input-stroke: "#e2e2e2"
+  input-stroke: "#e0e0e0"
   signal-blue: "#2563eb"
   signal-blue-wash: "#eff6ff"
   selection-tint: "#dbeafe"
@@ -69,7 +69,7 @@ rounded:
   md: "8px"
   lg: "10px"
   xl: "14px"
-  composer: "20px"
+  composer: "16px"
   full: "9999px"
 spacing:
   xs: "4px"
@@ -119,7 +119,7 @@ components:
     textColor: "{colors.graphite-ink}"
     typography: "{typography.body}"
     rounded: "{rounded.composer}"
-    padding: "12px 12px 10px 12px"
+    padding: "10px 10px 8px 10px"
 ---
 
 # Design System: Agent Desk
@@ -130,10 +130,10 @@ components:
 
 Agent Desk is a browser-accessible workspace for running coding agents on your machine. Because developers spend long sessions reading dense Markdown replies, shell outputs, file diffs, and tool execution traces, the chrome itself must stay whisper-quiet, crisp, and immediate.
 
-The visual system pairs an ultra-pure monochrome graphite surface ladder with surgical, high-clarity chromatic signals. Over 95% of every screen consists of paper-white canvas, recessed neutral rails, hairline borders, and graphite typography. Color never appears as random decoration on buttons or starter pills; when Signal Blue, Vermilion Delete, Ready Green, or Approval Amber appears, it communicates an unambiguous state, link, or consequence.
+The visual system pairs a recessed monochrome graphite surface ladder with surgical, high-clarity chromatic signals. Over 95% of every screen consists of soft off-white canvas (`#f9f9f9`), recessed neutral rails (`#ededed`), crisp white interactive vessels (`#ffffff`), hairline borders, and graphite typography. Color never appears as random decoration on buttons or starter pills; when Signal Blue, Vermilion Delete, Ready Green, or Approval Amber appears, it communicates an unambiguous state, link, or consequence.
 
 **Key Characteristics:**
-- **Pure monochrome foundation:** Pure white canvas and sidebar (`#ffffff`), separated only by hairline borders, and graphite ink (`#191919`).
+- **Layered monochrome foundation:** Soft off-white main canvas (`#f9f9f9`), distinctly recessed sidebar (`#ededed` with `#dcdcdc` divider and active pill), crisp white composer and cards (`#ffffff`), and graphite ink (`#191919`).
 - **Intentional chromatic signals:** Electric Signal Blue (`#2563eb`) for links, active pulses, and identity highlights; Vermilion (`#d4402b`) for destructive actions and errors; Ready Green (`#16a34a`) and Approval Amber (`#d97706`) strictly for operational status and diffs.
 - **Tonal layering at rest:** Zero drop shadows on static layout containers; hierarchy comes from subtle surface steps and `1px` borders.
 - **Compact desktop precision, thumb-ready mobile:** `13px` UI chrome, `14px` reading measure, and adaptive bottom sheets on narrow viewports.
@@ -153,16 +153,16 @@ Pure, neutral graphite surfaces carry the structure, while crisp semantic accent
 - **Approval Amber** (`#d97706`): Pending tool-approval status dots and remote admin verification badges (`#fffbeb` wash).
 
 ### Neutral
-- **Paper Canvas** (`#ffffff`): Main conversation and settings viewport background.
-- **Crisp Sheet** (`#ffffff`): Elevated popovers, dialogs, dropdown menus, inputs on muted cards, and outlined row buttons.
-- **Rail** (`#ffffff`): Left navigation sidebar, divided from the canvas by a `1px` border instead of a tint.
-- **Subtle Well** (`#f7f7f8`): Fenced code blocks, tool-trace output panels, and grouped settings containers.
-- **Composer Well** (`#f2f2f3`): Secondary badges and inline code pills.
-- **Active Pill** (`#f0f0f1`): Current session or active settings route highlight inside the sidebar.
-- **Message Bubble** (`#efefef`): Right-aligned user prompt bubble.
+- **Paper Canvas** (`#f9f9f9`): Main conversation and settings viewport background, eliminating pure-white glare while letting elevated white vessels pop cleanly.
+- **Crisp Sheet** (`#ffffff`): Elevated composer box, settings group cards, popovers, dialogs, dropdown menus, inputs, and outlined row buttons.
+- **Recessed Rail** (`#ededed`): Left navigation sidebar, stepped clearly behind the `#f9f9f9` canvas and separated by a `1px` `#dcdcdc` border.
+- **Subtle Well** (`#f3f3f4`): Fenced code blocks and tool-trace output panels recessed below `#f9f9f9` canvas.
+- **Composer Well** (`#efefef`): Inline code pills and muted callout fills.
+- **Active Pill** (`#dcdcdc`): Current session or active settings route highlight inside the `#ededed` sidebar, paired with `#ececec` secondary fills inside white vessels.
+- **Message Bubble** (`#ececec`): Right-aligned user prompt bubble.
 - **Slate Secondary** (`#525252`): Secondary control labels, icons at rest, and workspace paths.
-- **Muted Stone** (`#686868`): Timestamps, section headers, placeholders, and helper captions (calibrated to maintain ≥4.9:1 contrast across white and gray surfaces).
-- **Hairline Border** (`#e6e6e6`): Default `1px` structural divider, accompanied by subtle (`rgb(0 0 0 / 0.06)`) and strong (`rgb(0 0 0 / 0.14)`) alpha steps.
+- **Muted Stone** (`#686868`): Timestamps, section headers, placeholders, and helper captions (calibrated to maintain ≥4.9:1 contrast across off-white and gray surfaces).
+- **Hairline Border** (`#e5e5e5`): Default `1px` structural divider, accompanied by subtle (`rgb(0 0 0 / 0.06)`) and strong (`rgb(0 0 0 / 0.14)`) alpha steps.
 
 ### Named Rules
 **The Earned Chroma Rule.** Never assign decorative hues (such as arbitrary green starter pills or unrelated purple avatars) to peer UI controls. Every chromatic pixel must denote a link/active signal (Signal Blue), a destructive/error state (Vermilion), a ready/added state (Ready Green), or a pending human gate (Approval Amber).
@@ -179,7 +179,7 @@ Pure, neutral graphite surfaces carry the structure, while crisp semantic accent
 ### Hierarchy
 - **Headline** (`600` / `500`, `16px`, `1.35` line-height): Page-level titles (`General`, `Models`, `Devices`) and modal headers.
 - **Title** (`500`, `14px`, `1.45` line-height): Conversation header title, approval card prompts, and Markdown subheadings.
-- **Body** (`400`, `14px`, `1.65` line-height): Assistant Markdown prose, user message bubbles, and the composer textarea (`max-width: 768px` column).
+- **Body** (`400`, `14px`, `1.65` line-height): Assistant Markdown prose, user message bubbles, and the composer textarea (`max-width: 704px` column).
 - **UI Chrome** (`400`, `13px`, `1.5` line-height): Sidebar items, dropdown options, settings rows, buttons, and tool-trace lines.
 - **Section Label** (`500`, `11.5px`, `1.4` line-height, `0.01em` tracking): Sidebar group headings (`Today`, `Last 30 Days`) and settings group labels—distinctly smaller than `13px` list items so hierarchy is unmistakable.
 - **Monospace** (`400`, `12px–12.5px`, `1.55` line-height): Code blocks, shell commands, git branch names, file paths, and one-time pairing codes.
@@ -194,13 +194,13 @@ Pure, neutral graphite surfaces carry the structure, while crisp semantic accent
 Agent Desk uses a persistent two-column desktop shell (`100dvh`, `overflow-hidden`):
 - **Left Sidebar (`272px` fixed width on `≥768px`):** Houses brand header, primary `New Chat` action, collapsible session search, recency-grouped sessions (projects are picked and created from the new-chat composer, not the sidebar), and the paired-device footer. Collapses cleanly via header toggle or keyboard shortcut (`⌘B`), and converts into an overlay drawer on viewports `<768px`.
 - **Main Stage (`flex-1`):**
-  - **Active Thread:** `48px` borderless header at top (no bottom divider; it shares the white canvas), scrollable conversation viewport (`max-width: 768px`, `28px` vertical rhythm between turns, `16px`–`24px` horizontal padding), and bottom-docked composer.
-  - **Empty New Chat:** Vertically centered focal composition (`max-width: 720px`) pairing workspace/branch context, composer box, and starter pills with balanced breathing room.
+  - **Active Thread:** `48px` borderless header at top (no bottom divider; it shares the `#f9f9f9` canvas), scrollable conversation viewport (`max-width: 704px`, `28px` vertical rhythm between turns, `16px` horizontal padding), and bottom-docked composer aligned to the reading column (`672px` content width) with a default 2-row (`44px`) textarea height.
+  - **Empty New Chat:** Vertically centered focal composition (`max-width: 640px`, `608px` composer width) pairing workspace/branch context, 2-row composer box, and starter pills with balanced breathing room.
   - **Settings View:** Mirrors the `272px` sidebar + scrollable content column (`max-width: 760px`, `36px` vertical spacing between `SettingsGroup` blocks).
 
 ## Elevation & Depth
 
-Agent Desk is **flat at rest, lifted in motion**. Static panes—including the sidebar, settings groups, code blocks, error callouts, and composer—never carry drop shadows; they separate from the `#ffffff` canvas through subtle tonal fills (`#f7f7f8`, `#f2f2f3`) and `1px` borders. Shadows are reserved strictly for transient floating layers that overlap content.
+Agent Desk is **flat at rest, lifted in motion**. Static panes—including the sidebar, settings groups, code blocks, error callouts, and composer—never carry drop shadows; they separate through intentional tonal steps (`#ededed` rail → `#f9f9f9` canvas → `#ffffff` cards/composer, with `#f3f3f4` recessed code wells) and `1px` borders. Shadows are reserved strictly for transient floating layers that overlap content.
 
 ### Shadow Vocabulary
 - **Floating Control** (`0 1px 2px rgb(0 0 0 / 0.05)`): Scroll-to-bottom pill button and switch thumb.
@@ -217,7 +217,7 @@ Corners follow a concentric scale from tight inner controls to soft outer vessel
 - **Interactive Rows & Menus (`8px`):** Sidebar navigation items, dropdown menu items, search inputs, and icon buttons (`32px` height).
 - **Code Blocks & Callouts (`10px`):** Fenced Markdown code blocks, Markdown tables, error callouts, and tool approval cards.
 - **Grouped Panels & Modals (`12px–14px`):** `SettingsGroup` containers (`12px`) and modal dialogs (`14px`).
-- **Composer Vessel (`20px`):** Softly rounded prompt box housing round (`9999px`) attachment and send/stop buttons.
+- **Composer Vessel (`16px`):** Softly rounded crisp-white prompt box housing compact `24px` round (`9999px`) attachment, model, and send/stop controls.
 
 ## Components
 
@@ -228,15 +228,15 @@ Corners follow a concentric scale from tight inner controls to soft outer vessel
 - **Icon Button:** `28px–32px` square ghost button (`8px` radius), `--muted-foreground` icon transitioning to `--foreground` with `--surface-hover` fill on hover; always paired with a tooltip (including keyboard shortcut hint where applicable).
 
 ### Composer & Starter Chips
-- **Composer Box:** `20px` radius white (`#ffffff`) container with a `1px` `--border` that sharpens to `--border-strong` on `:focus-within`. The model trigger inside is a borderless ghost pill (transparent at rest, `--surface-hover` on hover/open).
-- **Starter Chips:** Pill-shaped (`9999px`), `32px` height, uniform neutral outline (`#ffffff` fill, `1px` `--border`, `--slate-secondary` text), brightening cleanly on hover. All starter suggestions share equal visual weight.
+- **Composer Box:** `16px` radius white (`#ffffff`) container resting on the `#f9f9f9` canvas with a `1px` `--border` that sharpens to `--border-strong` on `:focus-within`. Inside its bottom action bar, the `+` attachment/command button (`24px` circle, `--secondary` `#ececec` fill, `14px` icon), the model trigger (`24px` pill, subtle `--secondary` fill), and the Send/Stop button (`24px` circle, `--primary` `#191919` fill, `14px` arrow / `10px` stop square) share a unified compact `24px` height scale.
+- **Starter Chips:** Pill-shaped (`9999px`), `28px` height, uniform neutral outline (canvas-transparent at rest with `1px` `--border` and `--slate-secondary` text, lifting to `#ffffff` on hover). All starter suggestions share equal visual weight.
 
 ### Model & Project Pickers
 - **Desktop Combobox:** Compact searchable menu (`280px` wide) with a flush, borderless top search bar (`Search models`) and `1px` hairline dividers between model namespaces (`Auto`, `Cursor Models`, `Codex Models`, `Proxy Models`). Rows pair the dark base model title with an inline muted descriptor (`256K`, `latest`) and a clean right-aligned checkmark on the active item. Hovering or arrow-key navigating surfaces a companion detail card beside the menu showing capabilities (`Reasoning · Vision`), context window, max output, and canonical model ID.
 - **Mobile Sheet:** Bottom sheet with drag handle and sticky search input, minimum `44px` tap rows.
 
 ### Code Blocks, Diffs & Error Callouts
-- **Code Blocks:** `--surface-subtle` (`#f7f7f8`) fill with `1px` `--border` and `10px` radius, cleanly distinct from the `#ffffff` page canvas. Language header and hover/focus copy button sit flush inside.
+- **Code Blocks:** `--surface-subtle` (`#f3f3f4`) fill with `1px` `--border` and `10px` radius, cleanly recessed from the `#f9f9f9` page canvas. Language header and hover/focus copy button sit flush inside.
 - **Diff Lines:** Added lines use `--success-subtle` (`#f0fdf4`) with `--success` `+` gutter marker; removed lines use `--destructive-subtle` (`#fef2f2`) with `--destructive` `−` gutter marker.
 - **Error Callouts:** Neutral, collapsed-by-default `32px` strip (white fill, `1px` `--border`, `8px` radius, muted alert icon) showing the error title and a truncated one-line summary. Clicking expands the full summary and the formatted raw provider JSON. No red tint — errors are a quiet log entry, not an alarm.
 - **Tool Confirmation:** Follows shadcn AI Elements `Confirmation`: an outline `Item` (`size="sm"`, `12px` radius, white fill, `1px` `--border`) with a muted tool icon, a one-line question title (`Run <command>?`, command in mono, truncated), a muted description of what approving does (`The command runs in this project.`) with an inline `Details ›` disclosure, and right-aligned `Deny` (outline) / `Approve` (primary) small buttons. The full command, diff, or file preview stays folded until `Details` is opened. Once answered, the card becomes a normal tool trace line.

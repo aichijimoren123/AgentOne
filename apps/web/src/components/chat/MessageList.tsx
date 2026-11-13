@@ -30,7 +30,7 @@ export function MessageList() {
         <MessageScrollerViewport aria-label="Conversation">
           <MessageScrollerContent
             aria-busy={isWorking}
-            className="mx-auto w-full max-w-[768px] gap-7 px-4 pt-6 pb-6"
+            className="mx-auto w-full max-w-[704px] gap-7 px-4 pt-6 pb-6"
           >
             {messagesLoaded ? (
               rows.map((row) =>

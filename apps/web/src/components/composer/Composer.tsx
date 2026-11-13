@@ -387,7 +387,7 @@ export function Composer() {
   }
 
   return (
-    <div className="sm:-mx-3">
+    <div>
       {isNew ? <ProjectContext /> : null}
 
       <div className="relative">
@@ -416,13 +416,13 @@ export function Composer() {
             event.preventDefault()
             void addFiles(event.dataTransfer.files)
           }}
-          className="rounded-[20px] border border-border bg-card px-3 pt-3 pb-2.5 transition-[border-color] duration-150 focus-within:border-border-strong"
+          className="rounded-[16px] border border-border bg-card px-2.5 pt-2.5 pb-2 transition-[border-color] duration-150 focus-within:border-border-strong"
         >
           <DraftAttachments images={images} onRemove={removeImage} />
 
           <textarea
             ref={textareaRef}
-            rows={isNew ? 2 : 1}
+            rows={2}
             value={draft}
             placeholder={isNew ? 'Ask, plan, or build something' : 'Send follow-up'}
             aria-label="Message"
@@ -431,7 +431,7 @@ export function Composer() {
             aria-controls={slashOpen ? 'slash-menu' : undefined}
             aria-activedescendant={slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined}
             aria-autocomplete="list"
-            className="block w-full resize-none bg-transparent px-1.5 text-[14px] leading-[22px] outline-none placeholder:text-muted-foreground/80"
+            className="block min-h-[44px] w-full resize-none bg-transparent px-1.5 text-[14px] leading-[22px] outline-none placeholder:text-muted-foreground/80"
             onChange={(event) => {
               setDraft(event.target.value)
               setSlashIndex(0)
@@ -441,7 +441,7 @@ export function Composer() {
             onPaste={onPaste}
           />
 
-          <div data-focus-text className="mt-2.5 flex items-center gap-1.5">
+          <div data-focus-text className="mt-2 flex items-center gap-1.5">
             <input
               ref={fileRef}
               type="file"
@@ -456,15 +456,15 @@ export function Composer() {
             {isPhone ? (
               <Button
                 type="button"
-                variant="outline"
-                size="icon"
+                variant="secondary"
+                size="icon-xs"
                 aria-label="Attach images or run a command"
                 aria-haspopup="dialog"
                 aria-expanded={sheetOpen}
                 onClick={() => setSheetOpen(true)}
                 className={plusClass}
               >
-                <Plus className="size-4" />
+                <Plus className="size-3.5" strokeWidth={2} />
               </Button>
             ) : (
               <DropdownMenu>
@@ -472,14 +472,14 @@ export function Composer() {
                   render={
                     <Button
                       type="button"
-                      variant="outline"
-                      size="icon"
+                      variant="secondary"
+                      size="icon-xs"
                       aria-label="Attach images or run a command"
                       className={plusClass}
                     />
                   }
                 >
-                  <Plus className="size-4" />
+                  <Plus className="size-3.5" strokeWidth={2} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
                   side="top"
@@ -517,23 +517,23 @@ export function Composer() {
             {showStop ? (
               <Button
                 type="button"
-                size="icon"
+                size="icon-xs"
                 disabled={stopping}
                 onClick={() => void onStop()}
                 aria-label="Stop the agent"
                 className="rounded-full disabled:opacity-40"
               >
-                <Square className="size-3 fill-current" strokeWidth={0} />
+                <Square className="size-2.5 fill-current" strokeWidth={0} />
               </Button>
             ) : (
               <Button
                 type="submit"
-                size="icon"
+                size="icon-xs"
                 disabled={!canSend}
                 aria-label="Send message"
                 className="rounded-full disabled:opacity-25"
               >
-                <ArrowUp className="size-4" strokeWidth={2.4} />
+                <ArrowUp className="size-3.5" strokeWidth={2.25} />
               </Button>
             )}
           </div>
@@ -555,7 +555,7 @@ export function Composer() {
       {isNew ? (
         <>
           {notice ? <Notice text={notice} /> : null}
-          <div className="flex flex-wrap gap-2 px-0.5 pt-3">
+          <div className="flex flex-wrap gap-2 px-0.5 pt-2.5">
             {SUGGESTIONS.map(({ label, icon: Icon, prompt }) => (
               <Button
                 key={label}
@@ -563,7 +563,7 @@ export function Composer() {
                 variant="outline"
                 size="sm"
                 onClick={() => applySuggestion(prompt)}
-                className="h-8 gap-1.5 rounded-full border-border bg-card px-3 font-normal text-foreground/75 shadow-none hover:border-border-strong hover:bg-surface-subtle hover:text-foreground"
+                className="h-7 gap-1.5 rounded-full border-border bg-transparent px-3 text-[12.5px] font-normal text-foreground/75 shadow-none hover:border-border-strong hover:bg-card hover:text-foreground"
               >
                 <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
                 {label}
@@ -591,7 +591,7 @@ export function Composer() {
 }
 
 const plusClass =
-  'rounded-full border-border bg-card text-foreground/70 hover:border-border-strong hover:bg-card hover:text-foreground aria-expanded:border-border-strong aria-expanded:text-foreground'
+  'rounded-full bg-secondary text-foreground/65 hover:bg-surface-active hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground'
 
 function Notice({ text }: { text: string }) {
   return (
