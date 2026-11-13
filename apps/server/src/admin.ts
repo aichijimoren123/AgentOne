@@ -71,58 +71,68 @@ export function createAdminGate(options: { onCode: (notice: AdminCodeNotice) => 
     return c.json(body, 403)
   }
 
+  /**
+   * Verifies an admin action inside a route handler (for conditional gates such as raising approval
+   * permissions). Returns `null` when allowed, or a 403 challenge Response to return right away.
+   */
+  async function verify(c: Context<Env>, operation: string): Promise<Response | null> {
+    if (isLocalRequest(c)) return null
+
+    const device = c.get('device')
+    const body = c.req.method === 'GET' || c.req.method === 'HEAD' ? '' : await c.req.text()
+    const fingerprint = sha256(`${c.req.method} ${c.req.path}\n${body}`)
+
+    const challengeId = c.req.header(CHALLENGE_HEADER)
+    const code = c.req.header(CODE_HEADER)
+    const open = challenges.get(device.id)
+
+    if (!challengeId || !code) {
+      return deny(c, issue(device, fingerprint, operation), 'admin_confirmation_required', confirmMessage())
+    }
+    if (!open || open.id !== challengeId || open.fingerprint !== fingerprint) {
+      return deny(
+        c,
+        issue(device, fingerprint, operation),
+        'admin_confirmation_required',
+        'That code was for a different request. A new one is in the server terminal.',
+      )
+    }
+    if (open.expiresAt <= Date.now()) {
+      return deny(
+        c,
+        issue(device, fingerprint, operation),
+        'admin_confirmation_required',
+        'That code expired. A new one is in the server terminal.',
+      )
+    }
+    if (!hashesEqual(sha256(normalizePairingCode(code)), open.codeHash)) {
+      open.attempts += 1
+      if (open.attempts >= MAX_ATTEMPTS) {
+        return deny(
+          c,
+          issue(device, fingerprint, operation),
+          'admin_confirmation_required',
+          'Too many attempts. A new code is in the server terminal.',
+        )
+      }
+      return deny(c, open, 'admin_code_invalid', 'That code did not match.')
+    }
+
+    challenges.delete(device.id)
+    return null
+  }
+
   /** Route middleware. `describe` names the action in the terminal and the dialog. */
   function require(describe: string | ((c: Context<Env>) => string)): MiddlewareHandler<Env> {
     return async (c, next) => {
-      if (isLocalRequest(c)) return next()
-
-      const device = c.get('device')
       const operation = typeof describe === 'string' ? describe : describe(c)
-      const body = c.req.method === 'GET' || c.req.method === 'HEAD' ? '' : await c.req.text()
-      const fingerprint = sha256(`${c.req.method} ${c.req.path}\n${body}`)
-
-      const challengeId = c.req.header(CHALLENGE_HEADER)
-      const code = c.req.header(CODE_HEADER)
-      const open = challenges.get(device.id)
-
-      if (!challengeId || !code) {
-        return deny(c, issue(device, fingerprint, operation), 'admin_confirmation_required', confirmMessage())
-      }
-      if (!open || open.id !== challengeId || open.fingerprint !== fingerprint) {
-        return deny(
-          c,
-          issue(device, fingerprint, operation),
-          'admin_confirmation_required',
-          'That code was for a different request. A new one is in the server terminal.',
-        )
-      }
-      if (open.expiresAt <= Date.now()) {
-        return deny(
-          c,
-          issue(device, fingerprint, operation),
-          'admin_confirmation_required',
-          'That code expired. A new one is in the server terminal.',
-        )
-      }
-      if (!hashesEqual(sha256(normalizePairingCode(code)), open.codeHash)) {
-        open.attempts += 1
-        if (open.attempts >= MAX_ATTEMPTS) {
-          return deny(
-            c,
-            issue(device, fingerprint, operation),
-            'admin_confirmation_required',
-            'Too many attempts. A new code is in the server terminal.',
-          )
-        }
-        return deny(c, open, 'admin_code_invalid', 'That code did not match.')
-      }
-
-      challenges.delete(device.id)
+      const denied = await verify(c, operation)
+      if (denied) return denied
       return next()
     }
   }
 
-  return { require }
+  return { require, verify }
 }
 
 export type AdminGate = ReturnType<typeof createAdminGate>

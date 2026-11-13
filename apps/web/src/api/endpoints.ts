@@ -1,4 +1,5 @@
 import type {
+  ApprovalMode,
   ContextUsage,
   DeviceListItem,
   Message,
@@ -81,10 +82,10 @@ export async function listSessions() {
   return payload.sessions
 }
 
-export async function createSession(projectId: string) {
+export async function createSession(projectId: string, approvalMode?: ApprovalMode) {
   const payload = await request<{ session: Session }>('/api/sessions', {
     method: 'POST',
-    body: json({ projectId }),
+    body: json(approvalMode && approvalMode !== 'ask' ? { projectId, approvalMode } : { projectId }),
   })
   return payload.session
 }
@@ -106,6 +107,15 @@ export async function setSessionWake(id: string, wakeEnabled: boolean) {
   const payload = await request<{ session: Session }>(sessionPath(id), {
     method: 'PATCH',
     body: json({ wakeEnabled }),
+  })
+  return payload.session
+}
+
+/** How file edits and shell commands are approved in this chat. Raising permissions off-machine asks for an admin code. */
+export async function setSessionApprovalMode(id: string, approvalMode: ApprovalMode) {
+  const payload = await request<{ session: Session }>(sessionPath(id), {
+    method: 'PATCH',
+    body: json({ approvalMode }),
   })
   return payload.session
 }

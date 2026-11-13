@@ -30,11 +30,13 @@ import {
   registerFailedAttempt,
   renameSession,
   revokeDevice,
+  setSessionApprovalMode,
   setSessionWake,
   sha256,
   toDeviceDTO,
   touchDevice,
 } from './db.ts'
+import { approvalRank, isApprovalMode } from './permissions.ts'
 import { gitBranch } from './git.ts'
 import { createModelService, type ModelService } from './models.ts'
 import { createAttachmentStore, type AttachmentStore } from './attachments.ts'
@@ -62,7 +64,7 @@ import {
   verifyDelivery,
   WEBHOOK_RATE_PER_HOUR,
 } from './webhooks.ts'
-import { VERSION, type DeviceDTO } from './types.ts'
+import { VERSION, type ApprovalMode, type DeviceDTO } from './types.ts'
 
 const COOKIE = 'agent_desk_token'
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 30
@@ -419,8 +421,19 @@ export function buildApp(options: BuildOptions) {
     const body = await readJson(c)
     const projectId = typeof body?.projectId === 'string' ? body.projectId : ''
     if (!getProject(db, projectId)) return c.json({ error: 'Project not found.' }, 404)
+    let approvalMode: ApprovalMode = 'ask'
+    if (body?.approvalMode !== undefined) {
+      if (!isApprovalMode(body.approvalMode)) {
+        return c.json({ error: 'approvalMode must be ask, auto, or full.' }, 400)
+      }
+      approvalMode = body.approvalMode
+    }
+    if (approvalRank(approvalMode) > approvalRank('ask')) {
+      const denied = await admin.verify(c, describeApprovalAction(approvalMode))
+      if (denied) return denied
+    }
     const title = clipText(body?.title, 120) ?? 'New chat'
-    const session = createSession(db, projectId, title)
+    const session = createSession(db, projectId, title, approvalMode)
     hub.publish(session.id, { type: 'session', session })
     return c.json({ session }, 201)
   })
@@ -431,11 +444,25 @@ export function buildApp(options: BuildOptions) {
     const body = await readJson(c)
     const hasTitle = body?.title !== undefined
     const hasWake = body?.wakeEnabled !== undefined
-    if (!hasTitle && !hasWake) return c.json({ error: 'Send a title or wakeEnabled.' }, 400)
+    const hasApproval = body?.approvalMode !== undefined
+    if (!hasTitle && !hasWake && !hasApproval) {
+      return c.json({ error: 'Send a title, wakeEnabled, or approvalMode.' }, 400)
+    }
     const title = hasTitle ? clipText(body?.title, 120) : null
     if (hasTitle && !title) return c.json({ error: 'Give the session a title.' }, 400)
     if (hasWake && typeof body?.wakeEnabled !== 'boolean') {
       return c.json({ error: 'wakeEnabled must be true or false.' }, 400)
+    }
+    let nextApproval: ApprovalMode | null = null
+    if (hasApproval) {
+      if (!isApprovalMode(body?.approvalMode)) {
+        return c.json({ error: 'approvalMode must be ask, auto, or full.' }, 400)
+      }
+      nextApproval = body.approvalMode
+      if (approvalRank(nextApproval) > approvalRank(existing.approvalMode)) {
+        const denied = await admin.verify(c, describeApprovalAction(nextApproval, existing.title))
+        if (denied) return denied
+      }
     }
     let session = existing
     if (title) {
@@ -445,6 +472,10 @@ export function buildApp(options: BuildOptions) {
     if (hasWake) {
       session = setSessionWake(db, existing.id, body?.wakeEnabled === true) ?? session
       waker.rulesChanged(existing.id)
+    }
+    if (nextApproval && nextApproval !== existing.approvalMode) {
+      session = setSessionApprovalMode(db, existing.id, nextApproval) ?? session
+      agent.recheckApprovals(existing.id)
     }
     hub.publish(session.id, { type: 'session', session })
     return c.json({ session })
@@ -896,4 +927,11 @@ function cleanLabel(value: unknown) {
   if (typeof value !== 'string') return 'Browser'
   const label = value.trim().slice(0, 60)
   return label || 'Browser'
+}
+
+function describeApprovalAction(mode: ApprovalMode, title?: string) {
+  const target = title ? ` in "${title}"` : ''
+  return mode === 'full'
+    ? `Grant Full access (run commands and edit any file without asking)${target}`
+    : `Enable Auto-approve for safe workspace edits and commands${target}`
 }

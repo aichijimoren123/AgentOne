@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { ImageDraft, Message, ModelOption, Project, Session, ToolDecision } from '@/types'
+import type { ApprovalMode, ImageDraft, Message, ModelOption, Project, Session, ToolDecision } from '@/types'
 
 export type ChatContextValue = {
   /** Folders the agent can work in, with their current git branch. */
@@ -41,6 +41,10 @@ export type ChatContextValue = {
   /** Selected `provider/model`, or `null` when there is nothing to pick. */
   model: string | null
   setModel: (model: string) => void
+
+  /** Effective approval mode: the active chat's mode, or the draft mode for a new chat. */
+  approvalMode: ApprovalMode
+  setApprovalMode: (mode: ApprovalMode) => Promise<void>
 
   /** Opens an empty chat, optionally in a given project. */
   startNewChat: (projectId?: string) => void

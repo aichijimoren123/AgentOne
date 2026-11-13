@@ -17,6 +17,7 @@ import {
   GitPullRequestDraft,
   ImagePlus,
   Plus,
+  Shield,
   Slash,
   Sparkles,
   Square,
@@ -35,8 +36,10 @@ import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
 import { useChat } from '@/state/chat-context'
-import type { ImageDraft } from '@/types'
+import type { ApprovalMode, ImageDraft } from '@/types'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
+import { ApprovalModePicker } from './ApprovalModePicker'
+import { approvalModeTitle } from './approval-modes'
 import { CommandSheet } from './CommandSheet'
 import { ModelPicker } from './ModelPicker'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
@@ -83,6 +86,8 @@ export function Composer() {
     modelsLoaded,
     model,
     setModel,
+    approvalMode,
+    setApprovalMode,
     sendMessage,
     stop,
     compact,
@@ -98,6 +103,7 @@ export function Composer() {
   const [slashIndex, setSlashIndex] = useState(0)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [modelRequest, setModelRequest] = useState(0)
+  const [approvalRequest, setApprovalRequest] = useState(0)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const isPhone = useMediaQuery('(max-width: 767px)')
@@ -165,6 +171,15 @@ export function Composer() {
         action: { type: 'run', run: () => setModelRequest((count) => count + 1) },
       },
       {
+        id: 'permissions',
+        trigger: 'permissions',
+        label: 'Permissions',
+        description: `How actions are approved (now ${approvalModeTitle(approvalMode)})`,
+        icon: Shield,
+        group: 'Commands',
+        action: { type: 'run', run: () => setApprovalRequest((count) => count + 1) },
+      },
+      {
         id: 'new',
         trigger: 'new',
         label: 'New chat',
@@ -211,6 +226,7 @@ export function Composer() {
     return items
   }, [
     activeSessionId,
+    approvalMode,
     attachDisabledReason,
     busy,
     compact,
@@ -285,6 +301,15 @@ export function Composer() {
       await stop()
     } finally {
       setStopping(false)
+    }
+  }
+
+  async function changeApprovalMode(next: ApprovalMode) {
+    setError(null)
+    try {
+      await setApprovalMode(next)
+    } catch (reason) {
+      setError(errorMessage(reason, 'Could not change permissions.'))
     }
   }
 
@@ -509,6 +534,13 @@ export function Composer() {
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
+
+            <ApprovalModePicker
+              value={approvalMode}
+              onChange={changeApprovalMode}
+              returnFocus={textareaRef}
+              openRequest={approvalRequest}
+            />
 
             <div data-focus-text className="min-w-0 flex-1" />
 

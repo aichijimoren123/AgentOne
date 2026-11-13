@@ -4,6 +4,8 @@ import type { WakeHold } from './wake-policy.ts'
 export const VERSION = '0.3.0'
 
 export type SessionStatus = 'working' | 'settled'
+/** How mutating tool calls in a user-driven turn are gated. `wake` turns ignore this and stay read-only. */
+export type ApprovalMode = 'ask' | 'auto' | 'full'
 /** What a `working` chat is busy with. A message sent during a `wake` turn waits for it instead of being refused. */
 export type RunKind = 'turn' | 'wake' | 'compaction'
 export type MessageRole = 'user' | 'assistant' | 'tool'
@@ -38,6 +40,8 @@ export type SessionDTO = {
   updatedAt: number
   /** Background events may make this chat speak up (still subject to the model and the desk's rules). */
   wakeEnabled: boolean
+  /** How file edits and shell commands are approved during user turns in this chat. */
+  approvalMode: ApprovalMode
   /** When the chat last spoke up on its own. Browsers compare it with when they last opened the chat. */
   lastWakeAt: number | null
   runKind: RunKind | null

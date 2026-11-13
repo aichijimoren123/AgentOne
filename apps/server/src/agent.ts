@@ -28,6 +28,7 @@ import {
 import type { AttachmentStore } from './attachments.ts'
 import type { Hub } from './hub.ts'
 import { messageToolNames, isMessageTool, messageToolsExtension } from './message-tools.ts'
+import { shouldAskApproval } from './permissions.ts'
 import { ensurePiProjectSessionDir, syncSessionFromPiFile } from './pi-session-sync.ts'
 import { scheduleToolNames, scheduleToolsExtension } from './schedule-tools.ts'
 import type { TaskInput } from './task-store.ts'
@@ -63,17 +64,8 @@ export class HttpError extends Error {
 
 /** Explicit built-in and local extension tools declared to the model. */
 const TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', ...messageToolNames, ...scheduleToolNames, ...taskToolNames]
-/** Tools that change the machine. Each call waits for an explicit approve in the browser. */
-const GATED_TOOLS = new Set(['bash', 'edit', 'write', ...taskToolNames])
-
-/** A call needs approval: it changes the machine now, or sets up a command that will run unattended later. */
-function needsApproval(toolName: string, input: unknown) {
-  if (GATED_TOOLS.has(toolName)) return true
-  const command = (input as { command?: unknown } | null)?.command
-  return toolName === 'create_schedule' && typeof command === 'string' && command.trim() !== ''
-}
-/** Refused outright when a background event drives the turn: nobody is there to approve, and no wake may set up more wake-ups. */
-const WAKE_BLOCKED_TOOLS = new Set([...GATED_TOOLS, ...scheduleToolNames])
+/** Tools that change the machine; always blocked in unattended background (`wake`) turns. */
+const WAKE_BLOCKED_TOOLS = new Set(['bash', 'edit', 'write', ...taskToolNames, ...scheduleToolNames])
 /** Keep huge tool output (a `cat` of a lockfile) out of SQLite and the SSE stream. */
 const MAX_TOOL_OUTPUT = 32_000
 const TOOL_UPDATE_INTERVAL_MS = 200
@@ -152,7 +144,12 @@ function emptyFailure(message: AssistantMessage) {
   )
 }
 
-type Waiter = { sessionId: string; resolve: (decision: Decision) => void }
+type Waiter = {
+  sessionId: string
+  toolName: string
+  input: unknown
+  resolve: (decision: Decision) => void
+}
 
 export function createAgent({
   db,
@@ -211,7 +208,13 @@ export function createAgent({
     return message.id
   }
 
-  function waitForDecision(sessionId: string, messageId: string, signal: AbortSignal | undefined) {
+  function waitForDecision(
+    sessionId: string,
+    messageId: string,
+    toolName: string,
+    input: unknown,
+    signal: AbortSignal | undefined,
+  ) {
     return new Promise<Decision>((resolve) => {
       if (signal?.aborted) return resolve('deny')
       const onAbort = () => finish('deny')
@@ -221,7 +224,7 @@ export function createAgent({
         resolve(decision)
       }
       signal?.addEventListener('abort', onAbort, { once: true })
-      waiters.set(messageId, { sessionId, resolve: finish })
+      waiters.set(messageId, { sessionId, toolName, input, resolve: finish })
     })
   }
 
@@ -229,19 +232,26 @@ export function createAgent({
   function approvalGate(sessionId: string, getLive: () => Live | undefined) {
     return (pi: ExtensionAPI) => {
       pi.on('tool_call', async (event, ctx) => {
-        const wake = getLive()?.mode === 'wake'
-        if (!needsApproval(event.toolName, event.input) && !(wake && WAKE_BLOCKED_TOOLS.has(event.toolName))) return undefined
         const live = getLive()
         if (!live) return { block: true, reason: 'The desk lost track of this session.' }
 
-        const messageId = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.input)
+        // Background wake turns stay strictly read-only regardless of the session's approval mode.
         if (live.mode === 'wake') {
+          if (!WAKE_BLOCKED_TOOLS.has(event.toolName)) return undefined
+          const messageId = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.input)
           // Not terminated: the model can still tell the user what it found.
           publishMessage(updateToolMessage(db, messageId, 'denied', ''))
           return { block: true, reason: WAKE_BLOCKED_REASON }
         }
+
+        const deskSession = getSession(db, sessionId)
+        const mode = deskSession?.approvalMode ?? 'ask'
+        const workspacePath = deskSession?.workspacePath ?? ctx.cwd
+        if (!shouldAskApproval(mode, workspacePath, event.toolName, event.input)) return undefined
+
+        const messageId = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.input)
         publishMessage(updateToolMessage(db, messageId, 'pending'))
-        const decision = await waitForDecision(sessionId, messageId, ctx.signal)
+        const decision = await waitForDecision(sessionId, messageId, event.toolName, event.input, ctx.signal)
         if (decision === 'deny') {
           publishMessage(updateToolMessage(db, messageId, 'denied', ''))
           // Stop the run so the user can say what to do instead, rather than letting the model route around it.
@@ -782,6 +792,21 @@ export function createAgent({
       }
       waiter.resolve(decision)
       return { ok: true as const }
+    },
+
+    /**
+     * Re-evaluates open approval prompts in a chat after its `approvalMode` changes, automatically
+     * releasing any pending call that the new mode allows without asking.
+     */
+    recheckApprovals(sessionId: string) {
+      const deskSession = getSession(db, sessionId)
+      if (!deskSession) return
+      for (const [, waiter] of [...waiters.entries()]) {
+        if (waiter.sessionId !== sessionId) continue
+        if (!shouldAskApproval(deskSession.approvalMode, deskSession.workspacePath, waiter.toolName, waiter.input)) {
+          waiter.resolve('approve')
+        }
+      }
     },
 
     async abort(sessionId: string) {

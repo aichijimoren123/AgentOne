@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -803,6 +803,114 @@ test('compacting needs a started chat, and a failure lands in the transcript', a
   await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
   const note = await waitForMessage(sessionId, cookie, (message) => /compact/i.test(message.content))
   expect(note.role).toBe('assistant')
+})
+
+test('auto approval mode runs safe workspace edits and commands directly while gating risky actions', async () => {
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+
+  const patched = await post(`/api/sessions/${sessionId}`, { approvalMode: 'auto' }, cookie, { method: 'PATCH' })
+  expect(patched.status).toBe(200)
+  expect((await readJson(patched)).session.approvalMode).toBe('auto')
+
+  faux.setResponses([
+    fauxAssistantMessage(
+      [
+        fauxToolCall('write', { path: 'safe-output.txt', content: 'written without asking\n' }),
+        fauxToolCall('bash', { command: 'ls safe-output.txt' }),
+      ],
+      { stopReason: 'toolUse' },
+    ),
+    fauxAssistantMessage([fauxToolCall('bash', { command: 'rm -rf safe-output.txt' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('Cleaned up.'),
+  ])
+
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Write and check', model: MODEL }, cookie)
+  const pending = await waitForMessage(
+    sessionId,
+    cookie,
+    (message) => message.role === 'tool' && message.toolName === 'bash' && message.toolStatus === 'pending',
+  )
+  expect(readFileSync(join(workspace, 'safe-output.txt'), 'utf8')).toBe('written without asking\n')
+  expect((pending.toolInput as { command?: string })?.command).toContain('rm -rf')
+
+  // Switching the chat to `full` releases the waiting approval right away.
+  const elevated = await post(`/api/sessions/${sessionId}`, { approvalMode: 'full' }, cookie, { method: 'PATCH' })
+  expect(elevated.status).toBe(200)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+  expect(existsSync(join(workspace, 'safe-output.txt'))).toBe(false)
+})
+
+test('full access still keeps background wake turns strictly read-only', async () => {
+  const cookie = await pair()
+  const { projects } = await getJson('/api/projects', cookie)
+  const created = await post(
+    '/api/sessions',
+    { projectId: projects[0].id, title: 'Full chat', approvalMode: 'full' },
+    cookie,
+  )
+  expect(created.status).toBe(201)
+  const sessionId = (await readJson(created)).session.id as string
+
+  // Set the session model with a quick user turn where `write` runs without approval.
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('write', { path: 'from-user.txt', content: 'ok' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('Wrote file.'),
+    fauxAssistantMessage([fauxToolCall('decide', { notify: true, reason: 'Check broke' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxToolCall('bash', { command: 'touch from-wake.txt' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxToolCall('send_message', { text: 'Blocked in wake as expected.', last: true })], {
+      stopReason: 'toolUse',
+    }),
+  ])
+
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Create file', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+  expect(existsSync(join(workspace, 'from-user.txt'))).toBe(true)
+
+  const woke = await post(`/api/sessions/${sessionId}/wake`, { summary: 'Nightly event' }, cookie)
+  expect(woke.status).toBe(202)
+  await desk.waker.idle()
+
+  expect(existsSync(join(workspace, 'from-wake.txt'))).toBe(false)
+  const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+  const deniedWakeTool = messages.find(
+    (message: MessageDTO) => message.role === 'tool' && message.toolName === 'bash' && message.wake !== undefined,
+  )
+  expect(deniedWakeTool?.toolStatus).toBe('denied')
+})
+
+test('raising approval mode from another device requires an admin code, while lowering does not', async () => {
+  const cookie = await pair('Phone')
+  const sessionId = await newSession(cookie)
+  const phone = { address: PHONE, method: 'PATCH' as const }
+
+  // Raising ask -> full from a remote device requires terminal code confirmation.
+  const denied = await post(`/api/sessions/${sessionId}`, { approvalMode: 'full' }, cookie, phone)
+  expect(denied.status).toBe(403)
+  const { challenge } = await readJson(denied)
+  expect(adminCodes).toHaveLength(1)
+  expect(adminCodes[0].operation).toContain('Full access')
+
+  const approved = await post(
+    `/api/sessions/${sessionId}`,
+    { approvalMode: 'full' },
+    cookie,
+    {
+      ...phone,
+      headers: {
+        'x-agent-desk-admin-challenge': challenge.id,
+        'x-agent-desk-admin-code': adminCodes[0].code,
+      },
+    },
+  )
+  expect(approved.status).toBe(200)
+  expect((await readJson(approved)).session.approvalMode).toBe('full')
+
+  // Lowering full -> ask from the same remote device goes straight through without a code.
+  const lowered = await post(`/api/sessions/${sessionId}`, { approvalMode: 'ask' }, cookie, phone)
+  expect(lowered.status).toBe(200)
+  expect((await readJson(lowered)).session.approvalMode).toBe('ask')
+  expect(adminCodes).toHaveLength(1)
 })
 
 async function pair(label = 'Test browser') {

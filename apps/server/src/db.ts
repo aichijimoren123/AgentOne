@@ -2,7 +2,9 @@ import { mkdirSync } from 'node:fs'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { basename, join } from 'node:path'
 import { Database } from 'bun:sqlite'
+import { isApprovalMode } from './permissions.ts'
 import type {
+  ApprovalMode,
   AttachmentDTO,
   DeviceDTO,
   MessageDTO,
@@ -38,6 +40,7 @@ type SessionRow = {
   project_slug: string
   workspace_path: string
   wake_enabled: number
+  approval_mode: string | null
   last_wake_at: number | null
   run_kind: RunKind | null
 }
@@ -85,6 +88,7 @@ const SESSION_SELECT = `
     p.slug AS project_slug,
     p.workspace_path,
     s.wake_enabled,
+    s.approval_mode,
     s.last_wake_at,
     s.run_kind
   FROM sessions s
@@ -341,13 +345,18 @@ export function getSessionByPiFile(db: Database, file: string) {
   return row ? toSessionDTO(row) : null
 }
 
-export function createSession(db: Database, projectId: string, title: string): SessionDTO {
+export function createSession(
+  db: Database,
+  projectId: string,
+  title: string,
+  approvalMode: ApprovalMode = 'ask',
+): SessionDTO {
   const now = Date.now()
   const id = createId('sess')
   db.query(
-    `INSERT INTO sessions (id, project_id, title, status, created_at, updated_at)
-     VALUES (?, ?, ?, 'settled', ?, ?)`,
-  ).run(id, projectId, title, now, now)
+    `INSERT INTO sessions (id, project_id, title, status, approval_mode, created_at, updated_at)
+     VALUES (?, ?, ?, 'settled', ?, ?, ?)`,
+  ).run(id, projectId, title, approvalMode, now, now)
   const session = getSession(db, id)
   if (!session) throw new Error('Session insert did not persist.')
   return session
@@ -380,6 +389,12 @@ export function renameSession(db: Database, id: string, title: string) {
 /** Whether background events may make this chat speak up. Does not touch `updated_at` (list order). */
 export function setSessionWake(db: Database, id: string, enabled: boolean) {
   db.query(`UPDATE sessions SET wake_enabled = ? WHERE id = ?`).run(enabled ? 1 : 0, id)
+  return getSession(db, id)
+}
+
+/** How file edits and shell commands are approved during user turns in this chat. Does not touch `updated_at`. */
+export function setSessionApprovalMode(db: Database, id: string, mode: ApprovalMode) {
+  db.query(`UPDATE sessions SET approval_mode = ? WHERE id = ?`).run(mode, id)
   return getSession(db, id)
 }
 
@@ -614,6 +629,7 @@ function toSessionDTO(row: SessionRow): SessionDTO {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     wakeEnabled: row.wake_enabled !== 0,
+    approvalMode: isApprovalMode(row.approval_mode) ? row.approval_mode : 'ask',
     lastWakeAt: row.last_wake_at,
     runKind: row.run_kind,
   }
@@ -844,6 +860,7 @@ function migrateWake(db: Database) {
     addColumns(db, 'messages', [['wake', 'TEXT']])
     addColumns(db, 'display_sources', [['wake', 'TEXT']])
     addColumns(db, 'sessions', [
+      ['approval_mode', "TEXT NOT NULL DEFAULT 'ask'"],
       ['last_wake_at', 'INTEGER'],
       ['run_kind', 'TEXT'],
       ['pi_sync_offset', 'INTEGER NOT NULL DEFAULT 0'],

@@ -7,12 +7,13 @@ import { useSessionStream } from '@/hooks/use-session-stream'
 import { listenForOpenRequests } from '@/lib/push'
 import { readStored, writeStored } from '@/lib/storage'
 import { appendToken, mergeSnapshot, replaceProjection, upsertMessage, upsertSession } from '@/lib/transcript'
-import type { ImageDraft, Message, ModelList, ModelOption, Project, Session, ToolDecision } from '@/types'
+import type { ApprovalMode, ImageDraft, Message, ModelList, ModelOption, Project, Session, ToolDecision } from '@/types'
 import { ChatContext, type ChatContextValue } from './chat-context'
 import { useServerEvents } from './events-context'
 
 const MODEL_KEY = 'agent-desk.model'
 const PROJECT_KEY = 'agent-desk.project'
+const APPROVAL_KEY = 'agent-desk.approval-mode'
 /** Per chat: the last background update this browser has seen. */
 const SEEN_KEY = 'agent-desk.seen-wakes'
 const NO_MESSAGES: Message[] = []
@@ -33,6 +34,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [modelsLoaded, setModelsLoaded] = useState(false)
   const [storedModel, setStoredModel] = useState<string | null>(() => readStored(MODEL_KEY))
   const [storedProject, setStoredProject] = useState<string | null>(() => readStored(PROJECT_KEY))
+  const [draftApprovalMode, setDraftApprovalMode] = useState<ApprovalMode>(() => readApprovalMode())
   const [seen, setSeen] = useState<Record<string, number>>(() => readSeen())
   const { notice, notify, dismiss: dismissNotice } = useNotice()
 
@@ -181,6 +183,24 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setSessions((list) => upsertSession(list, updated))
   }, [])
 
+  const activeSession = sessions.find((session) => session.id === activeSessionId) ?? null
+  const approvalMode: ApprovalMode = activeSession ? activeSession.approvalMode : draftApprovalMode
+
+  const setApprovalMode = useCallback(
+    async (mode: ApprovalMode) => {
+      if (!activeSessionId) {
+        setDraftApprovalMode(mode)
+        writeStored(APPROVAL_KEY, mode)
+        return
+      }
+      const updated = await api.setSessionApprovalMode(activeSessionId, mode)
+      setSessions((list) => upsertSession(list, updated))
+      setDraftApprovalMode(mode)
+      writeStored(APPROVAL_KEY, mode)
+    },
+    [activeSessionId],
+  )
+
   const deleteSession = useCallback(async (id: string) => {
     await api.deleteSession(id)
     setSessions((list) => list.filter((item) => item.id !== id))
@@ -195,7 +215,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (!sessionId) {
         const projectId = newChatProject?.id
         if (!projectId) throw new Error('Add a project folder first.')
-        const session = await api.createSession(projectId)
+        const session = await api.createSession(projectId, draftApprovalMode)
         sessionId = session.id
         setSessions((list) => upsertSession(list, session))
         setTranscript({ sessionId, messages: [] })
@@ -211,7 +231,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setSessions((list) => upsertSession(list, session))
       updateMessages(sessionId, (list) => upsertMessage(list, userMessage))
     },
-    [activeSessionId, model, newChatProject, updateMessages],
+    [activeSessionId, draftApprovalMode, model, newChatProject, updateMessages],
   )
 
   const decideToolCall = useCallback(
@@ -256,7 +276,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setSessions((list) => upsertSession(list, session))
   }, [activeSessionId, model])
 
-  const activeSession = sessions.find((session) => session.id === activeSessionId) ?? null
   const isActiveTranscript = activeSessionId !== null && transcript?.sessionId === activeSessionId
   const messages = isActiveTranscript ? transcript.messages : NO_MESSAGES
   const messagesLoaded = activeSessionId === null || isActiveTranscript
@@ -309,6 +328,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       refreshModels,
       model,
       setModel,
+      approvalMode,
+      setApprovalMode,
       startNewChat,
       openSession,
       renameSession,
@@ -344,6 +365,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       refreshModels,
       model,
       setModel,
+      approvalMode,
+      setApprovalMode,
       startNewChat,
       openSession,
       renameSession,
@@ -368,4 +391,9 @@ function readSeen(): Record<string, number> {
   } catch {
     return {}
   }
+}
+
+function readApprovalMode(): ApprovalMode {
+  const raw = readStored(APPROVAL_KEY)
+  return raw === 'auto' || raw === 'full' ? raw : 'ask'
 }
