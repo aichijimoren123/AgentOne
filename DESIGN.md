@@ -253,6 +253,7 @@ Inputs and popovers never pick a radius by hand; they use these tokens from `app
 ### Navigation & Session Rows
 - **Sidebar Groups:** `11.5px` medium `--muted-stone` headers with `20px` top margin and `6px` bottom margin.
 - **Menus:** Dropdown menus (user menu, session `···`, project picker) list items without separator lines; only the floating panel itself carries a hairline ring and shadow.
+- **Transcript Outline:** At `lg`+ with two or more questions, a quiet rail of short `1.5px` bars sits at the left edge of the conversation, one per user message; the turn being read is darker and slightly longer. Hovering or focusing a bar opens a `280px` hover card (popover tokens) beside that bar with just that exchange: the question (up to three lines, medium) and the start of its reply (up to three muted lines). Moving along the rail swaps the card; clicking a bar scrolls there smoothly.
 - **Session Items:** `32px` tall `8px`-radius rows. Idle sessions show clean title + tabular age (`57m`) without misleading unread dots; active `working` sessions show a pulsing Signal Blue (`#2563eb`) dot; hovering reveals a quiet `···` menu for inline rename and delete.
 
 ## Do's and Don'ts

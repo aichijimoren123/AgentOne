@@ -7,10 +7,12 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from '@/components/ui/message-scroller'
+import { plainText } from '@/lib/plain-text'
 import { orderMessages } from '@/lib/transcript'
 import { useChat } from '@/state/chat-context'
 import type { Message, WakeTag } from '@/types'
 import { MessageItem } from './MessageItem'
+import { TranscriptOutline, type OutlineEntry } from './TranscriptOutline'
 import { TurnView, type TurnGroup, type TurnStep } from './TurnTrace'
 import { WakeMarker } from './WakeMarker'
 import { WorkingStatus } from './WorkingStatus'
@@ -24,6 +26,7 @@ import { WorkingStatus } from './WorkingStatus'
 export function MessageList() {
   const { activeSessionId, activeSession, messages, messagesLoaded, decideToolCall, isWorking } = useChat()
   const rows = useMemo(() => groupRows(orderMessages(messages), isWorking), [messages, isWorking])
+  const outline = useMemo(() => buildOutline(rows), [rows])
   const lastRow = rows.at(-1)
   // A live turn that is still stepping shows its own "Working for …" header and a trailing "Thinking"
   // line inside the trace, so the bottom WorkingStatus row would only repeat it.
@@ -72,10 +75,34 @@ export function MessageList() {
             ) : null}
           </MessageScrollerContent>
         </MessageScrollerViewport>
+        <TranscriptOutline entries={outline.entries} ownerOf={outline.ownerOf} />
         <MessageScrollerButton className="size-8 rounded-full border border-border-strong bg-card shadow-[0_2px_8px_rgb(0_0_0/0.06)] hover:bg-surface-subtle" />
       </MessageScroller>
     </MessageScrollerProvider>
   )
+}
+
+/**
+ * One outline entry per user message, with the start of the reply that follows it. Every scroll anchor
+ * (user messages and wake markers) maps to the question it sits under.
+ */
+function buildOutline(rows: Row[]): { entries: OutlineEntry[]; ownerOf: Map<string, string> } {
+  const entries: OutlineEntry[] = []
+  const ownerOf = new Map<string, string>()
+  let owner: OutlineEntry | null = null
+  for (const row of rows) {
+    if (row.kind === 'user') {
+      owner = { id: row.message.id, title: plainText(row.message.content, 400) || 'Image', excerpt: '' }
+      entries.push(owner)
+      ownerOf.set(owner.id, owner.id)
+    } else if (row.kind === 'wake') {
+      if (owner) ownerOf.set(`wake:${row.tag.batchId}`, owner.id)
+    } else if (owner && !owner.excerpt) {
+      const reply = row.turn.finalMessages.at(-1) ?? null
+      if (reply) owner.excerpt = plainText(reply.content, 400)
+    }
+  }
+  return { entries, ownerOf }
 }
 
 type Row =
