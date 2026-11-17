@@ -13,6 +13,7 @@ import {
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
+import { projectLocation } from '@/lib/project-location'
 
 const chip =
   'inline-flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-[13px] text-foreground/80 transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground'
@@ -69,7 +70,7 @@ export function ProjectContext() {
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate text-[15px]">{project.name}</span>
                         <span className="truncate font-mono text-[12px] text-muted-foreground">
-                          {project.workspacePath}
+                          {projectLocation(project)}
                           {project.branch ? ` · ${project.branch}` : ''}
                         </span>
                       </span>
@@ -104,7 +105,7 @@ export function ProjectContext() {
                 <DropdownMenuItem key={project.id} onClick={() => setNewChatProject(project.id)} className="py-1.5">
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate">{project.name}</span>
-                    <span className="truncate font-mono text-[11px] text-muted-foreground">{project.workspacePath}</span>
+                    <span className="truncate font-mono text-[11px] text-muted-foreground">{projectLocation(project)}</span>
                   </span>
                   {project.id === newChatProject?.id ? <Check className="size-4 shrink-0 text-accent-blue" /> : null}
                 </DropdownMenuItem>

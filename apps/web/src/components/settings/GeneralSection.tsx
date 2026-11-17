@@ -4,6 +4,7 @@ import * as api from '@/api/endpoints'
 import { useAuth } from '@/state/auth-context'
 import type { Project } from '@/types'
 import { Mono, RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
+import { projectLocation } from '@/lib/project-location'
 
 export function GeneralSection() {
   const { me, logout } = useAuth()
@@ -61,7 +62,7 @@ export function GeneralSection() {
       <SettingsGroup title="Projects" footer="Folders the agent reads, edits, and runs commands in. New chats use the first one.">
         {projects?.map((project) => (
           <SettingsRow key={project.id} label={project.name}>
-            <Mono>{project.workspacePath}</Mono>
+            <Mono>{projectLocation(project)}</Mono>
           </SettingsRow>
         ))}
         {projects === null && !error ? <SettingsRow label="Loading…" /> : null}

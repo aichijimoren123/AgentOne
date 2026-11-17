@@ -63,10 +63,11 @@ export async function listProjects() {
 }
 
 /** Admin action: from another device it asks for a code from the server terminal. */
-export async function createProject(name: string, workspacePath: string) {
+/** With `host`, the folder is on that SSH host; the server checks it is there first. */
+export async function createProject(name: string, workspacePath: string, host?: string) {
   const payload = await request<{ project: Project }>('/api/projects', {
     method: 'POST',
-    body: json({ name, workspacePath }),
+    body: json(host ? { name, workspacePath, host } : { name, workspacePath }),
   })
   return payload.project
 }

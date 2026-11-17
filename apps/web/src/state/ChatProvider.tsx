@@ -124,8 +124,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const addProject = useCallback(
-    async (name: string, workspacePath: string) => {
-      const project = await api.createProject(name, workspacePath)
+    async (name: string, workspacePath: string, host?: string) => {
+      const project = await api.createProject(name, workspacePath, host)
       setProjects((list) => (list.some((item) => item.id === project.id) ? list : [...list, project]))
       setNewChatProject(project.id)
     },

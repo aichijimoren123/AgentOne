@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -14,6 +14,7 @@ import { createApp } from './app.ts'
 import { resultText, titleFromPrompt } from './agent.ts'
 import { mergeSnapshot, orderMessages, replaceProjection, upsertMessage } from '../../web/src/lib/transcript'
 import type { AdminCodeNotice } from './admin.ts'
+import { localTransport, type Transport } from './remote.ts'
 import type { MessageDTO, SessionDTO } from './types.ts'
 
 type Desk = ReturnType<typeof createApp>
@@ -28,9 +29,12 @@ let workspace: string
 let faux: FauxProviderHandle
 let runtime: ModelRuntime
 let adminCodes: AdminCodeNotice[]
+/** Scripts the remote transport ran, per host. The stand-in host is this machine's sh. */
+let remoteRuns: { host: string; script: string }[]
 
 beforeEach(async () => {
   adminCodes = []
+  remoteRuns = []
   dir = mkdtempSync(join(tmpdir(), 'agent-desk-'))
   workspace = join(dir, 'workspace')
   mkdirSync(workspace)
@@ -61,7 +65,44 @@ function open() {
     onAdminCode(notice) {
       adminCodes.push(notice)
     },
+    remoteTransport: standInHost,
   })
+}
+
+function standInHost(host: string): Transport {
+  if (host === 'offline') {
+    return {
+      label: host,
+      loginShell: true,
+      run: async () => ({ code: 255, stdout: Buffer.alloc(0), stderr: Buffer.from('ssh: connect to host offline port 22: Connection refused') }),
+    }
+  }
+  const local = localTransport(host)
+  return {
+    ...local,
+    run: (script, options) => {
+      remoteRuns.push({ host, script })
+      return local.run(script, options)
+    },
+  }
+}
+
+/** A folder standing in for one on an SSH host. */
+function remoteFolder() {
+  const folder = join(dir, 'devbox', 'app')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, 'notes.txt'), 'remote first line\nremote second line\n')
+  return realpathSync(folder)
+}
+
+async function newRemoteSession(cookie: string, approvalMode = 'ask') {
+  const folder = remoteFolder()
+  const created = await post('/api/projects', { name: 'Devbox app', host: 'devbox', workspacePath: folder }, cookie)
+  expect(created.status).toBe(201)
+  const { project } = await readJson(created)
+  const session = await post('/api/sessions', { projectId: project.id, approvalMode }, cookie)
+  expect(session.status).toBe(201)
+  return { folder, sessionId: (await readJson(session)).session.id as string }
 }
 
 test('helpers trim titles and flatten tool results', () => {
@@ -573,6 +614,143 @@ test('five wrong admin codes burn the challenge', async () => {
     headers: { 'x-agent-desk-admin-challenge': id, 'x-agent-desk-admin-code': adminCodes[0].code },
   })
   expect(stale.status).toBe(403)
+})
+
+test('a remote project is checked on its host and keeps the path the host resolves', async () => {
+  const cookie = await pair()
+  const folder = remoteFolder()
+  const created = await post('/api/projects', { name: 'Devbox app', host: 'devbox', workspacePath: join(folder, '..', 'app') }, cookie)
+  expect(created.status).toBe(201)
+  const { project } = await readJson(created)
+  expect(project).toMatchObject({ name: 'Devbox app', host: 'devbox', workspacePath: folder, branch: null })
+  expect(remoteRuns.some((run) => run.host === 'devbox' && run.script.includes('pwd -P'))).toBe(true)
+
+  const { projects } = await getJson('/api/projects', cookie)
+  expect(projects.find((item: { id: string }) => item.id === project.id).host).toBe('devbox')
+  expect(projects.find((item: { id: string }) => item.id !== project.id).host).toBeNull()
+  const { commands } = await getJson(`/api/projects/${project.id}/commands`, cookie)
+  expect(commands).toEqual([])
+
+  const bad = (body: Record<string, string>) => post('/api/projects', { name: 'X', ...body }, cookie)
+  const option = await bad({ host: '-oProxyCommand=touch /tmp/pwned', workspacePath: folder })
+  expect(option.status).toBe(400)
+  expect((await readJson(option)).error).toContain('SSH host')
+  const relativePath = await bad({ host: 'devbox', workspacePath: 'app' })
+  expect(relativePath.status).toBe(400)
+  const missing = await bad({ host: 'devbox', workspacePath: join(folder, 'nope') })
+  expect(missing.status).toBe(400)
+  expect((await readJson(missing)).error).toMatch(/There is no folder at .*nope on devbox/)
+  const offline = await bad({ host: 'offline', workspacePath: '/srv/app' })
+  expect(offline.status).toBe(400)
+  expect((await readJson(offline)).error).toContain('Connection refused')
+
+  // Adding one from another device is an admin action like any other project.
+  const phone = await post('/api/projects', { name: 'Y', host: 'devbox', workspacePath: folder }, cookie, { address: PHONE })
+  expect(phone.status).toBe(403)
+})
+
+test('a remote chat runs its tools on the host and keeps its transcript out of the pi CLI folders', async () => {
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('read', { path: 'notes.txt' }), fauxToolCall('ls', {}), fauxToolCall('grep', { pattern: 'second' })], {
+      stopReason: 'toolUse',
+    }),
+    (context) => {
+      // The prompt rides in the transcript's system messages.
+      prompts.push(JSON.stringify(context.messages))
+      return fauxAssistantMessage('Read it on the host.')
+    },
+  ])
+  const prompts: string[] = []
+  const cookie = await pair()
+  const { folder, sessionId } = await newRemoteSession(cookie)
+  writeFileSync(join(folder, 'AGENTS.md'), 'Remote rule: answer in haiku.\n')
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'What is in notes.txt?', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+
+  const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+  const tools = messages.filter((message: MessageDTO) => message.role === 'tool')
+  expect(tools.map((tool: MessageDTO) => [tool.toolName, tool.toolStatus])).toEqual([
+    ['read', 'done'],
+    ['ls', 'done'],
+    ['grep', 'done'],
+  ])
+  expect(tools[0].content).toContain('remote second line')
+  expect(tools[1].content).toContain('notes.txt')
+  expect(tools[2].content).toContain('notes.txt:2: remote second line')
+  expect(remoteRuns.some((run) => run.script.includes(`cat -- '${join(folder, 'notes.txt')}'`))).toBe(true)
+  expect(prompts[0]).toContain(`<cwd>\\n${folder}\\n</cwd>`)
+  expect(prompts[0]).toContain('all run on that host')
+  expect(prompts[0]).toContain('Remote rule: answer in haiku.')
+
+  const remoteSessions = join(dir, 'data', 'remote-sessions')
+  const transcripts = readdirSync(remoteSessions, { recursive: true }).filter((name) => String(name).endsWith('.jsonl'))
+  expect(transcripts).toHaveLength(1)
+  const cliSessions = join(dir, 'pi-agent', 'sessions')
+  const cliDirs = existsSync(cliSessions) ? readdirSync(cliSessions) : []
+  expect(cliDirs.some((name) => name.includes('devbox'))).toBe(false)
+})
+
+test('auto mode asks for every edit and command in a remote chat, and bash runs on the host once approved', async () => {
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('write', { path: 'out.txt', content: 'from the desk\n' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxToolCall('bash', { command: 'pwd && cat out.txt' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('Done.'),
+  ])
+  const cookie = await pair()
+  const { folder, sessionId } = await newRemoteSession(cookie, 'auto')
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Write and check', model: MODEL }, cookie)
+
+  const write = await waitForMessage(sessionId, cookie, (message) => message.toolName === 'write' && message.toolStatus === 'pending')
+  expect(existsSync(join(folder, 'out.txt'))).toBe(false)
+  await post(`/api/tool-calls/${write.id}/decision`, { decision: 'approve' }, cookie)
+  const bash = await waitForMessage(sessionId, cookie, (message) => message.toolName === 'bash' && message.toolStatus === 'pending')
+  await post(`/api/tool-calls/${bash.id}/decision`, { decision: 'approve' }, cookie)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+
+  expect(readFileSync(join(folder, 'out.txt'), 'utf8')).toBe('from the desk\n')
+  const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+  const ran = messages.find((message: MessageDTO) => message.id === bash.id)
+  expect(ran.toolStatus).toBe('done')
+  expect(ran.content).toContain(folder)
+  expect(ran.content).toContain('from the desk')
+  expect(remoteRuns.some((run) => run.script.includes("bash -c 'pwd && cat out.txt'"))).toBe(true)
+})
+
+test('background tasks and scheduled commands are refused in a remote chat instead of running here', async () => {
+  faux.setResponses([
+    fauxAssistantMessage(
+      [
+        fauxToolCall('start_background_task', { command: 'touch ran-here', note: 'x' }),
+        fauxToolCall('create_schedule', { note: 'check disk', command: 'df -h', everyMinutes: 60 }),
+      ],
+      { stopReason: 'toolUse' },
+    ),
+    fauxAssistantMessage('Could not.'),
+  ])
+  const cookie = await pair()
+  const { folder, sessionId } = await newRemoteSession(cookie, 'full')
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Run it in the background', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+
+  const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+  const task = messages.find((message: MessageDTO) => message.toolName === 'start_background_task')
+  expect(task.content).toContain('SSH host devbox')
+  const schedule = messages.find((message: MessageDTO) => message.toolName === 'create_schedule')
+  expect(schedule.content).toContain('SSH host devbox')
+  expect(existsSync(join(folder, 'ran-here'))).toBe(false)
+  expect(existsSync(join(workspace, 'ran-here'))).toBe(false)
+})
+
+test('a remote chat whose host is unreachable says so in the transcript', async () => {
+  const cookie = await pair()
+  const { sessionId } = await newRemoteSession(cookie)
+  // The host goes away after the project was added.
+  desk.db.query(`UPDATE projects SET host = 'offline' WHERE host = 'devbox'`).run()
+  faux.setResponses([fauxAssistantMessage('never reached')])
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'hello', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+  const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+  expect(messages.map((message: MessageDTO) => message.content).join('\n')).toContain('Could not reach offline')
 })
 
 test('devices are listed and revoking one cuts its streams', async () => {

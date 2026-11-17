@@ -6,7 +6,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import type { Context } from 'hono'
 import { existsSync, rmSync, statSync } from 'node:fs'
-import { isAbsolute } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { Database } from 'bun:sqlite'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createAdminGate, isLocalRequest, type AdminCodeNotice, type AdminGate } from './admin.ts'
@@ -38,6 +38,7 @@ import {
 } from './db.ts'
 import { approvalRank, isApprovalMode } from './permissions.ts'
 import { gitBranch } from './git.ts'
+import { isValidHost, RemoteError, resolveRemoteFolder, sshTransport, type Transport } from './remote.ts'
 import { createModelService, type ModelService } from './models.ts'
 import { createAttachmentStore, type AttachmentStore } from './attachments.ts'
 import { createHub, type Hub } from './hub.ts'
@@ -89,6 +90,7 @@ type BuildOptions = {
   dataDir: string
   agentDir: string
   rotatePairingCode: () => string
+  remoteTransport: (host: string) => Transport
 }
 
 export type CreateAppOptions = {
@@ -103,6 +105,8 @@ export type CreateAppOptions = {
   onPairingCode?: (code: string) => void
   /** A device that is not this machine asked for an admin action; print the code for the user. */
   onAdminCode?: (notice: AdminCodeNotice) => void
+  /** How to reach an SSH host for remote projects. Defaults to OpenSSH; tests pass a local shell. */
+  remoteTransport?: (host: string) => Transport
 }
 
 export function createApp(options: CreateAppOptions) {
@@ -110,6 +114,7 @@ export function createApp(options: CreateAppOptions) {
   const db = openDatabase(options.dataDir, options.defaultWorkspace)
   const hub = createHub()
   const attachments = createAttachmentStore(options.dataDir)
+  const remoteTransport = options.remoteTransport ?? sshTransport
   const agent = createAgent({
     db,
     hub,
@@ -120,6 +125,7 @@ export function createApp(options: CreateAppOptions) {
     // Late-bound: the scheduler and the task runner are made after the agent they serve.
     onSchedulesChanged: () => scheduler.changed(),
     startTask: (input) => tasks.start(input),
+    remote: { transport: remoteTransport, sessionDir: join(options.dataDir, 'remote-sessions') },
   })
 
   let pairingCode = ''
@@ -171,6 +177,7 @@ export function createApp(options: CreateAppOptions) {
     dataDir: options.dataDir,
     agentDir: options.agentDir,
     rotatePairingCode,
+    remoteTransport,
   })
 
   return {
@@ -194,7 +201,10 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent, waker, scheduler, tasks, pusher, models, attachments, admin } = options
+  const { db, hub, agent, waker, scheduler, tasks, pusher, models, attachments, admin, remoteTransport } = options
+  /** Branches come from this machine's git; a remote folder has none here. */
+  const branchOf = (project: { workspacePath: string; host: string | null }) =>
+    project.host ? null : gitBranch(project.workspacePath)
   /** Open SSE streams per device, so revoking a device also cuts its live connections. */
   const streams = new Map<string, Set<() => void>>()
   const origins = (
@@ -388,7 +398,7 @@ export function buildApp(options: BuildOptions) {
 
   app.get('/api/projects', (c) => {
     discoverPiSessions(syncDeps)
-    return c.json({ projects: listProjects(db).map((project) => ({ ...project, branch: gitBranch(project.workspacePath) })) })
+    return c.json({ projects: listProjects(db).map((project) => ({ ...project, branch: branchOf(project) })) })
   })
 
   // A project names a folder the agent can read, edit, and run commands in.
@@ -398,6 +408,24 @@ export function buildApp(options: BuildOptions) {
     const workspacePath = clipText(body?.workspacePath, 240)
     if (!name) return c.json({ error: 'Give the project a name.' }, 400)
     if (!workspacePath) return c.json({ error: 'Give the project a workspace path.' }, 400)
+    const host = typeof body?.host === 'string' && body.host.trim() ? body.host.trim() : null
+    if (host) {
+      // A folder on an SSH host: check it is there and store the path the host resolves it to.
+      if (!isValidHost(host)) return c.json({ error: 'Use an SSH host alias from ~/.ssh/config or user@host.' }, 400)
+      if (!workspacePath.startsWith('/') && !workspacePath.startsWith('~')) {
+        return c.json({ error: 'Use a full path on the host, such as ~/code/app or /srv/app.' }, 400)
+      }
+      let resolved: string
+      try {
+        resolved = await resolveRemoteFolder(remoteTransport(host), workspacePath)
+      } catch (error) {
+        const message = error instanceof RemoteError || error instanceof Error ? error.message : String(error)
+        return c.json({ error: message }, 400)
+      }
+      const project = createProject(db, name, resolved, host)
+      hub.broadcast({ type: 'projects' })
+      return c.json({ project: { ...project, branch: null } }, 201)
+    }
     const folder = expandHome(workspacePath)
     if (!isAbsolute(folder)) return c.json({ error: 'Use a full path, such as ~/code/app or /Users/me/app.' }, 400)
     if (!existsSync(folder) || !statSync(folder).isDirectory()) {
@@ -406,13 +434,13 @@ export function buildApp(options: BuildOptions) {
     const project = createProject(db, name, workspacePath)
     discoverPiSessions(syncDeps)
     hub.broadcast({ type: 'projects' })
-    return c.json({ project: { ...project, branch: gitBranch(workspacePath) } }, 201)
+    return c.json({ project: { ...project, branch: branchOf(project) } }, 201)
   })
 
   app.get('/api/projects/:id/commands', async (c) => {
     const project = getProject(db, c.req.param('id'))
     if (!project) return c.json({ error: 'Project not found.' }, 404)
-    return c.json({ commands: await agent.listCommands(project.workspacePath) })
+    return c.json({ commands: await agent.listCommands(project.workspacePath, project.host) })
   })
 
   app.get('/api/sessions', (c) => c.json({ sessions: discoverPiSessions(syncDeps) }))

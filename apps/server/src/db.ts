@@ -26,6 +26,7 @@ type ProjectRow = {
   name: string
   slug: string
   workspace_path: string
+  host: string | null
   created_at: number
 }
 
@@ -39,6 +40,7 @@ type SessionRow = {
   project_name: string
   project_slug: string
   workspace_path: string
+  project_host: string | null
   wake_enabled: number
   approval_mode: string | null
   last_wake_at: number | null
@@ -87,6 +89,7 @@ const SESSION_SELECT = `
     p.name AS project_name,
     p.slug AS project_slug,
     p.workspace_path,
+    p.host AS project_host,
     s.wake_enabled,
     s.approval_mode,
     s.last_wake_at,
@@ -171,6 +174,11 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   const columns = db.query(`PRAGMA table_info(messages)`).all() as { name: string }[]
   if (!columns.some((column) => column.name === 'attachments')) {
     db.exec(`ALTER TABLE messages ADD COLUMN attachments TEXT`)
+  }
+  const projectColumns = db.query(`PRAGMA table_info(projects)`).all() as { name: string }[]
+  // Remote projects: an SSH host the folder lives on. NULL means this machine.
+  if (!projectColumns.some((column) => column.name === 'host')) {
+    db.exec(`ALTER TABLE projects ADD COLUMN host TEXT`)
   }
   migrateDisplayProjection(db)
   migrateWake(db)
@@ -320,14 +328,14 @@ export function getProject(db: Database, id: string) {
   return row ? toProjectDTO(row) : null
 }
 
-export function createProject(db: Database, name: string, workspacePath: string): ProjectDTO {
+export function createProject(db: Database, name: string, workspacePath: string, host: string | null = null): ProjectDTO {
   const id = createId('proj')
   const slug = uniqueSlug(db, name)
   const createdAt = Date.now()
   db.query(
-    `INSERT INTO projects (id, name, slug, workspace_path, created_at) VALUES (?, ?, ?, ?, ?)`,
-  ).run(id, name, slug, workspacePath, createdAt)
-  return { id, name, slug, workspacePath, createdAt }
+    `INSERT INTO projects (id, name, slug, workspace_path, host, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(id, name, slug, workspacePath, host, createdAt)
+  return { id, name, slug, workspacePath, host, createdAt }
 }
 
 export function listSessions(db: Database): SessionDTO[] {
@@ -613,6 +621,7 @@ function toProjectDTO(row: ProjectRow): ProjectDTO {
     name: row.name,
     slug: row.slug,
     workspacePath: row.workspace_path,
+    host: row.host ?? null,
     createdAt: row.created_at,
   }
 }
@@ -624,6 +633,7 @@ function toSessionDTO(row: SessionRow): SessionDTO {
     projectName: row.project_name,
     projectSlug: row.project_slug,
     workspacePath: row.workspace_path,
+    host: row.project_host ?? null,
     title: row.title,
     status: row.status,
     createdAt: row.created_at,
