@@ -28,7 +28,6 @@ import {
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
   TraceDescription,
-  TraceIcon,
   TraceLine,
   TraceTitle,
 } from '@/components/ui/trace'
@@ -126,7 +125,7 @@ function ToolGroupRow({
   const [userOpen, setUserOpen] = useState<boolean>()
   const open = userOpen ?? running
 
-  const { icon: Icon, title } = summarizeCluster(groupKey, tools.length, running)
+  const title = summarizeCluster(groupKey, tools.length, running)
   const status: 'running' | undefined = running ? 'running' : undefined
   const totalStat = groupKey === 'edit' ? sumDiffStats(tools) : null
 
@@ -134,9 +133,6 @@ function ToolGroupRow({
     <TraceCollapsible open={open} onOpenChange={setUserOpen}>
       <TraceCollapsibleTrigger>
         <TraceLine status={status}>
-          <TraceIcon>
-            <Icon />
-          </TraceIcon>
           <TraceTitle>{title}</TraceTitle>
           {totalStat ? <TraceDescription className="font-mono text-[12px]">{totalStat}</TraceDescription> : null}
         </TraceLine>
@@ -152,41 +148,23 @@ function ToolGroupRow({
   )
 }
 
-function summarizeCluster(
-  groupKey: ClusterGroup | null,
-  count: number,
-  running: boolean,
-): { icon: LucideIcon; title: string } {
+function summarizeCluster(groupKey: ClusterGroup | null, count: number, running: boolean): string {
   switch (groupKey) {
     case 'bash':
-      return {
-        icon: SquareTerminal,
-        title: running ? `Running ${count} commands` : `Ran ${count} commands`,
-      }
+      return running ? `Running ${count} commands` : `Ran ${count} commands`
     case 'read':
-      return {
-        icon: FileText,
-        title: running ? `Reading ${count} files` : `Read ${count} files`,
-      }
+      return running ? `Reading ${count} files` : `Read ${count} files`
     case 'edit':
-      return {
-        icon: FilePen,
-        title: running ? `Editing ${count} files` : `Edited ${count} files`,
-      }
+      return running ? `Editing ${count} files` : `Edited ${count} files`
     case 'search':
-      return {
-        icon: Search,
-        title: running ? `Exploring ${count} paths` : `Explored ${count} paths`,
-      }
+      return running ? `Exploring ${count} paths` : `Explored ${count} paths`
     default:
-      return {
-        icon: Wrench,
-        title: running ? `Running ${count} tools` : `Used ${count} tools`,
-      }
+      return running ? `Running ${count} tools` : `Used ${count} tools`
   }
 }
 
 type ToolCopy = {
+  /** Only the approval card shows it; trace lines are text-only. */
   icon: LucideIcon
   /** "Ran", "Read", … */
   done: string
@@ -320,7 +298,6 @@ function ToolLine({ tool, workspace }: { tool: Message; workspace?: string }) {
   const name = tool.toolName ?? 'tool'
   const input = tool.toolInput ?? {}
   const copy = copyFor(name, input)
-  const Icon = copy.icon
   const subject = subjectOf(name, input, workspace)
   const status = tool.toolStatus
 
@@ -339,9 +316,6 @@ function ToolLine({ tool, workspace }: { tool: Message; workspace?: string }) {
   const diffCounts = diffCountsOf(tool)
   const line = (
     <TraceLine status={status === 'running' ? 'running' : undefined}>
-      <TraceIcon>
-        <Icon />
-      </TraceIcon>
       <TraceTitle>{title}</TraceTitle>
       {diffCounts ? <TraceDescription className="font-mono text-[12px]">{formatDiffCounts(diffCounts)}</TraceDescription> : null}
     </TraceLine>

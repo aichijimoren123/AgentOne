@@ -25,8 +25,14 @@ export function MessageList() {
   const { activeSessionId, activeSession, messages, messagesLoaded, decideToolCall, isWorking } = useChat()
   const rows = useMemo(() => groupRows(orderMessages(messages), isWorking), [messages, isWorking])
   const lastRow = rows.at(-1)
-  // Avoid showing a duplicate bottom WorkingStatus row when a live TurnView is already showing active work.
-  const turnShowsWorking = isWorking && lastRow?.kind === 'turn' && lastRow.turn.live && lastRow.turn.work.length > 0
+  // A live turn that is still stepping shows its own "Working for …" header and a trailing "Thinking"
+  // line inside the trace, so the bottom WorkingStatus row would only repeat it.
+  const turnShowsWorking =
+    isWorking &&
+    lastRow?.kind === 'turn' &&
+    lastRow.turn.live &&
+    lastRow.turn.work.length > 0 &&
+    lastRow.turn.finalMessages.length === 0
 
   return (
     <MessageScrollerProvider key={activeSessionId ?? 'new'} autoScroll defaultScrollPosition="end" scrollPreviousItemPeek={48}>
@@ -123,9 +129,9 @@ function groupRows(messages: Message[], isWorking: boolean): Row[] {
     turnItems.push(message)
   }
 
-  // The trailing turn is live when the session is working and the last row isn't a pending user message.
-  const trailingUser = rows.at(-1)?.kind === 'user'
-  flushTurn(isWorking && !trailingUser)
+  // The trailing turn (if any items are left) is live while the session is working. A pending user
+  // message at the bottom has already flushed the turn above it as settled, leaving nothing here.
+  flushTurn(isWorking)
 
   return rows
 }

@@ -1,6 +1,5 @@
 import { useMemo } from 'react'
-import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace'
-import { Spinner } from '@/components/ui/spinner'
+import { Trace, TraceDescription, TraceLine, TraceTitle } from '@/components/ui/trace'
 import { useNow } from '@/hooks/use-now'
 import { useChat } from '@/state/chat-context'
 
@@ -30,9 +29,6 @@ export function WorkingStatus() {
   return (
     <Trace role="status">
       <TraceLine status="running">
-        <TraceIcon>
-          <Spinner className="size-3.5" aria-hidden="true" />
-        </TraceIcon>
         <TraceTitle>{label}</TraceTitle>
         {elapsed ? <TraceDescription>{elapsed}</TraceDescription> : null}
       </TraceLine>

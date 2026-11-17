@@ -4,7 +4,6 @@ import {
   TraceCollapsible,
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
-  TraceDescription,
   TraceLine,
   TraceTitle,
 } from '@/components/ui/trace'
@@ -36,7 +35,8 @@ export type TurnGroup = {
 /**
  * Renders one assistant turn using shadcn's Whole Turn `Trace` composition:
  * - Intermediate steps (grouped tool runs + intermediate commentary) fold under a Cursor-style
- *   `Worked for …` `TraceCollapsible` trigger (open while live or awaiting approval, collapsed once settled).
+ *   `Working for …` / `Worked for …` `TraceCollapsible` trigger (open while live or awaiting approval,
+ *   collapsed once settled). While live and between steps, a `Thinking` line closes the trace.
  * - Final reply prose sits below the `TraceCollapsible` in full document measure.
  */
 export function TurnView({
@@ -105,11 +105,17 @@ function WorkCollapsible({
 
   const status: 'running' | undefined = activelyStepping ? 'running' : undefined
 
+  // Between steps (no tool running, nothing streaming, no approval asked) the agent is thinking;
+  // say so as the last line inside the trace rather than as a separate row under it.
+  const lastStep = turn.work.at(-1)
+  const lastStepStreaming = lastStep?.kind === 'text' && lastStep.message.status === 'streaming'
+  const thinking = activelyStepping && !hasPendingApproval && !runningTool && !lastStepStreaming
+
   let headline: string
   if (hasPendingApproval) {
     headline = 'Waiting for approval'
   } else if (activelyStepping) {
-    headline = runningTool ? activeToolSummary(runningTool.toolName) : 'Working'
+    headline = durationMs >= 1000 ? `Working for ${durationLabel}` : 'Working'
   } else {
     headline = durationMs >= 1000 ? `Worked for ${durationLabel}` : buildStepCountSummary(allTools.length)
   }
@@ -119,9 +125,6 @@ function WorkCollapsible({
       <TraceCollapsibleTrigger>
         <TraceLine status={status}>
           <TraceTitle>{headline}</TraceTitle>
-          {activelyStepping && !hasPendingApproval && durationMs >= 1000 ? (
-            <TraceDescription>{durationLabel}</TraceDescription>
-          ) : null}
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent keepMounted className="flex flex-col gap-2.5">
@@ -142,27 +145,14 @@ function WorkCollapsible({
             </div>
           ),
         )}
+        {thinking ? (
+          <TraceLine status="running" role="status">
+            <TraceTitle>Thinking</TraceTitle>
+          </TraceLine>
+        ) : null}
       </TraceCollapsibleContent>
     </TraceCollapsible>
   )
-}
-
-function activeToolSummary(toolName: string | null): string {
-  switch (toolName) {
-    case 'bash':
-      return 'Running command'
-    case 'read':
-      return 'Reading files'
-    case 'edit':
-    case 'write':
-      return 'Editing files'
-    case 'grep':
-    case 'find':
-    case 'ls':
-      return 'Exploring workspace'
-    default:
-      return 'Working'
-  }
 }
 
 function buildStepCountSummary(toolCount: number): string {
