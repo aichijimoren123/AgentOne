@@ -80,6 +80,12 @@
 :root {
   --radius: 0.625rem;
 
+  /* Semantic radii. Use as `rounded-(--radius-input)` etc. so `cn` can still merge overrides. */
+  --radius-input: var(--radius); /* 10px: Input, Textarea, InputGroup, select, inline rename. */
+  --radius-composer: 16px; /* The chat Composer box only. */
+  --radius-popover: calc(var(--radius) * 1.4); /* 14px: menus, pickers, slash menu, hover cards, dialogs. */
+  --radius-popover-item: calc(var(--radius-popover) - 6px); /* 8px: rows inside a popover; concentric with its p-1.5. */
+
   /* Monochrome graphite ladder ("The Quiet Workbench", Cursor-calibrated surface steps) + surgical semantic signals. */
   --background: #f9f9f9;
   --foreground: #191919;

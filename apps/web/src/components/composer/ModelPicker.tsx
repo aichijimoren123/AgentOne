@@ -250,7 +250,7 @@ function ModelPopover({
         <PopoverPrimitive.Positioner side="top" align="end" sideOffset={8} className="isolate z-50 outline-none">
           <PopoverPrimitive.Popup
             aria-label="Choose a model"
-            className="relative flex w-[280px] max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col rounded-xl bg-popover text-popover-foreground shadow-[0_10px_30px_-6px_rgb(0_0_0/0.12),0_2px_8px_-2px_rgb(0_0_0/0.05)] ring-1 ring-border duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+            className="relative flex w-[280px] max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col rounded-(--radius-popover) bg-popover text-popover-foreground shadow-[0_10px_30px_-6px_rgb(0_0_0/0.12),0_2px_8px_-2px_rgb(0_0_0/0.05)] ring-1 ring-border duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
           >
             {/* Flush, borderless search header matching the reference IDE menu */}
             {models.length > 5 ? (
@@ -305,7 +305,7 @@ function ModelPopover({
                           }}
                           onClick={() => choose(model.id)}
                           className={cn(
-                            'flex min-h-[30px] w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[13px] transition-colors outline-none',
+                            'flex min-h-[30px] w-full items-center justify-between gap-2 rounded-(--radius-popover-item) px-2 py-1 text-left text-[13px] transition-colors outline-none',
                             active ? 'bg-accent text-foreground' : 'text-foreground/90',
                           )}
                         >
@@ -366,7 +366,7 @@ function ModelDetailCard({
   return (
     <aside
       aria-hidden="true"
-      className="pointer-events-none absolute top-2 right-[calc(100%+8px)] hidden w-56 flex-col gap-1.5 rounded-xl bg-popover p-3.5 text-[12.5px] leading-relaxed text-popover-foreground shadow-[0_10px_30px_-6px_rgb(0_0_0/0.12),0_2px_8px_-2px_rgb(0_0_0/0.05)] ring-1 ring-border lg:flex"
+      className="pointer-events-none absolute top-2 right-[calc(100%+8px)] hidden w-56 flex-col gap-1.5 rounded-(--radius-popover) bg-popover p-3.5 text-[12.5px] leading-relaxed text-popover-foreground shadow-[0_10px_30px_-6px_rgb(0_0_0/0.12),0_2px_8px_-2px_rgb(0_0_0/0.05)] ring-1 ring-border lg:flex"
     >
       <div className="font-medium text-foreground">
         {display.base}
@@ -447,7 +447,7 @@ function ModelSheet({
         title="Model"
         header={
           models.length > 5 ? (
-            <InputGroup className="h-10 rounded-xl border-transparent bg-surface-subtle">
+            <InputGroup className="h-10 border-transparent bg-surface-subtle">
               <InputGroupAddon className="pl-3">
                 <Search />
               </InputGroupAddon>

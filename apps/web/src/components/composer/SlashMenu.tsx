@@ -36,7 +36,7 @@ export function SlashMenu({ items, activeIndex, query, loading, onHover, onChoos
       onMouseDown={(event) => event.preventDefault()}
       style={{ maxHeight: placement.maxHeight }}
       className={cn(
-        'absolute inset-x-0 z-30 overflow-y-auto overscroll-contain rounded-2xl bg-popover p-1.5 text-popover-foreground shadow-[0_10px_30px_-6px_rgb(0_0_0/0.12),0_2px_8px_-2px_rgb(0_0_0/0.05)] ring-1 ring-border duration-100 animate-in fade-in-0',
+        'absolute inset-x-0 z-30 overflow-y-auto overscroll-contain rounded-(--radius-popover) bg-popover p-1.5 text-popover-foreground shadow-[0_10px_30px_-6px_rgb(0_0_0/0.12),0_2px_8px_-2px_rgb(0_0_0/0.05)] ring-1 ring-border duration-100 animate-in fade-in-0',
         placement.side === 'top' ? 'bottom-full mb-2 slide-in-from-bottom-1' : 'top-full mt-2 slide-in-from-top-1',
       )}
     >
@@ -65,7 +65,7 @@ export function SlashMenu({ items, activeIndex, query, loading, onHover, onChoos
                 }}
                 onClick={() => onChoose(item)}
                 className={cn(
-                  'flex h-9 cursor-default items-center gap-2.5 rounded-[10px] px-2.5 text-[13.5px] select-none',
+                  'flex h-9 cursor-default items-center gap-2.5 rounded-(--radius-popover-item) px-2.5 text-[13.5px] select-none',
                   active ? 'bg-accent' : undefined,
                   item.disabledReason ? 'opacity-45' : undefined,
                 )}

@@ -44,7 +44,7 @@ export function CommandSheet({
       }}
       title="Add to message"
       header={
-        <InputGroup className="h-10 rounded-xl border-transparent bg-surface-subtle">
+        <InputGroup className="h-10 border-transparent bg-surface-subtle">
           <InputGroupAddon className="pl-3">
             <Search />
           </InputGroupAddon>

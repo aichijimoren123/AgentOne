@@ -214,10 +214,18 @@ Agent Desk is **flat at rest, lifted in motion**. Static panes—including the s
 
 Corners follow a concentric scale from tight inner controls to soft outer vessels:
 - **Inner Controls & Badges (`6px`):** Compact settings `RowButton`, inline code chips (`5px`), keyboard shortcut kbd tags, and project chips.
-- **Interactive Rows & Menus (`8px`):** Sidebar navigation items, dropdown menu items, search inputs, and icon buttons (`32px` height).
+- **Interactive Rows & Menu Items (`8px`):** Sidebar navigation items, rows inside any popover, and icon buttons (`32px` height).
 - **Code Blocks & Callouts (`10px`):** Fenced Markdown code blocks, Markdown tables, error callouts, and tool approval cards.
-- **Grouped Panels & Modals (`12px–14px`):** `SettingsGroup` containers (`12px`) and modal dialogs (`14px`).
+- **Grouped Panels (`14px`):** `SettingsGroup` containers.
 - **Composer Vessel (`16px`):** Softly rounded crisp-white prompt box housing compact `24px` round (`9999px`) attachment, model, and send/stop controls.
+
+### Radius Tokens (must use)
+Inputs and popovers never pick a radius by hand; they use these tokens from `apps/web/src/index.css`, written as `rounded-(--token)` so `cn` can still merge overrides:
+- **`--radius-input` (`10px`):** every text field — `Input`, `Textarea`, `InputGroup` (including the `40px` mobile sheet search), native `select`, inline rename. Same radius as the default `32px` button so fields and buttons line up in a row.
+- **`--radius-composer` (`16px`):** the chat Composer box only. It is the single input that is allowed to be rounder.
+- **`--radius-popover` (`14px`):** every floating surface — dropdown menus (user, session `···`, project, approval mode, Composer `+`), the model picker and its detail card, the slash menu, and modal dialogs. Popover padding is `6px` (`p-1.5`).
+- **`--radius-popover-item` (`8px`):** rows inside a popover (`14px − 6px` padding, so corners stay concentric). Do not set a different radius on menu items.
+- **Exceptions:** tooltips stay `8px` (`rounded-md`, they are labels, not panels); the mobile bottom sheet keeps its `20px` top corners.
 
 ## Components
 

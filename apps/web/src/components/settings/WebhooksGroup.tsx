@@ -179,7 +179,7 @@ function NewWebhookForm({
         <select
           value={sessionId}
           aria-label="Chat it wakes"
-          className="h-8 min-w-0 rounded-lg border border-input bg-card px-2 text-[13px] outline-none focus:border-foreground/25 sm:w-56"
+          className="h-8 min-w-0 rounded-(--radius-input) border border-input bg-card px-2 text-[13px] outline-none focus:border-foreground/25 sm:w-56"
           onChange={(event) => setSessionId(event.target.value)}
         >
           {sessions.map((session) => (

@@ -441,7 +441,7 @@ export function Composer() {
             event.preventDefault()
             void addFiles(event.dataTransfer.files)
           }}
-          className="rounded-[16px] border border-border bg-card px-2.5 pt-2.5 pb-2 transition-[border-color] duration-150 focus-within:border-border-strong"
+          className="rounded-(--radius-composer) border border-border bg-card px-2.5 pt-2.5 pb-2 transition-[border-color] duration-150 focus-within:border-border-strong"
         >
           <DraftAttachments images={images} onRemove={removeImage} />
 
@@ -511,12 +511,12 @@ export function Composer() {
                   align="start"
                   sideOffset={8}
                   finalFocus={textareaRef}
-                  className="w-60 rounded-xl p-1.5"
+                  className="w-60"
                 >
                   <DropdownMenuItem
                     disabled={attachDisabledReason !== null}
                     onClick={() => fileRef.current?.click()}
-                    className="h-8 gap-2.5 rounded-lg px-2"
+                    className="h-8 gap-2.5 px-2"
                   >
                     <ImagePlus className="text-foreground/70" />
                     <span className="flex min-w-0 flex-col">
@@ -526,7 +526,7 @@ export function Composer() {
                       ) : null}
                     </span>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={openCommands} className="h-8 gap-2.5 rounded-lg px-2">
+                  <DropdownMenuItem onClick={openCommands} className="h-8 gap-2.5 px-2">
                     <Slash className="text-foreground/70" />
                     Commands
                     <DropdownMenuShortcut>/</DropdownMenuShortcut>

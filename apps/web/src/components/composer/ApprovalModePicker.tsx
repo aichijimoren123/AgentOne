@@ -140,7 +140,7 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
         align="start"
         sideOffset={8}
         finalFocus={returnFocus}
-        className="w-[340px] rounded-2xl p-1.5"
+        className="w-[340px]"
       >
         <DropdownMenuGroup>
         <DropdownMenuLabel className="px-2.5 pt-1.5 pb-1 text-[12px] font-normal text-muted-foreground">
@@ -154,7 +154,7 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
               key={option.value}
               onClick={() => void onChange(option.value)}
               className={cn(
-                'flex items-center gap-3 rounded-xl px-2.5 py-2',
+                'flex items-center gap-3 px-2.5 py-2',
                 option.caution
                   ? 'text-destructive focus:bg-destructive-subtle focus:text-destructive focus:**:text-destructive'
                   : undefined,
