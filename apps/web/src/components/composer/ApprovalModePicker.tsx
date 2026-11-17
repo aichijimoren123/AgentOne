@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
@@ -141,6 +142,7 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
         finalFocus={returnFocus}
         className="w-[340px] rounded-2xl p-1.5"
       >
+        <DropdownMenuGroup>
         <DropdownMenuLabel className="px-2.5 pt-1.5 pb-1 text-[12px] font-normal text-muted-foreground">
           How should actions be approved?
         </DropdownMenuLabel>
@@ -185,6 +187,7 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
             </DropdownMenuItem>
           )
         })}
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   )
