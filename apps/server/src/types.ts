@@ -1,7 +1,7 @@
 import type { ScheduleSpec } from './schedule.ts'
 import type { WakeHold } from './wake-policy.ts'
 
-export const VERSION = '0.3.0'
+export const VERSION = '0.4.0'
 
 export type SessionStatus = 'working' | 'settled'
 /** How mutating tool calls in a user-driven turn are gated. `wake` turns ignore this and stay read-only. */
