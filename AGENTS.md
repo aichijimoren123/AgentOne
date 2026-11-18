@@ -7,3 +7,11 @@
 - 不为了换实现另外复制一份测试，直接复用原测试。
 - 每次提交前跑 `bun test`：全部通过，并且用例总数不少于上一次提交。
 - 详见 `docs/plan/bot-model.md` §1.6。
+
+## 格式与 Lint
+
+- 格式化用 Prettier（`.prettierrc.json`：无分号、单引号、行宽 120），Lint 用 oxlint（`.oxlintrc.json`）。不再使用 ESLint。
+- 改过的文件提交前要格式化：`bunx prettier --write <文件>`，或者全量 `bun run format`。Markdown 不格式化（见 `.prettierignore`）。
+- `bun run lint` 不能有 error；warning 尽量不新增。
+- 不要在仓库外的配置下跑 Prettier（比如 `npx prettier` 不带本仓库配置），否则会把引号和分号改成默认风格。
+- 一次跑完所有检查：`bun run check`（格式、lint、类型、测试）。
