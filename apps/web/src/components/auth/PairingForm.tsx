@@ -23,9 +23,7 @@ export function PairingForm() {
       description="Agent Desk runs on this computer. Enter the one-time code printed in the server terminal."
     >
       <form className="mt-6 flex flex-col gap-2" onSubmit={onSubmit}>
-        <Label htmlFor="pairing-code">
-          Pairing code
-        </Label>
+        <Label htmlFor="pairing-code">Pairing code</Label>
         <Input
           id="pairing-code"
           value={code}

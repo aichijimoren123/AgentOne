@@ -52,7 +52,9 @@ test('quoting survives spaces, quotes, and shell syntax', async () => {
 
 test('a remote folder resolves to its canonical path, and a missing one says so', async () => {
   expect(await resolveRemoteFolder(host, join(dir, 'src', '..'))).toBe(dir)
-  await expect(resolveRemoteFolder(host, join(dir, 'missing'))).rejects.toThrow(/There is no folder at .*missing on devbox/)
+  await expect(resolveRemoteFolder(host, join(dir, 'missing'))).rejects.toThrow(
+    /There is no folder at .*missing on devbox/,
+  )
 })
 
 test('read, write, and edit operations go through the transport', async () => {
@@ -123,7 +125,10 @@ test('find and grep fall back to find and grep when the host has no rg', async (
   expect(files).toEqual(['src/a.ts', 'src/deep/b.ts'])
 
   const found = await remoteGrep(bare, dir, { pattern: 'export const one', path: 'src' })
-  expect(found.content[0]!.text.split('\n').sort()).toEqual(['a.ts:1: export const one = 1', 'deep/b.ts:1: export const one = "deep"'])
+  expect(found.content[0]!.text.split('\n').sort()).toEqual([
+    'a.ts:1: export const one = 1',
+    'deep/b.ts:1: export const one = "deep"',
+  ])
   const literal = await remoteGrep(bare, dir, { pattern: 'one = "', literal: true })
   expect(literal.content[0]!.text).toBe('src/deep/b.ts:1: export const one = "deep"')
   expect((await remoteGrep(bare, dir, { pattern: 'nothing-here' })).content[0]!.text).toBe('No matches found')
@@ -182,7 +187,8 @@ test('the ssh transport passes safe options and one command the remote login she
     expect(result.code).toBe(0)
     expect(result.stdout.toString()).toBe('quote me\n$HOME `x` "y"')
     const args = readFileSync(log, 'utf8').split('\n')
-    for (const option of ['BatchMode=yes', 'StrictHostKeyChecking=yes', 'ControlMaster=auto']) expect(args).toContain(option)
+    for (const option of ['BatchMode=yes', 'StrictHostKeyChecking=yes', 'ControlMaster=auto'])
+      expect(args).toContain(option)
     // Options end before the host, so nothing after can be read as one.
     expect(args[args.indexOf('--') + 1]).toBe('devbox')
     expect(() => sshTransport('-oProxyCommand=x')).toThrow()

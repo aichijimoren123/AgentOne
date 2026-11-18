@@ -60,7 +60,8 @@ export function createModelService({ modelRuntime, agentDir, extraModels = [] }:
       provider: model.provider,
       reasoning: Boolean(model.reasoning),
       images: acceptsImages(model),
-      contextWindow: typeof model.contextWindow === 'number' && model.contextWindow > 0 ? model.contextWindow : undefined,
+      contextWindow:
+        typeof model.contextWindow === 'number' && model.contextWindow > 0 ? model.contextWindow : undefined,
       maxTokens: typeof model.maxTokens === 'number' && model.maxTokens > 0 ? model.maxTokens : undefined,
       enabled: enabled === null || enabled.has(modelKey(model)),
     }))
@@ -68,8 +69,7 @@ export function createModelService({ modelRuntime, agentDir, extraModels = [] }:
     const id = settings.getDefaultModel()
     const preferred = provider && id ? `${provider}/${id}` : null
     const usable = list.filter((model) => model.enabled)
-    const defaultModel =
-      usable.find((model) => model.id === preferred)?.id ?? usable[0]?.id ?? list[0]?.id ?? null
+    const defaultModel = usable.find((model) => model.id === preferred)?.id ?? usable[0]?.id ?? list[0]?.id ?? null
     return { models: list, defaultModel, allEnabled: enabled === null }
   }
 
@@ -86,13 +86,11 @@ export function createModelService({ modelRuntime, agentDir, extraModels = [] }:
         sourceLabel: status.label ?? null,
         oauthSignedIn: oauthStored.has(provider.id),
         acceptsApiKey: Boolean(provider.auth.apiKey?.login),
-        oauthName: provider.auth.oauth ? provider.auth.oauth.loginLabel ?? provider.auth.oauth.name : null,
+        oauthName: provider.auth.oauth ? (provider.auth.oauth.loginLabel ?? provider.auth.oauth.name) : null,
         modelCount: modelRuntime.getModels(provider.id).length,
       }
     })
-    return providers.sort(
-      (a, b) => Number(b.configured) - Number(a.configured) || a.name.localeCompare(b.name, 'en'),
-    )
+    return providers.sort((a, b) => Number(b.configured) - Number(a.configured) || a.name.localeCompare(b.name, 'en'))
   }
 
   function requireProvider(providerId: string) {

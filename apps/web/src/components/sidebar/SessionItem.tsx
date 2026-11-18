@@ -9,12 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { formatAge } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
@@ -75,7 +70,10 @@ export function SessionItem({ session, now, active, onSelect }: SessionItemProps
 
   if (editing) {
     return (
-      <form onSubmit={onRenameSubmit} className="flex h-8 w-full items-center rounded-(--radius-input) bg-card px-2 ring-1 ring-ring/60">
+      <form
+        onSubmit={onRenameSubmit}
+        className="flex h-8 w-full items-center rounded-(--radius-input) bg-card px-2 ring-1 ring-ring/60"
+      >
         <input
           ref={inputRef}
           value={draftTitle}

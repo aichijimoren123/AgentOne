@@ -6,7 +6,14 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi
 import { SessionManager } from '@earendil-works/pi-coding-agent'
 import { createSession, insertMessage, listMessages, listProjects, openDatabase, updateToolMessage } from './db.ts'
 import { sourceSnapshot } from './message-projection.ts'
-import { bindRestoredDisplaySources, createDisplaySource, rebindDisplaySource, rebuildDisplaySource, recordDisplaySource, recoverDisplaySources } from './projection-store.ts'
+import {
+  bindRestoredDisplaySources,
+  createDisplaySource,
+  rebindDisplaySource,
+  rebuildDisplaySource,
+  recordDisplaySource,
+  recoverDisplaySources,
+} from './projection-store.ts'
 
 let dir: string
 let db: ReturnType<typeof openDatabase>
@@ -16,11 +23,15 @@ beforeEach(() => {
   db = openDatabase(dir, dir)
   sessionId = createSession(db, listProjects(db)[0].id, 'test').id
 })
-afterEach(() => { db.close(); rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => {
+  db.close()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 test('replace, rebind and retract persist; rebuilding is idempotent and preserves ordinary tool outcomes', () => {
   const message = fauxAssistantMessage([
-    fauxText('duplicate'), fauxToolCall('send_message', { text: 'duplicate' }, { id: 'a' }),
+    fauxText('duplicate'),
+    fauxToolCall('send_message', { text: 'duplicate' }, { id: 'a' }),
     fauxToolCall('read', { path: 'x' }, { id: 'r' }),
   ])
   const partial = sourceSnapshot(message, new Set<string>(), ['send_message'], false)
@@ -58,7 +69,10 @@ test('streaming rows recover as interrupted without exposing unfinished argument
   db = openDatabase(dir, dir)
   recoverDisplaySources(db)
   const before = listMessages(db, sessionId)
-  expect(before.map((row) => row.content)).toEqual(['finished', '_Interrupted: the server stopped before this finished._'])
+  expect(before.map((row) => row.content)).toEqual([
+    'finished',
+    '_Interrupted: the server stopped before this finished._',
+  ])
   expect(before.every((row) => row.status === 'complete')).toBe(true)
   recoverDisplaySources(db)
   expect(listMessages(db, sessionId)).toEqual(before)
@@ -82,7 +96,8 @@ test('entry binding can recover after the SDK message_end-to-persistence crash w
 test('projection migration preserves pre-feature v2 messages, sessions and user_version', () => {
   const existing = insertMessage(db, { sessionId, role: 'assistant', content: 'old data', status: 'complete' })
   db.exec('DROP INDEX idx_display_source_item; DROP TABLE display_sources;')
-  for (const column of ['display_order', 'item_order', 'source_id', 'source_entry_id', 'item_key']) db.exec(`ALTER TABLE messages DROP COLUMN ${column}`)
+  for (const column of ['display_order', 'item_order', 'source_id', 'source_entry_id', 'item_key'])
+    db.exec(`ALTER TABLE messages DROP COLUMN ${column}`)
   db.close()
   db = openDatabase(dir, dir)
   expect(listMessages(db, sessionId)[0].id).toBe(existing.id)

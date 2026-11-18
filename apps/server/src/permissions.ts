@@ -36,7 +36,7 @@ export function shouldAskApproval(
   const scheduledCommand =
     toolName === 'create_schedule' &&
     typeof (input as { command?: unknown } | null)?.command === 'string' &&
-    ((input as { command: string }).command.trim() !== '')
+    (input as { command: string }).command.trim() !== ''
 
   if (!GATED_TOOLS.has(toolName) && !scheduledCommand) return false
 
@@ -353,17 +353,14 @@ function argsStayInWorkspace(workspaceDir: string, tokens: string[]): boolean {
 
 function looksLikePath(token: string): boolean {
   return (
-    token.startsWith('/') ||
-    token.startsWith('~') ||
-    token === '..' ||
-    token.startsWith('../') ||
-    token.includes('/..')
+    token.startsWith('/') || token.startsWith('~') || token === '..' || token.startsWith('../') || token.includes('/..')
   )
 }
 
 function pathAllowedToRead(workspaceRoot: string, rawToken: string): boolean {
   if (rawToken === '/dev/null') return true
-  const expanded = rawToken === '~' ? homedir() : rawToken.startsWith('~/') ? join(homedir(), rawToken.slice(2)) : rawToken
+  const expanded =
+    rawToken === '~' ? homedir() : rawToken.startsWith('~/') ? join(homedir(), rawToken.slice(2)) : rawToken
   const { inside, relPath } = isInsideWorkspace(workspaceRoot, expanded)
   if (!inside) return false
   if (!relPath) return true // Workspace root itself (e.g. `cd /path/to/workspace`)

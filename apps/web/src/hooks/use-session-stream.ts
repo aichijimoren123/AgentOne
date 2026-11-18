@@ -25,25 +25,29 @@ export function useSessionStream(sessionId: string | null, handlers: SessionStre
     if (!sessionId) return
     const id = sessionId
     // The server names message events "upsert" because "message" is EventSource's default type.
-    return openEventStream(sessionStreamUrl(id), ['snapshot', 'upsert', 'token', 'projection', 'session'], (type, data) => {
-      const handlers = handlersRef.current
-      switch (type) {
-        case 'snapshot': {
-          const snapshot = data as { session: Session; messages: Message[] }
-          if (snapshot.session.id === id) handlers.onSnapshot(id, snapshot.session, snapshot.messages)
-          return
+    return openEventStream(
+      sessionStreamUrl(id),
+      ['snapshot', 'upsert', 'token', 'projection', 'session'],
+      (type, data) => {
+        const handlers = handlersRef.current
+        switch (type) {
+          case 'snapshot': {
+            const snapshot = data as { session: Session; messages: Message[] }
+            if (snapshot.session.id === id) handlers.onSnapshot(id, snapshot.session, snapshot.messages)
+            return
+          }
+          case 'upsert':
+            return handlers.onMessage(id, (data as { message: Message }).message)
+          case 'token': {
+            const token = data as { messageId: string; delta: string }
+            return handlers.onToken(id, token.messageId, token.delta)
+          }
+          case 'projection':
+            return handlers.onProjection(id, data as { sourceId: string; messages: Message[]; retractedIds: string[] })
+          case 'session':
+            return handlers.onSession((data as { session: Session }).session)
         }
-        case 'upsert':
-          return handlers.onMessage(id, (data as { message: Message }).message)
-        case 'token': {
-          const token = data as { messageId: string; delta: string }
-          return handlers.onToken(id, token.messageId, token.delta)
-        }
-        case 'projection':
-          return handlers.onProjection(id, data as { sourceId: string; messages: Message[]; retractedIds: string[] })
-        case 'session':
-          return handlers.onSession((data as { session: Session }).session)
-      }
-    })
+      },
+    )
   }, [sessionId])
 }

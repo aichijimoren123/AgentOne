@@ -60,7 +60,9 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
           onClick={() => setOpen(true)}
           className={pillClasses}
         >
-          <CurrentIcon className={cn('size-3.5 shrink-0', current.caution ? 'text-destructive' : 'text-foreground/65')} />
+          <CurrentIcon
+            className={cn('size-3.5 shrink-0', current.caution ? 'text-destructive' : 'text-foreground/65')}
+          />
           <span>{current.pillLabel}</span>
         </Button>
         <BottomSheet open={open} onOpenChange={setOpen} title="How should actions be approved?">
@@ -79,10 +81,7 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
                     className="flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors active:bg-surface-active"
                   >
                     <Icon
-                      className={cn(
-                        'size-[18px] shrink-0',
-                        option.caution ? 'text-destructive' : 'text-foreground/70',
-                      )}
+                      className={cn('size-[18px] shrink-0', option.caution ? 'text-destructive' : 'text-foreground/70')}
                       aria-hidden="true"
                     />
                     <span className="flex min-w-0 flex-1 flex-col">
@@ -135,58 +134,52 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
         <CurrentIcon className={cn('size-3.5 shrink-0', current.caution ? 'text-destructive' : 'text-foreground/65')} />
         <span>{current.pillLabel}</span>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        side="top"
-        align="start"
-        sideOffset={8}
-        finalFocus={returnFocus}
-        className="w-[340px]"
-      >
+      <DropdownMenuContent side="top" align="start" sideOffset={8} finalFocus={returnFocus} className="w-[340px]">
         <DropdownMenuGroup>
-        <DropdownMenuLabel className="px-2.5 pt-1.5 pb-1 text-[12px] font-normal text-muted-foreground">
-          How should actions be approved?
-        </DropdownMenuLabel>
-        {APPROVAL_MODE_OPTIONS.map((option) => {
-          const Icon = option.icon
-          const selected = option.value === value
-          return (
-            <DropdownMenuItem
-              key={option.value}
-              onClick={() => void onChange(option.value)}
-              className={cn(
-                'flex items-center gap-3 px-2.5 py-2',
-                option.caution
-                  ? 'text-destructive focus:bg-destructive-subtle focus:text-destructive focus:**:text-destructive'
-                  : undefined,
-              )}
-            >
-              <Icon
+          <DropdownMenuLabel className="px-2.5 pt-1.5 pb-1 text-[12px] font-normal text-muted-foreground">
+            How should actions be approved?
+          </DropdownMenuLabel>
+          {APPROVAL_MODE_OPTIONS.map((option) => {
+            const Icon = option.icon
+            const selected = option.value === value
+            return (
+              <DropdownMenuItem
+                key={option.value}
+                onClick={() => void onChange(option.value)}
                 className={cn(
-                  'size-4 shrink-0',
-                  option.caution ? 'text-destructive' : 'text-foreground/70',
+                  'flex items-center gap-3 px-2.5 py-2',
+                  option.caution
+                    ? 'text-destructive focus:bg-destructive-subtle focus:text-destructive focus:**:text-destructive'
+                    : undefined,
                 )}
-              />
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className={cn('text-[13px] font-medium leading-tight', option.caution ? 'text-destructive' : 'text-foreground')}>
-                  {option.title}
+              >
+                <Icon className={cn('size-4 shrink-0', option.caution ? 'text-destructive' : 'text-foreground/70')} />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span
+                    className={cn(
+                      'text-[13px] font-medium leading-tight',
+                      option.caution ? 'text-destructive' : 'text-foreground',
+                    )}
+                  >
+                    {option.title}
+                  </span>
+                  <span
+                    className={cn(
+                      'text-[12px] leading-snug',
+                      option.caution ? 'text-destructive/85' : 'text-muted-foreground',
+                    )}
+                  >
+                    {option.description}
+                  </span>
                 </span>
-                <span
-                  className={cn(
-                    'text-[12px] leading-snug',
-                    option.caution ? 'text-destructive/85' : 'text-muted-foreground',
-                  )}
-                >
-                  {option.description}
+                <span className="flex size-4 shrink-0 items-center justify-center">
+                  {selected ? (
+                    <Check className={cn('size-3.5', option.caution ? 'text-destructive' : 'text-foreground')} />
+                  ) : null}
                 </span>
-              </span>
-              <span className="flex size-4 shrink-0 items-center justify-center">
-                {selected ? (
-                  <Check className={cn('size-3.5', option.caution ? 'text-destructive' : 'text-foreground')} />
-                ) : null}
-              </span>
-            </DropdownMenuItem>
-          )
-        })}
+              </DropdownMenuItem>
+            )
+          })}
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

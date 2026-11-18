@@ -34,7 +34,13 @@ export const FORWARDED_REQUEST_HEADERS = [
 ]
 
 /** Response headers the hub passes back to the browser. */
-export const FORWARDED_RESPONSE_HEADERS = ['content-type', 'cache-control', 'content-disposition', 'etag', 'last-modified']
+export const FORWARDED_RESPONSE_HEADERS = [
+  'content-type',
+  'cache-control',
+  'content-disposition',
+  'etag',
+  'last-modified',
+]
 
 export type Headers_ = Record<string, string>
 

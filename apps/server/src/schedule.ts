@@ -48,7 +48,10 @@ const MAX_COMMAND = 4_000
 const MAX_CHECK_MINUTES = 60
 
 /** Checks a request for a schedule. Returns the note and spec, or a message saying what is wrong. */
-export function parseScheduleInput(input: unknown, context: { timeZone: string; now: number }): ParsedSchedule | string {
+export function parseScheduleInput(
+  input: unknown,
+  context: { timeZone: string; now: number },
+): ParsedSchedule | string {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return 'Send the schedule as an object.'
   const body = input as ScheduleInput
   const note = typeof body.note === 'string' ? body.note.trim() : ''
@@ -60,7 +63,8 @@ export function parseScheduleInput(input: unknown, context: { timeZone: string; 
   let command: string | null = null
   if (body.command !== undefined) {
     if (typeof body.command !== 'string' || !body.command.trim()) return 'command must be a shell command.'
-    if (body.command.length > MAX_COMMAND) return `Keep command under ${MAX_COMMAND} characters; put long scripts in a file.`
+    if (body.command.length > MAX_COMMAND)
+      return `Keep command under ${MAX_COMMAND} characters; put long scripts in a file.`
     command = body.command
   }
   let timeoutMs: number | null = null
@@ -80,7 +84,12 @@ export function parseScheduleInput(input: unknown, context: { timeZone: string; 
   return typeof parsed === 'string' ? parsed : { ...parsed, ...extra }
 }
 
-function parseWhen(body: ScheduleInput, note: string, timeZone: string, now: number): { note: string; spec: ScheduleSpec } | string {
+function parseWhen(
+  body: ScheduleInput,
+  note: string,
+  timeZone: string,
+  now: number,
+): { note: string; spec: ScheduleSpec } | string {
   const given = (['inMinutes', 'at', 'dailyAt', 'everyMinutes'] as const).filter((key) => body[key] !== undefined)
   if (given.length !== 1) return 'Give exactly one of inMinutes, at, dailyAt or everyMinutes.'
   if (body.days !== undefined && given[0] !== 'dailyAt') return 'days only goes with dailyAt.'
@@ -98,7 +107,8 @@ function parseWhen(body: ScheduleInput, note: string, timeZone: string, now: num
     case 'at': {
       const at = parseLocalDateTime(body.at, timeZone)
       if (at === null) return 'at must be a local date and time like 2026-03-04 09:30.'
-      if (at <= now) return `${formatZoned(at, timeZone)} has already passed (now ${formatZoned(now, timeZone)}, ${timeZone}).`
+      if (at <= now)
+        return `${formatZoned(at, timeZone)} has already passed (now ${formatZoned(now, timeZone)}, ${timeZone}).`
       if (at - now > MAX_ONCE_AHEAD_MS) return 'That is more than a year away.'
       return { note, spec: { kind: 'once', at, timeZone } }
     }
@@ -121,7 +131,12 @@ function parseWhen(body: ScheduleInput, note: string, timeZone: string, now: num
     }
     case 'everyMinutes': {
       const every = body.everyMinutes
-      if (typeof every !== 'number' || !Number.isInteger(every) || every < MIN_INTERVAL_MINUTES || every > MAX_INTERVAL_MINUTES) {
+      if (
+        typeof every !== 'number' ||
+        !Number.isInteger(every) ||
+        every < MIN_INTERVAL_MINUTES ||
+        every > MAX_INTERVAL_MINUTES
+      ) {
         return `everyMinutes must be a whole number from ${MIN_INTERVAL_MINUTES} to ${MAX_INTERVAL_MINUTES}.`
       }
       return { note, spec: { kind: 'interval', everyMinutes: every } }
@@ -174,11 +189,13 @@ export function describeSchedule(spec: ScheduleSpec) {
         : `Every ${spec.everyMinutes} minutes`
     case 'daily': {
       const days = spec.days
-      const which =
-        !days ? 'Every day'
-        : days.join() === '1,2,3,4,5' ? 'Every weekday'
-        : days.join() === '0,6' ? 'Every weekend day'
-        : `Every ${days.map(weekdayName).join(', ')}`
+      const which = !days
+        ? 'Every day'
+        : days.join() === '1,2,3,4,5'
+          ? 'Every weekday'
+          : days.join() === '0,6'
+            ? 'Every weekend day'
+            : `Every ${days.map(weekdayName).join(', ')}`
       return `${which} at ${spec.time} (${spec.timeZone})`
     }
   }
@@ -194,7 +211,8 @@ export function parseStoredSpec(raw: string): ScheduleSpec | null {
       spec.kind === 'daily' &&
       parseClock(spec.time) !== null &&
       validTimeZone(spec.timeZone) &&
-      (spec.days === null || (Array.isArray(spec.days) && spec.days.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)))
+      (spec.days === null ||
+        (Array.isArray(spec.days) && spec.days.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)))
     ) {
       return spec
     }

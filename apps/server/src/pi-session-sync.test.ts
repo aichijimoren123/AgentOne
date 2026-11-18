@@ -151,7 +151,8 @@ test('incremental byte-offset sync appends new CLI lines without duplicating row
   await post(`/api/sessions/${sessionId}/messages`, { content: 'Hello from Desk', model: MODEL }, cookie)
   await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
 
-  const beforeMessages = ((await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as { messages: MessageDTO[] }).messages
+  const beforeMessages = ((await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as { messages: MessageDTO[] })
+    .messages
   const firstIds = beforeMessages.map((m) => m.id)
   const file = getPiSessionFile(desk.db, sessionId)!
   const cursorBefore = getPiSyncState(desk.db, sessionId)!
@@ -191,17 +192,16 @@ test('incremental byte-offset sync appends new CLI lines without duplicating row
   expect(seenContextLengths[0]).toBeGreaterThanOrEqual(6)
 
   const finalCheck = SessionManager.open(file)
-  const branchTexts = finalCheck
-    .getBranch()
-    .flatMap((e) => {
-      if (e.type !== 'message') return []
-      const msg = e.message
-      if (msg.role !== 'user' && msg.role !== 'assistant') return []
-      const text = typeof msg.content === 'string'
+  const branchTexts = finalCheck.getBranch().flatMap((e) => {
+    if (e.type !== 'message') return []
+    const msg = e.message
+    if (msg.role !== 'user' && msg.role !== 'assistant') return []
+    const text =
+      typeof msg.content === 'string'
         ? msg.content
         : msg.content.map((p) => ('text' in p && typeof p.text === 'string' ? p.text : '')).join('')
-      return [text]
-    })
+    return [text]
+  })
   expect(branchTexts).toEqual([
     'Hello from Desk',
     'First reply from Desk.',
@@ -223,7 +223,8 @@ test('in-place CLI branching (/tree) falls back to full active-branch rebuild cl
   const cookie = await pair()
   const { sessions } = (await getJson('/api/sessions', cookie)) as { sessions: SessionDTO[] }
   const sessionId = sessions[0]!.id
-  const initial = ((await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as { messages: MessageDTO[] }).messages
+  const initial = ((await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as { messages: MessageDTO[] })
+    .messages
   expect(initial.map((m) => m.content)).toEqual(['Root question', 'Root answer', 'Abandoned path', 'Abandoned reply'])
 
   // User branches back to `rootAssistantId` in the CLI and goes in a new direction.
@@ -232,7 +233,8 @@ test('in-place CLI branching (/tree) falls back to full active-branch rebuild cl
   cli.appendMessage({ role: 'user', content: 'New branch question', timestamp: 1_700_000_020_000 })
   cli.appendMessage(fauxAssistantMessage('New branch answer', { timestamp: 1_700_000_021_000 }))
 
-  const afterBranch = ((await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as { messages: MessageDTO[] }).messages
+  const afterBranch = ((await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as { messages: MessageDTO[] })
+    .messages
   expect(afterBranch.map((m) => m.content)).toEqual([
     'Root question',
     'Root answer',
@@ -263,7 +265,8 @@ test('CLI sessions from other folders on the machine auto-register their project
   // Simulate a CLI process mid-write (a partial JSON line without trailing newline).
   const partialLine = '{"type":"message","id":"half9999","parentId":'
   appendFileSync(file, partialLine)
-  const midWrite = ((await getJson(`/api/sessions/${sessions[0]!.id}/messages`, cookie)) as { messages: MessageDTO[] }).messages
+  const midWrite = ((await getJson(`/api/sessions/${sessions[0]!.id}/messages`, cookie)) as { messages: MessageDTO[] })
+    .messages
   expect(midWrite.map((m) => m.content)).toEqual(['Hello other repo', 'Hi from other repo!'])
 
   // Renaming from Desk writes `session_info` back to the shared `.jsonl` when clean.

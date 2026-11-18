@@ -2,9 +2,7 @@ import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { MessageStatus } from './types.ts'
 
 export type DisplayBlock =
-  | { type: 'text'; text: string }
-  | { type: 'tool'; id: string; name: string; input: unknown }
-  | { type: 'hidden' }
+  { type: 'text'; text: string } | { type: 'tool'; id: string; name: string; input: unknown } | { type: 'hidden' }
 
 export type DisplaySource = {
   timestamp: number
@@ -24,9 +22,16 @@ export type DisplayItem = {
   tool?: { id: string; name: string; input: unknown }
 }
 
-export function sourceSnapshot(message: AssistantMessage, completed: ReadonlySet<string>, messageTools: string[], final: boolean): DisplaySource {
+export function sourceSnapshot(
+  message: AssistantMessage,
+  completed: ReadonlySet<string>,
+  messageTools: string[],
+  final: boolean,
+): DisplaySource {
   const interrupted = ['error', 'aborted', 'length'].includes(message.stopReason)
-  const hasMessageTools = message.content.some((block) => block.type === 'toolCall' && messageTools.includes(block.name))
+  const hasMessageTools = message.content.some(
+    (block) => block.type === 'toolCall' && messageTools.includes(block.name),
+  )
   return {
     timestamp: message.timestamp,
     blocks: message.content.map((block): DisplayBlock => {
@@ -36,11 +41,16 @@ export function sourceSnapshot(message: AssistantMessage, completed: ReadonlySet
     }),
     completed: [...completed],
     messageTools,
-    state: final ? interrupted ? 'interrupted' : 'complete' : 'streaming',
-    note: !final ? null : message.stopReason === 'error'
-      ? `**The model returned an error.** ${message.errorMessage ?? 'No details.'}`
-      : message.stopReason === 'aborted' ? '_Stopped._'
-      : message.stopReason === 'length' && hasMessageTools ? '_Response truncated._' : null,
+    state: final ? (interrupted ? 'interrupted' : 'complete') : 'streaming',
+    note: !final
+      ? null
+      : message.stopReason === 'error'
+        ? `**The model returned an error.** ${message.errorMessage ?? 'No details.'}`
+        : message.stopReason === 'aborted'
+          ? '_Stopped._'
+          : message.stopReason === 'length' && hasMessageTools
+            ? '_Response truncated._'
+            : null,
   }
 }
 
@@ -63,37 +73,91 @@ export function displayItems(source: DisplaySource): DisplayItem[] {
     } else if (block.type === 'tool' && complete.has(block.id)) {
       if (messageTools.has(block.name)) {
         const content = messageText(block.input)
-        if (content !== null) items.push({ key: `call:${block.id}`, position, role: 'assistant', content, status: source.state === 'streaming' ? 'streaming' : 'complete' })
+        if (content !== null)
+          items.push({
+            key: `call:${block.id}`,
+            position,
+            role: 'assistant',
+            content,
+            status: source.state === 'streaming' ? 'streaming' : 'complete',
+          })
       } else {
-        items.push({ key: `call:${block.id}`, position, role: 'tool', content: '', status: 'streaming', tool: { id: block.id, name: block.name, input: block.input } })
+        items.push({
+          key: `call:${block.id}`,
+          position,
+          role: 'tool',
+          content: '',
+          status: 'streaming',
+          tool: { id: block.id, name: block.name, input: block.input },
+        })
       }
     }
   })
   if (source.note) text += (text.trim() ? '\n\n' : '') + source.note
-  if (text) items.push({ key: 'text', position: hasMessages ? source.blocks.length : -1, role: 'assistant', content: text, status: source.state === 'streaming' ? 'streaming' : 'complete' })
+  if (text)
+    items.push({
+      key: 'text',
+      position: hasMessages ? source.blocks.length : -1,
+      role: 'assistant',
+      content: text,
+      status: source.state === 'streaming' ? 'streaming' : 'complete',
+    })
   return items.sort((a, b) => a.position - b.position)
 }
 
 function messageText(input: unknown): string | null {
-  return typeof input === 'object' && input !== null && 'text' in input && typeof input.text === 'string' ? input.text : null
+  return typeof input === 'object' && input !== null && 'text' in input && typeof input.text === 'string'
+    ? input.text
+    : null
 }
 
 // Validate our durable display snapshot, never reinterpret arbitrary JSON as a Pi message.
 export function parseDisplaySource(json: string): DisplaySource {
   const value: unknown = JSON.parse(json)
-  if (typeof value !== 'object' || value === null || !('timestamp' in value) || typeof value.timestamp !== 'number' || !Number.isFinite(value.timestamp) || !('blocks' in value) || !Array.isArray(value.blocks)
-    || !('completed' in value) || !Array.isArray(value.completed) || !value.completed.every((id) => typeof id === 'string')
-    || !('messageTools' in value) || !Array.isArray(value.messageTools) || !value.messageTools.every((name) => typeof name === 'string')
-    || !('state' in value) || !['streaming', 'complete', 'interrupted'].some((state) => state === value.state)
-    || !('note' in value) || !(value.note === null || typeof value.note === 'string')) throw new Error('Invalid display source')
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('timestamp' in value) ||
+    typeof value.timestamp !== 'number' ||
+    !Number.isFinite(value.timestamp) ||
+    !('blocks' in value) ||
+    !Array.isArray(value.blocks) ||
+    !('completed' in value) ||
+    !Array.isArray(value.completed) ||
+    !value.completed.every((id) => typeof id === 'string') ||
+    !('messageTools' in value) ||
+    !Array.isArray(value.messageTools) ||
+    !value.messageTools.every((name) => typeof name === 'string') ||
+    !('state' in value) ||
+    !['streaming', 'complete', 'interrupted'].some((state) => state === value.state) ||
+    !('note' in value) ||
+    !(value.note === null || typeof value.note === 'string')
+  )
+    throw new Error('Invalid display source')
   const blocks: DisplayBlock[] = value.blocks.map((block: unknown) => {
     if (typeof block !== 'object' || block === null || !('type' in block)) throw new Error('Invalid display block')
     if (block.type === 'hidden') return { type: 'hidden' }
-    if (block.type === 'text' && 'text' in block && typeof block.text === 'string') return { type: 'text', text: block.text }
-    if (block.type === 'tool' && 'id' in block && typeof block.id === 'string' && 'name' in block && typeof block.name === 'string' && 'input' in block) return { type: 'tool', id: block.id, name: block.name, input: block.input }
+    if (block.type === 'text' && 'text' in block && typeof block.text === 'string')
+      return { type: 'text', text: block.text }
+    if (
+      block.type === 'tool' &&
+      'id' in block &&
+      typeof block.id === 'string' &&
+      'name' in block &&
+      typeof block.name === 'string' &&
+      'input' in block
+    )
+      return { type: 'tool', id: block.id, name: block.name, input: block.input }
     throw new Error('Invalid display block')
   })
   const state = value.state
   if (state !== 'streaming' && state !== 'complete' && state !== 'interrupted') throw new Error('Invalid display state')
-  return { timestamp: value.timestamp, blocks, completed: value.completed, messageTools: value.messageTools, state, note: value.note }
+  return {
+    timestamp: value.timestamp,
+    blocks,
+    completed: value.completed,
+    messageTools: value.messageTools,
+    state,
+    note: value.note,
+  }
 }

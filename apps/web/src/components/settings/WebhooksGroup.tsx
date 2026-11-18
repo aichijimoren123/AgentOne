@@ -93,7 +93,13 @@ export function WebhooksGroup() {
                 <RowButton
                   disabled={busy !== null}
                   title={hook.urgent ? 'Make it wait for quiet hours to end' : 'Let it through during quiet hours'}
-                  onClick={() => void act(hook.id, () => api.updateWebhook(hook.id, { urgent: !hook.urgent }), 'Could not change the webhook.')}
+                  onClick={() =>
+                    void act(
+                      hook.id,
+                      () => api.updateWebhook(hook.id, { urgent: !hook.urgent }),
+                      'Could not change the webhook.',
+                    )
+                  }
                 >
                   {hook.urgent ? 'Not urgent' : 'Urgent'}
                 </RowButton>
@@ -104,7 +110,13 @@ export function WebhooksGroup() {
                   aria-label={`${hook.enabled ? 'Turn off' : 'Turn on'} ${hook.name}`}
                   checked={hook.enabled}
                   disabled={busy !== null}
-                  onCheckedChange={(checked) => void act(hook.id, () => api.updateWebhook(hook.id, { enabled: checked }), 'Could not change the webhook.')}
+                  onCheckedChange={(checked) =>
+                    void act(
+                      hook.id,
+                      () => api.updateWebhook(hook.id, { enabled: checked }),
+                      'Could not change the webhook.',
+                    )
+                  }
                 />
               </>
             )}
@@ -131,7 +143,15 @@ export function WebhooksGroup() {
           hint={sessions.length === 0 ? 'Start a chat first; a webhook wakes one chat.' : undefined}
         />
       )}
-      {error ? <SettingsRow label={<span role="alert" className="text-destructive">{error}</span>} /> : null}
+      {error ? (
+        <SettingsRow
+          label={
+            <span role="alert" className="text-destructive">
+              {error}
+            </span>
+          }
+        />
+      ) : null}
     </SettingsGroup>
   )
 }
@@ -224,9 +244,7 @@ function CreatedWebhook({ created, onDone }: { created: { webhook: Webhook; secr
   }
   return (
     <div className="flex flex-col gap-2 py-3">
-      <div className="text-[13px]">
-        “{created.webhook.name}” is ready. Copy the secret now; it is not shown again.
-      </div>
+      <div className="text-[13px]">“{created.webhook.name}” is ready. Copy the secret now; it is not shown again.</div>
       <div className="flex flex-col gap-1 text-[12px] text-muted-foreground">
         <span>Address</span>
         <Mono>{url}</Mono>
@@ -236,8 +254,12 @@ function CreatedWebhook({ created, onDone }: { created: { webhook: Webhook; secr
         <pre className="overflow-x-auto rounded-md bg-card p-2 font-mono text-[12px] text-foreground/80">{example}</pre>
       </div>
       <div className="flex gap-2">
-        <RowButton onClick={() => copy('secret', created.secret)}>{copied === 'secret' ? 'Copied' : 'Copy secret'}</RowButton>
-        <RowButton onClick={() => copy('example', example)}>{copied === 'example' ? 'Copied' : 'Copy example'}</RowButton>
+        <RowButton onClick={() => copy('secret', created.secret)}>
+          {copied === 'secret' ? 'Copied' : 'Copy secret'}
+        </RowButton>
+        <RowButton onClick={() => copy('example', example)}>
+          {copied === 'example' ? 'Copied' : 'Copy example'}
+        </RowButton>
         <RowButton onClick={onDone}>Done</RowButton>
       </div>
     </div>

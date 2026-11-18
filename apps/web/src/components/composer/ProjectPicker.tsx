@@ -105,13 +105,15 @@ export function ProjectContext() {
                 <DropdownMenuItem key={project.id} onClick={() => setNewChatProject(project.id)} className="py-1.5">
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate">{project.name}</span>
-                    <span className="truncate font-mono text-[11px] text-muted-foreground">{projectLocation(project)}</span>
+                    <span className="truncate font-mono text-[11px] text-muted-foreground">
+                      {projectLocation(project)}
+                    </span>
                   </span>
                   {project.id === newChatProject?.id ? <Check className="size-4 shrink-0 text-accent-blue" /> : null}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>
-              <DropdownMenuItem onClick={() => setAdding(true)}>
+            <DropdownMenuItem onClick={() => setAdding(true)}>
               <FolderPlus />
               New project…
             </DropdownMenuItem>

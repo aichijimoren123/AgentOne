@@ -304,7 +304,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     () =>
       new Set(
         sessions
-          .filter((session) => session.id !== activeSessionId && session.lastWakeAt !== null && session.lastWakeAt > (seen[session.id] ?? 0))
+          .filter(
+            (session) =>
+              session.id !== activeSessionId &&
+              session.lastWakeAt !== null &&
+              session.lastWakeAt > (seen[session.id] ?? 0),
+          )
           .map((session) => session.id),
       ),
     [activeSessionId, seen, sessions],

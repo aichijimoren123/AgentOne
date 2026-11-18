@@ -572,9 +572,14 @@ function extractUserText(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
   return content
-    .filter(
-      (part): part is { type: 'text'; text: string } =>
-        Boolean(part && typeof part === 'object' && 'type' in part && part.type === 'text' && typeof (part as { text?: unknown }).text === 'string'),
+    .filter((part): part is { type: 'text'; text: string } =>
+      Boolean(
+        part &&
+        typeof part === 'object' &&
+        'type' in part &&
+        part.type === 'text' &&
+        typeof (part as { text?: unknown }).text === 'string',
+      ),
     )
     .map((part) => part.text)
     .join('\n')
@@ -593,7 +598,10 @@ function extractPiImages(attachments: AttachmentStore, entryId: string, content:
     if (candidate.type !== 'image' || typeof candidate.mimeType !== 'string' || typeof candidate.data !== 'string') {
       return
     }
-    const digest = createHash('sha256').update(`${entryId}:${index}:${candidate.data.slice(0, 256)}`).digest('base64url').slice(0, 14)
+    const digest = createHash('sha256')
+      .update(`${entryId}:${index}:${candidate.data.slice(0, 256)}`)
+      .digest('base64url')
+      .slice(0, 14)
     const id = `att_pi_${digest}`
     const saved = attachments.saveDeterministic(id, candidate.mimeType, candidate.data)
     if (saved) out.push(saved)

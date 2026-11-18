@@ -4,14 +4,27 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Server } from 'bun'
-import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type FauxProviderHandle } from '@earendil-works/pi-ai'
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxToolCall,
+  type FauxProviderHandle,
+} from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { AdminCodeNotice } from './admin.ts'
 import { createApp } from './app.ts'
 import { createGateway, type Gateway } from './gateway.ts'
 import { DEVICE_HEADER, encodeDevice } from './link-protocol.ts'
 import type { PushMessage } from './push.ts'
-import { connectToHub, loadLinkConfig, requestJoin, saveLinkConfig, type HubLink, type LinkStatus } from './terminal-link.ts'
+import {
+  connectToHub,
+  loadLinkConfig,
+  requestJoin,
+  saveLinkConfig,
+  type HubLink,
+  type LinkStatus,
+} from './terminal-link.ts'
 import type { MessageDTO, SessionDTO } from './types.ts'
 
 const MODEL = 'faux/faux-1'
@@ -48,7 +61,11 @@ beforeEach(async () => {
   server = serve()
   hubUrl = `http://127.0.0.1:${server.port}`
 
-  const runtime = await ModelRuntime.create({ authPath: join(dir, 'auth.json'), modelsPath: null, refreshOnCreate: false })
+  const runtime = await ModelRuntime.create({
+    authPath: join(dir, 'auth.json'),
+    modelsPath: null,
+    refreshOnCreate: false,
+  })
   faux = fauxProvider({ tokensPerSecond: 100_000 })
   runtime.registerNativeProvider(faux.provider)
   terminal = createApp({
@@ -85,7 +102,11 @@ async function pair(label = 'Phone') {
   return (response.headers.get('set-cookie') ?? '').split(';')[0]!
 }
 
-function call(path: string, cookie: string | null, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) {
+function call(
+  path: string,
+  cookie: string | null,
+  init: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
+) {
   const headers: Record<string, string> = { ...init.headers }
   if (cookie) headers.cookie = cookie
   if (init.body !== undefined) headers['content-type'] = 'application/json'
@@ -113,7 +134,14 @@ async function until<T>(read: () => T | Promise<T>, ok: (value: T) => boolean, w
 /** Runs `terminal join` against the hub and approves it from a paired browser. */
 async function joinHub(cookie: string, label = 'Mac') {
   let code = ''
-  const joining = requestJoin({ hub: hubUrl, label, platform: 'darwin', version: 'test', pollMs: 20, onCode: (shown) => (code = shown) })
+  const joining = requestJoin({
+    hub: hubUrl,
+    label,
+    platform: 'darwin',
+    version: 'test',
+    pollMs: 20,
+    onCode: (shown) => (code = shown),
+  })
   await until(() => code, Boolean, 'the join code')
   const approved = await call('/api/terminals', cookie, { body: { code } })
   expect(approved.status).toBe(201)
@@ -143,7 +171,10 @@ async function joinAndConnect(cookie: string) {
 /** Waits until the chat's turn is over, so nothing writes to a closed database after the test. */
 function settled(base: string, cookie: string, sessionId: string) {
   return until(
-    async () => ((await json(await call(`${base}/sessions`, cookie))).sessions as SessionDTO[]).find((item) => item.id === sessionId),
+    async () =>
+      ((await json(await call(`${base}/sessions`, cookie))).sessions as SessionDTO[]).find(
+        (item) => item.id === sessionId,
+      ),
     (session) => session?.status === 'settled',
     'the turn to settle',
   )
@@ -167,14 +198,23 @@ async function readStream(response: Response, done: (text: string) => boolean) {
 test('a terminal joins with the code its own screen shows, approved from a paired browser', async () => {
   const cookie = await pair()
   let code = ''
-  const joining = requestJoin({ hub: hubUrl, label: 'Mac', platform: 'darwin', version: 'test', pollMs: 20, onCode: (shown) => (code = shown) })
+  const joining = requestJoin({
+    hub: hubUrl,
+    label: 'Mac',
+    platform: 'darwin',
+    version: 'test',
+    pollMs: 20,
+    onCode: (shown) => (code = shown),
+  })
   await until(() => code, Boolean, 'the join code')
   expect(code).toMatch(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/)
 
   expect((await call('/api/terminals', null, { body: { code } })).status).toBe(401)
   const wrong = await call('/api/terminals', cookie, { body: { code: 'AAA-AAA' } })
   expect(wrong.status).toBe(400)
-  const approved = await call('/api/terminals', cookie, { body: { code: code.toLowerCase().replace('-', ' '), label: 'Work Mac' } })
+  const approved = await call('/api/terminals', cookie, {
+    body: { code: code.toLowerCase().replace('-', ' '), label: 'Work Mac' },
+  })
   expect(approved.status).toBe(201)
   const { terminal: added } = await json(approved)
   expect(added).toMatchObject({ label: 'Work Mac', platform: 'darwin', online: false })
@@ -193,16 +233,22 @@ test('a terminal joins with the code its own screen shows, approved from a paire
 
 test('join requests come only from the command line, and guessing codes cancels every waiting one', async () => {
   const cookie = await pair()
-  const fromPage = await call('/api/link/requests', null, { body: { secret: 'x'.repeat(32) }, headers: { origin: 'https://evil.example' } })
+  const fromPage = await call('/api/link/requests', null, {
+    body: { secret: 'x'.repeat(32) },
+    headers: { origin: 'https://evil.example' },
+  })
   expect(fromPage.status).toBe(403)
   expect((await call('/api/link/requests', null, { body: { secret: 'short' } })).status).toBe(400)
 
   const created = await json(await call('/api/link/requests', null, { body: { secret: 's'.repeat(32), label: 'Box' } }))
   const claim = () => call(`/api/link/requests/${created.id}/claim`, null, { body: { secret: 's'.repeat(32) } })
   expect((await claim()).status).toBe(202)
-  expect((await call(`/api/link/requests/${created.id}/claim`, null, { body: { secret: 'wrong'.repeat(8) } })).status).toBe(404)
+  expect(
+    (await call(`/api/link/requests/${created.id}/claim`, null, { body: { secret: 'wrong'.repeat(8) } })).status,
+  ).toBe(404)
 
-  for (let i = 0; i < 9; i += 1) expect((await call('/api/terminals', cookie, { body: { code: 'ZZZ-ZZZ' } })).status).toBe(400)
+  for (let i = 0; i < 9; i += 1)
+    expect((await call('/api/terminals', cookie, { body: { code: 'ZZZ-ZZZ' } })).status).toBe(400)
   const last = await call('/api/terminals', cookie, { body: { code: 'ZZZ-ZZZ' } })
   expect((await json(last)).error).toContain('Too many wrong codes')
   // The real code no longer works either.
@@ -214,7 +260,15 @@ test('only a terminal with its token can open a link, and never from a web page'
   const cookie = await pair()
   const config = await joinHub(cookie)
   const upgrade = (headers: Record<string, string>) =>
-    fetch(`${hubUrl}/api/link`, { headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', ...headers } })
+    fetch(`${hubUrl}/api/link`, {
+      headers: {
+        connection: 'Upgrade',
+        upgrade: 'websocket',
+        'sec-websocket-version': '13',
+        'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        ...headers,
+      },
+    })
   expect((await upgrade({})).status).toBe(401)
   expect((await upgrade({ authorization: 'Bearer not-a-token' })).status).toBe(401)
   expect((await upgrade({ authorization: `Bearer ${config.token}`, origin: 'https://evil.example' })).status).toBe(403)
@@ -238,15 +292,21 @@ test('the hub forwards requests to the terminal, names the device itself, and ke
   expect(me.dataDir).toBe(join(dir, 'terminal'))
 
   faux.setResponses([
-    fauxAssistantMessage([fauxText('Reading.'), fauxToolCall('read', { path: 'notes.txt' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxText('Reading.'), fauxToolCall('read', { path: 'notes.txt' })], {
+      stopReason: 'toolUse',
+    }),
     fauxAssistantMessage('Two lines.'),
   ])
   const created = await call(`${base}/sessions`, cookie, { body: { projectId: projects[0].id } })
   expect(created.status).toBe(201)
   const sessionId = (await json(created)).session.id as string
 
-  const stream = await readStream(await call(`${base}/sessions/${sessionId}/stream`, cookie), (text) => text.includes('Two lines.'))
-  const sent = await call(`${base}/sessions/${sessionId}/messages`, cookie, { body: { content: 'What is in notes.txt?', model: MODEL } })
+  const stream = await readStream(await call(`${base}/sessions/${sessionId}/stream`, cookie), (text) =>
+    text.includes('Two lines.'),
+  )
+  const sent = await call(`${base}/sessions/${sessionId}/messages`, cookie, {
+    body: { content: 'What is in notes.txt?', model: MODEL },
+  })
   expect(sent.status).toBe(202)
   const { text, ended } = await stream.finished
   expect(ended).toBe(false)
@@ -261,7 +321,10 @@ test('the hub forwards requests to the terminal, names the device itself, and ke
 
   // The chat lives in the terminal's database; the hub has no chat tables at all.
   expect(terminal.db.query('SELECT count(*) AS n FROM sessions').get()).toEqual({ n: 1 })
-  const tables = gateway.db.query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`).all().map((row) => row.name)
+  const tables = gateway.db
+    .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+    .all()
+    .map((row) => row.name)
   expect(tables).not.toContain('sessions')
   expect(tables).not.toContain('messages')
 })
@@ -271,12 +334,17 @@ test('large bodies cross the link in chunks both ways', async () => {
   const id = await joinAndConnect(cookie)
   const base = `/api/terminals/${id}`
   const { projects } = await json(await call(`${base}/projects`, cookie))
-  const sessionId = (await json(await call(`${base}/sessions`, cookie, { body: { projectId: projects[0].id } }))).session.id
+  const sessionId = (await json(await call(`${base}/sessions`, cookie, { body: { projectId: projects[0].id } })))
+    .session.id
   faux.setResponses([fauxAssistantMessage('Got it.')])
 
   const bytes = randomBytes(700_000)
   const sent = await call(`${base}/sessions/${sessionId}/messages`, cookie, {
-    body: { content: 'look', model: MODEL, images: [{ mimeType: 'image/png', data: bytes.toString('base64'), name: 'big.png' }] },
+    body: {
+      content: 'look',
+      model: MODEL,
+      images: [{ mimeType: 'image/png', data: bytes.toString('base64'), name: 'big.png' }],
+    },
   })
   expect(sent.status).toBe(202)
   const attachment = (await json(sent)).userMessage.attachments[0]
@@ -298,8 +366,16 @@ test('an offline terminal answers 503, and the link comes back on its own when t
   await events.finished
 
   server.stop(true)
-  await until(() => statuses.at(-1), (status) => status === 'offline' || status === 'connecting', 'the terminal to notice')
-  await until(() => gateway.online(id), (online) => !online, 'the hub to notice')
+  await until(
+    () => statuses.at(-1),
+    (status) => status === 'offline' || status === 'connecting',
+    'the terminal to notice',
+  )
+  await until(
+    () => gateway.online(id),
+    (online) => !online,
+    'the hub to notice',
+  )
   const offline = await gateway.app.request(`/api/terminals/${id}/sessions`, { headers: { cookie } })
   expect(offline.status).toBe(503)
   expect((await json(offline)).error).toBe('Mac is offline.')
@@ -318,7 +394,11 @@ test('removing a terminal closes its link for good', async () => {
 
   const removed = await call(`/api/terminals/${id}`, cookie, { method: 'DELETE' })
   expect(removed.status).toBe(200)
-  await until(() => statuses.at(-1), (status) => status === 'removed', 'the terminal to stop')
+  await until(
+    () => statuses.at(-1),
+    (status) => status === 'removed',
+    'the terminal to stop',
+  )
   expect((await hubEvents.finished).text).toContain('event: terminals')
   expect((await call(`/api/terminals/${id}/sessions`, cookie)).status).toBe(404)
   await Bun.sleep(200)
@@ -329,7 +409,11 @@ test('a notification from a terminal goes out from the hub with the terminal id'
   const cookie = await pair()
   const id = await joinAndConnect(cookie)
   link!.notify({ title: 'Build', body: 'It passed.', sessionId: 'sess_1', tag: 'sess_1' })
-  const [message] = await until(() => notified, (list) => list.length === 1, 'the notification')
+  const [message] = await until(
+    () => notified,
+    (list) => list.length === 1,
+    'the notification',
+  )
   expect(message).toEqual({ title: 'Build', body: 'It passed.', sessionId: 'sess_1', tag: 'sess_1', terminalId: id })
 })
 
@@ -353,7 +437,8 @@ test('an admin action on a terminal needs the code that terminal prints, and web
   const id = await joinAndConnect(cookie)
   const base = `/api/terminals/${id}`
   const { projects } = await json(await call(`${base}/projects`, cookie))
-  const sessionId = (await json(await call(`${base}/sessions`, cookie, { body: { projectId: projects[0].id } }))).session.id
+  const sessionId = (await json(await call(`${base}/sessions`, cookie, { body: { projectId: projects[0].id } })))
+    .session.id
 
   // Requests through the hub are never "this machine", so the terminal asks for its own code.
   const body = { sessionId, name: 'CI' }
@@ -372,7 +457,10 @@ test('an admin action on a terminal needs the code that terminal prints, and web
 
   const unsigned = await call(`${base}/hooks/${webhook.id}`, null, { body: { status: 'failed' } })
   expect(unsigned.status).toBe(401)
-  const signed = await call(`${base}/hooks/${webhook.id}`, null, { body: { status: 'failed' }, headers: { authorization: `Bearer ${secret}` } })
+  const signed = await call(`${base}/hooks/${webhook.id}`, null, {
+    body: { status: 'failed' },
+    headers: { authorization: `Bearer ${secret}` },
+  })
   expect(signed.status).toBe(202)
 })
 

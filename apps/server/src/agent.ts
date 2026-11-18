@@ -65,7 +65,18 @@ export class HttpError extends Error {
 }
 
 /** Explicit built-in and local extension tools declared to the model. */
-const TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', ...messageToolNames, ...scheduleToolNames, ...taskToolNames]
+const TOOLS = [
+  'read',
+  'bash',
+  'edit',
+  'write',
+  'grep',
+  'find',
+  'ls',
+  ...messageToolNames,
+  ...scheduleToolNames,
+  ...taskToolNames,
+]
 /** Tools that change the machine; always blocked in unattended background (`wake`) turns. */
 const WAKE_BLOCKED_TOOLS = new Set(['bash', 'edit', 'write', ...taskToolNames, ...scheduleToolNames])
 /** Keep huge tool output (a `cat` of a lockfile) out of SQLite and the SSE stream. */
@@ -81,10 +92,7 @@ type PiModel = NonNullable<AgentSession['model']>
 
 /** How a wake turn ended. `busy` means it never started because the chat was already running. */
 export type WakeOutcome =
-  | { status: 'busy' }
-  | { status: 'completed' }
-  | { status: 'aborted' }
-  | { status: 'error'; error: string }
+  { status: 'busy' } | { status: 'completed' } | { status: 'aborted' } | { status: 'error'; error: string }
 
 type AgentOptions = {
   db: Database
@@ -146,7 +154,10 @@ function endsTurnAfter(live: Live | undefined, toolCallId: string) {
   const step = live?.step
   if (!step || !messagesOnly(step)) return false
   const calls = step.content.filter((block) => block.type === 'toolCall')
-  return calls.some((call) => call.id === toolCallId) && calls.some((call) => (call.arguments as { last?: unknown }).last === true)
+  return (
+    calls.some((call) => call.id === toolCallId) &&
+    calls.some((call) => (call.arguments as { last?: unknown }).last === true)
+  )
 }
 
 /** A reply with nothing in it that the provider reported as an error. */
@@ -198,8 +209,7 @@ export function createAgent({
     const provider = key.slice(0, slash)
     const id = key.slice(slash + 1)
     const model =
-      extraModels.find((item) => item.provider === provider && item.id === id) ??
-      modelRuntime.getModel(provider, id)
+      extraModels.find((item) => item.provider === provider && item.id === id) ?? modelRuntime.getModel(provider, id)
     if (!model) throw new HttpError(400, `pi does not know the model ${key}.`)
     return model
   }
@@ -327,7 +337,11 @@ export function createAgent({
           // reply into an error. End the turn as finished: no error row, and no retry that could
           // only repeat the messages.
           live.lastStop = { reason: 'stop', error: null }
-          const quiet = { ...sourceSnapshot(event.message, live.source.completed, messageToolNames, true), state: 'complete' as const, note: null }
+          const quiet = {
+            ...sourceSnapshot(event.message, live.source.completed, messageToolNames, true),
+            state: 'complete' as const,
+            note: null,
+          }
           hub.publish(sessionId, recordDisplaySource(db, live.source.id, quiet))
           void live.session.abort().catch(() => {})
         } else {
@@ -432,7 +446,9 @@ export function createAgent({
       const reason = probe.stderr.toString('utf8').trim()
       throw new HttpError(
         502,
-        probe.code === 1 ? `The folder ${workspacePath} is gone from ${hostName}.` : `Could not reach ${hostName}: ${reason || 'no reason given'}`,
+        probe.code === 1
+          ? `The folder ${workspacePath} is gone from ${hostName}.`
+          : `Could not reach ${hostName}: ${reason || 'no reason given'}`,
       )
     }
     const key = `${hostName}${workspacePath}`.replace(/[^A-Za-z0-9._-]+/g, '-')
@@ -721,7 +737,8 @@ export function createAgent({
       if (images.length && !acceptsImages(model)) {
         throw new HttpError(400, `${model.name || model.id} cannot read images. Pick another model or remove them.`)
       }
-      const title = session.title === 'New chat' ? titleFromPrompt(userText || (images.length ? 'Image' : '')) : undefined
+      const title =
+        session.title === 'New chat' ? titleFromPrompt(userText || (images.length ? 'Image' : '')) : undefined
       const begin = (userMessageId: string) => {
         running.add(sessionId)
         const next = setSessionStatus(db, sessionId, 'working', title)
@@ -736,7 +753,13 @@ export function createAgent({
           throw new HttpError(409, 'The agent is still working in this chat. Wait for it or stop it first.')
         }
         setSessionModel(db, sessionId, modelKey(model))
-        const waiting = insertMessage(db, { sessionId, role: 'user', content: userText, attachments, status: 'pending' })
+        const waiting = insertMessage(db, {
+          sessionId,
+          role: 'user',
+          content: userText,
+          attachments,
+          status: 'pending',
+        })
         publishMessage(waiting)
         queued.set(sessionId, () => {
           // Below whatever the background turn wrote, as it is answered after it.
@@ -844,7 +867,14 @@ export function createAgent({
       if (!deskSession) return
       for (const [, waiter] of [...waiters.entries()]) {
         if (waiter.sessionId !== sessionId) continue
-        if (!shouldAskApproval(effectiveApprovalMode(deskSession), deskSession.workspacePath, waiter.toolName, waiter.input)) {
+        if (
+          !shouldAskApproval(
+            effectiveApprovalMode(deskSession),
+            deskSession.workspacePath,
+            waiter.toolName,
+            waiter.input,
+          )
+        ) {
           waiter.resolve('approve')
         }
       }

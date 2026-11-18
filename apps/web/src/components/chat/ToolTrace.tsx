@@ -63,7 +63,12 @@ export function ToolTrace({
         ) : cluster.tools.length === 1 ? (
           <ToolLine key={cluster.tools[0].id} tool={cluster.tools[0]} workspace={workspace} />
         ) : (
-          <ToolGroupRow key={cluster.tools[0].id} groupKey={cluster.groupKey} tools={cluster.tools} workspace={workspace} />
+          <ToolGroupRow
+            key={cluster.tools[0].id}
+            groupKey={cluster.groupKey}
+            tools={cluster.tools}
+            workspace={workspace}
+          />
         ),
       )}
     </Trace>
@@ -73,8 +78,7 @@ export function ToolTrace({
 type ClusterGroup = 'bash' | 'read' | 'edit' | 'search'
 
 type ToolCluster =
-  | { kind: 'pending'; tool: Message }
-  | { kind: 'group'; groupKey: ClusterGroup | null; tools: Message[] }
+  { kind: 'pending'; tool: Message } | { kind: 'group'; groupKey: ClusterGroup | null; tools: Message[] }
 
 function clusterGroupOf(name: string | null): ClusterGroup | null {
   switch (name) {
@@ -177,17 +181,94 @@ type ToolCopy = {
 }
 
 const TOOLS: Record<string, ToolCopy> = {
-  bash: { icon: SquareTerminal, done: 'Ran', running: 'Running', failed: 'Failed to run', ask: 'Run', effect: 'The command runs in this project.' },
-  read: { icon: FileText, done: 'Read', running: 'Reading', failed: 'Failed to read', ask: 'Read', effect: 'The agent reads this file.' },
-  edit: { icon: FilePen, done: 'Edited', running: 'Editing', failed: 'Failed to edit', ask: 'Edit', effect: 'The file changes in this project.' },
-  write: { icon: FilePlus, done: 'Wrote', running: 'Writing', failed: 'Failed to write', ask: 'Write', effect: 'The file is created or replaced.' },
-  grep: { icon: Search, done: 'Searched for', running: 'Searching for', failed: 'Failed to search for', ask: 'Search for', effect: 'The agent searches this project.' },
-  find: { icon: Search, done: 'Found', running: 'Finding', failed: 'Failed to find', ask: 'Find', effect: 'The agent searches this project.' },
-  ls: { icon: FolderOpen, done: 'Listed', running: 'Listing', failed: 'Failed to list', ask: 'List', effect: 'The agent lists this folder.' },
-  create_schedule: { icon: CalendarClock, done: 'Scheduled', running: 'Scheduling', failed: 'Could not schedule', ask: 'Schedule', effect: 'The chat will wake up for it.' },
-  list_schedules: { icon: CalendarClock, done: 'Checked schedules', running: 'Checking schedules', failed: 'Could not check schedules', ask: 'Check schedules', effect: 'The agent reads this chat\'s schedules.' },
-  start_background_task: { icon: Timer, done: 'Started in the background', running: 'Starting', failed: 'Could not start', ask: 'Run in the background', effect: 'It runs in this project; the chat wakes up when it ends.' },
-  cancel_schedule: { icon: CalendarX, done: 'Cancelled schedule', running: 'Cancelling schedule', failed: 'Could not cancel schedule', ask: 'Cancel schedule', effect: 'The schedule is removed.' },
+  bash: {
+    icon: SquareTerminal,
+    done: 'Ran',
+    running: 'Running',
+    failed: 'Failed to run',
+    ask: 'Run',
+    effect: 'The command runs in this project.',
+  },
+  read: {
+    icon: FileText,
+    done: 'Read',
+    running: 'Reading',
+    failed: 'Failed to read',
+    ask: 'Read',
+    effect: 'The agent reads this file.',
+  },
+  edit: {
+    icon: FilePen,
+    done: 'Edited',
+    running: 'Editing',
+    failed: 'Failed to edit',
+    ask: 'Edit',
+    effect: 'The file changes in this project.',
+  },
+  write: {
+    icon: FilePlus,
+    done: 'Wrote',
+    running: 'Writing',
+    failed: 'Failed to write',
+    ask: 'Write',
+    effect: 'The file is created or replaced.',
+  },
+  grep: {
+    icon: Search,
+    done: 'Searched for',
+    running: 'Searching for',
+    failed: 'Failed to search for',
+    ask: 'Search for',
+    effect: 'The agent searches this project.',
+  },
+  find: {
+    icon: Search,
+    done: 'Found',
+    running: 'Finding',
+    failed: 'Failed to find',
+    ask: 'Find',
+    effect: 'The agent searches this project.',
+  },
+  ls: {
+    icon: FolderOpen,
+    done: 'Listed',
+    running: 'Listing',
+    failed: 'Failed to list',
+    ask: 'List',
+    effect: 'The agent lists this folder.',
+  },
+  create_schedule: {
+    icon: CalendarClock,
+    done: 'Scheduled',
+    running: 'Scheduling',
+    failed: 'Could not schedule',
+    ask: 'Schedule',
+    effect: 'The chat will wake up for it.',
+  },
+  list_schedules: {
+    icon: CalendarClock,
+    done: 'Checked schedules',
+    running: 'Checking schedules',
+    failed: 'Could not check schedules',
+    ask: 'Check schedules',
+    effect: "The agent reads this chat's schedules.",
+  },
+  start_background_task: {
+    icon: Timer,
+    done: 'Started in the background',
+    running: 'Starting',
+    failed: 'Could not start',
+    ask: 'Run in the background',
+    effect: 'It runs in this project; the chat wakes up when it ends.',
+  },
+  cancel_schedule: {
+    icon: CalendarX,
+    done: 'Cancelled schedule',
+    running: 'Cancelling schedule',
+    failed: 'Could not cancel schedule',
+    ask: 'Cancel schedule',
+    effect: 'The schedule is removed.',
+  },
 }
 
 /** A schedule with a command is a check that runs unattended, so it reads (and is approved) like one. */
@@ -307,7 +388,13 @@ function ToolLine({ tool, workspace }: { tool: Message; workspace?: string }) {
     <>
       {verb}{' '}
       {subject ? (
-        <span className={name === 'bash' || name === 'start_background_task' || copy === SCHEDULED_CHECK ? 'font-mono text-[12px]' : undefined}>
+        <span
+          className={
+            name === 'bash' || name === 'start_background_task' || copy === SCHEDULED_CHECK
+              ? 'font-mono text-[12px]'
+              : undefined
+          }
+        >
           {subject}
         </span>
       ) : null}
@@ -317,7 +404,9 @@ function ToolLine({ tool, workspace }: { tool: Message; workspace?: string }) {
   const line = (
     <TraceLine status={status === 'running' ? 'running' : undefined}>
       <TraceTitle>{title}</TraceTitle>
-      {diffCounts ? <TraceDescription className="font-mono text-[12px]">{formatDiffCounts(diffCounts)}</TraceDescription> : null}
+      {diffCounts ? (
+        <TraceDescription className="font-mono text-[12px]">{formatDiffCounts(diffCounts)}</TraceDescription>
+      ) : null}
     </TraceLine>
   )
 
@@ -340,7 +429,8 @@ function buildToolDetails(tool: Message): ReactNode {
   const error = tool.toolStatus === 'error'
   const parts: ReactNode[] = []
 
-  if (name === 'bash' && text(input.command).includes('\n')) parts.push(<Command key="cmd" command={text(input.command)} />)
+  if (name === 'bash' && text(input.command).includes('\n'))
+    parts.push(<Command key="cmd" command={text(input.command)} />)
   if (name === 'edit') parts.push(<EditDiffs key="diff" input={input} />)
   if (name === 'write') parts.push(<FileContent key="file" path={text(input.path)} content={text(input.content)} />)
   if (!TOOLS[name]) {
@@ -389,14 +479,13 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
     }
   }
 
-  const preview =
-    commandLike ? (
-      <Command command={text(input.command)} />
-    ) : name === 'edit' ? (
-      <EditDiffs input={input} />
-    ) : name === 'write' ? (
-      <FileContent path={text(input.path)} content={text(input.content)} />
-    ) : null
+  const preview = commandLike ? (
+    <Command command={text(input.command)} />
+  ) : name === 'edit' ? (
+    <EditDiffs input={input} />
+  ) : name === 'write' ? (
+    <FileContent path={text(input.path)} content={text(input.content)} />
+  ) : null
 
   return (
     <Item variant="outline" size="sm" className="my-1 rounded-xl bg-card">
@@ -407,12 +496,7 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
         <ItemTitle className="w-full min-w-0" title={subject || undefined}>
           <span className="min-w-0 truncate">
             {copy.ask}{' '}
-            {subject ? (
-              <span className={commandLike ? 'font-mono text-[12.5px]' : undefined}>{subject}</span>
-            ) : (
-              name
-            )}
-            ?
+            {subject ? <span className={commandLike ? 'font-mono text-[12.5px]' : undefined}>{subject}</span> : name}?
           </span>
         </ItemTitle>
         <ItemDescription className="flex items-center gap-1.5 text-[12.5px]">

@@ -4,7 +4,21 @@ import { openEventStream } from '@/lib/event-stream'
 import { EventsContext, type EventsContextValue, type StreamEvent } from './events-context'
 import { useTerminals } from './terminal-context'
 
-const TYPES: StreamEvent['type'][] = ['hello', 'session', 'session-deleted', 'devices', 'projects', 'models', 'wake-policy', 'schedules', 'wakes', 'webhooks', 'tasks', 'terminals', 'security']
+const TYPES: StreamEvent['type'][] = [
+  'hello',
+  'session',
+  'session-deleted',
+  'devices',
+  'projects',
+  'models',
+  'wake-policy',
+  'schedules',
+  'wakes',
+  'webhooks',
+  'tasks',
+  'terminals',
+  'security',
+]
 
 /**
  * One connection to the global stream for the whole app; components subscribe to it. On a hub that
@@ -21,7 +35,9 @@ export function EventsProvider({ children }: { children: ReactNode }) {
       for (const listener of listeners.current) listener(event)
     }
     const close = online
-      ? openEventStream(globalEventsUrl(), TYPES, (type, data) => fanOut((type === 'hello' ? { type } : data) as StreamEvent))
+      ? openEventStream(globalEventsUrl(), TYPES, (type, data) =>
+          fanOut((type === 'hello' ? { type } : data) as StreamEvent),
+        )
       : () => {}
     const unsubscribe = subscribeHub(fanOut)
     return () => {

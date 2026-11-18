@@ -32,7 +32,11 @@ export function createAttachmentStore(dataDir: string) {
       // Shown in the transcript only; strip path parts and control characters.
       const name =
         typeof image?.name === 'string'
-          ? image.name.split(/[\\/]/).at(-1)?.replace(/[\u0000-\u001f]/g, '').slice(0, 120) || null
+          ? image.name
+              .split(/[\\/]/)
+              .at(-1)
+              ?.replace(/[\u0000-\u001f]/g, '')
+              .slice(0, 120) || null
           : null
       if (!TYPES[mimeType]) throw new HttpError(400, 'Attach PNG, JPEG, WebP, or GIF images.')
       if (!data || !/^[A-Za-z0-9+/]+=*$/.test(data)) throw new HttpError(400, 'An image did not arrive intact.')

@@ -66,7 +66,10 @@ export function createPusher({
       status = 0
     }
     if (status >= 200 && status < 300) {
-      db.query('UPDATE push_subscriptions SET last_sent_at = ?, failures = 0 WHERE endpoint = ?').run(now(), row.endpoint)
+      db.query('UPDATE push_subscriptions SET last_sent_at = ?, failures = 0 WHERE endpoint = ?').run(
+        now(),
+        row.endpoint,
+      )
       return true
     }
     // Gone means the browser unsubscribed or the user cleared site data.
@@ -95,12 +98,16 @@ export function createPusher({
 
     /** Removes this device's subscription (one endpoint, or all of them). */
     unsubscribe(deviceId: string, endpoint?: string) {
-      if (endpoint) db.query('DELETE FROM push_subscriptions WHERE device_id = ? AND endpoint = ?').run(deviceId, endpoint)
+      if (endpoint)
+        db.query('DELETE FROM push_subscriptions WHERE device_id = ? AND endpoint = ?').run(deviceId, endpoint)
       else db.query('DELETE FROM push_subscriptions WHERE device_id = ?').run(deviceId)
     },
 
     subscribed(deviceId: string) {
-      return db.query<{ endpoint: string }, [string]>('SELECT endpoint FROM push_subscriptions WHERE device_id = ?').all(deviceId).map((row) => row.endpoint)
+      return db
+        .query<{ endpoint: string }, [string]>('SELECT endpoint FROM push_subscriptions WHERE device_id = ?')
+        .all(deviceId)
+        .map((row) => row.endpoint)
     },
 
     /** Sends to every subscribed device, or to one. Resolves with how many deliveries were accepted. */
@@ -131,7 +138,11 @@ export function encryptPayload(plaintext: Buffer, p256dh: string, auth: string) 
   const nonce = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12))
   const cipher = createCipheriv('aes-128-gcm', contentKey, nonce)
   // One record, so the padding delimiter is 2 ("last record").
-  const sealed = Buffer.concat([cipher.update(Buffer.concat([plaintext, Buffer.from([2])])), cipher.final(), cipher.getAuthTag()])
+  const sealed = Buffer.concat([
+    cipher.update(Buffer.concat([plaintext, Buffer.from([2])])),
+    cipher.final(),
+    cipher.getAuthTag(),
+  ])
   const header = Buffer.alloc(21)
   salt.copy(header, 0)
   header.writeUInt32BE(RECORD_SIZE, 16)
@@ -165,7 +176,11 @@ function loadKeys(db: Database): VapidKeys {
   }
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
   const jwk = publicKey.export({ format: 'jwk' })
-  const raw = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x as string, 'base64url'), Buffer.from(jwk.y as string, 'base64url')])
+  const raw = Buffer.concat([
+    Buffer.from([4]),
+    Buffer.from(jwk.x as string, 'base64url'),
+    Buffer.from(jwk.y as string, 'base64url'),
+  ])
   const keys: VapidKeys = { publicKey: raw.toString('base64url'), privateJwk: privateKey.export({ format: 'jwk' }) }
   setSetting(db, KEYS_SETTING, JSON.stringify(keys))
   return keys

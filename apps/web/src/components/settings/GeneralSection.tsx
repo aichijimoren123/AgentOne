@@ -48,7 +48,9 @@ export function GeneralSection() {
                 : 'Another device. Admin changes ask for a code printed in the server terminal, unless Devices → Trust paired devices is on.'
           }
         >
-          <span className="text-[13px] text-muted-foreground">{hub ? 'Via hub' : me.local ? 'Server machine' : 'Remote'}</span>
+          <span className="text-[13px] text-muted-foreground">
+            {hub ? 'Via hub' : me.local ? 'Server machine' : 'Remote'}
+          </span>
         </SettingsRow>
         <SettingsRow label="Version" hint="Agent Desk running on the server machine.">
           <span className="text-[13px] text-muted-foreground">{me.version}</span>
@@ -67,7 +69,10 @@ export function GeneralSection() {
         </SettingsRow>
       </SettingsGroup>
 
-      <SettingsGroup title="Projects" footer="Folders the agent reads, edits, and runs commands in. New chats use the first one.">
+      <SettingsGroup
+        title="Projects"
+        footer="Folders the agent reads, edits, and runs commands in. New chats use the first one."
+      >
         {projects?.map((project) => (
           <SettingsRow key={project.id} label={project.name}>
             <Mono>{projectLocation(project)}</Mono>
@@ -80,7 +85,9 @@ export function GeneralSection() {
       <div className="flex items-center gap-2 px-2">
         {confirmUnpair ? (
           <>
-            <span className="mr-1 text-[13px] text-muted-foreground">Unpair this browser? You will need a new code.</span>
+            <span className="mr-1 text-[13px] text-muted-foreground">
+              Unpair this browser? You will need a new code.
+            </span>
             <RowButton onClick={() => setConfirmUnpair(false)}>Cancel</RowButton>
             <RowButton
               className="border-destructive/30 text-destructive hover:bg-destructive-subtle hover:text-destructive"

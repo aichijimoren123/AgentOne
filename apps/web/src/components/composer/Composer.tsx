@@ -44,13 +44,7 @@ import { CommandSheet } from './CommandSheet'
 import { ModelPicker } from './ModelPicker'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
 import { SlashMenu } from './SlashMenu'
-import {
-  filterSlashItems,
-  slashQuery,
-  useContextUsage,
-  usePiCommands,
-  type SlashItem,
-} from './slash-commands'
+import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type SlashItem } from './slash-commands'
 import { projectLocation } from '@/lib/project-location'
 
 const MAX_IMAGES = 6
@@ -65,7 +59,8 @@ const SUGGESTIONS = [
   {
     label: 'Review my changes',
     icon: GitPullRequestDraft,
-    prompt: 'Review the uncommitted changes in this repository. Point out bugs, risky spots, and anything missing tests.',
+    prompt:
+      'Review the uncommitted changes in this repository. Point out bugs, risky spots, and anything missing tests.',
   },
 ]
 
@@ -455,7 +450,9 @@ export function Composer() {
             role="combobox"
             aria-expanded={slashOpen}
             aria-controls={slashOpen ? 'slash-menu' : undefined}
-            aria-activedescendant={slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined}
+            aria-activedescendant={
+              slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined
+            }
             aria-autocomplete="list"
             className="block min-h-[48px] w-full resize-none bg-transparent px-1.5 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80"
             onChange={(event) => {
@@ -507,13 +504,7 @@ export function Composer() {
                 >
                   <Plus className="size-3.5" strokeWidth={2} />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  side="top"
-                  align="start"
-                  sideOffset={8}
-                  finalFocus={textareaRef}
-                  className="w-60"
-                >
+                <DropdownMenuContent side="top" align="start" sideOffset={8} finalFocus={textareaRef} className="w-60">
                   <DropdownMenuItem
                     disabled={attachDisabledReason !== null}
                     onClick={() => fileRef.current?.click()}

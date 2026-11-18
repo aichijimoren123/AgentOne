@@ -38,17 +38,23 @@ export function MessageList() {
     lastRow.turn.finalMessages.length === 0
 
   return (
-    <MessageScrollerProvider key={activeSessionId ?? 'new'} autoScroll defaultScrollPosition="end" scrollPreviousItemPeek={48}>
+    <MessageScrollerProvider
+      key={activeSessionId ?? 'new'}
+      autoScroll
+      defaultScrollPosition="end"
+      scrollPreviousItemPeek={48}
+    >
       <MessageScroller className="min-h-0 flex-1">
         <MessageScrollerViewport aria-label="Conversation">
-          <MessageScrollerContent
-            aria-busy={isWorking}
-            className="mx-auto w-full max-w-[704px] gap-7 px-4 pt-6 pb-6"
-          >
+          <MessageScrollerContent aria-busy={isWorking} className="mx-auto w-full max-w-[704px] gap-7 px-4 pt-6 pb-6">
             {messagesLoaded ? (
               rows.map((row) =>
                 row.kind === 'wake' ? (
-                  <MessageScrollerItem key={`wake:${row.tag.batchId}`} messageId={`wake:${row.tag.batchId}`} scrollAnchor>
+                  <MessageScrollerItem
+                    key={`wake:${row.tag.batchId}`}
+                    messageId={`wake:${row.tag.batchId}`}
+                    scrollAnchor
+                  >
                     <WakeMarker tag={row.tag} />
                   </MessageScrollerItem>
                 ) : row.kind === 'user' ? (
@@ -105,10 +111,7 @@ function buildOutline(rows: Row[]): { entries: OutlineEntry[]; ownerOf: Map<stri
   return { entries, ownerOf }
 }
 
-type Row =
-  | { kind: 'user'; message: Message }
-  | { kind: 'wake'; tag: WakeTag }
-  | { kind: 'turn'; turn: TurnGroup }
+type Row = { kind: 'user'; message: Message } | { kind: 'wake'; tag: WakeTag } | { kind: 'turn'; turn: TurnGroup }
 
 /**
  * Groups ordered messages into user bubbles, wake markers, and assistant `TurnGroup`s.

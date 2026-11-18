@@ -19,8 +19,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
           title="Can’t reach the server"
           description={
             <>
-              Start it from the repo with <code className="font-mono text-[13px] text-foreground">bun run dev:server</code>,
-              then try again.
+              Start it from the repo with{' '}
+              <code className="font-mono text-[13px] text-foreground">bun run dev:server</code>, then try again.
             </>
           }
         >

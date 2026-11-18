@@ -85,7 +85,9 @@ function EventsGroup() {
       footer="Every background event and what became of it. The model decides whether an event is worth saying; your rules can hold it back or drop it first."
     >
       {events === null && !error ? <SettingsRow label="Loading…" /> : null}
-      {events?.length === 0 ? <SettingsRow label={<span className="text-muted-foreground">Nothing yet.</span>} /> : null}
+      {events?.length === 0 ? (
+        <SettingsRow label={<span className="text-muted-foreground">Nothing yet.</span>} />
+      ) : null}
       {events?.map((event) => (
         <SettingsRow
           key={event.id}
@@ -107,7 +109,15 @@ function EventsGroup() {
           ) : null}
         </SettingsRow>
       ))}
-      {error ? <SettingsRow label={<span role="alert" className="text-destructive">{error}</span>} /> : null}
+      {error ? (
+        <SettingsRow
+          label={
+            <span role="alert" className="text-destructive">
+              {error}
+            </span>
+          }
+        />
+      ) : null}
     </SettingsGroup>
   )
 }
@@ -182,10 +192,15 @@ function TasksGroup() {
             label={<span className="break-words">{task.note}</span>}
             hint={
               <>
-                <code className="font-mono text-[12px] break-all text-foreground/75">{task.command.split('\n')[0]}</code>
+                <code className="font-mono text-[12px] break-all text-foreground/75">
+                  {task.command.split('\n')[0]}
+                </code>
                 <br />
-                {task.origin === 'schedule' ? 'Scheduled check in' : 'Started in'} <ChatLink sessionId={task.sessionId} title={task.sessionTitle} /> ·{' '}
-                <span className={task.status === 'failed' || task.status === 'timed_out' ? 'text-destructive' : undefined}>
+                {task.origin === 'schedule' ? 'Scheduled check in' : 'Started in'}{' '}
+                <ChatLink sessionId={task.sessionId} title={task.sessionTitle} /> ·{' '}
+                <span
+                  className={task.status === 'failed' || task.status === 'timed_out' ? 'text-destructive' : undefined}
+                >
                   {taskStatus(task, now)}
                 </span>
               </>
@@ -211,7 +226,15 @@ function TasksGroup() {
           ) : null}
         </div>
       ))}
-      {error ? <SettingsRow label={<span role="alert" className="text-destructive">{error}</span>} /> : null}
+      {error ? (
+        <SettingsRow
+          label={
+            <span role="alert" className="text-destructive">
+              {error}
+            </span>
+          }
+        />
+      ) : null}
     </SettingsGroup>
   )
 }

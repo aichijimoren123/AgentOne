@@ -12,12 +12,7 @@ export function ChatHeader({ sidebarOpen, onOpenSidebar }: ChatHeaderProps) {
   const { activeSession, startNewChat } = useChat()
 
   return (
-    <header
-      className={cn(
-        'flex h-12 shrink-0 items-center gap-1.5 px-3',
-        activeSession ? 'bg-background' : undefined,
-      )}
-    >
+    <header className={cn('flex h-12 shrink-0 items-center gap-1.5 px-3', activeSession ? 'bg-background' : undefined)}>
       {sidebarOpen ? null : (
         <div className="flex items-center gap-0.5">
           <IconButton label="Open sidebar" shortcut="⌘B" onClick={onOpenSidebar}>
@@ -30,9 +25,7 @@ export function ChatHeader({ sidebarOpen, onOpenSidebar }: ChatHeaderProps) {
       )}
       {activeSession ? (
         <div className="flex min-w-0 items-baseline gap-2 px-1.5">
-          <h1 className="min-w-0 truncate text-[14px] font-medium text-foreground">
-            {activeSession.title}
-          </h1>
+          <h1 className="min-w-0 truncate text-[14px] font-medium text-foreground">{activeSession.title}</h1>
           <span className="hidden shrink-0 text-[12px] text-muted-foreground sm:inline">
             {activeSession.projectName}
           </span>

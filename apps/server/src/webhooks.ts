@@ -53,8 +53,10 @@ export function listWebhooks(db: Database) {
 }
 
 export function updateWebhook(db: Database, id: string, changes: { enabled?: boolean; urgent?: boolean }) {
-  if (changes.enabled !== undefined) db.query('UPDATE webhooks SET enabled = ? WHERE id = ?').run(changes.enabled ? 1 : 0, id)
-  if (changes.urgent !== undefined) db.query('UPDATE webhooks SET urgent = ? WHERE id = ?').run(changes.urgent ? 1 : 0, id)
+  if (changes.enabled !== undefined)
+    db.query('UPDATE webhooks SET enabled = ? WHERE id = ?').run(changes.enabled ? 1 : 0, id)
+  if (changes.urgent !== undefined)
+    db.query('UPDATE webhooks SET urgent = ? WHERE id = ?').run(changes.urgent ? 1 : 0, id)
   return getWebhook(db, id)
 }
 
@@ -126,7 +128,11 @@ export function deliveryEvent(
     sessionId: hook.session_id,
     source: 'webhook',
     summary: clip(summaryOf(hook.name, headers, payload, text), 300),
-    payload: { webhook: hook.name, ...(headers.get('x-github-event') ? { githubEvent: headers.get('x-github-event') } : {}), body: payload },
+    payload: {
+      webhook: hook.name,
+      ...(headers.get('x-github-event') ? { githubEvent: headers.get('x-github-event') } : {}),
+      body: payload,
+    },
     dedupeKey: `hook:${hook.id}:${dedupe}`,
     occurredAt: now,
     urgent: hook.urgent !== 0,
@@ -142,7 +148,10 @@ function summaryOf(name: string, headers: Headers, payload: unknown, text: strin
     const github = headers.get('x-github-event')
     if (github) {
       const action = typeof payload.action === 'string' ? ` ${payload.action}` : ''
-      const repository = isRecord(payload.repository) && typeof payload.repository.full_name === 'string' ? ` in ${payload.repository.full_name}` : ''
+      const repository =
+        isRecord(payload.repository) && typeof payload.repository.full_name === 'string'
+          ? ` in ${payload.repository.full_name}`
+          : ''
       return `${name}: GitHub ${github}${action}${repository}`
     }
     return `${name}: event received`

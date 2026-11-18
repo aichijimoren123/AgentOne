@@ -14,9 +14,7 @@ import { ToolTrace } from './ToolTrace'
 
 type Decide = (toolId: string, decision: ToolDecision) => Promise<void>
 
-export type TurnStep =
-  | { kind: 'tools'; tools: Message[] }
-  | { kind: 'text'; message: Message }
+export type TurnStep = { kind: 'tools'; tools: Message[] } | { kind: 'text'; message: Message }
 
 export type TurnGroup = {
   id: string
@@ -39,15 +37,7 @@ export type TurnGroup = {
  *   collapsed once settled). While live and between steps, a `Thinking` line closes the trace.
  * - Final reply prose sits below the `TraceCollapsible` in full document measure.
  */
-export function TurnView({
-  turn,
-  onDecide,
-  workspace,
-}: {
-  turn: TurnGroup
-  onDecide: Decide
-  workspace?: string
-}) {
+export function TurnView({ turn, onDecide, workspace }: { turn: TurnGroup; onDecide: Decide; workspace?: string }) {
   const hasWork = turn.work.length > 0
   const hasPendingApproval = turn.work.some(
     (step) => step.kind === 'tools' && step.tools.some((tool) => tool.toolStatus === 'pending'),
@@ -65,11 +55,7 @@ export function TurnView({
           />
         ) : null}
         {turn.finalMessages.map((message) => (
-          <AssistantMessage
-            key={message.id}
-            content={message.content}
-            streaming={message.status === 'streaming'}
-          />
+          <AssistantMessage key={message.id} content={message.content} streaming={message.status === 'streaming'} />
         ))}
       </MessageContent>
     </MessageRow>
@@ -130,18 +116,10 @@ function WorkCollapsible({
       <TraceCollapsibleContent keepMounted className="flex flex-col gap-2.5">
         {turn.work.map((step) =>
           step.kind === 'tools' ? (
-            <ToolTrace
-              key={step.tools[0].id}
-              tools={step.tools}
-              onDecide={onDecide}
-              workspace={workspace}
-            />
+            <ToolTrace key={step.tools[0].id} tools={step.tools} onDecide={onDecide} workspace={workspace} />
           ) : (
             <div key={step.message.id} className="text-foreground/85 [&_p]:mb-2 [&_p:last-child]:mb-0">
-              <AssistantMessage
-                content={step.message.content}
-                streaming={step.message.status === 'streaming'}
-              />
+              <AssistantMessage content={step.message.content} streaming={step.message.status === 'streaming'} />
             </div>
           ),
         )}

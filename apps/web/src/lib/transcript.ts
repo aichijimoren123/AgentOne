@@ -48,14 +48,22 @@ export function mergeSnapshot(_current: Message[], snapshot: Message[]): Message
   return snapshot
 }
 
-export function replaceProjection(messages: Message[], event: { sourceId: string; messages: Message[]; retractedIds: string[] }): Message[] {
+export function replaceProjection(
+  messages: Message[],
+  event: { sourceId: string; messages: Message[]; retractedIds: string[] },
+): Message[] {
   const removed = new Set([...event.retractedIds, ...event.messages.map((message) => message.id)])
-  return [...messages.filter((message) => message.projection?.sourceId !== event.sourceId && !removed.has(message.id)), ...event.messages]
+  return [
+    ...messages.filter((message) => message.projection?.sourceId !== event.sourceId && !removed.has(message.id)),
+    ...event.messages,
+  ]
 }
 
 export function orderMessages(messages: Message[]): Message[] {
-  return [...messages].sort((a, b) =>
-    (a.order?.group ?? a.createdAt) - (b.order?.group ?? b.createdAt)
-    || (a.order?.position ?? 0) - (b.order?.position ?? 0)
-    || ROLE_ORDER[a.role] - ROLE_ORDER[b.role])
+  return [...messages].sort(
+    (a, b) =>
+      (a.order?.group ?? a.createdAt) - (b.order?.group ?? b.createdAt) ||
+      (a.order?.position ?? 0) - (b.order?.position ?? 0) ||
+      ROLE_ORDER[a.role] - ROLE_ORDER[b.role],
+  )
 }

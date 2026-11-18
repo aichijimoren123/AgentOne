@@ -75,10 +75,7 @@ export function mountDeviceAuth<E extends DeviceEnv>(app: Hono<E>, options: Devi
     const pending = getPendingDevice(db)
     if (!pending?.pairing_code_hash || pending.pairing_expires_at == null) {
       options.rotatePairingCode()
-      return c.json(
-        { error: 'No pairing code is active. A new one was printed in the server terminal.' },
-        401,
-      )
+      return c.json({ error: 'No pairing code is active. A new one was printed in the server terminal.' }, 401)
     }
     if (pending.pairing_expires_at <= Date.now()) {
       options.rotatePairingCode()
@@ -137,7 +134,8 @@ export function mountDeviceAuth<E extends DeviceEnv>(app: Hono<E>, options: Devi
     }),
     (c) => {
       const id = c.req.param('id')
-      if (id === c.get('device').id) return c.json({ error: 'Use "Unpair this browser" for the device you are on.' }, 400)
+      if (id === c.get('device').id)
+        return c.json({ error: 'Use "Unpair this browser" for the device you are on.' }, 400)
       if (!listDevices(db).some((device) => device.id === id)) return c.json({ error: 'Device not found.' }, 404)
       revokeDevice(db, id)
       options.closeStreams(id)
@@ -170,7 +168,8 @@ export function mountDeviceAuth<E extends DeviceEnv>(app: Hono<E>, options: Devi
       { title: 'Agent Desk', body: 'Notifications work on this device.', tag: 'test' },
       c.get('device').id,
     )
-    if (!sent) return c.json({ error: 'No subscription on this device accepted it. Turn notifications off and on again.' }, 409)
+    if (!sent)
+      return c.json({ error: 'No subscription on this device accepted it. Turn notifications off and on again.' }, 409)
     return c.json({ ok: true, sent })
   })
 }

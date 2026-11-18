@@ -59,8 +59,8 @@ export function ModelsSection() {
         footer={
           <>
             Keys are saved on {hub ? (current?.label ?? 'the terminal') : 'the server machine'} in{' '}
-            <Mono>{agentDir ? `${agentDir}/auth.json` : 'auth.json'}</Mono> and
-            used by the pi command line too. They are never shown again after saving.
+            <Mono>{agentDir ? `${agentDir}/auth.json` : 'auth.json'}</Mono> and used by the pi command line too. They
+            are never shown again after saving.
           </>
         }
       >
@@ -189,8 +189,8 @@ function AddProvider({ providers, onChanged }: { providers: Provider[]; onChange
       footer={
         <>
           Providers that only sign in (subscriptions such as Claude Pro or ChatGPT) are set up from the pi command line
-          for now: run <code className={code}>pi</code> on the server machine, then{' '}
-          <code className={code}>/login</code>.
+          for now: run <code className={code}>pi</code> on the server machine, then <code className={code}>/login</code>
+          .
         </>
       }
     >
@@ -380,16 +380,17 @@ function EnabledModels() {
             ? `All ${allModels.length} enabled`
             : `${enabledCount} of ${allModels.length} enabled`}
         </span>
-        {enabledCount === allModels.length ? null : (
-          <RowButton onClick={() => void enableAll()}>Enable all</RowButton>
-        )}
+        {enabledCount === allModels.length ? null : <RowButton onClick={() => void enableAll()}>Enable all</RowButton>}
       </div>
       {allModels.length > 8 ? <SearchRow value={query} onChange={setQuery} placeholder="Search models" /> : null}
       {providers.map((provider) => {
         const list = visible.filter((model) => model.provider === provider)
         const on = list.filter(enabledOf).length
         return (
-          <Collapsible key={`${provider}:${needle ? 'search' : 'browse'}`} defaultOpen={Boolean(needle) || providers.length === 1}>
+          <Collapsible
+            key={`${provider}:${needle ? 'search' : 'browse'}`}
+            defaultOpen={Boolean(needle) || providers.length === 1}
+          >
             <div className="flex items-center gap-2 py-2.5">
               <CollapsibleTrigger className="group/trigger flex min-w-0 flex-1 items-center gap-2 text-left select-none">
                 <ChevronRight
@@ -409,17 +410,17 @@ function EnabledModels() {
             </div>
             <CollapsibleContent>
               <ul className="pb-2 pl-5.5">
-              {list.map((model) => (
-                <ModelRow
-                  key={model.id}
-                  model={model}
-                  enabled={enabledOf(model)}
-                  isDefault={model.id === defaultModel}
-                  onToggle={(checked) => void save({ [model.id]: checked })}
-                  onMakeDefault={() => void makeDefault(model.id)}
-                />
-              ))}
-            </ul>
+                {list.map((model) => (
+                  <ModelRow
+                    key={model.id}
+                    model={model}
+                    enabled={enabledOf(model)}
+                    isDefault={model.id === defaultModel}
+                    onToggle={(checked) => void save({ [model.id]: checked })}
+                    onMakeDefault={() => void makeDefault(model.id)}
+                  />
+                ))}
+              </ul>
             </CollapsibleContent>
           </Collapsible>
         )

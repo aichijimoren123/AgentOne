@@ -2,12 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxToolCall,
-  type FauxProviderHandle,
-} from '@earendil-works/pi-ai'
+import { fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxProviderHandle } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createApp } from './app.ts'
 import { createSession, listProjects, openDatabase } from './db.ts'
@@ -32,7 +27,12 @@ test('a request names exactly one kind of time, in the given zone', () => {
     timeoutMs: null,
     urgent: false,
   })
-  expect(parseScheduleInput({ note: 'CI red?', everyMinutes: 60, command: 'gh run list -L 1', timeoutMinutes: 2, duringQuietHours: true }, context)).toMatchObject({
+  expect(
+    parseScheduleInput(
+      { note: 'CI red?', everyMinutes: 60, command: 'gh run list -L 1', timeoutMinutes: 2, duringQuietHours: true },
+      context,
+    ),
+  ).toMatchObject({
     command: 'gh run list -L 1',
     timeoutMs: 120_000,
     urgent: true,
@@ -40,13 +40,22 @@ test('a request names exactly one kind of time, in the given zone', () => {
   expect(parseScheduleInput({ note: 'Ship', at: '2026-03-04 09:30' }, context)).toMatchObject({
     spec: { kind: 'once', at: utc('2026-03-04T01:30:00') },
   })
-  expect(parseScheduleInput({ note: 'Standup', dailyAt: '09:00', days: ['Mon', 'fri', 'mon'] }, context)).toMatchObject({
-    spec: { kind: 'daily', time: '09:00', days: [1, 5], timeZone: 'Asia/Shanghai' },
-  })
-  expect(parseScheduleInput({ note: 'All week', dailyAt: '09:00', days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] }, context)).toMatchObject({
+  expect(parseScheduleInput({ note: 'Standup', dailyAt: '09:00', days: ['Mon', 'fri', 'mon'] }, context)).toMatchObject(
+    {
+      spec: { kind: 'daily', time: '09:00', days: [1, 5], timeZone: 'Asia/Shanghai' },
+    },
+  )
+  expect(
+    parseScheduleInput(
+      { note: 'All week', dailyAt: '09:00', days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] },
+      context,
+    ),
+  ).toMatchObject({
     spec: { days: null },
   })
-  expect(parseScheduleInput({ note: 'CI', everyMinutes: 60 }, context)).toMatchObject({ spec: { kind: 'interval', everyMinutes: 60 } })
+  expect(parseScheduleInput({ note: 'CI', everyMinutes: 60 }, context)).toMatchObject({
+    spec: { kind: 'interval', everyMinutes: 60 },
+  })
 
   const errors = [
     { inMinutes: 5 },
@@ -75,7 +84,12 @@ test('a request names exactly one kind of time, in the given zone', () => {
 })
 
 test('daily runs follow the local clock and weekdays', () => {
-  const shanghai = (time: string, days: number[] | null = null): ScheduleSpec => ({ kind: 'daily', time, days, timeZone: 'Asia/Shanghai' })
+  const shanghai = (time: string, days: number[] | null = null): ScheduleSpec => ({
+    kind: 'daily',
+    time,
+    days,
+    timeZone: 'Asia/Shanghai',
+  })
   const tuesday10am = utc('2026-03-03T02:00:00')
   expect(nextRun(shanghai('11:00'), tuesday10am)).toBe(utc('2026-03-03T03:00:00'))
   expect(nextRun(shanghai('09:00'), tuesday10am)).toBe(utc('2026-03-04T01:00:00'))
@@ -102,10 +116,18 @@ test('daily runs survive daylight saving changes', () => {
 })
 
 test('schedules describe themselves in one line', () => {
-  expect(describeSchedule({ kind: 'daily', time: '09:00', days: [1, 2, 3, 4, 5], timeZone: 'UTC' })).toBe('Every weekday at 09:00 (UTC)')
-  expect(describeSchedule({ kind: 'daily', time: '10:00', days: [0, 6], timeZone: 'UTC' })).toBe('Every weekend day at 10:00 (UTC)')
-  expect(describeSchedule({ kind: 'daily', time: '08:15', days: [1, 3], timeZone: 'UTC' })).toBe('Every Mon, Wed at 08:15 (UTC)')
-  expect(describeSchedule({ kind: 'daily', time: '08:15', days: null, timeZone: 'UTC' })).toBe('Every day at 08:15 (UTC)')
+  expect(describeSchedule({ kind: 'daily', time: '09:00', days: [1, 2, 3, 4, 5], timeZone: 'UTC' })).toBe(
+    'Every weekday at 09:00 (UTC)',
+  )
+  expect(describeSchedule({ kind: 'daily', time: '10:00', days: [0, 6], timeZone: 'UTC' })).toBe(
+    'Every weekend day at 10:00 (UTC)',
+  )
+  expect(describeSchedule({ kind: 'daily', time: '08:15', days: [1, 3], timeZone: 'UTC' })).toBe(
+    'Every Mon, Wed at 08:15 (UTC)',
+  )
+  expect(describeSchedule({ kind: 'daily', time: '08:15', days: null, timeZone: 'UTC' })).toBe(
+    'Every day at 08:15 (UTC)',
+  )
   expect(describeSchedule({ kind: 'interval', everyMinutes: 60 })).toBe('Every hour')
   expect(describeSchedule({ kind: 'interval', everyMinutes: 120 })).toBe('Every 2 hours')
   expect(describeSchedule({ kind: 'interval', everyMinutes: 45 })).toBe('Every 45 minutes')
@@ -123,7 +145,11 @@ test('a due run fires once, missed runs collapse, a one-off ends, and a waiting 
   try {
     const sessionId = createSession(db, listProjects(db)[0].id, 'chat').id
     const t0 = utc('2026-03-03T00:00:00')
-    const once = createSchedule(db, { sessionId, note: 'Once', spec: { kind: 'once', at: t0 + 60_000, timeZone: 'UTC' }, createdBy: 'user' }, t0) as ScheduleDTO
+    const once = createSchedule(
+      db,
+      { sessionId, note: 'Once', spec: { kind: 'once', at: t0 + 60_000, timeZone: 'UTC' }, createdBy: 'user' },
+      t0,
+    ) as ScheduleDTO
     expect(once.nextRunAt).toBe(t0 + 60_000)
     expect(fireSchedule(db, once.id, t0)).toBeNull() // Not due yet.
 
@@ -131,7 +157,12 @@ test('a due run fires once, missed runs collapse, a one-off ends, and a waiting 
     const late = t0 + 3 * 60 * 60_000
     const fired = fireSchedule(db, once.id, late)!
     expect(fired.created).toBe(true)
-    expect(fired.event!).toMatchObject({ source: 'schedule', summary: 'Once', occurredAt: t0 + 60_000, expiresAt: null })
+    expect(fired.event!).toMatchObject({
+      source: 'schedule',
+      summary: 'Once',
+      occurredAt: t0 + 60_000,
+      expiresAt: null,
+    })
     expect(fired.event!.payload).toMatchObject({ scheduleId: once.id, lateMinutes: 179, setUpBy: 'the user' })
     expect(getSchedule(db, once.id)).toMatchObject({ enabled: false, nextRunAt: null, runCount: 1, lastRunAt: late })
     expect(fireSchedule(db, once.id, late + 1)).toBeNull()
@@ -139,7 +170,11 @@ test('a due run fires once, missed runs collapse, a one-off ends, and a waiting 
     db.query('UPDATE wake_schedules SET enabled = 1, next_run_at = ? WHERE id = ?').run(t0 + 60_000, once.id)
     expect(fireSchedule(db, once.id, late + 2)?.created).toBe(false)
 
-    const every = createSchedule(db, { sessionId, note: 'Poll', spec: { kind: 'interval', everyMinutes: 15 }, createdBy: 'model' }, t0) as ScheduleDTO
+    const every = createSchedule(
+      db,
+      { sessionId, note: 'Poll', spec: { kind: 'interval', everyMinutes: 15 }, createdBy: 'model' },
+      t0,
+    ) as ScheduleDTO
     const first = fireSchedule(db, every.id, t0 + 15 * 60_000)!.event!
     expect(first.expiresAt).toBe(t0 + 30 * 60_000)
     expect(first.payload).toMatchObject({ setUpBy: 'the assistant, when the user asked' })
@@ -152,16 +187,30 @@ test('a due run fires once, missed runs collapse, a one-off ends, and a waiting 
 
     // A schedule this version cannot read is listed, off, and never due.
     db.query(`UPDATE wake_schedules SET spec = '{"kind":"cron"}', next_run_at = 1 WHERE id = ?`).run(every.id)
-    expect(getSchedule(db, every.id)).toMatchObject({ enabled: false, nextRunAt: null, description: 'Unreadable schedule' })
+    expect(getSchedule(db, every.id)).toMatchObject({
+      enabled: false,
+      nextRunAt: null,
+      description: 'Unreadable schedule',
+    })
     expect(fireSchedule(db, every.id, late)).toBeNull()
-    expect(db.query<{ enabled: number }, [string]>('SELECT enabled FROM wake_schedules WHERE id = ?').get(every.id)?.enabled).toBe(0)
+    expect(
+      db.query<{ enabled: number }, [string]>('SELECT enabled FROM wake_schedules WHERE id = ?').get(every.id)?.enabled,
+    ).toBe(0)
 
     for (let i = listSchedules(db, sessionId).filter((item) => item.enabled).length; i < MAX_SCHEDULES_PER_CHAT; i++) {
-      createSchedule(db, { sessionId, note: `n${i}`, spec: { kind: 'interval', everyMinutes: 60 }, createdBy: 'user' }, t0)
+      createSchedule(
+        db,
+        { sessionId, note: `n${i}`, spec: { kind: 'interval', everyMinutes: 60 }, createdBy: 'user' },
+        t0,
+      )
     }
-    expect(createSchedule(db, { sessionId, note: 'one too many', spec: { kind: 'interval', everyMinutes: 60 }, createdBy: 'user' }, t0)).toContain(
-      'already has',
-    )
+    expect(
+      createSchedule(
+        db,
+        { sessionId, note: 'one too many', spec: { kind: 'interval', everyMinutes: 60 }, createdBy: 'user' },
+        t0,
+      ),
+    ).toContain('already has')
   } finally {
     db.close()
     rmSync(dir, { recursive: true, force: true })
@@ -204,12 +253,17 @@ function open() {
 const decide = (notify: boolean, reason: string) =>
   fauxAssistantMessage([fauxToolCall('decide', { notify, reason })], { stopReason: 'toolUse' })
 /** The final message of a reply: the turn ends with it. */
-const say = (text: string) => fauxAssistantMessage([fauxToolCall('send_message', { text, last: true })], { stopReason: 'toolUse' })
+const say = (text: string) =>
+  fauxAssistantMessage([fauxToolCall('send_message', { text, last: true })], { stopReason: 'toolUse' })
 
 test('a schedule set up from the desk fires as a wake event and the chat speaks', async () => {
   const cookie = await pair()
   const id = await newSession(cookie)
-  const created = await post(`/api/sessions/${id}/schedules`, { note: 'Check the release notes', dailyAt: '09:00' }, cookie)
+  const created = await post(
+    `/api/sessions/${id}/schedules`,
+    { note: 'Check the release notes', dailyAt: '09:00' },
+    cookie,
+  )
   expect(created.status).toBe(201)
   const schedule = (await readJson(created)).schedule as ScheduleDTO
   expect(schedule).toMatchObject({ createdBy: 'user', enabled: true, sessionTitle: 'New chat' })
@@ -232,7 +286,9 @@ test('a schedule set up from the desk fires as a wake event and the chat speaks'
   expect(wake).toMatchObject({ source: 'schedule', summary: 'Check the release notes', status: 'notified' })
   expect(woke).toContain('reminders or check-ins the user asked for')
   const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
-  expect(messages.map((message: MessageDTO) => message.content).filter(Boolean)).toEqual(['Time to check the release notes.'])
+  expect(messages.map((message: MessageDTO) => message.content).filter(Boolean)).toEqual([
+    'Time to check the release notes.',
+  ])
   const after = (await getJson('/api/schedules', cookie)).schedules[0] as ScheduleDTO
   expect(after.runCount).toBe(1)
   expect(after.nextRunAt).toBeGreaterThan(Date.now())
@@ -241,13 +297,15 @@ test('a schedule set up from the desk fires as a wake event and the chat speaks'
 test('schedules pause, resume, run now, and are deleted with their chat', async () => {
   const cookie = await pair()
   const id = await newSession(cookie)
-  const schedule = (await readJson(await post(`/api/sessions/${id}/schedules`, { note: 'Hourly CI', everyMinutes: 60 }, cookie)))
-    .schedule as ScheduleDTO
+  const schedule = (
+    await readJson(await post(`/api/sessions/${id}/schedules`, { note: 'Hourly CI', everyMinutes: 60 }, cookie))
+  ).schedule as ScheduleDTO
 
   const paused = await readJson(await patch(`/api/schedules/${schedule.id}`, { enabled: false }, cookie))
   expect(paused.schedule).toMatchObject({ enabled: false, nextRunAt: null })
   expect((await post(`/api/schedules/${schedule.id}/run`, {}, cookie)).status).toBe(409)
-  const resumed = (await readJson(await patch(`/api/schedules/${schedule.id}`, { enabled: true }, cookie))).schedule as ScheduleDTO
+  const resumed = (await readJson(await patch(`/api/schedules/${schedule.id}`, { enabled: true }, cookie)))
+    .schedule as ScheduleDTO
   expect(resumed.enabled).toBe(true)
 
   faux.setResponses([decide(false, 'Nothing new.')])
@@ -263,7 +321,8 @@ test('schedules pause, resume, run now, and are deleted with their chat', async 
   expect((await patch('/api/schedules/sched_missing', { enabled: true }, cookie)).status).toBe(404)
   expect((await post('/api/schedules/sched_missing/run', {}, cookie)).status).toBe(404)
 
-  const other = (await readJson(await post(`/api/sessions/${id}/schedules`, { note: 'Later', inMinutes: 90 }, cookie))).schedule
+  const other = (await readJson(await post(`/api/sessions/${id}/schedules`, { note: 'Later', inMinutes: 90 }, cookie)))
+    .schedule
   expect((await request(`/api/schedules/${other.id}`, 'DELETE', cookie)).status).toBe(200)
   expect((await request(`/api/schedules/${other.id}`, 'DELETE', cookie)).status).toBe(404)
   expect((await request(`/api/sessions/${id}`, 'DELETE', cookie)).status).toBe(200)
@@ -291,8 +350,14 @@ test('the agent sets schedules with its tool in a user turn, but a wake turn can
   expect(toolResult).toContain('Now: ')
   expect(toolResult).toContain('No schedules in this chat.')
   const [schedule] = (await getJson(`/api/sessions/${id}/schedules`, cookie)).schedules as ScheduleDTO[]
-  expect(schedule).toMatchObject({ note: 'Ask how the demo went', createdBy: 'model', spec: { kind: 'daily', time: '17:00', days: [5] } })
-  const tools = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.filter((message: MessageDTO) => message.role === 'tool')
+  expect(schedule).toMatchObject({
+    note: 'Ask how the demo went',
+    createdBy: 'model',
+    spec: { kind: 'daily', time: '17:00', days: [5] },
+  })
+  const tools = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.filter(
+    (message: MessageDTO) => message.role === 'tool',
+  )
   expect(tools.map((tool: MessageDTO) => [tool.toolName, tool.toolStatus])).toEqual([
     ['list_schedules', 'done'],
     ['create_schedule', 'done'],
@@ -306,8 +371,14 @@ test('the agent sets schedules with its tool in a user turn, but a wake turn can
   ])
   const other = await newSession(cookie)
   await post(`/api/sessions/${other}/messages`, { content: 'Cancel it', model: MODEL }, cookie)
-  await waitFor(async () => (await getJson('/api/sessions', cookie)).sessions.every((session: { status: string }) => session.status === 'settled'))
-  const refused = (await getJson(`/api/sessions/${other}/messages`, cookie)).messages.find((message: MessageDTO) => message.role === 'tool')
+  await waitFor(async () =>
+    (await getJson('/api/sessions', cookie)).sessions.every(
+      (session: { status: string }) => session.status === 'settled',
+    ),
+  )
+  const refused = (await getJson(`/api/sessions/${other}/messages`, cookie)).messages.find(
+    (message: MessageDTO) => message.role === 'tool',
+  )
   expect(refused).toMatchObject({ toolName: 'cancel_schedule', toolStatus: 'error' })
   expect(refused.content).toContain('No schedule')
 
@@ -340,8 +411,9 @@ test('the agent sets schedules with its tool in a user turn, but a wake turn can
 test('a run missed while the server was off fires once at startup', async () => {
   const cookie = await pair()
   const id = await newSession(cookie)
-  const schedule = (await readJson(await post(`/api/sessions/${id}/schedules`, { note: 'Morning', dailyAt: '08:00' }, cookie)))
-    .schedule as ScheduleDTO
+  const schedule = (
+    await readJson(await post(`/api/sessions/${id}/schedules`, { note: 'Morning', dailyAt: '08:00' }, cookie))
+  ).schedule as ScheduleDTO
   await desk.close()
   // Two days of runs went by while the desk was down.
   const db = openDatabase(join(dir, 'data'), join(dir, 'workspace'))

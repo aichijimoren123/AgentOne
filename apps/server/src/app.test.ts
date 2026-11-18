@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -74,7 +83,11 @@ function standInHost(host: string): Transport {
     return {
       label: host,
       loginShell: true,
-      run: async () => ({ code: 255, stdout: Buffer.alloc(0), stderr: Buffer.from('ssh: connect to host offline port 22: Connection refused') }),
+      run: async () => ({
+        code: 255,
+        stdout: Buffer.alloc(0),
+        stderr: Buffer.from('ssh: connect to host offline port 22: Connection refused'),
+      }),
     }
   }
   const local = localTransport(host)
@@ -172,7 +185,11 @@ test('text streams in and read-only tools run without asking', async () => {
   ])
   const cookie = await pair()
   const sessionId = await newSession(cookie)
-  const sent = await post(`/api/sessions/${sessionId}/messages`, { content: 'What is in notes.txt?', model: MODEL }, cookie)
+  const sent = await post(
+    `/api/sessions/${sessionId}/messages`,
+    { content: 'What is in notes.txt?', model: MODEL },
+    cookie,
+  )
   expect(sent.status).toBe(202)
   expect((await readJson(sent)).session.title).toBe('What is in notes.txt?')
 
@@ -194,26 +211,39 @@ test('local message tool is loaded, renders separate rows, and keeps the Pi tran
   let assistantCalls = 0
   faux.setResponses([
     (context) => {
-      sawTool = context.messages.some((message) => message.role === 'system' && message.toolsAdded?.some((tool) => tool.name === 'send_message'))
-      return fauxAssistantMessage([
-        fauxText('First'),
-        fauxToolCall('send_message', { text: 'First' }, { id: 'first' }),
-        fauxToolCall('read', { path: 'notes.txt' }, { id: 'read-notes' }),
-        fauxToolCall('send_message', { text: 'Second' }, { id: 'second' }),
-        fauxText('Tail'),
-      ], { stopReason: 'toolUse' })
+      sawTool = context.messages.some(
+        (message) => message.role === 'system' && message.toolsAdded?.some((tool) => tool.name === 'send_message'),
+      )
+      return fauxAssistantMessage(
+        [
+          fauxText('First'),
+          fauxToolCall('send_message', { text: 'First' }, { id: 'first' }),
+          fauxToolCall('read', { path: 'notes.txt' }, { id: 'read-notes' }),
+          fauxToolCall('send_message', { text: 'Second' }, { id: 'second' }),
+          fauxText('Tail'),
+        ],
+        { stopReason: 'toolUse' },
+      )
     },
     (context) => {
       const assistants = context.messages.filter((message) => message.role === 'assistant')
       assistantCalls = assistants.length
-      sawAck = context.messages.some((message) => message.role === 'toolResult' && message.toolName === 'send_message'
-        && message.content.some((part) => part.type === 'text' && part.text === 'ok'))
+      sawAck = context.messages.some(
+        (message) =>
+          message.role === 'toolResult' &&
+          message.toolName === 'send_message' &&
+          message.content.some((part) => part.type === 'text' && part.text === 'ok'),
+      )
       return fauxAssistantMessage('Done.')
     },
   ])
   const cookie = await pair()
   const sessionId = await newSession(cookie)
-  const stream = await readEvents(`/api/sessions/${sessionId}/stream`, cookie, (text) => text.includes('Done.') && /"type":"session","session":\{[^\n]*"status":"settled"/.test(text))
+  const stream = await readEvents(
+    `/api/sessions/${sessionId}/stream`,
+    cookie,
+    (text) => text.includes('Done.') && /"type":"session","session":\{[^\n]*"status":"settled"/.test(text),
+  )
   try {
     await post(`/api/sessions/${sessionId}/messages`, { content: 'Send two lines', model: MODEL }, cookie)
     await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
@@ -221,9 +251,22 @@ test('local message tool is loaded, renders separate rows, and keeps the Pi tran
     expect(sawTool).toBe(true)
     expect(sawAck).toBe(true)
     expect(assistantCalls).toBe(1)
-    expect(messages.map((message: MessageDTO) => message.role)).toEqual(['user', 'assistant', 'tool', 'assistant', 'assistant', 'assistant'])
-    expect(messages.filter((message: MessageDTO) => message.role === 'assistant').map((message: MessageDTO) => message.content)).toEqual(['First', 'Second', 'Tail', 'Done.'])
-    expect(messages.filter((message: MessageDTO) => message.role === 'tool').map((message: MessageDTO) => message.toolName)).toEqual(['read'])
+    expect(messages.map((message: MessageDTO) => message.role)).toEqual([
+      'user',
+      'assistant',
+      'tool',
+      'assistant',
+      'assistant',
+      'assistant',
+    ])
+    expect(
+      messages
+        .filter((message: MessageDTO) => message.role === 'assistant')
+        .map((message: MessageDTO) => message.content),
+    ).toEqual(['First', 'Second', 'Tail', 'Done.'])
+    expect(
+      messages.filter((message: MessageDTO) => message.role === 'tool').map((message: MessageDTO) => message.toolName),
+    ).toEqual(['read'])
     expect(messages[2].toolStatus).toBe('done')
     expect(new Set(messages.slice(1, 5).map((message: MessageDTO) => message.projection?.sourceId)).size).toBe(1)
     expect(messages[5].projection.sourceId).not.toBe(messages[1].projection.sourceId)
@@ -245,11 +288,17 @@ test('local message tool is loaded, renders separate rows, and keeps the Pi tran
       else if (kind === 'projection') replay = replaceProjection(replay, payload)
     }
     expect(orderMessages(replay)).toEqual(messages)
-    const before = messages.map((message: MessageDTO) => ({ id: message.id, content: message.content, order: message.order }))
+    const before = messages.map((message: MessageDTO) => ({
+      id: message.id,
+      content: message.content,
+      order: message.order,
+    }))
     await desk.close()
     desk = open()
     const after = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
-    expect(after.messages.map((message: MessageDTO) => ({ id: message.id, content: message.content, order: message.order }))).toEqual(before)
+    expect(
+      after.messages.map((message: MessageDTO) => ({ id: message.id, content: message.content, order: message.order })),
+    ).toEqual(before)
   } finally {
     await stream.close()
   }
@@ -258,10 +307,15 @@ test('local message tool is loaded, renders separate rows, and keeps the Pi tran
 test('a message appears at argument completion before message_end; abort never reveals a partial next call', async () => {
   faux = fauxProvider({ tokensPerSecond: 100, tokenSize: { min: 5, max: 5 } })
   runtime.registerNativeProvider(faux.provider)
-  faux.setResponses([fauxAssistantMessage([
-    fauxToolCall('send_message', { text: 'Visible now' }, { id: 'ready' }),
-    fauxToolCall('send_message', { text: 'unfinished '.repeat(2_000) }, { id: 'partial' }),
-  ], { stopReason: 'toolUse' })])
+  faux.setResponses([
+    fauxAssistantMessage(
+      [
+        fauxToolCall('send_message', { text: 'Visible now' }, { id: 'ready' }),
+        fauxToolCall('send_message', { text: 'unfinished '.repeat(2_000) }, { id: 'partial' }),
+      ],
+      { stopReason: 'toolUse' },
+    ),
+  ])
   const cookie = await pair()
   const id = await newSession(cookie)
   await post(`/api/sessions/${id}/messages`, { content: 'Hi', model: MODEL }, cookie)
@@ -283,10 +337,15 @@ test('a message appears at argument completion before message_end; abort never r
 
 test('automatic retries keep attempt sources separate and do not duplicate successful message rows', async () => {
   mkdirSync(join(dir, 'pi-agent'), { recursive: true })
-  writeFileSync(join(dir, 'pi-agent', 'settings.json'), JSON.stringify({ retry: { enabled: true, maxRetries: 1, baseDelayMs: 1, maxAgentDelayMs: 1 } }))
+  writeFileSync(
+    join(dir, 'pi-agent', 'settings.json'),
+    JSON.stringify({ retry: { enabled: true, maxRetries: 1, baseDelayMs: 1, maxAgentDelayMs: 1 } }),
+  )
   faux.setResponses([
     fauxAssistantMessage('partial attempt', { stopReason: 'error', errorMessage: '503 overloaded' }),
-    fauxAssistantMessage(fauxToolCall('send_message', { text: 'Recovered' }, { id: 'retry-message' }), { stopReason: 'toolUse' }),
+    fauxAssistantMessage(fauxToolCall('send_message', { text: 'Recovered' }, { id: 'retry-message' }), {
+      stopReason: 'toolUse',
+    }),
     fauxAssistantMessage('Done after retry.'),
   ])
   const cookie = await pair()
@@ -296,16 +355,28 @@ test('automatic retries keep attempt sources separate and do not duplicate succe
   const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
   expect(messages.filter((message: MessageDTO) => message.content === 'Recovered')).toHaveLength(1)
   expect(messages.at(-1).content).toBe('Done after retry.')
-  expect(new Set(messages.filter((message: MessageDTO) => message.projection).map((message: MessageDTO) => message.projection?.sourceId)).size).toBe(3)
+  expect(
+    new Set(
+      messages
+        .filter((message: MessageDTO) => message.projection)
+        .map((message: MessageDTO) => message.projection?.sourceId),
+    ).size,
+  ).toBe(3)
   expect(messages.filter((message: MessageDTO) => message.role === 'tool')).toEqual([])
-  expect(messages.slice(1).every((message: MessageDTO) => message.projection?.sourceEntryId && message.status === 'complete')).toBe(true)
+  expect(
+    messages
+      .slice(1)
+      .every((message: MessageDTO) => message.projection?.sourceEntryId && message.status === 'complete'),
+  ).toBe(true)
 })
 
 test('a reply sent one message per step ends at the message marked last, with no further model call', async () => {
   faux.setResponses([
     fauxAssistantMessage([fauxToolCall('send_message', { text: 'Hi there' })], { stopReason: 'toolUse' }),
     fauxAssistantMessage([fauxToolCall('send_message', { text: 'I am the desk agent' })], { stopReason: 'toolUse' }),
-    fauxAssistantMessage([fauxToolCall('send_message', { text: 'What shall we do?', last: true })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxToolCall('send_message', { text: 'What shall we do?', last: true })], {
+      stopReason: 'toolUse',
+    }),
     fauxAssistantMessage('This must never be asked for.'),
   ])
   const cookie = await pair()
@@ -341,9 +412,15 @@ test('last only ends the turn when the step is messages only', async () => {
 
 test('an empty error reply right after the messages ends the turn quietly, without retrying', async () => {
   mkdirSync(join(dir, 'pi-agent'), { recursive: true })
-  writeFileSync(join(dir, 'pi-agent', 'settings.json'), JSON.stringify({ retry: { enabled: true, maxRetries: 3, baseDelayMs: 1, maxAgentDelayMs: 1 } }))
+  writeFileSync(
+    join(dir, 'pi-agent', 'settings.json'),
+    JSON.stringify({ retry: { enabled: true, maxRetries: 3, baseDelayMs: 1, maxAgentDelayMs: 1 } }),
+  )
   faux.setResponses([
-    fauxAssistantMessage([fauxToolCall('send_message', { text: 'One' }), fauxToolCall('send_message', { text: 'Two' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage(
+      [fauxToolCall('send_message', { text: 'One' }), fauxToolCall('send_message', { text: 'Two' })],
+      { stopReason: 'toolUse' },
+    ),
     fauxAssistantMessage('', { stopReason: 'error', errorMessage: '502 an empty reply, you can retry your request' }),
     fauxAssistantMessage([fauxToolCall('send_message', { text: 'One' })], { stopReason: 'toolUse' }),
   ])
@@ -426,7 +503,9 @@ test('deny stops the run without executing the command', async () => {
 })
 
 test('stop cancels a call that is waiting for approval', async () => {
-  faux.setResponses([fauxAssistantMessage([fauxToolCall('write', { path: 'x.txt', content: 'x' })], { stopReason: 'toolUse' })])
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('write', { path: 'x.txt', content: 'x' })], { stopReason: 'toolUse' }),
+  ])
   const cookie = await pair()
   const sessionId = await newSession(cookie)
   await post(`/api/sessions/${sessionId}/messages`, { content: 'Write x.', model: MODEL }, cookie)
@@ -667,7 +746,11 @@ test('trusting paired devices survives a restart and never admits an unpaired br
 test('a remote project is checked on its host and keeps the path the host resolves', async () => {
   const cookie = await pair()
   const folder = remoteFolder()
-  const created = await post('/api/projects', { name: 'Devbox app', host: 'devbox', workspacePath: join(folder, '..', 'app') }, cookie)
+  const created = await post(
+    '/api/projects',
+    { name: 'Devbox app', host: 'devbox', workspacePath: join(folder, '..', 'app') },
+    cookie,
+  )
   expect(created.status).toBe(201)
   const { project } = await readJson(created)
   expect(project).toMatchObject({ name: 'Devbox app', host: 'devbox', workspacePath: folder, branch: null })
@@ -693,15 +776,24 @@ test('a remote project is checked on its host and keeps the path the host resolv
   expect((await readJson(offline)).error).toContain('Connection refused')
 
   // Adding one from another device is an admin action like any other project.
-  const phone = await post('/api/projects', { name: 'Y', host: 'devbox', workspacePath: folder }, cookie, { address: PHONE })
+  const phone = await post('/api/projects', { name: 'Y', host: 'devbox', workspacePath: folder }, cookie, {
+    address: PHONE,
+  })
   expect(phone.status).toBe(403)
 })
 
 test('a remote chat runs its tools on the host and keeps its transcript out of the pi CLI folders', async () => {
   faux.setResponses([
-    fauxAssistantMessage([fauxToolCall('read', { path: 'notes.txt' }), fauxToolCall('ls', {}), fauxToolCall('grep', { pattern: 'second' })], {
-      stopReason: 'toolUse',
-    }),
+    fauxAssistantMessage(
+      [
+        fauxToolCall('read', { path: 'notes.txt' }),
+        fauxToolCall('ls', {}),
+        fauxToolCall('grep', { pattern: 'second' }),
+      ],
+      {
+        stopReason: 'toolUse',
+      },
+    ),
     (context) => {
       // The prompt rides in the transcript's system messages.
       prompts.push(JSON.stringify(context.messages))
@@ -740,7 +832,9 @@ test('a remote chat runs its tools on the host and keeps its transcript out of t
 
 test('auto mode asks for every edit and command in a remote chat, and bash runs on the host once approved', async () => {
   faux.setResponses([
-    fauxAssistantMessage([fauxToolCall('write', { path: 'out.txt', content: 'from the desk\n' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxToolCall('write', { path: 'out.txt', content: 'from the desk\n' })], {
+      stopReason: 'toolUse',
+    }),
     fauxAssistantMessage([fauxToolCall('bash', { command: 'pwd && cat out.txt' })], { stopReason: 'toolUse' }),
     fauxAssistantMessage('Done.'),
   ])
@@ -748,10 +842,18 @@ test('auto mode asks for every edit and command in a remote chat, and bash runs 
   const { folder, sessionId } = await newRemoteSession(cookie, 'auto')
   await post(`/api/sessions/${sessionId}/messages`, { content: 'Write and check', model: MODEL }, cookie)
 
-  const write = await waitForMessage(sessionId, cookie, (message) => message.toolName === 'write' && message.toolStatus === 'pending')
+  const write = await waitForMessage(
+    sessionId,
+    cookie,
+    (message) => message.toolName === 'write' && message.toolStatus === 'pending',
+  )
   expect(existsSync(join(folder, 'out.txt'))).toBe(false)
   await post(`/api/tool-calls/${write.id}/decision`, { decision: 'approve' }, cookie)
-  const bash = await waitForMessage(sessionId, cookie, (message) => message.toolName === 'bash' && message.toolStatus === 'pending')
+  const bash = await waitForMessage(
+    sessionId,
+    cookie,
+    (message) => message.toolName === 'bash' && message.toolStatus === 'pending',
+  )
   await post(`/api/tool-calls/${bash.id}/decision`, { decision: 'approve' }, cookie)
   await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
 
@@ -865,7 +967,10 @@ test('an API key saved from the desk lands in auth.json and is never sent back',
     expect(deepseek.acceptsApiKey).toBe(true)
 
     // From another device it needs the terminal code.
-    const remote = await post('/api/providers/deepseek/key', { key: 'sk-test-123' }, cookie, { method: 'PUT', address: PHONE })
+    const remote = await post('/api/providers/deepseek/key', { key: 'sk-test-123' }, cookie, {
+      method: 'PUT',
+      address: PHONE,
+    })
     expect(remote.status).toBe(403)
 
     const blank = await post('/api/providers/deepseek/key', { key: '  ' }, cookie, { method: 'PUT' })
@@ -885,7 +990,9 @@ test('an API key saved from the desk lands in auth.json and is never sent back',
 
     const removed = await post('/api/providers/deepseek/key', {}, cookie, { method: 'DELETE' })
     expect(removed.status).toBe(200)
-    const gone = (await getJson('/api/providers', cookie)).providers.find((provider: { id: string }) => provider.id === 'deepseek')
+    const gone = (await getJson('/api/providers', cookie)).providers.find(
+      (provider: { id: string }) => provider.id === 'deepseek',
+    )
     expect(gone.configured).toBe(false)
     const again = await post('/api/providers/deepseek/key', {}, cookie, { method: 'DELETE' })
     expect(again.status).toBe(409)
@@ -942,13 +1049,25 @@ test('images attached to a message reach the model and are served back', async (
   const cookie = await pair()
   const sessionId = await newSession(cookie)
 
-  const bad = await post(`/api/sessions/${sessionId}/messages`, { content: 'x', model: MODEL, images: [{ mimeType: 'text/html', data: png }] }, cookie)
+  const bad = await post(
+    `/api/sessions/${sessionId}/messages`,
+    { content: 'x', model: MODEL, images: [{ mimeType: 'text/html', data: png }] },
+    cookie,
+  )
   expect(bad.status).toBe(400)
-  const broken = await post(`/api/sessions/${sessionId}/messages`, { content: 'x', model: MODEL, images: [{ mimeType: 'image/png', data: 'not base64!' }] }, cookie)
+  const broken = await post(
+    `/api/sessions/${sessionId}/messages`,
+    { content: 'x', model: MODEL, images: [{ mimeType: 'image/png', data: 'not base64!' }] },
+    cookie,
+  )
   expect(broken.status).toBe(400)
 
   // An image alone is a valid message.
-  const sent = await post(`/api/sessions/${sessionId}/messages`, { content: '', model: MODEL, images: [{ mimeType: 'image/png', data: png, name: '../../dot.png' }] }, cookie)
+  const sent = await post(
+    `/api/sessions/${sessionId}/messages`,
+    { content: '', model: MODEL, images: [{ mimeType: 'image/png', data: png, name: '../../dot.png' }] },
+    cookie,
+  )
   expect(sent.status).toBe(202)
   const { userMessage, session } = await readJson(sent)
   expect(session.title).toBe('Image')
@@ -956,12 +1075,18 @@ test('images attached to a message reach the model and are served back', async (
   await waitForSession(sessionId, cookie, (item) => item.status === 'settled')
   expect(sawImage).toBe(true)
 
-  const file = await desk.app.request(`/api/attachments/${userMessage.attachments[0].id}`, { headers: { cookie } }, from(LOCAL))
+  const file = await desk.app.request(
+    `/api/attachments/${userMessage.attachments[0].id}`,
+    { headers: { cookie } },
+    from(LOCAL),
+  )
   expect(file.status).toBe(200)
   expect(file.headers.get('content-type')).toBe('image/png')
   expect(Buffer.from(await file.arrayBuffer()).toString('base64')).toBe(png)
   expect((await desk.app.request('/api/attachments/../app.ts', { headers: { cookie } }, from(LOCAL))).status).toBe(404)
-  expect((await desk.app.request(`/api/attachments/${userMessage.attachments[0].id}`, {}, from(LOCAL))).status).toBe(401)
+  expect((await desk.app.request(`/api/attachments/${userMessage.attachments[0].id}`, {}, from(LOCAL))).status).toBe(
+    401,
+  )
 
   const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
   expect(messages[0].attachments[0]).toMatchObject({ mimeType: 'image/png', name: 'dot.png', size: 68 })
@@ -1117,18 +1242,13 @@ test('raising approval mode from another device requires an admin code, while lo
   expect(adminCodes).toHaveLength(1)
   expect(adminCodes[0].operation).toContain('Full access')
 
-  const approved = await post(
-    `/api/sessions/${sessionId}`,
-    { approvalMode: 'full' },
-    cookie,
-    {
-      ...phone,
-      headers: {
-        'x-agent-desk-admin-challenge': challenge.id,
-        'x-agent-desk-admin-code': adminCodes[0].code,
-      },
+  const approved = await post(`/api/sessions/${sessionId}`, { approvalMode: 'full' }, cookie, {
+    ...phone,
+    headers: {
+      'x-agent-desk-admin-challenge': challenge.id,
+      'x-agent-desk-admin-code': adminCodes[0].code,
     },
-  )
+  })
   expect(approved.status).toBe(200)
   expect((await readJson(approved)).session.approvalMode).toBe('full')
 

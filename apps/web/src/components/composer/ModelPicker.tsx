@@ -347,21 +347,12 @@ function ModelPopover({
   )
 }
 
-function ModelDetailCard({
-  model,
-  multipleProviders,
-}: {
-  model: ModelOption
-  multipleProviders: boolean
-}) {
+function ModelDetailCard({ model, multipleProviders }: { model: ModelOption; multipleProviders: boolean }) {
   const display = parseModelDisplay(model, multipleProviders)
   const ctx = formatTokens(model.contextWindow)
   const maxOut = formatTokens(model.maxTokens)
 
-  const capabilities = [
-    model.reasoning ? 'Reasoning' : null,
-    model.images ? 'Vision' : null,
-  ].filter(Boolean)
+  const capabilities = [model.reasoning ? 'Reasoning' : null, model.images ? 'Vision' : null].filter(Boolean)
 
   return (
     <aside

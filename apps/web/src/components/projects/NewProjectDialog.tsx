@@ -1,7 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useChat } from '@/state/chat-context'
@@ -70,9 +77,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
           </DialogHeader>
 
           <div className="grid gap-1.5">
-            <Label htmlFor="project-path">
-              Folder
-            </Label>
+            <Label htmlFor="project-path">Folder</Label>
             <Input
               id="project-path"
               value={path}
@@ -109,9 +114,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
           </div>
 
           <div className="grid gap-1.5">
-            <Label htmlFor="project-name">
-              Name
-            </Label>
+            <Label htmlFor="project-name">Name</Label>
             <Input
               id="project-name"
               value={name}
@@ -142,5 +145,12 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
 }
 
 function lastSegment(path: string) {
-  return path.trim().replace(/[/\\]+$/, '').split(/[/\\]/).at(-1)?.replace(/^~$/, '') ?? ''
+  return (
+    path
+      .trim()
+      .replace(/[/\\]+$/, '')
+      .split(/[/\\]/)
+      .at(-1)
+      ?.replace(/^~$/, '') ?? ''
+  )
 }

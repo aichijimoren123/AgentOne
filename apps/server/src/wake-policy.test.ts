@@ -24,8 +24,18 @@ const policy = (changes: Partial<WakePolicy> = {}): WakePolicy => ({
   maxPerDay: null,
   ...changes,
 })
-const verdict = (changes: Partial<WakePolicy>, now: number, extra: { chatTurns?: number[]; dayTurns?: number[]; chatEnabled?: boolean } = {}) =>
-  evaluateWakePolicy({ policy: policy(changes), now, chatEnabled: extra.chatEnabled ?? true, chatTurns: extra.chatTurns ?? [], dayTurns: extra.dayTurns ?? [] })
+const verdict = (
+  changes: Partial<WakePolicy>,
+  now: number,
+  extra: { chatTurns?: number[]; dayTurns?: number[]; chatEnabled?: boolean } = {},
+) =>
+  evaluateWakePolicy({
+    policy: policy(changes),
+    now,
+    chatEnabled: extra.chatEnabled ?? true,
+    chatTurns: extra.chatTurns ?? [],
+    dayTurns: extra.dayTurns ?? [],
+  })
 
 let dirs: string[] = []
 afterEach(() => {
@@ -55,7 +65,10 @@ test('quiet hours are read in the policy time zone', () => {
 test('the switches drop events; quiet hours and limits hold them; the earliest rule wins', () => {
   const now = utc('2026-03-03T10:00:00')
   expect(verdict({ enabled: false }, now)).toMatchObject({ action: 'suppress' })
-  expect(verdict({}, now, { chatEnabled: false })).toMatchObject({ action: 'suppress', reason: expect.stringContaining('muted') })
+  expect(verdict({}, now, { chatEnabled: false })).toMatchObject({
+    action: 'suppress',
+    reason: expect.stringContaining('muted'),
+  })
   expect(verdict({ quietHours: { start: '09:00', end: '11:00' } }, now)).toMatchObject({
     action: 'defer',
     hold: 'quiet-hours',
@@ -87,7 +100,12 @@ test('policy input is checked field by field, and a broken stored policy falls b
   expect(parseWakePolicy({ quietHours: { start: '23:00', end: '06:30' } }, current)).toMatchObject({
     quietHours: { start: '23:00', end: '06:30' },
   })
-  expect(parseWakePolicy({ quietHours: null, maxPerChatPerHour: null }, { ...current, quietHours: { start: '01:00', end: '02:00' } })).toMatchObject({
+  expect(
+    parseWakePolicy(
+      { quietHours: null, maxPerChatPerHour: null },
+      { ...current, quietHours: { start: '01:00', end: '02:00' } },
+    ),
+  ).toMatchObject({
     quietHours: null,
     maxPerChatPerHour: null,
   })
@@ -142,9 +160,16 @@ test('an older wake queue is rebuilt in place: rows kept, new statuses and holds
     markWakes(db, 'b2', 'suppressed', 11, { reason: 'Muted.' })
     expect(getWake(db, event.id)?.status).toBe('suppressed')
     expect(enqueueWake(db, { sessionId, source: 'manual', summary: 'Dup', dedupeKey: 'k' }, 12).created).toBe(false)
-    const indexes = db.query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'wake_events'`).all()
-    expect(indexes.map((index) => index.name)).toEqual(expect.arrayContaining(['idx_wake_dedupe', 'idx_wake_status', 'idx_wake_batch']))
-    expect(db.query<{ wake_enabled: number }, [string]>('SELECT wake_enabled FROM sessions WHERE id = ?').get(sessionId)?.wake_enabled).toBe(1)
+    const indexes = db
+      .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'wake_events'`)
+      .all()
+    expect(indexes.map((index) => index.name)).toEqual(
+      expect.arrayContaining(['idx_wake_dedupe', 'idx_wake_status', 'idx_wake_batch']),
+    )
+    expect(
+      db.query<{ wake_enabled: number }, [string]>('SELECT wake_enabled FROM sessions WHERE id = ?').get(sessionId)
+        ?.wake_enabled,
+    ).toBe(1)
   } finally {
     db.close()
   }

@@ -63,7 +63,12 @@ export function shq(value: string) {
   return `'${value.replace(/'/g, `'\\''`)}'`
 }
 
-function runProcess(command: string, args: string[], options: RunOptions = {}, env?: NodeJS.ProcessEnv): Promise<RunResult> {
+function runProcess(
+  command: string,
+  args: string[],
+  options: RunOptions = {},
+  env?: NodeJS.ProcessEnv,
+): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: env ?? process.env })
     const out: Buffer[] = []
@@ -100,13 +105,20 @@ export function sshTransport(host: string): Transport {
   const socketDir = join(tmpdir(), `agent-desk-ssh-${userInfo().uid}`)
   mkdirSync(socketDir, { recursive: true, mode: 0o700 })
   const args = [
-    '-o', 'BatchMode=yes',
-    '-o', 'StrictHostKeyChecking=yes',
-    '-o', 'ConnectTimeout=10',
-    '-o', 'ServerAliveInterval=15',
-    '-o', 'ControlMaster=auto',
-    '-o', `ControlPath=${join(socketDir, '%C')}`,
-    '-o', 'ControlPersist=10m',
+    '-o',
+    'BatchMode=yes',
+    '-o',
+    'StrictHostKeyChecking=yes',
+    '-o',
+    'ConnectTimeout=10',
+    '-o',
+    'ServerAliveInterval=15',
+    '-o',
+    'ControlMaster=auto',
+    '-o',
+    `ControlPath=${join(socketDir, '%C')}`,
+    '-o',
+    'ControlPersist=10m',
     '--',
     host,
   ]
@@ -122,7 +134,8 @@ export class RemoteError extends Error {}
 
 function failure(transport: Transport, result: RunResult, fallback: string) {
   const text = result.stderr.toString('utf8').trim()
-  if (result.code === 255 && transport.loginShell) return new RemoteError(`SSH to ${transport.label} failed: ${text || 'no reason given'}`)
+  if (result.code === 255 && transport.loginShell)
+    return new RemoteError(`SSH to ${transport.label} failed: ${text || 'no reason given'}`)
   return new RemoteError(text || fallback)
 }
 
@@ -180,7 +193,11 @@ export function remoteEditOps(transport: Transport): EditOperations {
     readFile: read.readFile,
     writeFile: write.writeFile,
     access: async (path) => {
-      await must(transport, `test -r ${shq(path)} && test -w ${shq(path)}`, `ENOENT: no such file or directory, access '${path}'`)
+      await must(
+        transport,
+        `test -r ${shq(path)} && test -w ${shq(path)}`,
+        `ENOENT: no such file or directory, access '${path}'`,
+      )
     },
   }
 }
@@ -193,7 +210,9 @@ export function remoteLsOps(transport: Transport): LsOperations {
     stat: async (path) => {
       const known = kinds.get(path)
       if (known !== undefined) return { isDirectory: () => known }
-      const result = await transport.run(`if [ -d ${shq(path)} ]; then echo d; elif [ -e ${shq(path)} ]; then echo f; else exit 3; fi`)
+      const result = await transport.run(
+        `if [ -d ${shq(path)} ]; then echo d; elif [ -e ${shq(path)} ]; then echo f; else exit 3; fi`,
+      )
       if (result.code !== 0) throw failure(transport, result, `ENOENT: no such file or directory, stat '${path}'`)
       const dir = result.stdout.toString('utf8').trim() === 'd'
       return { isDirectory: () => dir }
@@ -229,7 +248,7 @@ export function remoteFindOps(transport: Transport): FindOperations {
         'if command -v rg >/dev/null 2>&1; then',
         "  rg --files --hidden --no-config --color=never --glob '!.git' --glob '!node_modules'",
         'else',
-        "  find . \\( -name .git -o -name node_modules \\) -prune -o -type f -print",
+        '  find . \\( -name .git -o -name node_modules \\) -prune -o -type f -print',
         `fi | head -n ${MAX_LISTED_FILES}`,
       ].join('\n')
       const result = await must(transport, script, `Could not list files in ${cwd}.`)
@@ -262,7 +281,10 @@ export async function remoteGrep(
   signal?: AbortSignal,
 ): Promise<TextResult> {
   const target = posix.resolve(cwd, (params.path ?? '.').replace(/^@/, ''))
-  const kind = await transport.run(`if [ -d ${shq(target)} ]; then echo d; elif [ -e ${shq(target)} ]; then echo f; else exit 3; fi`, { signal })
+  const kind = await transport.run(
+    `if [ -d ${shq(target)} ]; then echo d; elif [ -e ${shq(target)} ]; then echo f; else exit 3; fi`,
+    { signal },
+  )
   if (kind.code !== 0) throw new RemoteError(`Path not found: ${target}`)
   const isDir = kind.stdout.toString('utf8').trim() === 'd'
   const root = isDir ? target : dirname(target)
@@ -271,7 +293,17 @@ export async function remoteGrep(
   const context = params.context && params.context > 0 ? Math.floor(params.context) : 0
   const maxLines = (limit + 1) * (2 * context + 2) + 10
 
-  const rg = ['rg', '--no-config', '--null', '--line-number', '--no-heading', '--with-filename', '--color=never', '--hidden', "--glob '!.git'"]
+  const rg = [
+    'rg',
+    '--no-config',
+    '--null',
+    '--line-number',
+    '--no-heading',
+    '--with-filename',
+    '--color=never',
+    '--hidden',
+    "--glob '!.git'",
+  ]
   const grep = ['grep', '-rnHI', '--null', '--exclude-dir=.git', '--exclude-dir=node_modules']
   if (params.ignoreCase) {
     rg.push('--ignore-case')
@@ -360,7 +392,9 @@ export function remoteBashOps(transport: Transport): BashOperations {
           if (stopped) return
           stopped = why
           // Killing the ssh client alone would leave the command running on the host.
-          const kill = pid ? transport.run(`pkill -TERM -P ${pid} 2>/dev/null; kill -TERM ${pid} 2>/dev/null; true`) : Promise.resolve()
+          const kill = pid
+            ? transport.run(`pkill -TERM -P ${pid} 2>/dev/null; kill -TERM ${pid} 2>/dev/null; true`)
+            : Promise.resolve()
           void kill.finally(() => local.abort())
         }
         const timer = timeout && timeout > 0 ? setTimeout(() => stop('timeout'), timeout * 1000) : undefined
@@ -400,7 +434,9 @@ const MAX_CONTEXT_FILE = 32_000
 /** The project's AGENTS.md on the host, if any, to append to the system prompt. */
 export async function readRemoteAgentsFile(transport: Transport, cwd: string) {
   try {
-    const result = await transport.run(`cd -- ${shq(cwd)} && for f in AGENTS.md CLAUDE.md; do if [ -f "$f" ]; then head -c ${MAX_CONTEXT_FILE} -- "$f"; exit 0; fi; done; exit 1`)
+    const result = await transport.run(
+      `cd -- ${shq(cwd)} && for f in AGENTS.md CLAUDE.md; do if [ -f "$f" ]; then head -c ${MAX_CONTEXT_FILE} -- "$f"; exit 0; fi; done; exit 1`,
+    )
     return result.code === 0 ? result.stdout.toString('utf8') : null
   } catch {
     return null
@@ -411,12 +447,22 @@ export async function readRemoteAgentsFile(transport: Transport, cwd: string) {
  * Replaces pi's built-in file and shell tools with versions that run on the host. The session's
  * cwd is the remote folder, so the prompt's `<cwd>` is already right.
  */
-export function remoteToolsExtension({ transport, cwd, agentsFile }: { transport: Transport; cwd: string; agentsFile: string | null }) {
+export function remoteToolsExtension({
+  transport,
+  cwd,
+  agentsFile,
+}: {
+  transport: Transport
+  cwd: string
+  agentsFile: string | null
+}) {
   return (pi: ExtensionAPI) => {
     pi.registerTool(createReadToolDefinition(cwd, { operations: remoteReadOps(transport) }))
     pi.registerTool(createWriteToolDefinition(cwd, { operations: remoteWriteOps(transport) }))
     pi.registerTool(createEditToolDefinition(cwd, { operations: remoteEditOps(transport) }))
-    pi.registerTool(createBashToolDefinition(cwd, { operations: remoteBashOps(transport), exposeSessionEnvironment: false }))
+    pi.registerTool(
+      createBashToolDefinition(cwd, { operations: remoteBashOps(transport), exposeSessionEnvironment: false }),
+    )
     pi.registerTool({
       ...createLsToolDefinition(cwd),
       // Fresh operations per call, so the directory cache never goes stale.

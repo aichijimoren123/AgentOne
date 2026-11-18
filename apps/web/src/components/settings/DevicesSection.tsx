@@ -95,7 +95,15 @@ export function DevicesSection() {
             )}
           </SettingsRow>
         ))}
-        {error ? <SettingsRow label={<span role="alert" className="text-destructive">{error}</span>} /> : null}
+        {error ? (
+          <SettingsRow
+            label={
+              <span role="alert" className="text-destructive">
+                {error}
+              </span>
+            }
+          />
+        ) : null}
       </SettingsGroup>
     </>
   )

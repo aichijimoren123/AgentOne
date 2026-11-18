@@ -6,9 +6,7 @@
       {
         "rule": "side-tab",
         "value": "*",
-        "files": [
-          "src/index.css"
-        ],
+        "files": ["src/index.css"],
         "createdAt": "2026-11-10T07:52:27.915Z",
         "reason": "Claude: flagged rule is .markdown blockquote's 3px neutral left border (var(--border)), the conventional rendering of a Markdown > quote, not a colored accent on a card"
       }

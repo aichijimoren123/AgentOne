@@ -15,7 +15,8 @@ self.addEventListener('push', (event) => {
     (async () => {
       // Someone is looking at the desk right now; the chat itself shows the update.
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-      if (data.tag !== 'test' && windows.some((client) => client.focused && client.visibilityState === 'visible')) return
+      if (data.tag !== 'test' && windows.some((client) => client.focused && client.visibilityState === 'visible'))
+        return
       await self.registration.showNotification(data.title || 'Agent Desk', {
         body: data.body || '',
         tag: data.tag || undefined,

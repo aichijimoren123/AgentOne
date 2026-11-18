@@ -22,8 +22,16 @@ export function createDisplaySource(
   entryId: string | null = null,
 ): string {
   const id = createId('source')
-  db.query('INSERT INTO display_sources (id, session_id, entry_id, display_order, snapshot, wake) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(id, sessionId, entryId, nextDisplayOrder(db, sessionId), JSON.stringify(snapshot), wake ? JSON.stringify(wake) : null)
+  db.query(
+    'INSERT INTO display_sources (id, session_id, entry_id, display_order, snapshot, wake) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run(
+    id,
+    sessionId,
+    entryId,
+    nextDisplayOrder(db, sessionId),
+    JSON.stringify(snapshot),
+    wake ? JSON.stringify(wake) : null,
+  )
   return id
 }
 
@@ -56,9 +64,16 @@ export function rebuildDisplaySource(db: Database, id: string): ProjectionEvent 
       if (!previous) {
         const input = item.tool?.input
         insertMessage(db, {
-          id: messageId, sessionId: source.session_id, role: item.role, content: item.content,
-          status: item.status, toolName: item.tool?.name,
-          toolInput: typeof input === 'object' && input !== null && !Array.isArray(input) ? Object.fromEntries(Object.entries(input)) : null,
+          id: messageId,
+          sessionId: source.session_id,
+          role: item.role,
+          content: item.content,
+          status: item.status,
+          toolName: item.tool?.name,
+          toolInput:
+            typeof input === 'object' && input !== null && !Array.isArray(input)
+              ? Object.fromEntries(Object.entries(input))
+              : null,
           toolStatus: item.tool ? 'running' : null,
           order: { group: source.display_order, position: item.position },
           projection: { sourceId: id, sourceEntryId: source.entry_id, key: item.key },
@@ -69,12 +84,15 @@ export function rebuildDisplaySource(db: Database, id: string): ProjectionEvent 
       if (item.role === 'assistant') {
         db.query('UPDATE messages SET content = ?, status = ? WHERE id = ?').run(item.content, item.status, messageId)
       }
-      db.query('UPDATE messages SET item_order = ?, source_entry_id = ? WHERE id = ?').run(item.position, source.entry_id, messageId)
+      db.query('UPDATE messages SET item_order = ?, source_entry_id = ? WHERE id = ?').run(
+        item.position,
+        source.entry_id,
+        messageId,
+      )
     }
     const retractedIds = existing.filter((message) => !retained.has(message.id)).map((message) => message.id)
     for (const messageId of retractedIds) db.query('DELETE FROM messages WHERE id = ?').run(messageId)
-    return { type: 'projection', sourceId: id, retractedIds,
-      messages: listSourceMessages(db, id) }
+    return { type: 'projection', sourceId: id, retractedIds, messages: listSourceMessages(db, id) }
   })()
 }
 
@@ -91,15 +109,25 @@ export function recoverDisplaySources(db: Database) {
 }
 
 /** Recover only identity bindings after a crash between public message_end and SDK persistence. */
-export function bindRestoredDisplaySources(db: Database, sessionId: string, entries: SessionEntry[]): ProjectionEvent[] {
+export function bindRestoredDisplaySources(
+  db: Database,
+  sessionId: string,
+  entries: SessionEntry[],
+): ProjectionEvent[] {
   const events: ProjectionEvent[] = []
   const sources = db.query<SourceRow, [string]>('SELECT * FROM display_sources WHERE session_id = ?').all(sessionId)
-  const bound = new Set(sources.flatMap((source) => source.entry_id ? [source.entry_id] : []))
+  const bound = new Set(sources.flatMap((source) => (source.entry_id ? [source.entry_id] : [])))
   for (const source of sources) {
     if (source.entry_id) continue
     const saved = parseDisplaySource(source.snapshot)
     const candidates = entries.filter((entry) => {
-      if (bound.has(entry.id) || entry.type !== 'message' || entry.message.role !== 'assistant' || entry.message.timestamp !== saved.timestamp) return false
+      if (
+        bound.has(entry.id) ||
+        entry.type !== 'message' ||
+        entry.message.role !== 'assistant' ||
+        entry.message.timestamp !== saved.timestamp
+      )
+        return false
       const snapshot = sourceSnapshot(entry.message, new Set(saved.completed), saved.messageTools, true)
       return JSON.stringify(snapshot.blocks) === JSON.stringify(saved.blocks)
     })

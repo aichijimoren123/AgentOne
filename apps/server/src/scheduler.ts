@@ -1,6 +1,13 @@
 import type { Database } from 'bun:sqlite'
 import type { Hub } from './hub.ts'
-import { dueSchedules, fireSchedule, getSchedule, nextScheduleTime, setScheduleEnabled, type FireResult } from './schedule-store.ts'
+import {
+  dueSchedules,
+  fireSchedule,
+  getSchedule,
+  nextScheduleTime,
+  setScheduleEnabled,
+  type FireResult,
+} from './schedule-store.ts'
 import type { Waker } from './wake.ts'
 
 /** Timers drift and machines sleep; never wait longer than this before looking again. */

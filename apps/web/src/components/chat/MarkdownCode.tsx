@@ -19,7 +19,9 @@ export function MarkdownCode({ code, language }: { code: string; language: strin
       {/* Fences without a language get no header; the copy button floats on hover instead. */}
       {language ? (
         <CodeBlockHeader className="border-b border-border-subtle pb-2">
-          <CodeBlockTitle className="font-mono text-[11.5px] font-normal text-muted-foreground">{language}</CodeBlockTitle>
+          <CodeBlockTitle className="font-mono text-[11.5px] font-normal text-muted-foreground">
+            {language}
+          </CodeBlockTitle>
           <CodeBlockActions>
             <CodeBlockCopyButton value={value} />
           </CodeBlockActions>

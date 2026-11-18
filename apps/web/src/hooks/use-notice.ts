@@ -19,9 +19,12 @@ export function useNotice(durationMs = 4200) {
     [durationMs],
   )
 
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current)
-  }, [])
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current)
+    },
+    [],
+  )
 
   return { notice, notify, dismiss }
 }

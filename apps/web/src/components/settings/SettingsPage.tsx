@@ -1,5 +1,16 @@
 import { useState, type ReactNode } from 'react'
-import { Activity, ArrowLeft, ArrowUpRight, BellRing, BookOpen, Box, Laptop, Search, Settings, type LucideIcon } from 'lucide-react'
+import {
+  Activity,
+  ArrowLeft,
+  ArrowUpRight,
+  BellRing,
+  BookOpen,
+  Box,
+  Laptop,
+  Search,
+  Settings,
+  type LucideIcon,
+} from 'lucide-react'
 import { UserMenu } from '@/components/sidebar/UserMenu'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
@@ -39,7 +50,8 @@ const SECTIONS: Section[] = [
     id: 'background',
     label: 'Background updates',
     icon: BellRing,
-    keywords: 'wake proactive notifications notify push quiet hours do not disturb limits mute events schedules reminders timers webhooks',
+    keywords:
+      'wake proactive notifications notify push quiet hours do not disturb limits mute events schedules reminders timers webhooks',
     render: () => <BackgroundSection />,
   },
   {
@@ -53,7 +65,8 @@ const SECTIONS: Section[] = [
     id: 'devices',
     label: 'Devices',
     icon: Laptop,
-    keywords: 'pairing paired phone browser revoke unpair trust personal admin code security terminals hub machines join add remove online offline',
+    keywords:
+      'pairing paired phone browser revoke unpair trust personal admin code security terminals hub machines join add remove online offline',
     render: () => <DevicesSection />,
   },
 ]

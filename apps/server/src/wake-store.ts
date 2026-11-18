@@ -84,14 +84,16 @@ export function getWake(db: Database, id: string) {
 
 /** Newest first across every chat, for the activity list. */
 export function listActivity(db: Database, limit = 50): WakeActivityDTO[] {
-  return db
-    .query<WakeRow & { session_title: string }, [number]>(
-      `SELECT w.*, s.title AS session_title FROM wake_events w JOIN sessions s ON s.id = w.session_id
+  return (
+    db
+      .query<WakeRow & { session_title: string }, [number]>(
+        `SELECT w.*, s.title AS session_title FROM wake_events w JOIN sessions s ON s.id = w.session_id
        ORDER BY w.created_at DESC, w.rowid DESC LIMIT ?`,
-    )
-    .all(limit)
-    // The list does not show event data, and webhook bodies can be large; the per-chat audit has it.
-    .map((row) => ({ ...toWakeDTO(row), payload: null, sessionTitle: row.session_title }))
+      )
+      .all(limit)
+      // The list does not show event data, and webhook bodies can be large; the per-chat audit has it.
+      .map((row) => ({ ...toWakeDTO(row), payload: null, sessionTitle: row.session_title }))
+  )
 }
 
 /** Newest first, for the audit trail. */

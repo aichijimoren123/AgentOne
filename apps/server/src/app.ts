@@ -207,15 +207,14 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent, waker, scheduler, tasks, pusher, models, attachments, admin, remoteTransport, identity } = options
+  const { db, hub, agent, waker, scheduler, tasks, pusher, models, attachments, admin, remoteTransport, identity } =
+    options
   /** Branches come from this machine's git; a remote folder has none here. */
   const branchOf = (project: { workspacePath: string; host: string | null }) =>
     project.host ? null : gitBranch(project.workspacePath)
   /** Open SSE streams per device, so revoking a device also cuts its live connections. */
   const streams = new Map<string, Set<() => void>>()
-  const origins = (
-    process.env.AGENT_DESK_ORIGINS ?? 'http://127.0.0.1:3000,http://localhost:3000'
-  )
+  const origins = (process.env.AGENT_DESK_ORIGINS ?? 'http://127.0.0.1:3000,http://localhost:3000')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean)
@@ -584,7 +583,8 @@ export function buildApp(options: BuildOptions) {
     if (!getSession(db, sessionId)) return c.json({ error: 'Pick the chat it wakes.' }, 400)
     const name = clipText(body?.name, 80)
     if (!name) return c.json({ error: 'Give the webhook a short name, such as "GitHub CI".' }, 400)
-    if (body?.urgent !== undefined && typeof body.urgent !== 'boolean') return c.json({ error: 'urgent must be true or false.' }, 400)
+    if (body?.urgent !== undefined && typeof body.urgent !== 'boolean')
+      return c.json({ error: 'urgent must be true or false.' }, 400)
     const created = createWebhook(db, { sessionId, name, urgent: body?.urgent === true }, Date.now())
     if (typeof created === 'string') return c.json({ error: created }, 409)
     hub.broadcast({ type: 'webhooks' })
@@ -660,7 +660,10 @@ export function buildApp(options: BuildOptions) {
     if (typeof parsed === 'string') return c.json({ error: parsed }, 400)
     if (parsed.command) {
       // A command that runs unattended is approved in the chat, where the agent asks for it.
-      return c.json({ error: 'Ask the agent in the chat for a scheduled check; it will ask you to approve the command.' }, 400)
+      return c.json(
+        { error: 'Ask the agent in the chat for a scheduled check; it will ask you to approve the command.' },
+        400,
+      )
     }
     const schedule = createSchedule(db, { sessionId: session.id, ...parsed, createdBy: 'user' }, Date.now())
     if (typeof schedule === 'string') return c.json({ error: schedule }, 409)

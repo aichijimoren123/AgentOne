@@ -3,7 +3,10 @@
 export const CODE_LENGTH = 6
 
 export function normalizeCode(value: string) {
-  return value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH)
+  return value
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, CODE_LENGTH)
 }
 
 /** Formats as the user types: uppercase, separator after the third character. */

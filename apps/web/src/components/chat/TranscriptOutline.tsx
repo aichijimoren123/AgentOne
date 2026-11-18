@@ -38,7 +38,10 @@ export const TranscriptOutline = memo(function TranscriptOutline({
   if (entries.length < 2) return null
 
   const currentId = currentAnchorId ? (ownerOf.get(currentAnchorId) ?? null) : null
-  const currentIndex = Math.max(0, entries.findIndex((entry) => entry.id === currentId))
+  const currentIndex = Math.max(
+    0,
+    entries.findIndex((entry) => entry.id === currentId),
+  )
   const start = Math.min(Math.max(0, currentIndex - Math.floor(MAX_BARS / 2)), Math.max(0, entries.length - MAX_BARS))
   const bars = entries.slice(start, start + MAX_BARS)
 
@@ -76,7 +79,13 @@ export const TranscriptOutline = memo(function TranscriptOutline({
         {({ payload }) => (
           <>
             {rail}
-            <HoverCardContent side="right" align="center" sideOffset={4} alignOffset={0} className="w-[280px] px-2.5 py-2">
+            <HoverCardContent
+              side="right"
+              align="center"
+              sideOffset={4}
+              alignOffset={0}
+              className="w-[280px] px-2.5 py-2"
+            >
               {payload ? (
                 <div className="flex flex-col gap-1.5">
                   <p className="line-clamp-3 text-[12.5px] leading-snug font-medium text-foreground">{payload.title}</p>

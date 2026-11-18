@@ -47,9 +47,11 @@ export function createSchedule(
   now: number,
 ): ScheduleDTO | string {
   return db.transaction((): ScheduleDTO | string => {
-    const count = (sql: string, ...args: string[]) =>
-      db.query<{ n: number }, string[]>(sql).get(...args)?.n ?? 0
-    if (count('SELECT COUNT(*) AS n FROM wake_schedules WHERE session_id = ? AND enabled = 1', input.sessionId) >= MAX_SCHEDULES_PER_CHAT) {
+    const count = (sql: string, ...args: string[]) => db.query<{ n: number }, string[]>(sql).get(...args)?.n ?? 0
+    if (
+      count('SELECT COUNT(*) AS n FROM wake_schedules WHERE session_id = ? AND enabled = 1', input.sessionId) >=
+      MAX_SCHEDULES_PER_CHAT
+    ) {
       return `This chat already has ${MAX_SCHEDULES_PER_CHAT} active schedules. Cancel one first.`
     }
     if (count('SELECT COUNT(*) AS n FROM wake_schedules WHERE enabled = 1') >= MAX_SCHEDULES) {
@@ -95,7 +97,12 @@ export function listSchedules(db: Database, sessionId?: string) {
  * Pauses or resumes. Resuming picks the next run from now, so a paused schedule does not fire for
  * the time it was off. A one-off whose time has passed cannot resume.
  */
-export function setScheduleEnabled(db: Database, id: string, enabled: boolean, now: number): ScheduleDTO | string | null {
+export function setScheduleEnabled(
+  db: Database,
+  id: string,
+  enabled: boolean,
+  now: number,
+): ScheduleDTO | string | null {
   const schedule = getSchedule(db, id)
   if (!schedule) return null
   if (!enabled) {
@@ -120,7 +127,10 @@ export function dueSchedules(db: Database, now: number) {
 }
 
 export function nextScheduleTime(db: Database) {
-  return db.query<{ at: number | null }, []>('SELECT MIN(next_run_at) AS at FROM wake_schedules WHERE enabled = 1').get()?.at ?? null
+  return (
+    db.query<{ at: number | null }, []>('SELECT MIN(next_run_at) AS at FROM wake_schedules WHERE enabled = 1').get()
+      ?.at ?? null
+  )
 }
 
 export type FireResult = {
@@ -191,7 +201,9 @@ export function fireSchedule(db: Database, id: string, now: number, manual = fal
           payload: {
             scheduleId: schedule.id,
             schedule: schedule.description,
-            scheduledFor: timeZone ? `${formatZoned(scheduledFor, timeZone)} (${timeZone})` : new Date(scheduledFor).toISOString(),
+            scheduledFor: timeZone
+              ? `${formatZoned(scheduledFor, timeZone)} (${timeZone})`
+              : new Date(scheduledFor).toISOString(),
             ...(lateMinutes >= 5 ? { lateMinutes } : {}),
             ...(manual ? { runNow: true } : {}),
             setUpBy: schedule.createdBy === 'model' ? 'the assistant, when the user asked' : 'the user',

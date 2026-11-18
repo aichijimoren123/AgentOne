@@ -27,7 +27,8 @@ export function loadLinkConfig(dataDir: string): LinkConfig | null {
   if (!existsSync(file)) return null
   try {
     const value = JSON.parse(readFileSync(file, 'utf8')) as Partial<LinkConfig>
-    if (typeof value.hub !== 'string' || typeof value.terminalId !== 'string' || typeof value.token !== 'string') return null
+    if (typeof value.hub !== 'string' || typeof value.terminalId !== 'string' || typeof value.token !== 'string')
+      return null
     return { hub: value.hub, terminalId: value.terminalId, token: value.token }
   } catch {
     return null
@@ -69,7 +70,12 @@ export async function requestJoin(options: JoinOptions): Promise<LinkConfig> {
     body: JSON.stringify({ label: options.label, platform: options.platform, version: options.version, secret }),
     signal: options.signal,
   })
-  const request = (await created.json().catch(() => null)) as { id?: string; code?: string; expiresAt?: number; error?: string } | null
+  const request = (await created.json().catch(() => null)) as {
+    id?: string
+    code?: string
+    expiresAt?: number
+    error?: string
+  } | null
   if (!created.ok || !request?.id || !request.code) {
     throw new Error(request?.error ?? `The hub at ${hub} did not accept the request (${created.status}).`)
   }
@@ -84,8 +90,13 @@ export async function requestJoin(options: JoinOptions): Promise<LinkConfig> {
       signal: options.signal,
     })
     if (claimed.status === 202) continue
-    const result = (await claimed.json().catch(() => null)) as { terminalId?: string; token?: string; error?: string } | null
-    if (claimed.ok && result?.terminalId && result.token) return { hub, terminalId: result.terminalId, token: result.token }
+    const result = (await claimed.json().catch(() => null)) as {
+      terminalId?: string
+      token?: string
+      error?: string
+    } | null
+    if (claimed.ok && result?.terminalId && result.token)
+      return { hub, terminalId: result.terminalId, token: result.token }
     throw new Error(result?.error ?? `Joining failed (${claimed.status}).`)
   }
 }
@@ -195,7 +206,12 @@ export function connectToHub(options: ConnectOptions) {
         lastPong = Date.now()
         return
       case 'req': {
-        const item: Inflight = { abort: new AbortController(), body: frame.hasBody ? [] : null, head: frame, reader: null }
+        const item: Inflight = {
+          abort: new AbortController(),
+          body: frame.hasBody ? [] : null,
+          head: frame,
+          reader: null,
+        }
         inflight.set(frame.id, item)
         if (!frame.hasBody) void dispatch(frame.id, item)
         return
@@ -234,7 +250,12 @@ export function connectToHub(options: ConnectOptions) {
         void response.body?.cancel().catch(() => {})
         return
       }
-      send({ t: 'res', id, status: response.status, headers: pickHeaders(response.headers, FORWARDED_RESPONSE_HEADERS) })
+      send({
+        t: 'res',
+        id,
+        status: response.status,
+        headers: pickHeaders(response.headers, FORWARDED_RESPONSE_HEADERS),
+      })
       if (response.body) {
         const reader = response.body.getReader()
         item.reader = reader

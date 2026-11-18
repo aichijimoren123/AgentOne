@@ -3,9 +3,20 @@ import { mergeSnapshot, orderMessages, replaceProjection, upsertMessage } from '
 import type { MessageDTO } from './types.ts'
 
 function message(id: string, content: string, group = 1, position = 0): MessageDTO {
-  return { id, sessionId: 's', role: 'assistant', content, attachments: [], toolName: null, toolInput: null,
-    toolStatus: null, status: 'streaming', createdAt: 100 - position, order: { group, position },
-    projection: { sourceId: 'source', sourceEntryId: null, key: id } }
+  return {
+    id,
+    sessionId: 's',
+    role: 'assistant',
+    content,
+    attachments: [],
+    toolName: null,
+    toolInput: null,
+    toolStatus: null,
+    status: 'streaming',
+    createdAt: 100 - position,
+    order: { group, position },
+    projection: { sourceId: 'source', sourceEntryId: null, key: id },
+  }
 }
 
 test('upsert accepts an authoritative shorter replacement instead of stale longer text', () => {
@@ -26,9 +37,17 @@ test('projection replacement retracts old rows, binds entry IDs and changes orde
 })
 
 test('authoritative reconnect snapshots cannot resurrect provisional rows absent on the server', () => {
-  expect(mergeSnapshot([message('retracted', 'duplicate')], [message('final', 'visible')]).map((row) => row.id)).toEqual(['final'])
+  expect(
+    mergeSnapshot([message('retracted', 'duplicate')], [message('final', 'visible')]).map((row) => row.id),
+  ).toEqual(['final'])
 })
 
 test('projection order wins over createdAt and arrival/completion order', () => {
-  expect(orderMessages([message('tail', 'tail', 1, 9), message('next-source', 'next', 2), message('first', 'first', 1, 1)]).map((row) => row.id)).toEqual(['first', 'tail', 'next-source'])
+  expect(
+    orderMessages([
+      message('tail', 'tail', 1, 9),
+      message('next-source', 'next', 2),
+      message('first', 'first', 1, 1),
+    ]).map((row) => row.id),
+  ).toEqual(['first', 'tail', 'next-source'])
 })

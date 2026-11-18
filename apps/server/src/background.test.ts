@@ -3,12 +3,7 @@ import { createDecipheriv, createECDH, createHmac, createPublicKey, hkdfSync, ra
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxToolCall,
-  type FauxProviderHandle,
-} from '@earendil-works/pi-ai'
+import { fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxProviderHandle } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createApp, plainPreview } from './app.ts'
 import { openDatabase } from './db.ts'
@@ -56,7 +51,8 @@ function open() {
 const decide = (notify: boolean, reason: string) =>
   fauxAssistantMessage([fauxToolCall('decide', { notify, reason })], { stopReason: 'toolUse' })
 /** The final message of a reply: the turn ends with it. */
-const say = (text: string) => fauxAssistantMessage([fauxToolCall('send_message', { text, last: true })], { stopReason: 'toolUse' })
+const say = (text: string) =>
+  fauxAssistantMessage([fauxToolCall('send_message', { text, last: true })], { stopReason: 'toolUse' })
 const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
   fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: 'toolUse' })
 
@@ -88,7 +84,9 @@ test('rows a wake turn writes say which event they answer; the chat is marked as
   faux.setResponses([fauxAssistantMessage('Hi.')])
   await post(`/api/sessions/${id}/messages`, { content: 'Hello', model: MODEL }, cookie)
   await waitForSettled(id, cookie)
-  const reply = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.find((message: MessageDTO) => message.content === 'Hi.')
+  const reply = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.find(
+    (message: MessageDTO) => message.content === 'Hi.',
+  )
   expect(reply.wake).toBeUndefined()
 })
 
@@ -144,11 +142,19 @@ test('an urgent event goes out during quiet hours; the ordinary one next to it w
   const cookie = await pair()
   const now = Date.now()
   const clock = (ms: number) => new Date(ms).toISOString().slice(11, 16)
-  await put('/api/wake-policy', { timeZone: 'UTC', quietHours: { start: clock(now - 60_000), end: clock(now + 2 * 60 * 60_000) } }, cookie)
+  await put(
+    '/api/wake-policy',
+    { timeZone: 'UTC', quietHours: { start: clock(now - 60_000), end: clock(now + 2 * 60 * 60_000) } },
+    cookie,
+  )
   const id = await newSession(cookie)
   // Stored together, so they are claimed as one batch.
   const ordinary = enqueueWake(desk.db, { sessionId: id, source: 'manual', summary: 'Nightly report' }, now).event
-  const urgent = enqueueWake(desk.db, { sessionId: id, source: 'manual', summary: 'Production is down', urgent: true }, now).event
+  const urgent = enqueueWake(
+    desk.db,
+    { sessionId: id, source: 'manual', summary: 'Production is down', urgent: true },
+    now,
+  ).event
   let judged = ''
   faux.setResponses([
     (context) => {
@@ -159,7 +165,9 @@ test('an urgent event goes out during quiet hours; the ordinary one next to it w
   ])
   desk.waker.wakeUp(id)
   await desk.waker.idle()
-  const byId = new Map(((await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[]).map((wake) => [wake.id, wake]))
+  const byId = new Map(
+    ((await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[]).map((wake) => [wake.id, wake]),
+  )
   expect(byId.get(urgent.id)).toMatchObject({ status: 'notified', urgent: true })
   expect(byId.get(ordinary.id)).toMatchObject({ status: 'pending', hold: 'quiet-hours', urgent: false })
   expect(judged).toContain('Production is down')
@@ -180,7 +188,12 @@ test('webhooks need an admin code off this machine, and show their secret once',
   expect(created.status).toBe(201)
   const { webhook, secret } = await readJson(created)
   expect(secret.length).toBeGreaterThan(20)
-  expect(webhook).toMatchObject({ name: 'CI', sessionId: id, path: `/api/hooks/${webhook.id}`, secretHint: secret.slice(-4) })
+  expect(webhook).toMatchObject({
+    name: 'CI',
+    sessionId: id,
+    path: `/api/hooks/${webhook.id}`,
+    secretHint: secret.slice(-4),
+  })
   const listed = JSON.stringify(await getJson('/api/webhooks', cookie))
   expect(listed).not.toContain(secret)
 })
@@ -188,9 +201,15 @@ test('webhooks need an admin code off this machine, and show their secret once',
 test('a signed delivery becomes a wake event; bad signatures, repeats, switched-off hooks and floods do not', async () => {
   const cookie = await pair()
   const id = await newSession(cookie)
-  const { webhook, secret } = await readJson(await post('/api/webhooks', { sessionId: id, name: 'GitHub', urgent: true }, cookie))
+  const { webhook, secret } = await readJson(
+    await post('/api/webhooks', { sessionId: id, name: 'GitHub', urgent: true }, cookie),
+  )
   const hook = webhook as WebhookDTO
-  const body = JSON.stringify({ action: 'completed', repository: { full_name: 'acme/app' }, workflow_run: { conclusion: 'failure' } })
+  const body = JSON.stringify({
+    action: 'completed',
+    repository: { full_name: 'acme/app' },
+    workflow_run: { conclusion: 'failure' },
+  })
   const signed = (value: string, extra: Record<string, string> = {}) => ({
     'x-hub-signature-256': `sha256=${createHmac('sha256', secret).update(value).digest('hex')}`,
     'x-github-event': 'workflow_run',
@@ -215,22 +234,35 @@ test('a signed delivery becomes a wake event; bad signatures, repeats, switched-
   await desk.waker.idle()
 
   const [wake] = (await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[]
-  expect(wake).toMatchObject({ source: 'webhook', summary: 'GitHub: GitHub workflow_run completed in acme/app', urgent: true, status: 'silent' })
+  expect(wake).toMatchObject({
+    source: 'webhook',
+    summary: 'GitHub: GitHub workflow_run completed in acme/app',
+    urgent: true,
+    status: 'silent',
+  })
   expect(judged).toContain('failure')
   // Both deliveries count, the repeat included.
   expect((await getJson('/api/webhooks', cookie)).webhooks[0]).toMatchObject({ useCount: 2 })
 
   // A plain bearer secret works too; the summary comes from the body.
   faux.setResponses([decide(false, 'Fine.')])
-  const plain = await deliver(hook.path, JSON.stringify({ title: 'Backup done' }), { authorization: `Bearer ${secret}` })
+  const plain = await deliver(hook.path, JSON.stringify({ title: 'Backup done' }), {
+    authorization: `Bearer ${secret}`,
+  })
   expect(plain.status).toBe(202)
   await desk.waker.idle()
-  expect(((await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[])[0].summary).toBe('GitHub: Backup done')
+  expect(((await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[])[0].summary).toBe(
+    'GitHub: Backup done',
+  )
 
   expect((await deliver(hook.path, 'x'.repeat(70 * 1024), { authorization: `Bearer ${secret}` })).status).toBe(413)
 
   for (let i = 0; i < 60; i++) {
-    enqueueWake(desk.db, { sessionId: id, source: 'webhook', summary: 'flood', dedupeKey: `hook:${hook.id}:flood-${i}` }, Date.now())
+    enqueueWake(
+      desk.db,
+      { sessionId: id, source: 'webhook', summary: 'flood', dedupeKey: `hook:${hook.id}:flood-${i}` },
+      Date.now(),
+    )
   }
   desk.db.query(`UPDATE wake_events SET status = 'cancelled' WHERE summary = 'flood'`).run()
   expect((await deliver(hook.path, '{"title":"one more"}', { authorization: `Bearer ${secret}` })).status).toBe(429)
@@ -247,7 +279,10 @@ test('a signed delivery becomes a wake event; bad signatures, repeats, switched-
 test('an approved background task runs, and its result wakes the chat', async () => {
   let woke = ''
   faux.setResponses([
-    call('start_background_task', { command: 'echo building; echo broken >&2; exit 3', note: 'Tell the user how the build went' }),
+    call('start_background_task', {
+      command: 'echo building; echo broken >&2; exit 3',
+      note: 'Tell the user how the build went',
+    }),
     fauxAssistantMessage('It is running; I will tell you when it ends.'),
     decide(true, 'They are waiting on the build.'),
     (context) => {
@@ -272,14 +307,24 @@ test('an approved background task runs, and its result wakes the chat', async ()
   expect(task.output).toContain('broken')
   const [wake] = (await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[]
   expect(wake).toMatchObject({ source: 'task', summary: 'Tell the user how the build went' })
-  expect(wake.payload).toMatchObject({ taskId: task.id, exitCode: 3, status: 'failed', result: 'The command failed with exit code 3.' })
+  expect(wake.payload).toMatchObject({
+    taskId: task.id,
+    exitCode: 3,
+    status: 'failed',
+    result: 'The command failed with exit code 3.',
+  })
   expect(woke).toContain('exit code')
-  const said = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.find((message: MessageDTO) => message.content.startsWith('The build failed'))
+  const said = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.find((message: MessageDTO) =>
+    message.content.startsWith('The build failed'),
+  )
   expect(said.wake.source).toBe('task')
 })
 
 test('a denied task never runs; a wake turn cannot start one', async () => {
-  faux.setResponses([call('start_background_task', { command: 'touch denied-marker', note: 'x' }), fauxAssistantMessage('OK.')])
+  faux.setResponses([
+    call('start_background_task', { command: 'touch denied-marker', note: 'x' }),
+    fauxAssistantMessage('OK.'),
+  ])
   const cookie = await pair()
   const id = await newSession(cookie)
   await post(`/api/sessions/${id}/messages`, { content: 'Run it', model: MODEL }, cookie)
@@ -288,11 +333,17 @@ test('a denied task never runs; a wake turn cannot start one', async () => {
   await waitForSettled(id, cookie)
   expect((await getJson('/api/tasks', cookie)).tasks).toEqual([])
 
-  faux.setResponses([decide(true, 'x'), call('start_background_task', { command: 'touch wake-marker', note: 'x' }), say('I would rerun it.')])
+  faux.setResponses([
+    decide(true, 'x'),
+    call('start_background_task', { command: 'touch wake-marker', note: 'x' }),
+    say('I would rerun it.'),
+  ])
   await post(`/api/sessions/${id}/wake`, { summary: 'Rerun?' }, cookie)
   await desk.waker.idle()
   expect((await getJson('/api/tasks', cookie)).tasks).toEqual([])
-  const tools = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.filter((message: MessageDTO) => message.role === 'tool')
+  const tools = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.filter(
+    (message: MessageDTO) => message.role === 'tool',
+  )
   expect(tools.at(-1)).toMatchObject({ toolName: 'start_background_task', toolStatus: 'denied' })
 })
 
@@ -300,24 +351,57 @@ test('tasks time out, can be cancelled without a wake, and are reported as inter
   const cookie = await pair()
   const id = await newSession(cookie)
   faux.setResponses([decide(false, 'Timed out, noted.')])
-  const slow = desk.tasks.start({ sessionId: id, command: 'sleep 10', note: 'Slow job', origin: 'agent', timeoutMs: 200 }) as TaskDTO
+  const slow = desk.tasks.start({
+    sessionId: id,
+    command: 'sleep 10',
+    note: 'Slow job',
+    origin: 'agent',
+    timeoutMs: 200,
+  }) as TaskDTO
   await desk.tasks.idle()
   await desk.waker.idle()
-  expect((await getJson('/api/tasks', cookie)).tasks.find((task: TaskDTO) => task.id === slow.id).status).toBe('timed_out')
+  expect((await getJson('/api/tasks', cookie)).tasks.find((task: TaskDTO) => task.id === slow.id).status).toBe(
+    'timed_out',
+  )
   let wakes = (await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[]
-  expect(wakes[0]).toMatchObject({ summary: 'Slow job', payload: { status: 'timed_out', result: 'The command was stopped after 0 minutes.' } })
+  expect(wakes[0]).toMatchObject({
+    summary: 'Slow job',
+    payload: { status: 'timed_out', result: 'The command was stopped after 0 minutes.' },
+  })
 
-  const cancel = desk.tasks.start({ sessionId: id, command: 'sleep 10', note: 'Cancel me', origin: 'agent', timeoutMs: 60_000 }) as TaskDTO
-  await waitFor(async () => (await getJson('/api/tasks', cookie)).tasks.some((task: TaskDTO) => task.id === cancel.id && task.status === 'running'))
+  const cancel = desk.tasks.start({
+    sessionId: id,
+    command: 'sleep 10',
+    note: 'Cancel me',
+    origin: 'agent',
+    timeoutMs: 60_000,
+  }) as TaskDTO
+  await waitFor(async () =>
+    (await getJson('/api/tasks', cookie)).tasks.some(
+      (task: TaskDTO) => task.id === cancel.id && task.status === 'running',
+    ),
+  )
   expect((await post(`/api/tasks/${cancel.id}/cancel`, {}, cookie)).status).toBe(200)
   await desk.tasks.idle()
   expect((await post(`/api/tasks/${cancel.id}/cancel`, {}, cookie)).status).toBe(409)
-  expect((await getJson('/api/tasks', cookie)).tasks.find((task: TaskDTO) => task.id === cancel.id).status).toBe('cancelled')
+  expect((await getJson('/api/tasks', cookie)).tasks.find((task: TaskDTO) => task.id === cancel.id).status).toBe(
+    'cancelled',
+  )
   wakes = (await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes
   expect(wakes).toHaveLength(1)
 
-  const cut = desk.tasks.start({ sessionId: id, command: 'sleep 10', note: 'Long deploy', origin: 'agent', timeoutMs: 60_000 }) as TaskDTO
-  await waitFor(async () => (await getJson('/api/tasks', cookie)).tasks.some((task: TaskDTO) => task.id === cut.id && task.status === 'running'))
+  const cut = desk.tasks.start({
+    sessionId: id,
+    command: 'sleep 10',
+    note: 'Long deploy',
+    origin: 'agent',
+    timeoutMs: 60_000,
+  }) as TaskDTO
+  await waitFor(async () =>
+    (await getJson('/api/tasks', cookie)).tasks.some(
+      (task: TaskDTO) => task.id === cut.id && task.status === 'running',
+    ),
+  )
   await desk.close()
   // And one the previous process never got to record (it crashed).
   const db = openDatabase(join(dir, 'data'), workspace)
@@ -341,12 +425,18 @@ test('tasks time out, can be cancelled without a wake, and are reported as inter
   expect(all.find((task) => task.id === 'task_crashed')?.status).toBe('interrupted')
   const interrupted = await interruptedWakes()
   expect(interrupted.map((wake) => wake.summary).sort()).toEqual(['Crashed job', 'Long deploy'])
-  expect((interrupted[0].payload as { result: string }).result).toBe('The command was interrupted because the desk server stopped.')
+  expect((interrupted[0].payload as { result: string }).result).toBe(
+    'The command was interrupted because the desk server stopped.',
+  )
 })
 
 test('a scheduled check needs approval, runs its command, and stays quiet when nothing is wrong', async () => {
   faux.setResponses([
-    call('create_schedule', { note: 'Tell me only if the nightly build is red', dailyAt: '07:00', command: 'echo all green' }),
+    call('create_schedule', {
+      note: 'Tell me only if the nightly build is red',
+      dailyAt: '07:00',
+      command: 'echo all green',
+    }),
     fauxAssistantMessage('I will check every morning.'),
   ])
   const cookie = await pair()
@@ -384,14 +474,26 @@ test('a scheduled check needs approval, runs its command, and stays quiet when n
   expect((await getJson('/api/tasks', cookie)).tasks).toHaveLength(1)
   expect(((await getJson('/api/schedules', cookie)).schedules[0].nextRunAt as number) > Date.now()).toBe(true)
 
-  expect((await post(`/api/sessions/${id}/schedules`, { note: 'x', everyMinutes: 60, command: 'true' }, cookie)).status).toBe(400)
+  expect(
+    (await post(`/api/sessions/${id}/schedules`, { note: 'x', everyMinutes: 60, command: 'true' }, cookie)).status,
+  ).toBe(400)
 })
 
 test('deleting a chat stops its running tasks', async () => {
   const cookie = await pair()
   const id = await newSession(cookie)
-  const task = desk.tasks.start({ sessionId: id, command: 'sleep 10', note: 'x', origin: 'agent', timeoutMs: 60_000 }) as TaskDTO
-  await waitFor(async () => (await getJson('/api/tasks', cookie)).tasks.some((item: TaskDTO) => item.id === task.id && item.status === 'running'))
+  const task = desk.tasks.start({
+    sessionId: id,
+    command: 'sleep 10',
+    note: 'x',
+    origin: 'agent',
+    timeoutMs: 60_000,
+  }) as TaskDTO
+  await waitFor(async () =>
+    (await getJson('/api/tasks', cookie)).tasks.some(
+      (item: TaskDTO) => item.id === task.id && item.status === 'running',
+    ),
+  )
   expect((await request(`/api/sessions/${id}`, 'DELETE', cookie)).status).toBe(200)
   await desk.tasks.idle()
   expect((await getJson('/api/tasks', cookie)).tasks).toEqual([])
@@ -404,7 +506,11 @@ test('push payloads decrypt with the subscription keys (RFC 8291)', () => {
   const browser = createECDH('prime256v1')
   browser.generateKeys()
   const auth = randomBytes(16)
-  const sealed = encryptPayload(Buffer.from('{"title":"hi"}'), browser.getPublicKey().toString('base64url'), auth.toString('base64url'))
+  const sealed = encryptPayload(
+    Buffer.from('{"title":"hi"}'),
+    browser.getPublicKey().toString('base64url'),
+    auth.toString('base64url'),
+  )
   expect(decrypt(sealed, browser, auth)).toBe('{"title":"hi"}')
   expect(plainPreview('**Build** [failed](http://x): `exit 3`')).toBe('Build failed: exit 3')
 })
@@ -416,7 +522,11 @@ test('a device subscribes, gets an encrypted, signed notification when a chat sp
     port: 0,
     hostname: '127.0.0.1',
     async fetch(req) {
-      received.push({ headers: req.headers, body: Buffer.from(await req.arrayBuffer()), path: new URL(req.url).pathname })
+      received.push({
+        headers: req.headers,
+        body: Buffer.from(await req.arrayBuffer()),
+        path: new URL(req.url).pathname,
+      })
       return new Response(null, { status })
     },
   })
@@ -431,8 +541,12 @@ test('a device subscribes, gets an encrypted, signed notification when a chat sp
       endpoint: `http://127.0.0.1:${service.port}/push/abc`,
       keys: { p256dh: browser.getPublicKey().toString('base64url'), auth: auth.toString('base64url') },
     }
-    expect((await post('/api/push/subscription', { ...subscription, endpoint: 'http://example.com/x' }, cookie)).status).toBe(400)
-    expect((await post('/api/push/subscription', { ...subscription, keys: { p256dh: 'abc', auth: 'x' } }, cookie)).status).toBe(400)
+    expect(
+      (await post('/api/push/subscription', { ...subscription, endpoint: 'http://example.com/x' }, cookie)).status,
+    ).toBe(400)
+    expect(
+      (await post('/api/push/subscription', { ...subscription, keys: { p256dh: 'abc', auth: 'x' } }, cookie)).status,
+    ).toBe(400)
     expect((await post('/api/push/subscription', subscription, cookie)).status).toBe(201)
     expect((await getJson('/api/push', cookie)).endpoints).toEqual([subscription.endpoint])
 
@@ -502,13 +616,28 @@ function checkVapid(header: string, publicKey: string, audience: string) {
   const [token, key] = [match![1], match![2]]
   expect(key).toBe(publicKey)
   const [head, claims, signature] = token.split('.')
-  expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({ aud: audience, sub: 'mailto:agent-desk@localhost' })
+  expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({
+    aud: audience,
+    sub: 'mailto:agent-desk@localhost',
+  })
   const raw = Buffer.from(publicKey, 'base64url')
   const verifier = createPublicKey({
-    key: { kty: 'EC', crv: 'P-256', x: raw.subarray(1, 33).toString('base64url'), y: raw.subarray(33).toString('base64url') },
+    key: {
+      kty: 'EC',
+      crv: 'P-256',
+      x: raw.subarray(1, 33).toString('base64url'),
+      y: raw.subarray(33).toString('base64url'),
+    },
     format: 'jwk',
   })
-  expect(verify('sha256', Buffer.from(`${head}.${claims}`), { key: verifier, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64url'))).toBe(true)
+  expect(
+    verify(
+      'sha256',
+      Buffer.from(`${head}.${claims}`),
+      { key: verifier, dsaEncoding: 'ieee-p1363' },
+      Buffer.from(signature, 'base64url'),
+    ),
+  ).toBe(true)
 }
 
 async function pair() {
@@ -522,7 +651,14 @@ async function newSession(cookie: string): Promise<string> {
   return (await readJson(await post('/api/sessions', { projectId: projects[0].id }, cookie))).session.id as string
 }
 
-function request(path: string, method: string, cookie: string, body?: unknown, address = LOCAL, extra: Record<string, string> = {}) {
+function request(
+  path: string,
+  method: string,
+  cookie: string,
+  body?: unknown,
+  address = LOCAL,
+  extra: Record<string, string> = {},
+) {
   const headers = new Headers(extra)
   if (cookie) headers.set('cookie', cookie)
   if (body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json')
@@ -559,10 +695,18 @@ async function waitFor(check: () => Promise<boolean>) {
 }
 
 function waitForSettled(id: string, cookie: string) {
-  return waitFor(async () => (await getJson('/api/sessions', cookie)).sessions.find((session: SessionDTO) => session.id === id)?.status === 'settled')
+  return waitFor(
+    async () =>
+      (await getJson('/api/sessions', cookie)).sessions.find((session: SessionDTO) => session.id === id)?.status ===
+      'settled',
+  )
 }
 
-async function waitForMessage(id: string, cookie: string, predicate: (message: MessageDTO) => boolean): Promise<MessageDTO> {
+async function waitForMessage(
+  id: string,
+  cookie: string,
+  predicate: (message: MessageDTO) => boolean,
+): Promise<MessageDTO> {
   let found: MessageDTO | undefined
   await waitFor(async () => {
     found = (await getJson(`/api/sessions/${id}/messages`, cookie)).messages.find(predicate)

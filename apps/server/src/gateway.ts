@@ -137,7 +137,8 @@ export function createGateway(options: GatewayOptions) {
   rotatePairingCode()
 
   const terminalsChanged = () => events.broadcast({ type: 'terminals' })
-  const terminals = (): TerminalDTO[] => listTerminals(db).map((terminal) => ({ ...terminal, online: links.has(terminal.id) }))
+  const terminals = (): TerminalDTO[] =>
+    listTerminals(db).map((terminal) => ({ ...terminal, online: links.has(terminal.id) }))
 
   function trackStream(deviceId: string | null, close: () => void) {
     if (!deviceId) return () => {}
@@ -204,13 +205,10 @@ export function createGateway(options: GatewayOptions) {
     return new Promise<Response>((resolveResponse) => {
       let answered = false
       let untrack = () => {}
-      const timer = setTimeout(
-        () => {
-          if (links.get(terminalId) === link) send(link, { t: 'cancel', id })
-          finish(pending, { message: `${terminal.label} did not answer in time.`, status: 504 })
-        },
-        HEAD_TIMEOUT_MS,
-      )
+      const timer = setTimeout(() => {
+        if (links.get(terminalId) === link) send(link, { t: 'cancel', id })
+        finish(pending, { message: `${terminal.label} did not answer in time.`, status: 504 })
+      }, HEAD_TIMEOUT_MS)
       const onAbort = () => pending.cancel()
       const pending: Pending = {
         controller: null,
@@ -248,7 +246,10 @@ export function createGateway(options: GatewayOptions) {
   function onFrame(link: Link, frame: TerminalFrame) {
     switch (frame.t) {
       case 'hello':
-        touchTerminal(db, link.terminalId, { platform: String(frame.platform).slice(0, 40), version: String(frame.version).slice(0, 40) })
+        touchTerminal(db, link.terminalId, {
+          platform: String(frame.platform).slice(0, 40),
+          version: String(frame.version).slice(0, 40),
+        })
         terminalsChanged()
         return
       case 'ping':
@@ -375,7 +376,8 @@ export function createGateway(options: GatewayOptions) {
     const secret = typeof body?.secret === 'string' ? body.secret : ''
     if (secret.length < 24) return c.json({ error: 'Send a secret of at least 24 characters.' }, 400)
     pruneJoins()
-    if (joins.size >= MAX_JOIN_REQUESTS) return c.json({ error: 'Too many terminals are waiting to join. Try again later.' }, 429)
+    if (joins.size >= MAX_JOIN_REQUESTS)
+      return c.json({ error: 'Too many terminals are waiting to join. Try again later.' }, 429)
     const raw = generatePairingCode()
     const request: JoinRequest = {
       id: randomBytes(9).toString('base64url'),
@@ -396,7 +398,8 @@ export function createGateway(options: GatewayOptions) {
     const request = joins.get(c.req.param('id'))
     const body = await readJsonBody(c)
     const secret = typeof body?.secret === 'string' ? body.secret : ''
-    if (!request || !hashesEqual(sha256(secret), request.secretHash)) return c.json({ error: 'No such join request.' }, 404)
+    if (!request || !hashesEqual(sha256(secret), request.secretHash))
+      return c.json({ error: 'No such join request.' }, 404)
     if (request.approved) {
       joins.delete(request.id)
       return c.json({ terminalId: request.approved.terminalId, token: request.approved.token })
@@ -450,7 +453,9 @@ export function createGateway(options: GatewayOptions) {
 
   app.delete(
     '/api/terminals/:id',
-    admin.require((c) => `Remove the terminal "${getTerminal(db, c.req.param('id') ?? '')?.label ?? 'unknown'}" from this hub`),
+    admin.require(
+      (c) => `Remove the terminal "${getTerminal(db, c.req.param('id') ?? '')?.label ?? 'unknown'}" from this hub`,
+    ),
     (c) => {
       const id = c.req.param('id') ?? ''
       if (!deleteTerminal(db, id)) return c.json({ error: 'Terminal not found.' }, 404)
@@ -485,7 +490,9 @@ export function createGateway(options: GatewayOptions) {
       const untrack = trackStream(deviceId, () => stream.abort())
       let chain = Promise.resolve()
       const unsubscribe = events.subscribeGlobal((event) => {
-        chain = chain.then(() => (open ? stream.writeSSE({ event: event.type, data: JSON.stringify(event) }) : undefined)).catch(() => {})
+        chain = chain
+          .then(() => (open ? stream.writeSSE({ event: event.type, data: JSON.stringify(event) }) : undefined))
+          .catch(() => {})
       })
       try {
         await stream.writeSSE({ event: 'hello', data: '{}' })
@@ -505,7 +512,10 @@ export function createGateway(options: GatewayOptions) {
   function serveWeb(path: string) {
     const root = options.webDir ? resolve(options.webDir) : null
     if (!root || !existsSync(join(root, 'index.html'))) {
-      return new Response('Agent Desk hub. Build the web app (bun run --filter @agent-desk/web build) to serve it here.', { status: 404 })
+      return new Response(
+        'Agent Desk hub. Build the web app (bun run --filter @agent-desk/web build) to serve it here.',
+        { status: 404 },
+      )
     }
     const file = resolve(root, `.${normalize(decodeURIComponent(path))}`)
     if (file.startsWith(root + sep) && existsSync(file) && statSync(file).isFile()) {

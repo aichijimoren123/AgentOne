@@ -28,7 +28,12 @@ export function CommandSheet({
 }: CommandSheetProps) {
   const [query, setQuery] = useState('')
   // "Attach images" has its own row at the top of the sheet.
-  const groups = groupSlashItems(filterSlashItems(items.filter((item) => item.id !== 'images'), query))
+  const groups = groupSlashItems(
+    filterSlashItems(
+      items.filter((item) => item.id !== 'images'),
+      query,
+    ),
+  )
 
   function close() {
     onOpenChange(false)

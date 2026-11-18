@@ -83,17 +83,24 @@ export function listTasks(db: Database, limit = 30) {
 
 export function tasksWithStatus(db: Database, status: TaskStatus, sessionId?: string) {
   const rows = sessionId
-    ? db.query<TaskRow, [string, string]>(`${SELECT} WHERE t.status = ? AND t.session_id = ? ORDER BY t.created_at`).all(status, sessionId)
+    ? db
+        .query<TaskRow, [string, string]>(`${SELECT} WHERE t.status = ? AND t.session_id = ? ORDER BY t.created_at`)
+        .all(status, sessionId)
     : db.query<TaskRow, [string]>(`${SELECT} WHERE t.status = ? ORDER BY t.created_at`).all(status)
   return rows.map(toTask)
 }
 
 export function countActiveTasks(db: Database) {
-  return db.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM tasks WHERE status IN ('queued', 'running')`).get()?.n ?? 0
+  return (
+    db.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM tasks WHERE status IN ('queued', 'running')`).get()?.n ?? 0
+  )
 }
 
 export function markTaskStarted(db: Database, id: string, now: number) {
-  return db.query(`UPDATE tasks SET status = 'running', started_at = ? WHERE id = ? AND status = 'queued'`).run(now, id).changes > 0
+  return (
+    db.query(`UPDATE tasks SET status = 'running', started_at = ? WHERE id = ? AND status = 'queued'`).run(now, id)
+      .changes > 0
+  )
 }
 
 /** Records the end of a task once; a task that already ended is left as it was. */

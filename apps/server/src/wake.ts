@@ -235,7 +235,12 @@ export function createWaker({
         batchId: batch.batchId,
         content: wakePrompt(events, decision.reason),
         modelId,
-        tag: { batchId: batch.batchId, source: events[0]?.source ?? 'manual', summary: events[0]?.summary ?? '', count: events.length },
+        tag: {
+          batchId: batch.batchId,
+          source: events[0]?.source ?? 'manual',
+          summary: events[0]?.summary ?? '',
+          count: events.length,
+        },
       })
     } catch (error) {
       outcome = { status: 'error', error: errorText(error) }
@@ -289,7 +294,13 @@ export function createWaker({
     let verdict = check(events.length > 0 && events.every((event) => event.urgent))
     if (verdict.action === 'defer' && verdict.hold === 'quiet-hours' && events.some((event) => event.urgent)) {
       const waiting = events.filter((event) => !event.urgent)
-      holdWakeIds(db, waiting.map((event) => event.id), verdict.hold, verdict.until, verdict.reason)
+      holdWakeIds(
+        db,
+        waiting.map((event) => event.id),
+        verdict.hold,
+        verdict.until,
+        verdict.reason,
+      )
       verdict = check(true)
     }
     if (verdict.action === 'suppress') markWakes(db, batch.batchId, 'suppressed', at, { reason: verdict.reason })
@@ -340,7 +351,9 @@ export function createWaker({
     }
     const reply = await modelRuntime.completeSimple(model, context, { signal: controller.signal })
     if (reply.stopReason === 'error' || reply.stopReason === 'aborted') {
-      throw new Error(reply.errorMessage || `The decision ${reply.stopReason === 'aborted' ? 'was cancelled' : 'failed'}.`)
+      throw new Error(
+        reply.errorMessage || `The decision ${reply.stopReason === 'aborted' ? 'was cancelled' : 'failed'}.`,
+      )
     }
     return parseDecision(reply)
   }
@@ -440,7 +453,10 @@ export function parseDecision(reply: AssistantMessage): WakeDecision {
     const args = part.arguments as { notify?: unknown; reason?: unknown }
     if (typeof args.notify !== 'boolean') break
     const reason = typeof args.reason === 'string' && args.reason.trim() ? clip(args.reason.trim(), ROW_CHARS) : null
-    return { notify: args.notify, reason: reason ?? (args.notify ? 'Worth telling the user.' : 'Not worth an interruption.') }
+    return {
+      notify: args.notify,
+      reason: reason ?? (args.notify ? 'Worth telling the user.' : 'Not worth an interruption.'),
+    }
   }
   return { notify: false, reason: 'The check returned no usable decision, so nothing was said.' }
 }

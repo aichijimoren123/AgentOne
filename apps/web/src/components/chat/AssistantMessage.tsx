@@ -7,10 +7,7 @@ type AssistantMessageProps = {
   streaming: boolean
 }
 
-const ERROR_PREFIXES = [
-  '**The model returned an error.**',
-  '**The agent could not run.**',
-] as const
+const ERROR_PREFIXES = ['**The model returned an error.**', '**The agent could not run.**'] as const
 
 type ParsedReply = {
   prose: string
@@ -48,15 +45,9 @@ function summarizeErrorDetail(detail: string): { summary: string; rawDetails: st
     try {
       const parsed = JSON.parse(jsonCandidate) as Record<string, unknown>
       const nested =
-        parsed.error && typeof parsed.error === 'object'
-          ? (parsed.error as Record<string, unknown>)
-          : parsed
+        parsed.error && typeof parsed.error === 'object' ? (parsed.error as Record<string, unknown>) : parsed
       const message =
-        typeof nested.message === 'string'
-          ? nested.message
-          : typeof parsed.message === 'string'
-            ? parsed.message
-            : null
+        typeof nested.message === 'string' ? nested.message : typeof parsed.message === 'string' ? parsed.message : null
       if (message) {
         return {
           summary: lead ? `${lead} — ${message}` : message,
@@ -87,24 +78,12 @@ export function AssistantMessage({ content, streaming }: AssistantMessageProps) 
   return (
     <div className="flex flex-col gap-2">
       {parsedError.prose ? <Markdown text={parsedError.prose} streaming={false} /> : null}
-      <ErrorCallout
-        title={parsedError.errorTitle}
-        summary={parsedError.summary}
-        rawDetails={parsedError.rawDetails}
-      />
+      <ErrorCallout title={parsedError.errorTitle} summary={parsedError.summary} rawDetails={parsedError.rawDetails} />
     </div>
   )
 }
 
-function ErrorCallout({
-  title,
-  summary,
-  rawDetails,
-}: {
-  title: string
-  summary: string
-  rawDetails: string | null
-}) {
+function ErrorCallout({ title, summary, rawDetails }: { title: string; summary: string; rawDetails: string | null }) {
   const [expanded, setExpanded] = useState(false)
 
   return (
@@ -117,7 +96,11 @@ function ErrorCallout({
       >
         <AlertCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="shrink-0 font-medium text-foreground">{title}</span>
-        {!expanded ? <span className="min-w-0 flex-1 truncate text-muted-foreground">{summary}</span> : <span className="flex-1" />}
+        {!expanded ? (
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">{summary}</span>
+        ) : (
+          <span className="flex-1" />
+        )}
         <ChevronRight
           className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${expanded ? 'rotate-90' : ''}`}
           aria-hidden="true"

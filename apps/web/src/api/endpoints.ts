@@ -85,7 +85,6 @@ export function setTrustPairedDevices(on: boolean) {
   })
 }
 
-
 /** Server-sent events every paired browser gets from the desk (or, on a hub, the current terminal). */
 export function globalEventsUrl() {
   return node('/api/events')
@@ -147,7 +146,9 @@ export async function createProject(name: string, workspacePath: string, host?: 
 
 /** Skills and prompt templates pi finds for this project (its folder plus pi's config directory). */
 export async function listCommands(projectId: string) {
-  const payload = await request<{ commands: SlashCommand[] }>(node(`/api/projects/${encodeURIComponent(projectId)}/commands`))
+  const payload = await request<{ commands: SlashCommand[] }>(
+    node(`/api/projects/${encodeURIComponent(projectId)}/commands`),
+  )
   return payload.commands
 }
 

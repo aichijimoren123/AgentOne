@@ -47,7 +47,10 @@ export function scheduleToolsExtension(context: Context) {
     parameters: {
       type: 'object',
       properties: {
-        note: { type: 'string', description: 'What to remind about or check, in a sentence. You will read it when it fires.' },
+        note: {
+          type: 'string',
+          description: 'What to remind about or check, in a sentence. You will read it when it fires.',
+        },
         inMinutes: { type: 'integer', minimum: 1, description: 'Once, this many minutes from now.' },
         at: { type: 'string', description: 'Once, at this local date and time: YYYY-MM-DD HH:MM.' },
         dailyAt: { type: 'string', description: 'Every day at this local time: HH:MM, 24-hour.' },
@@ -56,9 +59,22 @@ export function scheduleToolsExtension(context: Context) {
           items: { type: 'string', enum: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] },
           description: 'With dailyAt only: just these weekdays.',
         },
-        everyMinutes: { type: 'integer', minimum: MIN_INTERVAL_MINUTES, description: 'Repeat every this many minutes.' },
-        command: { type: 'string', description: 'Optional: a shell command to run in the project at each run; its result is what you are woken with.' },
-        timeoutMinutes: { type: 'integer', minimum: 1, maximum: 60, description: 'With command: stop it after this many minutes. Default 5.' },
+        everyMinutes: {
+          type: 'integer',
+          minimum: MIN_INTERVAL_MINUTES,
+          description: 'Repeat every this many minutes.',
+        },
+        command: {
+          type: 'string',
+          description:
+            'Optional: a shell command to run in the project at each run; its result is what you are woken with.',
+        },
+        timeoutMinutes: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 60,
+          description: 'With command: stop it after this many minutes. Default 5.',
+        },
         duringQuietHours: {
           type: 'boolean',
           description: 'Only when the user explicitly asks to be told even during their quiet hours.',
@@ -72,7 +88,9 @@ export function scheduleToolsExtension(context: Context) {
       if (typeof parsed === 'string') throw new Error(parsed)
       const host = getSession(db, sessionId)?.host
       if (parsed.command && host) {
-        throw new Error(`Scheduled commands run on the desk machine, and this project is on the SSH host ${host}. Schedule a reminder without a command instead.`)
+        throw new Error(
+          `Scheduled commands run on the desk machine, and this project is on the SSH host ${host}. Schedule a reminder without a command instead.`,
+        )
       }
       const created = createSchedule(db, { sessionId, ...parsed, createdBy: 'model' }, now())
       if (typeof created === 'string') throw new Error(created)
@@ -95,14 +113,16 @@ export function scheduleToolsExtension(context: Context) {
         (item) =>
           `- ${item.id}: "${item.note}" — ${item.description}.${item.command ? ` Runs \`${item.command}\`.` : ''} ${item.enabled ? nextLine(item) : 'Paused or finished.'}`,
       )
-      return ok([`Now: ${clock()}.`, schedules.length ? 'Schedules:' : 'No schedules in this chat.', ...lines].join('\n'))
+      return ok(
+        [`Now: ${clock()}.`, schedules.length ? 'Schedules:' : 'No schedules in this chat.', ...lines].join('\n'),
+      )
     },
   }
 
   const cancel: ToolDefinition = {
     name: 'cancel_schedule',
     label: 'Cancel schedule',
-    description: 'Delete one of this chat\'s schedules by id, when the user no longer wants it.',
+    description: "Delete one of this chat's schedules by id, when the user no longer wants it.",
     promptSnippet: 'Cancel a reminder or check-in',
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     parameters: {
@@ -127,6 +147,8 @@ export function scheduleToolsExtension(context: Context) {
   }
 
   function nextLine(schedule: ScheduleDTO) {
-    return schedule.nextRunAt === null ? 'It will not fire again.' : `Next: ${formatZoned(schedule.nextRunAt, timeZone())}.`
+    return schedule.nextRunAt === null
+      ? 'It will not fire again.'
+      : `Next: ${formatZoned(schedule.nextRunAt, timeZone())}.`
   }
 }

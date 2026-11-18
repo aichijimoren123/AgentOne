@@ -46,7 +46,10 @@ export function findTerminalByToken(db: Database, token: string) {
   return row ? toRecord(row) : null
 }
 
-export function createTerminal(db: Database, input: { label: string; platform: string; version: string; token: string }) {
+export function createTerminal(
+  db: Database,
+  input: { label: string; platform: string; version: string; token: string },
+) {
   const id = createId('term')
   const now = Date.now()
   db.query(
@@ -63,7 +66,12 @@ export function renameTerminal(db: Database, id: string, label: string) {
 export function touchTerminal(db: Database, id: string, info?: { platform: string; version: string }) {
   const now = Date.now()
   if (info) {
-    db.query('UPDATE terminals SET last_seen_at = ?, platform = ?, version = ? WHERE id = ?').run(now, info.platform, info.version, id)
+    db.query('UPDATE terminals SET last_seen_at = ?, platform = ?, version = ? WHERE id = ?').run(
+      now,
+      info.platform,
+      info.version,
+      id,
+    )
   } else {
     db.query('UPDATE terminals SET last_seen_at = ? WHERE id = ?').run(now, id)
   }

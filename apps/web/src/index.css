@@ -1,6 +1,6 @@
-@import "tailwindcss";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
 
 /* Scrollbar utilities the shadcn components reference but this shadcn version does not ship. */
 @utility scrollbar-thin {
@@ -28,8 +28,10 @@
 
 @theme inline {
   /* Native system UI and monospace stacks for cohesive Latin + CJK rendering. */
-  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --font-sans:
+    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI',
+    Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -148,7 +150,7 @@
     line-height: 1.5;
   }
   button:not(:disabled),
-  [role="button"]:not(:disabled) {
+  [role='button']:not(:disabled) {
     cursor: pointer;
   }
   ::selection {
@@ -264,10 +266,10 @@
     font-family: var(--font-mono);
     font-size: 0.86em;
   }
-  .markdown > [data-slot="code-block"]:first-child {
+  .markdown > [data-slot='code-block']:first-child {
     margin-top: 0;
   }
-  .markdown > [data-slot="code-block"]:last-child {
+  .markdown > [data-slot='code-block']:last-child {
     margin-bottom: 0;
   }
 
@@ -303,8 +305,8 @@
   }
 
   /* Blinking caret after the last streamed token. */
-  .markdown[data-streaming] > :last-child:not([data-slot="code-block"])::after {
-    content: "";
+  .markdown[data-streaming] > :last-child:not([data-slot='code-block'])::after {
+    content: '';
     display: inline-block;
     width: 0.5em;
     height: 1em;

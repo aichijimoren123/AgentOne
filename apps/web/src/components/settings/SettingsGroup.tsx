@@ -31,15 +31,7 @@ export function SettingsGroup({
 }
 
 /** One row: title and description on the left, a value or control on the right (stacked on phones). */
-export function SettingsRow({
-  label,
-  hint,
-  children,
-}: {
-  label: ReactNode
-  hint?: ReactNode
-  children?: ReactNode
-}) {
+export function SettingsRow({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-6">
       <div className="min-w-0 flex-1">

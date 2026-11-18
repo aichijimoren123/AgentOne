@@ -108,12 +108,7 @@ export type ModelDTO = {
 
 /** Where a provider's credentials come from, as pi reports it. Never includes the secret. */
 export type ProviderAuthSource =
-  | 'stored'
-  | 'runtime'
-  | 'environment'
-  | 'fallback'
-  | 'models_json_key'
-  | 'models_json_command'
+  'stored' | 'runtime' | 'environment' | 'fallback' | 'models_json_key' | 'models_json_command'
 
 export type ProviderDTO = {
   id: string
@@ -168,15 +163,7 @@ export type WakeSource = 'manual' | 'schedule' | 'webhook' | 'task'
  * rule dropped it without asking the model. notified / failed / expired / cancelled: finished.
  */
 export type WakeStatus =
-  | 'pending'
-  | 'judging'
-  | 'speaking'
-  | 'silent'
-  | 'suppressed'
-  | 'notified'
-  | 'failed'
-  | 'expired'
-  | 'cancelled'
+  'pending' | 'judging' | 'speaking' | 'silent' | 'suppressed' | 'notified' | 'failed' | 'expired' | 'cancelled'
 
 /** Something that happened while nobody was asking, kept until the desk decides whether to say it. */
 export type WakeEventDTO = {

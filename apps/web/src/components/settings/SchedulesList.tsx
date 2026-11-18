@@ -35,7 +35,13 @@ export function SchedulesList() {
   useEffect(load, [load])
   useServerEvents((event) => {
     if (event.type === 'schedules' || event.type === 'session-deleted' || event.type === 'hello') load()
-    if (event.type === 'session') setSchedules((list) => list?.map((item) => (item.sessionId === event.session.id ? { ...item, sessionTitle: event.session.title } : item)) ?? null)
+    if (event.type === 'session')
+      setSchedules(
+        (list) =>
+          list?.map((item) =>
+            item.sessionId === event.session.id ? { ...item, sessionTitle: event.session.title } : item,
+          ) ?? null,
+      )
   })
 
   async function act(id: string, action: () => Promise<unknown>, failure: string) {
@@ -83,8 +89,11 @@ export function SchedulesList() {
               {schedule.command ? (
                 <>
                   <br />
-                  Runs <code className="font-mono text-[12px] break-all text-foreground/75">{schedule.command.split('\n')[0]}</code> and
-                  speaks up only if the result needs you
+                  Runs{' '}
+                  <code className="font-mono text-[12px] break-all text-foreground/75">
+                    {schedule.command.split('\n')[0]}
+                  </code>{' '}
+                  and speaks up only if the result needs you
                 </>
               ) : null}
               <br />
@@ -103,10 +112,14 @@ export function SchedulesList() {
                   className="border-destructive/30 text-destructive hover:bg-destructive-subtle hover:text-destructive"
                   disabled={busy !== null}
                   onClick={() =>
-                    void act(schedule.id, async () => {
-                      await api.deleteSchedule(schedule.id)
-                      setConfirming(null)
-                    }, 'Could not delete the schedule.')
+                    void act(
+                      schedule.id,
+                      async () => {
+                        await api.deleteSchedule(schedule.id)
+                        setConfirming(null)
+                      },
+                      'Could not delete the schedule.',
+                    )
                   }
                 >
                   Delete
@@ -118,10 +131,14 @@ export function SchedulesList() {
                   disabled={busy !== null || !schedule.enabled}
                   title={schedule.enabled ? 'Wake the chat with it now' : 'Resume it first'}
                   onClick={() =>
-                    void act(schedule.id, async () => {
-                      await api.runSchedule(schedule.id)
-                      setRan(schedule.id)
-                    }, 'Could not run the schedule.')
+                    void act(
+                      schedule.id,
+                      async () => {
+                        await api.runSchedule(schedule.id)
+                        setRan(schedule.id)
+                      },
+                      'Could not run the schedule.',
+                    )
                   }
                 >
                   Run now
@@ -134,7 +151,11 @@ export function SchedulesList() {
                   checked={schedule.enabled}
                   disabled={busy !== null || finished(schedule)}
                   onCheckedChange={(checked) =>
-                    void act(schedule.id, () => api.setScheduleEnabled(schedule.id, checked), 'Could not change the schedule.')
+                    void act(
+                      schedule.id,
+                      () => api.setScheduleEnabled(schedule.id, checked),
+                      'Could not change the schedule.',
+                    )
                   }
                 />
               </>
@@ -142,7 +163,15 @@ export function SchedulesList() {
           </div>
         </SettingsRow>
       ))}
-      {error ? <SettingsRow label={<span role="alert" className="text-destructive">{error}</span>} /> : null}
+      {error ? (
+        <SettingsRow
+          label={
+            <span role="alert" className="text-destructive">
+              {error}
+            </span>
+          }
+        />
+      ) : null}
     </SettingsGroup>
   )
 }

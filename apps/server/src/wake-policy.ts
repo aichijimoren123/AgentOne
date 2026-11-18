@@ -132,7 +132,12 @@ export function parseWakePolicy(body: unknown, current: WakePolicy): WakePolicy 
       next.quietHours = null
     } else {
       const { start, end } = (quiet ?? {}) as Record<string, unknown>
-      if (typeof start !== 'string' || typeof end !== 'string' || parseClock(start) === null || parseClock(end) === null) {
+      if (
+        typeof start !== 'string' ||
+        typeof end !== 'string' ||
+        parseClock(start) === null ||
+        parseClock(end) === null
+      ) {
         return 'Quiet hours need a start and an end, like 22:00 and 08:00.'
       }
       if (start === end) return 'Quiet hours must start and end at different times.'

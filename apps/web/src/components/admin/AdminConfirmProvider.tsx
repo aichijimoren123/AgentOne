@@ -2,7 +2,14 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { ShieldCheck } from 'lucide-react'
 import { setAdminConfirmer, type AdminChallenge } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { formatCode, isCompleteCode } from '@/lib/one-time-code'
@@ -86,9 +93,7 @@ export function AdminConfirmProvider({ children }: { children: ReactNode }) {
             ) : null}
 
             <div className="grid gap-1.5">
-              <Label htmlFor="admin-code">
-                Code from the terminal
-              </Label>
+              <Label htmlFor="admin-code">Code from the terminal</Label>
               <Input
                 id="admin-code"
                 value={code}

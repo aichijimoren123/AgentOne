@@ -12,7 +12,10 @@ export function UserMessage({ message }: { message: Message }) {
   const waiting = message.status === 'pending'
   return (
     <>
-      <SentAttachments attachments={message.attachments} className={cn('max-w-[85%] self-end', waiting && 'opacity-60')} />
+      <SentAttachments
+        attachments={message.attachments}
+        className={cn('max-w-[85%] self-end', waiting && 'opacity-60')}
+      />
       {text ? (
         <Bubble variant="muted" align="end" className={cn('max-w-[85%]', waiting && 'opacity-60')}>
           <BubbleContent className="rounded-[18px] bg-bubble px-4 py-2.5 text-[15px] leading-[24px] whitespace-pre-wrap">

@@ -80,14 +80,27 @@ export function createTaskRunner({ db, hub, enqueue, now = Date.now }: RunnerOpt
     const session = getSession(db, task.sessionId)
     if (session?.host) {
       // Never fall back to a same-named folder on this machine.
-      const ended = finishTask(db, task.id, { status: 'failed', output: `Background commands run on the desk machine, and this project is on the SSH host ${session.host}. Use bash instead.` }, now())
+      const ended = finishTask(
+        db,
+        task.id,
+        {
+          status: 'failed',
+          output: `Background commands run on the desk machine, and this project is on the SSH host ${session.host}. Use bash instead.`,
+        },
+        now(),
+      )
       if (ended) report(ended)
       changed()
       return
     }
     const cwd = session ? expandHome(session.workspacePath) : ''
     if (!session || !existsSync(cwd) || !statSync(cwd).isDirectory()) {
-      const ended = finishTask(db, task.id, { status: 'failed', output: `The workspace folder ${session?.workspacePath ?? ''} does not exist.` }, now())
+      const ended = finishTask(
+        db,
+        task.id,
+        { status: 'failed', output: `The workspace folder ${session?.workspacePath ?? ''} does not exist.` },
+        now(),
+      )
       if (ended) report(ended)
       changed()
       return
@@ -121,10 +134,13 @@ export function createTaskRunner({ db, hub, enqueue, now = Date.now }: RunnerOpt
       if (entry.stopping === 'discard' || entry.stopping === 'interrupted') return
       const output = error ? `${entry.output}\n${error.message}`.trim() : entry.output
       const status =
-        entry.stopping === 'timed_out' ? 'timed_out'
-        : entry.stopping === 'cancelled' ? 'cancelled'
-        : code === 0 ? 'done'
-        : 'failed'
+        entry.stopping === 'timed_out'
+          ? 'timed_out'
+          : entry.stopping === 'cancelled'
+            ? 'cancelled'
+            : code === 0
+              ? 'done'
+              : 'failed'
       const finished = finishTask(db, task.id, { status, exitCode: code, output }, now())
       // Someone stopped it on purpose; nobody needs to be told.
       if (finished && status !== 'cancelled') report(finished)
@@ -150,10 +166,13 @@ export function createTaskRunner({ db, hub, enqueue, now = Date.now }: RunnerOpt
     const schedule = task.scheduleId ? getSchedule(db, task.scheduleId) : null
     const duration = task.startedAt && task.finishedAt ? Math.round((task.finishedAt - task.startedAt) / 1000) : null
     const result =
-      task.status === 'done' ? 'finished'
-      : task.status === 'timed_out' ? `was stopped after ${Math.round(task.timeoutMs / 60_000)} minutes`
-      : task.status === 'interrupted' ? 'was interrupted because the desk server stopped'
-      : `failed${task.exitCode === null ? '' : ` with exit code ${task.exitCode}`}`
+      task.status === 'done'
+        ? 'finished'
+        : task.status === 'timed_out'
+          ? `was stopped after ${Math.round(task.timeoutMs / 60_000)} minutes`
+          : task.status === 'interrupted'
+            ? 'was interrupted because the desk server stopped'
+            : `failed${task.exitCode === null ? '' : ` with exit code ${task.exitCode}`}`
     enqueue({
       sessionId: task.sessionId,
       source: 'task',
@@ -181,7 +200,8 @@ export function createTaskRunner({ db, hub, enqueue, now = Date.now }: RunnerOpt
     start(input: TaskInput): StoredTask | string {
       if (disposed) return 'The desk is shutting down.'
       const session = getSession(db, input.sessionId)
-      if (session?.host) return `Background commands run on the desk machine, and this project is on the SSH host ${session.host}. Use bash instead.`
+      if (session?.host)
+        return `Background commands run on the desk machine, and this project is on the SSH host ${session.host}. Use bash instead.`
       if (countActiveTasks(db) >= MAX_ACTIVE_TASKS) {
         return `${MAX_ACTIVE_TASKS} background tasks are already queued or running. Wait for some to finish.`
       }
@@ -207,7 +227,8 @@ export function createTaskRunner({ db, hub, enqueue, now = Date.now }: RunnerOpt
 
     /** The chat is being deleted: stop its tasks without recording anything. */
     discardSession(sessionId: string) {
-      for (const task of tasksWithStatus(db, 'queued', sessionId)) finishTask(db, task.id, { status: 'cancelled' }, now())
+      for (const task of tasksWithStatus(db, 'queued', sessionId))
+        finishTask(db, task.id, { status: 'cancelled' }, now())
       for (const task of tasksWithStatus(db, 'running', sessionId)) stop(task.id, 'discard')
     },
 
@@ -226,7 +247,8 @@ export function createTaskRunner({ db, hub, enqueue, now = Date.now }: RunnerOpt
 
     /** For tests: resolves when nothing is running. */
     async idle() {
-      while (running.size || tasksWithStatus(db, 'queued').length) await new Promise((resolve) => setTimeout(resolve, 10))
+      while (running.size || tasksWithStatus(db, 'queued').length)
+        await new Promise((resolve) => setTimeout(resolve, 10))
     },
   }
 }

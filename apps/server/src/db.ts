@@ -287,16 +287,14 @@ export function issuePairingCode(db: Database, ttlMs: number) {
 }
 
 export function getPendingDevice(db: Database) {
-  return (
-    db
-      .query(
-        `SELECT * FROM devices
+  return db
+    .query(
+      `SELECT * FROM devices
          WHERE paired_at IS NULL AND pairing_code_hash IS NOT NULL
          ORDER BY created_at DESC
          LIMIT 1`,
-      )
-      .get() as DeviceRow | null
-  )
+    )
+    .get() as DeviceRow | null
 }
 
 export function registerFailedAttempt(db: Database, id: string) {
@@ -371,13 +369,23 @@ export function getProject(db: Database, id: string) {
   return row ? toProjectDTO(row) : null
 }
 
-export function createProject(db: Database, name: string, workspacePath: string, host: string | null = null): ProjectDTO {
+export function createProject(
+  db: Database,
+  name: string,
+  workspacePath: string,
+  host: string | null = null,
+): ProjectDTO {
   const id = createId('proj')
   const slug = uniqueSlug(db, name)
   const createdAt = Date.now()
-  db.query(
-    `INSERT INTO projects (id, name, slug, workspace_path, host, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(id, name, slug, workspacePath, host, createdAt)
+  db.query(`INSERT INTO projects (id, name, slug, workspace_path, host, created_at) VALUES (?, ?, ?, ?, ?, ?)`).run(
+    id,
+    name,
+    slug,
+    workspacePath,
+    host,
+    createdAt,
+  )
   return { id, name, slug, workspacePath, host, createdAt }
 }
 
@@ -449,7 +457,10 @@ export function setSessionApprovalMode(db: Database, id: string, mode: ApprovalM
   return getSession(db, id)
 }
 
-export function deleteSession(db: Database, id: string): { piSessionFile: string | null; attachments: AttachmentDTO[] } | null {
+export function deleteSession(
+  db: Database,
+  id: string,
+): { piSessionFile: string | null; attachments: AttachmentDTO[] } | null {
   const existing = getSession(db, id)
   if (!existing) return null
   const piSessionFile = getPiSessionFile(db, id)
@@ -467,7 +478,13 @@ export function deleteSession(db: Database, id: string): { piSessionFile: string
 }
 
 /** `kind` says what the chat is busy with while `working`; it is cleared when it settles. */
-export function setSessionStatus(db: Database, id: string, status: SessionStatus, title?: string, kind: RunKind = 'turn') {
+export function setSessionStatus(
+  db: Database,
+  id: string,
+  status: SessionStatus,
+  title?: string,
+  kind: RunKind = 'turn',
+) {
   const now = Date.now()
   const runKind = status === 'working' ? kind : null
   if (title) {
@@ -492,17 +509,16 @@ export function markSessionWoke(db: Database, id: string, at: number) {
 
 export function listMessages(db: Database, sessionId: string): MessageDTO[] {
   const rows = db
-    .query(
-      `SELECT * FROM messages WHERE session_id = ? ORDER BY display_order ASC, item_order ASC, rowid ASC`,
-    )
+    .query(`SELECT * FROM messages WHERE session_id = ? ORDER BY display_order ASC, item_order ASC, rowid ASC`)
     .all(sessionId) as MessageRow[]
   return rows.map(toMessageDTO)
 }
 
 export function listSourceMessages(db: Database, sourceId: string): MessageDTO[] {
-  return db.query<MessageRow, [string]>(
-    'SELECT * FROM messages WHERE source_id = ? ORDER BY item_order ASC, rowid ASC',
-  ).all(sourceId).map(toMessageDTO)
+  return db
+    .query<MessageRow, [string]>('SELECT * FROM messages WHERE source_id = ? ORDER BY item_order ASC, rowid ASC')
+    .all(sourceId)
+    .map(toMessageDTO)
 }
 
 export function getMessage(db: Database, id: string) {
@@ -630,9 +646,7 @@ export type PiSyncState = {
 
 export function getPiSyncState(db: Database, sessionId: string): PiSyncState | null {
   const row = db
-    .query(
-      `SELECT pi_session_file, pi_sync_offset, pi_sync_mtime, pi_leaf_id FROM sessions WHERE id = ?`,
-    )
+    .query(`SELECT pi_session_file, pi_sync_offset, pi_sync_mtime, pi_leaf_id FROM sessions WHERE id = ?`)
     .get(sessionId) as {
     pi_session_file: string | null
     pi_sync_offset: number
@@ -653,9 +667,12 @@ export function setPiSyncState(
   sessionId: string,
   state: { offset: number; mtime: number; leafId: string | null },
 ) {
-  db.query(
-    `UPDATE sessions SET pi_sync_offset = ?, pi_sync_mtime = ?, pi_leaf_id = ? WHERE id = ?`,
-  ).run(state.offset, state.mtime, state.leafId, sessionId)
+  db.query(`UPDATE sessions SET pi_sync_offset = ?, pi_sync_mtime = ?, pi_leaf_id = ? WHERE id = ?`).run(
+    state.offset,
+    state.mtime,
+    state.leafId,
+    sessionId,
+  )
 }
 
 function toProjectDTO(row: ProjectRow): ProjectDTO {
@@ -727,7 +744,9 @@ function toMessageDTO(row: MessageRow): MessageDTO {
     createdAt: row.created_at,
     order: { group: row.display_order, position: row.item_order },
     ...(row.wake ? { wake: parseWakeTag(row.wake) } : {}),
-    ...(row.source_id && row.item_key ? { projection: { sourceId: row.source_id, sourceEntryId: row.source_entry_id, key: row.item_key } } : {}),
+    ...(row.source_id && row.item_key
+      ? { projection: { sourceId: row.source_id, sourceEntryId: row.source_entry_id, key: row.item_key } }
+      : {}),
   }
 }
 
@@ -744,7 +763,11 @@ function parseWakeTag(raw: string): WakeTag | undefined {
 export function moveMessageToEnd(db: Database, id: string, status: MessageStatus) {
   const message = getMessage(db, id)
   if (!message) return null
-  db.query(`UPDATE messages SET display_order = ?, status = ? WHERE id = ?`).run(nextDisplayOrder(db, message.sessionId), status, id)
+  db.query(`UPDATE messages SET display_order = ?, status = ? WHERE id = ?`).run(
+    nextDisplayOrder(db, message.sessionId),
+    status,
+    id,
+  )
   return getMessage(db, id)
 }
 
@@ -768,14 +791,16 @@ function slugify(name: string) {
   return slug || 'project'
 }
 
-
 /** Additive migration: never increment the historical destructive v2 migration. */
 function migrateDisplayProjection(db: Database) {
   db.transaction(() => {
     const columns = db.query<{ name: string }, []>('PRAGMA table_info(messages)').all()
     const additions = [
-      ['display_order', 'INTEGER NOT NULL DEFAULT 0'], ['item_order', 'INTEGER NOT NULL DEFAULT 0'],
-      ['source_id', 'TEXT'], ['source_entry_id', 'TEXT'], ['item_key', 'TEXT'],
+      ['display_order', 'INTEGER NOT NULL DEFAULT 0'],
+      ['item_order', 'INTEGER NOT NULL DEFAULT 0'],
+      ['source_id', 'TEXT'],
+      ['source_entry_id', 'TEXT'],
+      ['item_key', 'TEXT'],
     ]
     for (const [name, type] of additions) {
       if (!columns.some((column) => column.name === name)) db.exec(`ALTER TABLE messages ADD COLUMN ${name} ${type}`)
@@ -797,8 +822,23 @@ function migrateDisplayProjection(db: Database) {
 
 /** The wake queue. Adding a status means rebuilding it, since SQLite cannot alter a CHECK. */
 const WAKE_COLUMNS = [
-  'id', 'session_id', 'source', 'dedupe_key', 'summary', 'payload', 'occurred_at', 'available_at', 'expires_at',
-  'status', 'attempts', 'batch_id', 'hold', 'reason', 'error', 'created_at', 'finished_at',
+  'id',
+  'session_id',
+  'source',
+  'dedupe_key',
+  'summary',
+  'payload',
+  'occurred_at',
+  'available_at',
+  'expires_at',
+  'status',
+  'attempts',
+  'batch_id',
+  'hold',
+  'reason',
+  'error',
+  'created_at',
+  'finished_at',
 ]
 const wakeTable = (name: string) => `CREATE TABLE ${name} (
   id TEXT PRIMARY KEY,
@@ -829,7 +869,8 @@ const wakeTable = (name: string) => `CREATE TABLE ${name} (
 function migrateWake(db: Database) {
   db.transaction(() => {
     const columns = db.query<{ name: string }, []>('PRAGMA table_info(sessions)').all()
-    if (!columns.some((column) => column.name === 'last_model')) db.exec('ALTER TABLE sessions ADD COLUMN last_model TEXT')
+    if (!columns.some((column) => column.name === 'last_model'))
+      db.exec('ALTER TABLE sessions ADD COLUMN last_model TEXT')
     if (!columns.some((column) => column.name === 'wake_enabled')) {
       db.exec('ALTER TABLE sessions ADD COLUMN wake_enabled INTEGER NOT NULL DEFAULT 1')
     }
@@ -841,7 +882,10 @@ function migrateWake(db: Database) {
     if (!existing) {
       db.exec(wakeTable('wake_events'))
     } else if (!existing.sql.includes(`'suppressed'`)) {
-      const kept = db.query<{ name: string }, []>('PRAGMA table_info(wake_events)').all().map((column) => column.name)
+      const kept = db
+        .query<{ name: string }, []>('PRAGMA table_info(wake_events)')
+        .all()
+        .map((column) => column.name)
       const shared = WAKE_COLUMNS.filter((column) => kept.includes(column)).join(', ')
       db.exec(`DROP TABLE IF EXISTS wake_events_next;
         ${wakeTable('wake_events_next')};
@@ -901,7 +945,11 @@ function migrateWake(db: Database) {
     ${PUSH_DDL}`)
     // Columns added after the wake tables first shipped.
     addColumns(db, 'wake_events', [['urgent', 'INTEGER NOT NULL DEFAULT 0']])
-    addColumns(db, 'wake_schedules', [['command', 'TEXT'], ['timeout_ms', 'INTEGER'], ['urgent', 'INTEGER NOT NULL DEFAULT 0']])
+    addColumns(db, 'wake_schedules', [
+      ['command', 'TEXT'],
+      ['timeout_ms', 'INTEGER'],
+      ['urgent', 'INTEGER NOT NULL DEFAULT 0'],
+    ])
     addColumns(db, 'messages', [['wake', 'TEXT']])
     addColumns(db, 'display_sources', [['wake', 'TEXT']])
     addColumns(db, 'sessions', [
@@ -917,7 +965,10 @@ function migrateWake(db: Database) {
 }
 
 function addColumns(db: Database, table: string, columns: [string, string][]) {
-  const existing = db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all().map((column) => column.name)
+  const existing = db
+    .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
+    .all()
+    .map((column) => column.name)
   for (const [name, type] of columns) {
     if (!existing.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
   }
@@ -946,10 +997,14 @@ export function setTrustPairedDevices(db: Database, on: boolean) {
 }
 
 export function nextDisplayOrder(db: Database, sessionId: string): number {
-  const row = db.query<{ n: number }, [string, string]>(`SELECT COALESCE(MAX(n), 0) + 1 AS n FROM (
+  const row = db
+    .query<{ n: number }, [string, string]>(
+      `SELECT COALESCE(MAX(n), 0) + 1 AS n FROM (
     SELECT display_order AS n FROM messages WHERE session_id = ?
     UNION ALL SELECT display_order AS n FROM display_sources WHERE session_id = ?
-  )`).get(sessionId, sessionId)
+  )`,
+    )
+    .get(sessionId, sessionId)
   if (!row) throw new Error('Could not allocate display order')
   return row.n
 }

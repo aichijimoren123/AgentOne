@@ -87,7 +87,11 @@ export function BackgroundSection() {
             Updates wait until quiet hours end, then go out together, unless they expire first. Times are in{' '}
             <span className="text-foreground/75">{policy.timeZone}</span>.
             {browserZone && browserZone !== policy.timeZone ? (
-              <RowButton className="ml-2 h-6 px-2 text-[12px]" disabled={saving} onClick={() => void save({ timeZone: browserZone })}>
+              <RowButton
+                className="ml-2 h-6 px-2 text-[12px]"
+                disabled={saving}
+                onClick={() => void save({ timeZone: browserZone })}
+              >
                 Use {browserZone}
               </RowButton>
             ) : null}
@@ -126,7 +130,10 @@ export function BackgroundSection() {
 
       <WebhooksGroup />
 
-      <SettingsGroup title="Limits" footer="Updates over a limit wait until there is room again. Leave a field empty for no limit.">
+      <SettingsGroup
+        title="Limits"
+        footer="Updates over a limit wait until there is room again. Leave a field empty for no limit."
+      >
         <SettingsRow label="Per chat, per hour">
           <LimitInput
             label="Updates per chat per hour"

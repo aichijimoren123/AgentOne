@@ -12,7 +12,13 @@ const MAX_COMMAND = 4_000
  * conversation. It needs the user's approval like bash. When the command ends the chat is woken with
  * the exit code and the end of the output.
  */
-export function taskToolsExtension({ sessionId, start }: { sessionId: string; start: (input: TaskInput) => TaskDTO | string }) {
+export function taskToolsExtension({
+  sessionId,
+  start,
+}: {
+  sessionId: string
+  start: (input: TaskInput) => TaskDTO | string
+}) {
   const tool: ToolDefinition = {
     name: 'start_background_task',
     label: 'Background task',
@@ -27,7 +33,10 @@ export function taskToolsExtension({ sessionId, start }: { sessionId: string; st
       type: 'object',
       properties: {
         command: { type: 'string', description: 'The shell command, run with bash in the project folder.' },
-        note: { type: 'string', description: 'What the user wants to know when it ends, in a sentence. You will read it then.' },
+        note: {
+          type: 'string',
+          description: 'What the user wants to know when it ends, in a sentence. You will read it then.',
+        },
         timeoutMinutes: {
           type: 'integer',
           minimum: 1,
@@ -41,7 +50,8 @@ export function taskToolsExtension({ sessionId, start }: { sessionId: string; st
     async execute(_id, params) {
       const { command, note, timeoutMinutes } = params as { command: string; note: string; timeoutMinutes?: number }
       if (!command.trim()) throw new Error('Give the command to run.')
-      if (command.length > MAX_COMMAND) throw new Error(`Keep the command under ${MAX_COMMAND} characters; put long scripts in a file.`)
+      if (command.length > MAX_COMMAND)
+        throw new Error(`Keep the command under ${MAX_COMMAND} characters; put long scripts in a file.`)
       if (!note.trim()) throw new Error('Say in note what the user wants to know when it ends.')
       const task = start({
         sessionId,

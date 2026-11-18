@@ -50,15 +50,7 @@ export type WakeTag = {
 }
 
 export type WakeStatus =
-  | 'pending'
-  | 'judging'
-  | 'speaking'
-  | 'silent'
-  | 'suppressed'
-  | 'notified'
-  | 'failed'
-  | 'expired'
-  | 'cancelled'
+  'pending' | 'judging' | 'speaking' | 'silent' | 'suppressed' | 'notified' | 'failed' | 'expired' | 'cancelled'
 
 /** One background event and what became of it. */
 export type WakeActivity = {
@@ -225,12 +217,7 @@ export type ModelList = {
 }
 
 export type ProviderAuthSource =
-  | 'stored'
-  | 'runtime'
-  | 'environment'
-  | 'fallback'
-  | 'models_json_key'
-  | 'models_json_command'
+  'stored' | 'runtime' | 'environment' | 'fallback' | 'models_json_key' | 'models_json_command'
 
 /** A model provider pi knows, with where its credentials come from. Never carries a secret. */
 export type Provider = {

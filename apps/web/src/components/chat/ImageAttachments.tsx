@@ -69,7 +69,9 @@ export function SentAttachments({ attachments, className }: { attachments: SentA
             </AttachmentMedia>
             <AttachmentContent>
               <AttachmentTitle className="font-normal">{name}</AttachmentTitle>
-              {item.size ? <AttachmentDescription>{describeImage(item.mimeType, item.size)}</AttachmentDescription> : null}
+              {item.size ? (
+                <AttachmentDescription>{describeImage(item.mimeType, item.size)}</AttachmentDescription>
+              ) : null}
             </AttachmentContent>
             <AttachmentTrigger
               render={<a href={attachmentUrl(item.id)} target="_blank" rel="noreferrer" aria-label={`Open ${name}`} />}
