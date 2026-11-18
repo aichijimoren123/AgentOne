@@ -4,7 +4,8 @@ import * as api from '@/api/endpoints'
 import { navigate } from '@/hooks/use-hash-route'
 import { useNotice } from '@/hooks/use-notice'
 import { useSessionStream } from '@/hooks/use-session-stream'
-import { listenForOpenRequests } from '@/lib/push'
+import { deferOpen, listenForOpenRequests, takePendingOpen } from '@/lib/push'
+import { useTerminals } from './terminal-context'
 import { readStored, writeStored } from '@/lib/storage'
 import { appendToken, mergeSnapshot, replaceProjection, upsertMessage, upsertSession } from '@/lib/transcript'
 import type { ApprovalMode, ImageDraft, Message, ModelList, ModelOption, Project, Session, ToolDecision } from '@/types'
@@ -26,7 +27,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<Project[]>([])
   const [sessions, setSessions] = useState<Session[]>([])
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(() => takePendingOpen())
   const [transcript, setTranscript] = useState<Transcript | null>(null)
   const [allModels, setAllModels] = useState<ModelOption[]>([])
   const [allEnabled, setAllEnabled] = useState(true)
@@ -124,8 +125,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const addProject = useCallback(
-    async (name: string, workspacePath: string) => {
-      const project = await api.createProject(name, workspacePath)
+    async (name: string, workspacePath: string, host?: string) => {
+      const project = await api.createProject(name, workspacePath, host)
       setProjects((list) => (list.some((item) => item.id === project.id) ? list : [...list, project]))
       setNewChatProject(project.id)
     },
@@ -161,15 +162,20 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   )
   const openSession = useCallback((id: string) => setActiveSessionId(id), [])
 
-  // A clicked notification names the chat that spoke up.
-  useEffect(
-    () =>
-      listenForOpenRequests((id) => {
-        setActiveSessionId(id)
-        navigate('')
-      }),
-    [],
-  )
+  // A clicked notification names the chat that spoke up. On a hub it may be on another terminal:
+  // switch there first; this provider remounts for it and opens the chat then.
+  const { select: selectTerminal } = useTerminals()
+  useEffect(() => {
+    return listenForOpenRequests((id, terminalId) => {
+      navigate('')
+      if (terminalId && terminalId !== api.currentTerminal()) {
+        deferOpen(id)
+        selectTerminal(terminalId)
+        return
+      }
+      setActiveSessionId(id)
+    })
+  }, [selectTerminal])
 
   const renameSession = useCallback(async (id: string, title: string) => {
     const trimmed = title.trim()

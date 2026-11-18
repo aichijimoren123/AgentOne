@@ -26,6 +26,7 @@ type ProjectRow = {
   name: string
   slug: string
   workspace_path: string
+  host: string | null
   created_at: number
 }
 
@@ -39,6 +40,7 @@ type SessionRow = {
   project_name: string
   project_slug: string
   workspace_path: string
+  project_host: string | null
   wake_enabled: number
   approval_mode: string | null
   last_wake_at: number | null
@@ -87,6 +89,7 @@ const SESSION_SELECT = `
     p.name AS project_name,
     p.slug AS project_slug,
     p.workspace_path,
+    p.host AS project_host,
     s.wake_enabled,
     s.approval_mode,
     s.last_wake_at,
@@ -94,6 +97,59 @@ const SESSION_SELECT = `
   FROM sessions s
   JOIN projects p ON p.id = s.project_id
 `
+
+/** Paired browsers. Shared by the standalone desk and the hub. */
+const DEVICES_DDL = `CREATE TABLE IF NOT EXISTS devices (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL DEFAULT '',
+      pairing_code_hash TEXT,
+      pairing_expires_at INTEGER,
+      pairing_attempts INTEGER NOT NULL DEFAULT 0,
+      token_hash TEXT,
+      created_at INTEGER NOT NULL,
+      paired_at INTEGER,
+      last_seen_at INTEGER
+    );`
+
+const SETTINGS_DDL = 'CREATE TABLE IF NOT EXISTS desk_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);'
+
+/** Web Push subscriptions, per paired device. */
+const PUSH_DDL = `CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY,
+      device_id TEXT NOT NULL REFERENCES devices(id),
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      last_sent_at INTEGER,
+      failures INTEGER NOT NULL DEFAULT 0
+    );`
+
+/**
+ * The hub's database: paired devices, joined terminals, push subscriptions, and settings (VAPID
+ * keys). No chats: those stay on the terminals.
+ */
+export function openHubDatabase(dataDir: string) {
+  mkdirSync(dataDir, { recursive: true })
+  const db = new Database(join(dataDir, 'agent-desk-hub.sqlite'), { create: true })
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    ${DEVICES_DDL}
+    ${SETTINGS_DDL}
+    ${PUSH_DDL}
+    CREATE INDEX IF NOT EXISTS idx_devices_token ON devices(token_hash);
+    CREATE TABLE IF NOT EXISTS terminals (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      platform TEXT NOT NULL DEFAULT '',
+      version TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      last_seen_at INTEGER
+    );
+  `)
+  return db
+}
 
 /** Bump when the chat tables change shape. Older chat data is dropped; paired devices are kept. */
 const SCHEMA_VERSION = 2
@@ -118,17 +174,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   }
 
   db.exec(`
-    CREATE TABLE IF NOT EXISTS devices (
-      id TEXT PRIMARY KEY,
-      label TEXT NOT NULL DEFAULT '',
-      pairing_code_hash TEXT,
-      pairing_expires_at INTEGER,
-      pairing_attempts INTEGER NOT NULL DEFAULT 0,
-      token_hash TEXT,
-      created_at INTEGER NOT NULL,
-      paired_at INTEGER,
-      last_seen_at INTEGER
-    );
+    ${DEVICES_DDL}
 
     CREATE TABLE IF NOT EXISTS projects (
       id TEXT PRIMARY KEY,
@@ -171,6 +217,11 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   const columns = db.query(`PRAGMA table_info(messages)`).all() as { name: string }[]
   if (!columns.some((column) => column.name === 'attachments')) {
     db.exec(`ALTER TABLE messages ADD COLUMN attachments TEXT`)
+  }
+  const projectColumns = db.query(`PRAGMA table_info(projects)`).all() as { name: string }[]
+  // Remote projects: an SSH host the folder lives on. NULL means this machine.
+  if (!projectColumns.some((column) => column.name === 'host')) {
+    db.exec(`ALTER TABLE projects ADD COLUMN host TEXT`)
   }
   migrateDisplayProjection(db)
   migrateWake(db)
@@ -320,14 +371,14 @@ export function getProject(db: Database, id: string) {
   return row ? toProjectDTO(row) : null
 }
 
-export function createProject(db: Database, name: string, workspacePath: string): ProjectDTO {
+export function createProject(db: Database, name: string, workspacePath: string, host: string | null = null): ProjectDTO {
   const id = createId('proj')
   const slug = uniqueSlug(db, name)
   const createdAt = Date.now()
   db.query(
-    `INSERT INTO projects (id, name, slug, workspace_path, created_at) VALUES (?, ?, ?, ?, ?)`,
-  ).run(id, name, slug, workspacePath, createdAt)
-  return { id, name, slug, workspacePath, createdAt }
+    `INSERT INTO projects (id, name, slug, workspace_path, host, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(id, name, slug, workspacePath, host, createdAt)
+  return { id, name, slug, workspacePath, host, createdAt }
 }
 
 export function listSessions(db: Database): SessionDTO[] {
@@ -613,6 +664,7 @@ function toProjectDTO(row: ProjectRow): ProjectDTO {
     name: row.name,
     slug: row.slug,
     workspacePath: row.workspace_path,
+    host: row.host ?? null,
     createdAt: row.created_at,
   }
 }
@@ -624,6 +676,7 @@ function toSessionDTO(row: SessionRow): SessionDTO {
     projectName: row.project_name,
     projectSlug: row.project_slug,
     workspacePath: row.workspace_path,
+    host: row.project_host ?? null,
     title: row.title,
     status: row.status,
     createdAt: row.created_at,
@@ -780,7 +833,7 @@ function migrateWake(db: Database) {
     if (!columns.some((column) => column.name === 'wake_enabled')) {
       db.exec('ALTER TABLE sessions ADD COLUMN wake_enabled INTEGER NOT NULL DEFAULT 1')
     }
-    db.exec('CREATE TABLE IF NOT EXISTS desk_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    db.exec(SETTINGS_DDL)
 
     const existing = db
       .query<{ sql: string }, []>(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'wake_events'`)
@@ -845,15 +898,7 @@ function migrateWake(db: Database) {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_run ON tasks(schedule_id, scheduled_for);
     CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, created_at);
-    CREATE TABLE IF NOT EXISTS push_subscriptions (
-      endpoint TEXT PRIMARY KEY,
-      device_id TEXT NOT NULL REFERENCES devices(id),
-      p256dh TEXT NOT NULL,
-      auth TEXT NOT NULL,
-      created_at INTEGER NOT NULL,
-      last_sent_at INTEGER,
-      failures INTEGER NOT NULL DEFAULT 0
-    );`)
+    ${PUSH_DDL}`)
     // Columns added after the wake tables first shipped.
     addColumns(db, 'wake_events', [['urgent', 'INTEGER NOT NULL DEFAULT 0']])
     addColumns(db, 'wake_schedules', [['command', 'TEXT'], ['timeout_ms', 'INTEGER'], ['urgent', 'INTEGER NOT NULL DEFAULT 0']])

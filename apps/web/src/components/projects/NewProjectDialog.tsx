@@ -13,10 +13,14 @@ type NewProjectDialogProps = {
   onCreated?: () => void
 }
 
-/** Adds a folder on the server machine as a project. From another device the server asks for a terminal code. */
+/**
+ * Adds a folder as a project: on the server machine, or on an SSH host the server can reach with a
+ * key. From another device the server asks for a terminal code.
+ */
 export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDialogProps) {
   const { addProject } = useChat()
   const [path, setPath] = useState('')
+  const [host, setHost] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -26,6 +30,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
 
   function reset() {
     setPath('')
+    setHost('')
     setName('')
     setError(null)
     setBusy(false)
@@ -37,7 +42,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
     setBusy(true)
     setError(null)
     try {
-      await addProject(finalName, path.trim())
+      await addProject(finalName, path.trim(), host.trim() || undefined)
       reset()
       onOpenChange(false)
       onCreated?.()
@@ -60,7 +65,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
           <DialogHeader>
             <DialogTitle>New project</DialogTitle>
             <DialogDescription>
-              A folder on the server machine. The agent can read, edit, and run commands in it.
+              A folder the agent can read, edit, and run commands in, on the server machine or on an SSH host.
             </DialogDescription>
           </DialogHeader>
 
@@ -79,6 +84,28 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
               className="h-9 font-mono text-[13px]"
               onChange={(event) => setPath(event.target.value)}
             />
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor="project-host">
+              SSH host <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <Input
+              id="project-host"
+              value={host}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoComplete="off"
+              placeholder="devbox or me@build.example.com"
+              aria-describedby="project-host-hint"
+              className="h-9 font-mono text-[13px]"
+              onChange={(event) => setHost(event.target.value)}
+            />
+            <p id="project-host-hint" className="text-[12px] leading-snug text-muted-foreground">
+              Leave empty for the server machine. A host needs key login and a known host key: run{' '}
+              <code className="font-mono">ssh {host.trim() || 'host'}</code> once in the server terminal first.
+              &ldquo;Approve for me&rdquo; asks for every change there.
+            </p>
           </div>
 
           <div className="grid gap-1.5">
@@ -105,7 +132,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
               Cancel
             </Button>
             <Button type="submit" disabled={busy || !path.trim() || !finalName}>
-              {busy ? 'Adding…' : 'Add project'}
+              {busy ? (host.trim() ? 'Connecting…' : 'Adding…') : 'Add project'}
             </Button>
           </DialogFooter>
         </form>

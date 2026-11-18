@@ -1,0 +1,286 @@
+import { randomBytes } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  CHUNK_BYTES,
+  CLOSE_REMOVED,
+  decodeFrame,
+  encodeFrame,
+  FORWARDED_RESPONSE_HEADERS,
+  pickHeaders,
+  type HubFrame,
+  type TerminalFrame,
+} from './link-protocol.ts'
+import type { PushMessage } from './push.ts'
+
+/**
+ * A terminal's side of the hub link: joining with a code shown on this machine, then one outbound
+ * WebSocket that carries the hub's requests to this desk's own HTTP app. Nothing listens on a port.
+ */
+
+export type LinkConfig = { hub: string; terminalId: string; token: string }
+
+const CONFIG_FILE = 'link.json'
+
+export function loadLinkConfig(dataDir: string): LinkConfig | null {
+  const file = join(dataDir, CONFIG_FILE)
+  if (!existsSync(file)) return null
+  try {
+    const value = JSON.parse(readFileSync(file, 'utf8')) as Partial<LinkConfig>
+    if (typeof value.hub !== 'string' || typeof value.terminalId !== 'string' || typeof value.token !== 'string') return null
+    return { hub: value.hub, terminalId: value.terminalId, token: value.token }
+  } catch {
+    return null
+  }
+}
+
+export function saveLinkConfig(dataDir: string, config: LinkConfig) {
+  mkdirSync(dataDir, { recursive: true })
+  const file = join(dataDir, CONFIG_FILE)
+  writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 })
+  chmodSync(file, 0o600)
+}
+
+/** `https://hub.example.com/` → `https://hub.example.com`. Plain http only for this machine or a private tunnel. */
+export function normalizeHubUrl(input: string) {
+  const url = new URL(input.includes('://') ? input : `https://${input}`)
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Use an http(s) address for the hub.')
+  return url.origin
+}
+
+export type JoinOptions = {
+  hub: string
+  label: string
+  platform: string
+  version: string
+  /** Shows the code on this machine's screen; it is never sent anywhere else. */
+  onCode: (code: string, expiresAt: number) => void
+  pollMs?: number
+  signal?: AbortSignal
+}
+
+/** Asks the hub to join and waits until someone types the code into the hub. */
+export async function requestJoin(options: JoinOptions): Promise<LinkConfig> {
+  const hub = normalizeHubUrl(options.hub)
+  const secret = randomBytes(32).toString('base64url')
+  const created = await fetch(`${hub}/api/link/requests`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ label: options.label, platform: options.platform, version: options.version, secret }),
+    signal: options.signal,
+  })
+  const request = (await created.json().catch(() => null)) as { id?: string; code?: string; expiresAt?: number; error?: string } | null
+  if (!created.ok || !request?.id || !request.code) {
+    throw new Error(request?.error ?? `The hub at ${hub} did not accept the request (${created.status}).`)
+  }
+  options.onCode(request.code, request.expiresAt ?? Date.now())
+
+  for (;;) {
+    await sleep(options.pollMs ?? 2_000, options.signal)
+    const claimed = await fetch(`${hub}/api/link/requests/${encodeURIComponent(request.id)}/claim`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ secret }),
+      signal: options.signal,
+    })
+    if (claimed.status === 202) continue
+    const result = (await claimed.json().catch(() => null)) as { terminalId?: string; token?: string; error?: string } | null
+    if (claimed.ok && result?.terminalId && result.token) return { hub, terminalId: result.terminalId, token: result.token }
+    throw new Error(result?.error ?? `Joining failed (${claimed.status}).`)
+  }
+}
+
+export type LinkStatus = 'connecting' | 'online' | 'offline' | 'removed' | 'closed'
+
+export type ConnectOptions = {
+  hub: string
+  token: string
+  /** This desk's HTTP app (`app.fetch`), in `link` identity. */
+  fetch: (request: Request) => Response | Promise<Response>
+  label: string
+  platform: string
+  version: string
+  onStatus?: (status: LinkStatus, detail?: string) => void
+  pingMs?: number
+  /** Reconnect delay bounds. */
+  minDelayMs?: number
+  maxDelayMs?: number
+}
+
+type Inflight = {
+  abort: AbortController
+  body: Uint8Array[] | null
+  head: Extract<HubFrame, { t: 'req' }>
+  reader: { cancel: () => Promise<void> } | null
+}
+
+/** Keeps a link to the hub open, reconnecting with backoff, until `close()` or the hub removes this terminal. */
+export function connectToHub(options: ConnectOptions) {
+  const url = `${normalizeHubUrl(options.hub).replace(/^http/, 'ws')}/api/link`
+  const pingMs = options.pingMs ?? 20_000
+  const minDelay = options.minDelayMs ?? 1_000
+  const maxDelay = options.maxDelayMs ?? 30_000
+  let ws: WebSocket | null = null
+  let stopped = false
+  let attempt = 0
+  let pingTimer: ReturnType<typeof setInterval> | null = null
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let lastPong = 0
+  const inflight = new Map<string, Inflight>()
+  let status: LinkStatus = 'connecting'
+
+  const setStatus = (next: LinkStatus, detail?: string) => {
+    status = next
+    options.onStatus?.(next, detail)
+  }
+
+  function send(frame: TerminalFrame) {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(encodeFrame(frame))
+  }
+
+  function open() {
+    if (stopped) return
+    setStatus('connecting')
+    // Bun's WebSocket takes headers; the token never goes in the URL.
+    const socket = new WebSocket(url, { headers: { authorization: `Bearer ${options.token}` } } as unknown as string[])
+    ws = socket
+    socket.onopen = () => {
+      attempt = 0
+      lastPong = Date.now()
+      send({ t: 'hello', label: options.label, platform: options.platform, version: options.version })
+      setStatus('online')
+      pingTimer = setInterval(() => {
+        // No pong for two rounds: the connection is dead even if the socket has not noticed.
+        if (Date.now() - lastPong > pingMs * 2 + 5_000) {
+          socket.close()
+          return
+        }
+        send({ t: 'ping' })
+      }, pingMs)
+    }
+    socket.onmessage = (event) => {
+      const frame = decodeFrame<HubFrame>(event.data as string)
+      if (frame) onFrame(frame)
+    }
+    socket.onclose = (event) => {
+      if (pingTimer) clearInterval(pingTimer)
+      pingTimer = null
+      if (ws === socket) ws = null
+      for (const item of inflight.values()) stop(item)
+      inflight.clear()
+      if (event.code === CLOSE_REMOVED) {
+        stopped = true
+        setStatus('removed', 'This terminal was removed from the hub. Run join again to add it back.')
+        return
+      }
+      if (stopped) return setStatus('closed')
+      const delay = Math.min(maxDelay, minDelay * 2 ** attempt) * (0.75 + Math.random() * 0.5)
+      attempt += 1
+      setStatus('offline', `Reconnecting in ${Math.round(delay / 1000)}s`)
+      retryTimer = setTimeout(open, delay)
+    }
+    socket.onerror = () => {
+      // onclose follows and schedules the retry.
+    }
+  }
+
+  function stop(item: Inflight) {
+    item.abort.abort()
+    void item.reader?.cancel().catch(() => {})
+  }
+
+  function onFrame(frame: HubFrame) {
+    switch (frame.t) {
+      case 'pong':
+        lastPong = Date.now()
+        return
+      case 'req': {
+        const item: Inflight = { abort: new AbortController(), body: frame.hasBody ? [] : null, head: frame, reader: null }
+        inflight.set(frame.id, item)
+        if (!frame.hasBody) void dispatch(frame.id, item)
+        return
+      }
+      case 'body': {
+        inflight.get(frame.id)?.body?.push(new Uint8Array(Buffer.from(frame.data, 'base64')))
+        return
+      }
+      case 'body-end': {
+        const item = inflight.get(frame.id)
+        if (item) void dispatch(frame.id, item)
+        return
+      }
+      case 'cancel': {
+        const item = inflight.get(frame.id)
+        if (!item) return
+        inflight.delete(frame.id)
+        stop(item)
+        return
+      }
+    }
+  }
+
+  async function dispatch(id: string, item: Inflight) {
+    const { head } = item
+    try {
+      const body = item.body ? Buffer.concat(item.body) : undefined
+      const request = new Request(`http://terminal${head.path}`, {
+        method: head.method,
+        headers: head.headers,
+        body,
+        signal: item.abort.signal,
+      })
+      const response = await options.fetch(request)
+      if (!inflight.has(id)) {
+        void response.body?.cancel().catch(() => {})
+        return
+      }
+      send({ t: 'res', id, status: response.status, headers: pickHeaders(response.headers, FORWARDED_RESPONSE_HEADERS) })
+      if (response.body) {
+        const reader = response.body.getReader()
+        item.reader = reader
+        for (;;) {
+          const { done, value } = (await reader.read()) as { done: boolean; value: Uint8Array }
+          if (done || !inflight.has(id)) break
+          for (let offset = 0; offset < value.length; offset += CHUNK_BYTES) {
+            send({ t: 'chunk', id, data: Buffer.from(value.subarray(offset, offset + CHUNK_BYTES)).toString('base64') })
+          }
+        }
+      }
+      if (inflight.delete(id)) send({ t: 'end', id })
+    } catch (error) {
+      if (inflight.delete(id)) send({ t: 'end', id, error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  open()
+
+  return {
+    status: () => status,
+    /** A chat spoke up on its own; the hub sends the Web Push. Dropped while offline. */
+    notify(message: PushMessage) {
+      send({ t: 'notify', title: message.title, body: message.body, sessionId: message.sessionId, tag: message.tag })
+    },
+    close() {
+      stopped = true
+      if (retryTimer) clearTimeout(retryTimer)
+      ws?.close(1000, 'terminal shutting down')
+    },
+  }
+}
+
+export type HubLink = ReturnType<typeof connectToHub>
+
+function sleep(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error('aborted'))
+    const timer = setTimeout(resolve, ms)
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer)
+        reject(new Error('aborted'))
+      },
+      { once: true },
+    )
+  })
+}

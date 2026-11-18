@@ -1,12 +1,10 @@
-import { randomBytes } from 'node:crypto'
 import { Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { cors } from 'hono/cors'
-import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import type { Context } from 'hono'
 import { existsSync, rmSync, statSync } from 'node:fs'
-import { isAbsolute } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { Database } from 'bun:sqlite'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createAdminGate, isLocalRequest, type AdminCodeNotice, type AdminGate } from './admin.ts'
@@ -15,31 +13,21 @@ import {
   createProject,
   createSession,
   deleteSession,
-  findDeviceByToken,
-  getPendingDevice,
   getProject,
   getSession,
-  hashesEqual,
   issuePairingCode,
-  listDevices,
   listMessages,
   listProjects,
-  normalizePairingCode,
   openDatabase,
-  pairDevice,
-  registerFailedAttempt,
   renameSession,
-  revokeDevice,
   setSessionApprovalMode,
   setSessionWake,
   setTrustPairedDevices,
-  sha256,
-  toDeviceDTO,
-  touchDevice,
   trustsPairedDevices,
 } from './db.ts'
 import { approvalRank, isApprovalMode } from './permissions.ts'
 import { gitBranch } from './git.ts'
+import { isValidHost, RemoteError, resolveRemoteFolder, sshTransport, type Transport } from './remote.ts'
 import { createModelService, type ModelService } from './models.ts'
 import { createAttachmentStore, type AttachmentStore } from './attachments.ts'
 import { createHub, type Hub } from './hub.ts'
@@ -52,7 +40,9 @@ import { getWake, getWakePolicy, listActivity, listWakes, saveWakePolicy } from 
 import { parseWakePolicy, serverTimeZone } from './wake-policy.ts'
 import { createTaskRunner, type TaskRunner } from './tasks.ts'
 import { listTasks } from './task-store.ts'
-import { createPusher, type Pusher } from './push.ts'
+import { createPusher, type PushMessage, type Pusher } from './push.ts'
+import { mountDeviceAuth, readJsonBody as readJson, type DeviceEnv } from './device-auth.ts'
+import { DEVICE_HEADER, readLinkedDevice } from './link-protocol.ts'
 import {
   createWebhook,
   deleteWebhook,
@@ -68,14 +58,14 @@ import {
 } from './webhooks.ts'
 import { VERSION, type ApprovalMode, type DeviceDTO } from './types.ts'
 
-const COOKIE = 'agent_desk_token'
-const COOKIE_MAX_AGE = 60 * 60 * 24 * 30
+type AppEnv = DeviceEnv
 
-type AppEnv = {
-  Variables: {
-    device: DeviceDTO
-  }
-}
+/**
+ * How requests prove which paired device sent them. `cookie`: this server pairs browsers itself
+ * (standalone). `link`: a terminal behind a hub; requests come only over the hub link, which names
+ * the device in `x-agent-desk-device`.
+ */
+export type Identity = 'cookie' | 'link'
 
 type BuildOptions = {
   db: Database
@@ -91,6 +81,8 @@ type BuildOptions = {
   dataDir: string
   agentDir: string
   rotatePairingCode: () => string
+  remoteTransport: (host: string) => Transport
+  identity: Identity
 }
 
 export type CreateAppOptions = {
@@ -105,6 +97,12 @@ export type CreateAppOptions = {
   onPairingCode?: (code: string) => void
   /** A device that is not this machine asked for an admin action; print the code for the user. */
   onAdminCode?: (notice: AdminCodeNotice) => void
+  /** How to reach an SSH host for remote projects. Defaults to OpenSSH; tests pass a local shell. */
+  remoteTransport?: (host: string) => Transport
+  /** `link` runs this desk as a hub's terminal: no pairing of its own. Default `cookie`. */
+  identity?: Identity
+  /** Where a chat's notification goes. Default: Web Push to this desk's paired devices. */
+  notify?: (message: PushMessage) => void
 }
 
 export function createApp(options: CreateAppOptions) {
@@ -112,6 +110,7 @@ export function createApp(options: CreateAppOptions) {
   const db = openDatabase(options.dataDir, options.defaultWorkspace)
   const hub = createHub()
   const attachments = createAttachmentStore(options.dataDir)
+  const remoteTransport = options.remoteTransport ?? sshTransport
   const agent = createAgent({
     db,
     hub,
@@ -122,10 +121,14 @@ export function createApp(options: CreateAppOptions) {
     // Late-bound: the scheduler and the task runner are made after the agent they serve.
     onSchedulesChanged: () => scheduler.changed(),
     startTask: (input) => tasks.start(input),
+    remote: { transport: remoteTransport, sessionDir: join(options.dataDir, 'remote-sessions') },
   })
 
+  const identity = options.identity ?? 'cookie'
   let pairingCode = ''
   const rotatePairingCode = () => {
+    // A hub's terminal pairs no browsers; the hub does.
+    if (identity === 'link') return ''
     pairingCode = issuePairingCode(db, pairingTtlMs)
     options.onPairingCode?.(pairingCode)
     return pairingCode
@@ -142,6 +145,11 @@ export function createApp(options: CreateAppOptions) {
     trusted: () => trustsPairedDevices(db),
   })
   const pusher = createPusher({ db, subject: process.env.AGENT_DESK_PUSH_SUBJECT })
+  const notify =
+    options.notify ??
+    ((message: PushMessage) => {
+      void pusher.notify(message).catch((error: unknown) => console.error('push failed', error))
+    })
   const waker = createWaker({
     db,
     hub,
@@ -154,9 +162,7 @@ export function createApp(options: CreateAppOptions) {
         (message) => message.role === 'assistant' && message.wake?.batchId === batchId && message.content.trim(),
       )
       if (!session || !said) return
-      void pusher
-        .notify({ title: session.title, body: plainPreview(said.content), sessionId, tag: sessionId })
-        .catch((error: unknown) => console.error('push failed', error))
+      notify({ title: session.title, body: plainPreview(said.content), sessionId, tag: sessionId })
     },
   })
   const tasks = createTaskRunner({ db, hub, enqueue: (input) => waker.enqueue(input) })
@@ -176,6 +182,8 @@ export function createApp(options: CreateAppOptions) {
     dataDir: options.dataDir,
     agentDir: options.agentDir,
     rotatePairingCode,
+    remoteTransport,
+    identity,
   })
 
   return {
@@ -199,7 +207,10 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent, waker, scheduler, tasks, pusher, models, attachments, admin } = options
+  const { db, hub, agent, waker, scheduler, tasks, pusher, models, attachments, admin, remoteTransport, identity } = options
+  /** Branches come from this machine's git; a remote folder has none here. */
+  const branchOf = (project: { workspacePath: string; host: string | null }) =>
+    project.host ? null : gitBranch(project.workspacePath)
   /** Open SSE streams per device, so revoking a device also cuts its live connections. */
   const streams = new Map<string, Set<() => void>>()
   const origins = (
@@ -229,108 +240,31 @@ export function buildApp(options: BuildOptions) {
 
   app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 
-  app.use('/api/*', async (c, next) => {
-    if (c.req.path === '/api/health' || c.req.path === '/api/pair' || c.req.path === '/api/whoami') {
-      return next()
-    }
-    // Outside services sign their deliveries instead of holding a pairing cookie.
-    if (c.req.path.startsWith('/api/hooks/')) return next()
-    const token = getCookie(c, COOKIE)
-    if (!token) return c.json({ error: 'This browser is not paired.' }, 401)
-    const row = findDeviceByToken(db, token)
-    if (!row) return c.json({ error: 'This browser is not paired.' }, 401)
-    const lastSeenAt = touchDevice(db, row.id)
-    c.set('device', toDeviceDTO(row, lastSeenAt))
-    await next()
-  })
+  if (identity === 'cookie') {
+    mountDeviceAuth(app, {
+      db,
+      admin,
+      pusher,
+      rotatePairingCode: options.rotatePairingCode,
+      devicesChanged: () => hub.broadcast({ type: 'devices' }),
+      closeStreams,
+      profile,
+      // Outside services sign their deliveries instead of holding a pairing cookie.
+      isPublic: (path) => path.startsWith('/api/hooks/'),
+    })
+  } else {
+    // Requests reach a terminal only through its hub link; the hub names the device that sent them.
+    app.use('/api/*', async (c, next) => {
+      if (c.req.path === '/api/health' || c.req.path.startsWith('/api/hooks/')) return next()
+      const device = readLinkedDevice(c.req.header(DEVICE_HEADER))
+      if (!device) return c.json({ error: 'This browser is not paired.' }, 401)
+      c.set('device', device)
+      await next()
+    })
+    app.get('/api/me', (c) => c.json(profile(c, c.get('device'))))
+  }
 
   app.get('/api/health', (c) => c.json({ ok: true, service: 'agent-desk', version: VERSION }))
-
-  app.get('/api/whoami', (c) => {
-    const token = getCookie(c, COOKIE)
-    const row = token ? findDeviceByToken(db, token) : null
-    if (!row) return c.json({ paired: false })
-    const lastSeenAt = touchDevice(db, row.id)
-    return c.json({ paired: true, ...profile(c, toDeviceDTO(row, lastSeenAt)) })
-  })
-
-  app.post('/api/pair', async (c) => {
-    const body = await readJson(c)
-    const code = typeof body?.code === 'string' ? body.code : ''
-    const label = cleanLabel(body?.label)
-    const pending = getPendingDevice(db)
-    if (!pending?.pairing_code_hash || pending.pairing_expires_at == null) {
-      options.rotatePairingCode()
-      return c.json(
-        { error: 'No pairing code is active. A new one was printed in the server terminal.' },
-        401,
-      )
-    }
-    if (pending.pairing_expires_at <= Date.now()) {
-      options.rotatePairingCode()
-      return c.json({ error: 'That code expired. A new one is in the server terminal.' }, 401)
-    }
-
-    const normalized = normalizePairingCode(code)
-    const matches = hashesEqual(sha256(normalized), pending.pairing_code_hash)
-    if (!matches) {
-      const attempts = pending.pairing_attempts + 1
-      if (attempts >= 5) {
-        options.rotatePairingCode()
-        return c.json({ error: 'Too many attempts. A new code is in the server terminal.' }, 401)
-      }
-      registerFailedAttempt(db, pending.id)
-      return c.json({ error: 'That code did not match.' }, 401)
-    }
-
-    const token = randomBytes(32).toString('base64url')
-    const pairedAt = pairDevice(db, pending.id, label, token)
-    options.rotatePairingCode()
-    setCookie(c, COOKIE, token, {
-      httpOnly: true,
-      sameSite: 'Lax',
-      path: '/',
-      maxAge: COOKIE_MAX_AGE,
-    })
-    hub.broadcast({ type: 'devices' })
-    return c.json({
-      device: { id: pending.id, label, pairedAt, lastSeenAt: pairedAt },
-    })
-  })
-
-  app.post('/api/logout', (c) => {
-    const id = c.get('device').id
-    revokeDevice(db, id)
-    deleteCookie(c, COOKIE, { path: '/' })
-    options.rotatePairingCode()
-    closeStreams(id)
-    hub.broadcast({ type: 'devices' })
-    return c.json({ ok: true })
-  })
-
-  app.get('/api/me', (c) => c.json(profile(c, c.get('device'))))
-
-  app.get('/api/devices', (c) => {
-    const current = c.get('device').id
-    return c.json({ devices: listDevices(db).map((device) => ({ ...device, current: device.id === current })) })
-  })
-
-  app.delete(
-    '/api/devices/:id',
-    admin.require((c) => {
-      const target = listDevices(db).find((device) => device.id === c.req.param('id'))
-      return `Revoke the device "${target?.label ?? 'unknown'}"`
-    }),
-    (c) => {
-      const id = c.req.param('id')
-      if (id === c.get('device').id) return c.json({ error: 'Use "Unpair this browser" for the device you are on.' }, 400)
-      if (!listDevices(db).some((device) => device.id === id)) return c.json({ error: 'Device not found.' }, 404)
-      revokeDevice(db, id)
-      closeStreams(id)
-      hub.broadcast({ type: 'devices' })
-      return c.json({ ok: true })
-    },
-  )
 
   app.get('/api/models', async (c) => c.json(await models.listModels()))
 
@@ -393,7 +327,7 @@ export function buildApp(options: BuildOptions) {
 
   app.get('/api/projects', (c) => {
     discoverPiSessions(syncDeps)
-    return c.json({ projects: listProjects(db).map((project) => ({ ...project, branch: gitBranch(project.workspacePath) })) })
+    return c.json({ projects: listProjects(db).map((project) => ({ ...project, branch: branchOf(project) })) })
   })
 
   // A project names a folder the agent can read, edit, and run commands in.
@@ -403,6 +337,24 @@ export function buildApp(options: BuildOptions) {
     const workspacePath = clipText(body?.workspacePath, 240)
     if (!name) return c.json({ error: 'Give the project a name.' }, 400)
     if (!workspacePath) return c.json({ error: 'Give the project a workspace path.' }, 400)
+    const host = typeof body?.host === 'string' && body.host.trim() ? body.host.trim() : null
+    if (host) {
+      // A folder on an SSH host: check it is there and store the path the host resolves it to.
+      if (!isValidHost(host)) return c.json({ error: 'Use an SSH host alias from ~/.ssh/config or user@host.' }, 400)
+      if (!workspacePath.startsWith('/') && !workspacePath.startsWith('~')) {
+        return c.json({ error: 'Use a full path on the host, such as ~/code/app or /srv/app.' }, 400)
+      }
+      let resolved: string
+      try {
+        resolved = await resolveRemoteFolder(remoteTransport(host), workspacePath)
+      } catch (error) {
+        const message = error instanceof RemoteError || error instanceof Error ? error.message : String(error)
+        return c.json({ error: message }, 400)
+      }
+      const project = createProject(db, name, resolved, host)
+      hub.broadcast({ type: 'projects' })
+      return c.json({ project: { ...project, branch: null } }, 201)
+    }
     const folder = expandHome(workspacePath)
     if (!isAbsolute(folder)) return c.json({ error: 'Use a full path, such as ~/code/app or /Users/me/app.' }, 400)
     if (!existsSync(folder) || !statSync(folder).isDirectory()) {
@@ -411,13 +363,13 @@ export function buildApp(options: BuildOptions) {
     const project = createProject(db, name, workspacePath)
     discoverPiSessions(syncDeps)
     hub.broadcast({ type: 'projects' })
-    return c.json({ project: { ...project, branch: gitBranch(workspacePath) } }, 201)
+    return c.json({ project: { ...project, branch: branchOf(project) } }, 201)
   })
 
   app.get('/api/projects/:id/commands', async (c) => {
     const project = getProject(db, c.req.param('id'))
     if (!project) return c.json({ error: 'Project not found.' }, 404)
-    return c.json({ commands: await agent.listCommands(project.workspacePath) })
+    return c.json({ commands: await agent.listCommands(project.workspacePath, project.host) })
   })
 
   app.get('/api/sessions', (c) => c.json({ sessions: discoverPiSessions(syncDeps) }))
@@ -691,34 +643,6 @@ export function buildApp(options: BuildOptions) {
     return c.json({ task })
   })
 
-  // Push notifications for this device.
-  app.get('/api/push', (c) => {
-    const endpoints = pusher.subscribed(c.get('device').id)
-    return c.json({ publicKey: pusher.publicKey, endpoints })
-  })
-
-  app.post('/api/push/subscription', async (c) => {
-    const error = pusher.subscribe(c.get('device').id, await readJson(c))
-    if (error) return c.json({ error }, 400)
-    return c.json({ ok: true }, 201)
-  })
-
-  app.delete('/api/push/subscription', async (c) => {
-    const body = await readJson(c)
-    pusher.unsubscribe(c.get('device').id, typeof body?.endpoint === 'string' ? body.endpoint : undefined)
-    return c.json({ ok: true })
-  })
-
-  /** Sends a notification to this device, to check that it arrives. */
-  app.post('/api/push/test', async (c) => {
-    const sent = await pusher.notify(
-      { title: 'Agent Desk', body: 'Notifications work on this device.', tag: 'test' },
-      c.get('device').id,
-    )
-    if (!sent) return c.json({ error: 'No subscription on this device accepted it. Turn notifications off and on again.' }, 409)
-    return c.json({ ok: true, sent })
-  })
-
   /** Every chat's reminders and check-ins, soonest first. */
   app.get('/api/schedules', (c) => c.json({ schedules: listSchedules(db) }))
 
@@ -933,27 +857,11 @@ export function plainPreview(markdown: string, max = 180) {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`
 }
 
-async function readJson(c: { req: { json: () => Promise<unknown> } }) {
-  try {
-    const value = await c.req.json()
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-    return value as Record<string, unknown>
-  } catch {
-    return null
-  }
-}
-
 function clipText(value: unknown, max: number) {
   if (typeof value !== 'string') return null
   const text = value.trim()
   if (!text || text.length > max) return null
   return text
-}
-
-function cleanLabel(value: unknown) {
-  if (typeof value !== 'string') return 'Browser'
-  const label = value.trim().slice(0, 60)
-  return label || 'Browser'
 }
 
 function describeApprovalAction(mode: ApprovalMode, title?: string) {

@@ -9,6 +9,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/state/auth-context'
+import { useTerminals } from '@/state/terminal-context'
 import { useChat } from '@/state/chat-context'
 import { useServerEvents } from '@/state/events-context'
 import type { ModelOption, Provider } from '@/types'
@@ -22,6 +23,8 @@ const code = 'rounded bg-muted px-1 py-px font-mono text-[11.5px]'
  */
 export function ModelsSection() {
   const { me } = useAuth()
+  const { hub, current, profile } = useTerminals()
+  const agentDir = hub ? profile?.agentDir : me?.agentDir
   const { refreshModels } = useChat()
   const [providers, setProviders] = useState<Provider[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -55,7 +58,8 @@ export function ModelsSection() {
         title="Providers"
         footer={
           <>
-            Keys are saved on the server machine in <Mono>{me ? `${me.agentDir}/auth.json` : 'auth.json'}</Mono> and
+            Keys are saved on {hub ? (current?.label ?? 'the terminal') : 'the server machine'} in{' '}
+            <Mono>{agentDir ? `${agentDir}/auth.json` : 'auth.json'}</Mono> and
             used by the pi command line too. They are never shown again after saving.
           </>
         }

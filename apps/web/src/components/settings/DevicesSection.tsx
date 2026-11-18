@@ -7,6 +7,7 @@ import { useServerEvents } from '@/state/events-context'
 import type { DeviceListItem } from '@/types'
 import { Badge } from '@/components/ui/badge'
 import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
+import { TerminalsGroup } from './TerminalsGroup'
 import { TrustGroup } from './TrustGroup'
 
 /** Paired browsers. Revoking one signs it out at once and closes its live connections. */
@@ -52,6 +53,7 @@ export function DevicesSection() {
 
   return (
     <>
+      <TerminalsGroup />
       <TrustGroup />
       <SettingsGroup
         title="Paired devices"

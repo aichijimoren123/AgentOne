@@ -7,6 +7,7 @@ import { navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useChat } from '@/state/chat-context'
 import { Toast } from './Toast'
+import { OfflineBanner } from '@/components/terminals/TerminalSwitcher'
 
 /**
  * Two columns: chat history on the left, the conversation on the right.
@@ -84,6 +85,7 @@ export function AppShell() {
       ) : null}
       <main className="flex min-w-0 flex-1 flex-col">
         <ChatHeader sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
+        <OfflineBanner />
         <ChatView />
       </main>
       <Toast />

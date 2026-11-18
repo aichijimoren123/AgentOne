@@ -19,7 +19,7 @@ self.addEventListener('push', (event) => {
       await self.registration.showNotification(data.title || 'Agent Desk', {
         body: data.body || '',
         tag: data.tag || undefined,
-        data: { sessionId: data.sessionId || null },
+        data: { sessionId: data.sessionId || null, terminalId: data.terminalId || null },
         icon: '/favicon.svg',
       })
     })(),
@@ -29,16 +29,21 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const sessionId = event.notification.data && event.notification.data.sessionId
+  // On a hub, the terminal the chat is on.
+  const terminalId = event.notification.data && event.notification.data.terminalId
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const open = windows[0]
       if (open) {
         await open.focus()
-        if (sessionId) open.postMessage({ type: 'open-session', sessionId })
+        if (sessionId) open.postMessage({ type: 'open-session', sessionId, terminalId })
         return
       }
-      await self.clients.openWindow(sessionId ? `/?session=${encodeURIComponent(sessionId)}` : '/')
+      const query = sessionId
+        ? `?session=${encodeURIComponent(sessionId)}${terminalId ? `&terminal=${encodeURIComponent(terminalId)}` : ''}`
+        : ''
+      await self.clients.openWindow(`/${query}`)
     })(),
   )
 })

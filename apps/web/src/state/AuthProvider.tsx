@@ -30,6 +30,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           agentDir: who.agentDir,
           version: who.version,
           local: who.local,
+          mode: who.mode,
+          terminals: who.terminals,
         })
         setStatus('ready')
       })

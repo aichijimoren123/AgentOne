@@ -26,7 +26,8 @@ const TTL_SECONDS = 24 * 60 * 60
 type VapidKeys = { publicKey: string; privateJwk: JsonWebKey }
 
 export type PushSubscriptionInput = { endpoint: string; keys: { p256dh: string; auth: string } }
-export type PushMessage = { title: string; body: string; sessionId?: string; tag?: string }
+/** `terminalId`: on a hub, which terminal the chat is on, so a tap opens it there. */
+export type PushMessage = { title: string; body: string; sessionId?: string; tag?: string; terminalId?: string }
 
 type SubscriptionRow = { endpoint: string; device_id: string; p256dh: string; auth: string; failures: number }
 

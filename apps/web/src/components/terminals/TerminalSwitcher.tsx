@@ -1,0 +1,97 @@
+import { useState } from 'react'
+import { Check, ChevronsUpDown, Monitor, Plus } from 'lucide-react'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { cn } from '@/lib/utils'
+import { useTerminals } from '@/state/terminal-context'
+import { AddTerminalForm } from './AddTerminalForm'
+
+/** A green or gray dot for whether the hub can reach a terminal right now. */
+export function OnlineDot({ online, className }: { online: boolean; className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn('inline-block size-2 shrink-0 rounded-full', online ? 'bg-success' : 'bg-foreground/25', className)}
+    />
+  )
+}
+
+/** On a hub: which terminal the chats come from. Hidden on a standalone desk. */
+export function TerminalSwitcher() {
+  const { hub, terminals, current, select } = useTerminals()
+  const [adding, setAdding] = useState(false)
+  if (!hub || !current) return null
+
+  return (
+    <div className="px-2 pb-1">
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <button
+              type="button"
+              className="flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] transition-colors hover:bg-surface-hover"
+            />
+          }
+        >
+          <Monitor className="size-4 shrink-0 text-foreground/60" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">{current.label}</span>
+          <OnlineDot online={current.online} />
+          <span className="sr-only">{current.online ? 'online' : 'offline'}</span>
+          <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" sideOffset={4} className="w-64">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Terminals</DropdownMenuLabel>
+            {terminals.map((terminal) => (
+              <DropdownMenuItem key={terminal.id} onClick={() => select(terminal.id)} className="py-1.5">
+                <OnlineDot online={terminal.online} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate">{terminal.label}</span>
+                  <span className="truncate text-[11px] text-muted-foreground">
+                    {terminal.online ? 'Online' : 'Offline'}
+                    {terminal.platform ? ` · ${terminal.platform}` : ''}
+                  </span>
+                </span>
+                {terminal.id === current.id ? <Check className="size-4 shrink-0 text-accent-blue" /> : null}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => setAdding(true)}>
+            <Plus className="size-4" aria-hidden="true" />
+            Add terminal…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add a terminal</DialogTitle>
+            <DialogDescription>A machine that runs chats for this hub. Its chat history stays on it.</DialogDescription>
+          </DialogHeader>
+          <AddTerminalForm autoFocus onAdded={() => setAdding(false)} />
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+/** Shown above the chat when the selected terminal cannot be reached. */
+export function OfflineBanner() {
+  const { hub, current } = useTerminals()
+  if (!hub || !current || current.online) return null
+  return (
+    <div role="status" className="border-b border-warning/20 bg-warning-subtle px-4 py-2 text-[13px] text-warning">
+      {current.label} is offline. Its chats are stored on it, so they show again when it reconnects.
+    </div>
+  )
+}

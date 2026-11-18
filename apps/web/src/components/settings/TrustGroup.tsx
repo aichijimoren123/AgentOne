@@ -3,6 +3,7 @@ import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { useAuth } from '@/state/auth-context'
 import { useServerEvents } from '@/state/events-context'
+import { useTerminals } from '@/state/terminal-context'
 import { Switch } from '@/components/ui/switch'
 import { SettingsGroup, SettingsRow } from './SettingsGroup'
 
@@ -12,11 +13,14 @@ import { SettingsGroup, SettingsRow } from './SettingsGroup'
  */
 export function TrustGroup() {
   const { me } = useAuth()
+  const { hub } = useTerminals()
   const [on, setOn] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(() => {
+    // Requests through a hub are never "this machine", so a terminal's switch cannot be turned on from here.
+    if (hub) return
     api
       .getSecurity()
       .then((state) => {
@@ -24,7 +28,7 @@ export function TrustGroup() {
         setError(null)
       })
       .catch((reason: unknown) => setError(errorMessage(reason, 'Could not load this setting.')))
-  }, [])
+  }, [hub])
 
   useEffect(load, [load])
   useServerEvents((event) => {
@@ -43,6 +47,7 @@ export function TrustGroup() {
     }
   }
 
+  if (hub) return null
   const local = me?.local ?? false
   const hint = error ? (
     <span role="alert" className="text-destructive">
