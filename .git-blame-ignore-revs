@@ -1,0 +1,4 @@
+# Formatting-only commits. Use: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: format the repo with Prettier
+86a4b8aa8b47fd319436b7770d6159efe43d0c81
