@@ -575,6 +575,54 @@ test('five wrong admin codes burn the challenge', async () => {
   expect(stale.status).toBe(403)
 })
 
+test('trusting paired devices lets another device act without a code, and only this machine can turn it on', async () => {
+  const cookie = await pair('Phone')
+  const phone = { address: PHONE }
+  const body = { name: 'Widget', workspacePath: workspace }
+
+  expect((await getJson('/api/security', cookie)).trustPairedDevices).toBe(false)
+  expect((await getJson('/api/me', cookie, PHONE)).trustPairedDevices).toBe(false)
+
+  // A remote device cannot switch the gate off for itself.
+  const remoteOn = await post('/api/security', { trustPairedDevices: true }, cookie, { ...phone, method: 'PUT' })
+  expect(remoteOn.status).toBe(403)
+  expect((await post('/api/projects', body, cookie, phone)).status).toBe(403)
+  expect(adminCodes).toHaveLength(1)
+
+  const bad = await post('/api/security', { trustPairedDevices: 'yes' }, cookie, { method: 'PUT' })
+  expect(bad.status).toBe(400)
+
+  const localOn = await post('/api/security', { trustPairedDevices: true }, cookie, { method: 'PUT' })
+  expect(localOn.status).toBe(200)
+  expect((await getJson('/api/me', cookie, PHONE)).trustPairedDevices).toBe(true)
+
+  const created = await post('/api/projects', body, cookie, phone)
+  expect(created.status).toBe(201)
+  const { projects } = await getJson('/api/projects', cookie)
+  const raised = await post('/api/sessions', { projectId: projects[0].id, approvalMode: 'full' }, cookie, phone)
+  expect(raised.status).toBe(201)
+  expect(adminCodes).toHaveLength(1)
+
+  // Any device may turn it back off, and the code is required again.
+  const remoteOff = await post('/api/security', { trustPairedDevices: false }, cookie, { ...phone, method: 'PUT' })
+  expect(remoteOff.status).toBe(200)
+  expect((await post('/api/projects', { ...body, name: 'Again' }, cookie, phone)).status).toBe(403)
+  expect(adminCodes).toHaveLength(2)
+})
+
+test('trusting paired devices survives a restart and never admits an unpaired browser', async () => {
+  const cookie = await pair()
+  expect((await post('/api/security', { trustPairedDevices: true }, cookie, { method: 'PUT' })).status).toBe(200)
+  await desk.close()
+  desk = open()
+  expect((await getJson('/api/security', cookie)).trustPairedDevices).toBe(true)
+
+  const stranger = await post('/api/projects', { name: 'X', workspacePath: workspace }, undefined, { address: PHONE })
+  expect(stranger.status).toBe(401)
+  const peek = await desk.app.request('/api/security', {}, from(PHONE))
+  expect(peek.status).toBe(401)
+})
+
 test('devices are listed and revoking one cuts its streams', async () => {
   const laptop = await pair('Laptop')
   const phone = await pair('Phone')

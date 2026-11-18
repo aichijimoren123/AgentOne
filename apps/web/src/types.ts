@@ -289,5 +289,6 @@ export type GlobalEvent =
   | { type: 'wakes' }
   | { type: 'webhooks' }
   | { type: 'tasks' }
+  | { type: 'security' }
 
 export type Whoami = { paired: false } | ({ paired: true } & Me)

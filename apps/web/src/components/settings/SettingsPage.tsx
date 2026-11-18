@@ -53,7 +53,7 @@ const SECTIONS: Section[] = [
     id: 'devices',
     label: 'Devices',
     icon: Laptop,
-    keywords: 'pairing paired phone browser revoke unpair',
+    keywords: 'pairing paired phone browser revoke unpair trust personal admin code security',
     render: () => <DevicesSection />,
   },
 ]

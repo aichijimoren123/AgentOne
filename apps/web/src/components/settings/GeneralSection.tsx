@@ -36,7 +36,7 @@ export function GeneralSection() {
           hint={
             me.local
               ? 'Runs on the server machine. Admin changes apply right away.'
-              : 'Another device. Admin changes ask for a code printed in the server terminal.'
+              : 'Another device. Admin changes ask for a code printed in the server terminal, unless Devices → Trust paired devices is on.'
           }
         >
           <span className="text-[13px] text-muted-foreground">{me.local ? 'Server machine' : 'Remote'}</span>

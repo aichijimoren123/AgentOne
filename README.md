@@ -57,7 +57,7 @@ bun run typecheck
 - 斜杠命令：在输入框开头打 `/` 弹出命令列表（方向键选、Enter / Tab 确认、Esc 关闭），也可以从 “+” 打开；手机上 “+” 是一个可搜索的底部抽屉。内置 `/compact`（压缩上下文，显示已用百分比）、`/model`、`/new`、`/images`、代理工作时的 `/stop`；另外列出 pi 在项目 `.pi/` 和 `~/.pi/agent` 里找到的 prompt 模板（`/name`）和技能（`/skill:name`），选中后填入输入框，发送时由 pi 展开
 - 设备配对后才能访问接口
 - 设置页（左下角菜单 → Settings）：本机信息与存储位置；Models 里管理服务商 API key、选择输入框里出现哪些模型和默认模型（写入 pi 的 `settings.json`，命令行也生效）；Background 与 Activity 管理免打扰、定时任务、Webhook、Web Push 与唤醒记录；已配对设备（可吊销）
-- 管理操作（吊销设备、添加项目、保存或删除 API key，以后还有装插件）：在服务端本机的浏览器里直接生效；从手机等其他设备发起时，服务端终端会打印一次性确认码，输入后只放行这一次操作。本机判断依赖 Vite 代理的 `X-Forwarded-For`（`xfwd: true`），不要换成不带这个头的代理
+- 管理操作（吊销设备、添加项目、保存或删除 API key，以后还有装插件）：在服务端本机的浏览器里直接生效；从手机等其他设备发起时，服务端终端会打印一次性确认码，输入后只放行这一次操作。本机判断依赖 Vite 代理的 `X-Forwarded-For`（`xfwd: true`），不要换成不带这个头的代理。自己一个人用时，可以在服务端本机的 Settings → Devices 打开 **Trust paired devices**（个人模式）：配对码已经证明设备主人能接触终端，之后所有已配对设备做管理操作都不再要确认码。只有本机能打开，任何设备都能关闭；未配对的浏览器照样进不来
 - 所有已配对浏览器共享一条全局事件流（`/api/events`），在别的设备上新建或改名的对话会实时出现在侧栏
 
 pi 的配置目录默认是 `~/.pi/agent`，与 `pi` 命令行共用；要单独一套，启动前设置 `PI_CODING_AGENT_DIR`。
@@ -75,4 +75,4 @@ bun install
 bun run dev
 ```
 
-Open <http://127.0.0.1:3000> and enter the one-time code printed by the server. pi works in the repo root (override with `AGENT_DESK_WORKSPACE`). `bash`, `edit`, and `write` calls wait for approval in the browser; read-only tools run directly. Set `AGENT_DESK_DEMO=1` for an offline demo model. Admin actions (revoking devices, adding projects) apply directly from a browser on the server machine; from any other device they need a one-time code printed in the server terminal. SQLite lives in `data/`; pi's session files are shared with the `pi` CLI under `~/.pi/agent/sessions/`.
+Open <http://127.0.0.1:3000> and enter the one-time code printed by the server. pi works in the repo root (override with `AGENT_DESK_WORKSPACE`). `bash`, `edit`, and `write` calls wait for approval in the browser; read-only tools run directly. Set `AGENT_DESK_DEMO=1` for an offline demo model. Admin actions (revoking devices, adding projects) apply directly from a browser on the server machine; from any other device they need a one-time code printed in the server terminal. For personal use, turn on Settings → Devices → **Trust paired devices** from the server machine: paired devices then run admin actions without a code (any device can turn it back off). SQLite lives in `data/`; pi's session files are shared with the `pi` CLI under `~/.pi/agent/sessions/`.

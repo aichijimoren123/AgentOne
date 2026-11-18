@@ -7,6 +7,7 @@ import { useServerEvents } from '@/state/events-context'
 import type { DeviceListItem } from '@/types'
 import { Badge } from '@/components/ui/badge'
 import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
+import { TrustGroup } from './TrustGroup'
 
 /** Paired browsers. Revoking one signs it out at once and closes its live connections. */
 export function DevicesSection() {
@@ -50,47 +51,50 @@ export function DevicesSection() {
   }
 
   return (
-    <SettingsGroup
-      title="Paired devices"
-      footer="Each browser that entered a pairing code. Pair another one with the code printed when the server starts. Revoking signs it out at once."
-    >
-      {devices === null && !error ? <SettingsRow label="Loading…" /> : null}
-      {devices?.map((device) => (
-        <SettingsRow
-          key={device.id}
-          label={
-            <span className="flex items-center gap-2">
-              <span className="truncate">{device.label}</span>
-              {device.current ? (
-                <Badge variant="secondary" className="font-normal text-muted-foreground">
-                  This browser
-                </Badge>
-              ) : null}
-            </span>
-          }
-          hint={`Paired ${formatRelative(device.pairedAt)}${
-            device.lastSeenAt ? ` · last seen ${formatRelative(device.lastSeenAt)}` : ''
-          }`}
-        >
-          {confirming === device.id ? (
-            <div className="flex gap-2 sm:justify-end">
-              <RowButton disabled={busy !== null} onClick={() => setConfirming(null)}>
-                Cancel
-              </RowButton>
-              <RowButton
-                className="border-destructive/30 text-destructive hover:bg-destructive-subtle hover:text-destructive"
-                disabled={busy !== null}
-                onClick={() => void revoke(device)}
-              >
-                {busy === device.id ? 'Working…' : device.current ? 'Unpair' : 'Revoke'}
-              </RowButton>
-            </div>
-          ) : (
-            <RowButton onClick={() => setConfirming(device.id)}>{device.current ? 'Unpair' : 'Revoke'}</RowButton>
-          )}
-        </SettingsRow>
-      ))}
-      {error ? <SettingsRow label={<span role="alert" className="text-destructive">{error}</span>} /> : null}
-    </SettingsGroup>
+    <>
+      <TrustGroup />
+      <SettingsGroup
+        title="Paired devices"
+        footer="Each browser that entered a pairing code. Pair another one with the code printed when the server starts. Revoking signs it out at once."
+      >
+        {devices === null && !error ? <SettingsRow label="Loading…" /> : null}
+        {devices?.map((device) => (
+          <SettingsRow
+            key={device.id}
+            label={
+              <span className="flex items-center gap-2">
+                <span className="truncate">{device.label}</span>
+                {device.current ? (
+                  <Badge variant="secondary" className="font-normal text-muted-foreground">
+                    This browser
+                  </Badge>
+                ) : null}
+              </span>
+            }
+            hint={`Paired ${formatRelative(device.pairedAt)}${
+              device.lastSeenAt ? ` · last seen ${formatRelative(device.lastSeenAt)}` : ''
+            }`}
+          >
+            {confirming === device.id ? (
+              <div className="flex gap-2 sm:justify-end">
+                <RowButton disabled={busy !== null} onClick={() => setConfirming(null)}>
+                  Cancel
+                </RowButton>
+                <RowButton
+                  className="border-destructive/30 text-destructive hover:bg-destructive-subtle hover:text-destructive"
+                  disabled={busy !== null}
+                  onClick={() => void revoke(device)}
+                >
+                  {busy === device.id ? 'Working…' : device.current ? 'Unpair' : 'Revoke'}
+                </RowButton>
+              </div>
+            ) : (
+              <RowButton onClick={() => setConfirming(device.id)}>{device.current ? 'Unpair' : 'Revoke'}</RowButton>
+            )}
+          </SettingsRow>
+        ))}
+        {error ? <SettingsRow label={<span role="alert" className="text-destructive">{error}</span>} /> : null}
+      </SettingsGroup>
+    </>
   )
 }

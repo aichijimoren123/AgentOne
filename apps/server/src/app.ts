@@ -32,9 +32,11 @@ import {
   revokeDevice,
   setSessionApprovalMode,
   setSessionWake,
+  setTrustPairedDevices,
   sha256,
   toDeviceDTO,
   touchDevice,
+  trustsPairedDevices,
 } from './db.ts'
 import { approvalRank, isApprovalMode } from './permissions.ts'
 import { gitBranch } from './git.ts'
@@ -135,7 +137,10 @@ export function createApp(options: CreateAppOptions) {
     agentDir: options.agentDir,
     extraModels: options.extraModels,
   })
-  const admin = createAdminGate({ onCode: (notice) => options.onAdminCode?.(notice) })
+  const admin = createAdminGate({
+    onCode: (notice) => options.onAdminCode?.(notice),
+    trusted: () => trustsPairedDevices(db),
+  })
   const pusher = createPusher({ db, subject: process.env.AGENT_DESK_PUSH_SUBJECT })
   const waker = createWaker({
     db,
@@ -763,6 +768,26 @@ export function buildApp(options: BuildOptions) {
     return c.json(result, 202)
   })
 
+  /**
+   * Personal mode: trust every paired device for admin actions. Only a browser on the server
+   * machine may turn it on, so a stolen cookie cannot switch the gate off; any device may turn it off.
+   */
+  app.get('/api/security', (c) => c.json({ trustPairedDevices: trustsPairedDevices(db) }))
+
+  app.put('/api/security', async (c) => {
+    const body = await readJson(c)
+    if (typeof body?.trustPairedDevices !== 'boolean') {
+      return c.json({ error: 'trustPairedDevices must be true or false.' }, 400)
+    }
+    const next = body.trustPairedDevices
+    if (next && !trustsPairedDevices(db) && !isLocalRequest(c)) {
+      return c.json({ error: 'Turn this on from a browser on the server machine.' }, 403)
+    }
+    setTrustPairedDevices(db, next)
+    hub.broadcast({ type: 'security' })
+    return c.json({ trustPairedDevices: next })
+  })
+
   /** Rules for background updates: master switch, quiet hours, limits. */
   app.get('/api/wake-policy', (c) => c.json({ policy: getWakePolicy(db), serverTimeZone: serverTimeZone() }))
 
@@ -810,6 +835,8 @@ export function buildApp(options: BuildOptions) {
       version: VERSION,
       /** This browser runs on the server machine, so admin actions need no code. */
       local: isLocalRequest(c),
+      /** Paired devices are trusted for admin actions (personal mode). */
+      trustPairedDevices: trustsPairedDevices(db),
     }
   }
 

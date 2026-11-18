@@ -8,6 +8,9 @@ import type { DeviceDTO } from './types.ts'
  * or spend credentials on this machine. A browser on this machine may do them directly. Any other
  * paired device has to type a one-time code that the server prints in its terminal, and that code
  * approves exactly one request: same device, method, path, and body.
+ *
+ * In personal mode (`trusted()` returns true) pairing is treated as proof enough: the pairing code
+ * already showed the device's owner can reach the terminal, so every paired device acts directly.
  */
 
 export const CHALLENGE_HEADER = 'x-agent-desk-admin-challenge'
@@ -41,7 +44,12 @@ export type AdminChallengeBody = {
 
 type Env = { Variables: { device: DeviceDTO } }
 
-export function createAdminGate(options: { onCode: (notice: AdminCodeNotice) => void; ttlMs?: number }) {
+export function createAdminGate(options: {
+  onCode: (notice: AdminCodeNotice) => void
+  ttlMs?: number
+  /** True when paired devices are trusted for admin actions (personal mode). */
+  trusted?: () => boolean
+}) {
   const ttlMs = options.ttlMs ?? TTL_MS
   /** One open challenge per device; a new admin request replaces the old one. */
   const challenges = new Map<string, Challenge>()
@@ -76,7 +84,7 @@ export function createAdminGate(options: { onCode: (notice: AdminCodeNotice) => 
    * permissions). Returns `null` when allowed, or a 403 challenge Response to return right away.
    */
   async function verify(c: Context<Env>, operation: string): Promise<Response | null> {
-    if (isLocalRequest(c)) return null
+    if (isLocalRequest(c) || options.trusted?.()) return null
 
     const device = c.get('device')
     const body = c.req.method === 'GET' || c.req.method === 'HEAD' ? '' : await c.req.text()

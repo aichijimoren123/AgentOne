@@ -889,6 +889,17 @@ export function setSetting(db: Database, key: string, value: string) {
   ).run(key, value)
 }
 
+const TRUST_PAIRED_KEY = 'trust_paired_devices'
+
+/** Personal mode: a paired device counts as the owner, so admin actions skip the terminal code. */
+export function trustsPairedDevices(db: Database) {
+  return getSetting(db, TRUST_PAIRED_KEY) === '1'
+}
+
+export function setTrustPairedDevices(db: Database, on: boolean) {
+  setSetting(db, TRUST_PAIRED_KEY, on ? '1' : '0')
+}
+
 export function nextDisplayOrder(db: Database, sessionId: string): number {
   const row = db.query<{ n: number }, [string, string]>(`SELECT COALESCE(MAX(n), 0) + 1 AS n FROM (
     SELECT display_order AS n FROM messages WHERE session_id = ?

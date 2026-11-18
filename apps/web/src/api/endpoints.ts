@@ -52,6 +52,19 @@ export function revokeDevice(id: string) {
   return request<unknown>(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
+/** Personal mode: whether paired devices may run admin actions without a terminal code. */
+export function getSecurity() {
+  return request<{ trustPairedDevices: boolean }>('/api/security')
+}
+
+/** Turning it on only works from a browser on the server machine. */
+export function setTrustPairedDevices(on: boolean) {
+  return request<{ trustPairedDevices: boolean }>('/api/security', {
+    method: 'PUT',
+    body: json({ trustPairedDevices: on }),
+  })
+}
+
 /** Server-sent events every paired browser gets: `hello`, then `session` / `devices`. */
 export const GLOBAL_EVENTS_URL = '/api/events'
 
