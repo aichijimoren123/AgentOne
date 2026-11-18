@@ -1,0 +1,9 @@
+# Generated and local data
+node_modules
+dist
+data
+bun.lock
+*.sqlite*
+
+# Hand-written docs: table re-padding would churn every edit
+*.md
