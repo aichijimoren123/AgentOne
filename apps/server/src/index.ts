@@ -1,9 +1,22 @@
 import { mkdirSync } from 'node:fs'
+import { hostname as machineName } from 'node:os'
 import { join, resolve } from 'node:path'
 import { getAgentDir, ModelRuntime } from '@earendil-works/pi-coding-agent'
-import { createApp } from './app.ts'
+import type { AdminCodeNotice } from './admin.ts'
+import { createApp, type Identity } from './app.ts'
 import { expandHome } from './agent.ts'
 import { registerDemoModel } from './demo.ts'
+import { createGateway } from './gateway.ts'
+import { connectToHub, loadLinkConfig, requestJoin, saveLinkConfig, type HubLink } from './terminal-link.ts'
+import { VERSION } from './types.ts'
+
+/**
+ * Three ways to run (docs/plan/hub-and-terminals.md):
+ *   bun src/index.ts                         standalone desk (default; what `bun run dev` starts)
+ *   bun src/index.ts hub                     the hub phones and browsers use
+ *   bun src/index.ts terminal join <hub>     join a hub once, with a code shown here
+ *   bun src/index.ts terminal                run as a terminal of that hub (no listening port)
+ */
 
 const port = Number(process.env.PORT ?? 3010)
 const hostname = process.env.HOST ?? '0.0.0.0'
@@ -11,6 +24,7 @@ const dataDir = process.env.AGENT_DESK_DATA ?? join(import.meta.dir, '../../../d
 const webUrl = process.env.AGENT_DESK_WEB ?? 'http://127.0.0.1:3000'
 const workspace = resolve(expandHome(process.env.AGENT_DESK_WORKSPACE ?? join(import.meta.dir, '../../..')))
 const agentDir = getAgentDir()
+const platform = `${process.platform}-${process.arch}`
 
 if (!Number.isInteger(port) || port <= 0) {
   throw new Error('PORT must be a positive integer.')
@@ -18,55 +32,181 @@ if (!Number.isInteger(port) || port <= 0) {
 
 mkdirSync(dataDir, { recursive: true })
 
-// Same credentials and model catalog as the `pi` CLI (~/.pi/agent/auth.json, models.json, API key env vars).
-const modelRuntime = await ModelRuntime.create()
-const extraModels = process.env.AGENT_DESK_DEMO === '1' ? registerDemoModel(modelRuntime) : []
-const available = await modelRuntime.getAvailable()
+const [role, action, target] = process.argv.slice(2)
 
-const { app } = createApp({
-  dataDir,
-  defaultWorkspace: workspace,
-  modelRuntime,
-  agentDir,
-  extraModels,
-  onPairingCode(code) {
-    printBanner(code)
-  },
-  onAdminCode({ code, device, operation }) {
-    printBox([
-      'Admin confirmation',
-      '',
-      `device   ${device}`,
-      `wants to ${operation}`,
-      '',
-      `    ${code}`,
-      '',
-      'Enter it on that device to allow this one change.',
-      'Expires in 5 minutes. Ignore it if you did not ask.',
-    ])
-  },
-})
+if (role === 'hub') await runHub()
+else if (role === 'terminal' && action === 'join') await joinHub(target)
+else if (role === 'terminal') await runTerminal()
+else if (role === undefined) await runStandalone()
+else {
+  console.error(`Unknown command "${process.argv.slice(2).join(' ')}". Use: hub | terminal join <hub> | terminal`)
+  process.exit(2)
+}
 
-Bun.serve({
-  port,
-  hostname,
-  // Session streams ping every 15s; Bun's default 10s idle timeout would cut them between pings.
-  idleTimeout: 60,
-  fetch: app.fetch,
-})
+async function runStandalone() {
+  const { modelRuntime, extraModels, models } = await loadModels()
+  const { app } = createApp({
+    dataDir,
+    defaultWorkspace: workspace,
+    modelRuntime,
+    agentDir,
+    extraModels,
+    onPairingCode(code) {
+      printBox([
+        'Agent Desk',
+        `server   http://127.0.0.1:${port}`,
+        `web      ${webUrl}`,
+        `sqlite   ${join(dataDir, 'agent-desk.sqlite')}`,
+        `pi       ${agentDir}`,
+        modelsLine(models),
+        '',
+        ...pairingLines(code),
+      ])
+    },
+    onAdminCode: printAdminCode,
+  })
 
-function printBanner(code: string) {
-  const models = available.length + extraModels.length
-  const lines = [
-    'Agent Desk',
-    `server   http://127.0.0.1:${port}`,
-    `web      ${webUrl}`,
+  Bun.serve({
+    port,
+    hostname,
+    // Session streams ping every 15s; Bun's default 10s idle timeout would cut them between pings.
+    idleTimeout: 60,
+    fetch: app.fetch,
+  })
+}
+
+async function runHub() {
+  const webDir = process.env.AGENT_DESK_WEB_DIR ?? join(import.meta.dir, '../../web/dist')
+  const publicUrl = process.env.AGENT_DESK_PUBLIC_URL ?? `http://127.0.0.1:${port}`
+  const gateway = createGateway({
+    dataDir,
+    webDir,
+    onPairingCode(code) {
+      printBox([
+        'Agent Desk hub',
+        `server   http://127.0.0.1:${port}`,
+        `web      ${webUrl}`,
+        `sqlite   ${join(dataDir, 'agent-desk-hub.sqlite')}`,
+        '',
+        ...pairingLines(code),
+        '',
+        'Add a terminal: on that machine run',
+        `    bun apps/server/src/index.ts terminal join ${publicUrl}`,
+      ])
+    },
+    onAdminCode: printAdminCode,
+    onJoinRequest({ label, platform }) {
+      console.log(`terminal "${label}" (${platform || 'unknown'}) asked to join; enter the code its screen shows.`)
+    },
+  })
+
+  Bun.serve({
+    port,
+    hostname,
+    idleTimeout: 60,
+    fetch: gateway.fetch,
+    websocket: gateway.websocket,
+  })
+}
+
+async function joinHub(hub: string | undefined) {
+  if (!hub) {
+    console.error('Usage: bun src/index.ts terminal join <hub address>   e.g. https://desk.example.com')
+    process.exit(2)
+  }
+  const label = process.env.AGENT_DESK_NAME ?? machineName().replace(/\.local$/, '')
+  try {
+    const config = await requestJoin({
+      hub,
+      label,
+      platform,
+      version: VERSION,
+      onCode(code) {
+        printBox([
+          'Join an Agent Desk hub',
+          `hub      ${hub}`,
+          `name     ${label}`,
+          '',
+          'Enter this code in the hub: Settings → Devices → Add terminal',
+          '',
+          `    ${code}`,
+          '',
+          'Expires in 10 minutes. Waiting…',
+        ])
+      },
+    })
+    saveLinkConfig(dataDir, config)
+    console.log(`Joined ${config.hub} as ${label}. Start it with: bun apps/server/src/index.ts terminal`)
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exit(1)
+  }
+}
+
+async function runTerminal() {
+  const config = loadLinkConfig(dataDir)
+  if (!config) {
+    console.error(`This machine has not joined a hub yet. Run: bun apps/server/src/index.ts terminal join <hub>`)
+    process.exit(2)
+  }
+  const { modelRuntime, extraModels, models } = await loadModels()
+  const label = process.env.AGENT_DESK_NAME ?? machineName().replace(/\.local$/, '')
+  let link: HubLink | null = null
+  const identity: Identity = 'link'
+  const { app } = createApp({
+    dataDir,
+    defaultWorkspace: workspace,
+    modelRuntime,
+    agentDir,
+    extraModels,
+    identity,
+    notify: (message) => link?.notify(message),
+    // Asked from a browser through the hub: the code shows here, on the terminal it changes.
+    onAdminCode: printAdminCode,
+  })
+  printBox([
+    'Agent Desk terminal',
+    `hub      ${config.hub}`,
     `sqlite   ${join(dataDir, 'agent-desk.sqlite')}`,
     `pi       ${agentDir}`,
-    models > 0
-      ? `models   ${models} available`
-      : 'models   none: run `pi` and /login, or set an API key',
+    modelsLine(models),
     '',
+    'No port is open here; the hub reaches this desk over the link.',
+  ])
+  link = connectToHub({
+    hub: config.hub,
+    token: config.token,
+    fetch: (request) => app.fetch(request),
+    label,
+    platform,
+    version: VERSION,
+    onStatus(status, detail) {
+      console.log(`link     ${status}${detail ? `: ${detail}` : ''}`)
+      if (status === 'removed') process.exit(3)
+    },
+  })
+  const stop = () => {
+    link?.close()
+    process.exit(0)
+  }
+  process.on('SIGINT', stop)
+  process.on('SIGTERM', stop)
+}
+
+async function loadModels() {
+  // Same credentials and model catalog as the `pi` CLI (~/.pi/agent/auth.json, models.json, API key env vars).
+  const modelRuntime = await ModelRuntime.create()
+  const extraModels = process.env.AGENT_DESK_DEMO === '1' ? registerDemoModel(modelRuntime) : []
+  const available = await modelRuntime.getAvailable()
+  return { modelRuntime, extraModels, models: available.length + extraModels.length }
+}
+
+function modelsLine(count: number) {
+  return count > 0 ? `models   ${count} available` : 'models   none: run `pi` and /login, or set an API key'
+}
+
+function pairingLines(code: string) {
+  return [
     'One-time pairing code',
     '',
     `    ${code}`,
@@ -74,7 +214,20 @@ function printBanner(code: string) {
     'Expires in 10 minutes. Works once.',
     'A new code is printed when this one is used or expires.',
   ]
-  printBox(lines)
+}
+
+function printAdminCode({ code, device, operation }: AdminCodeNotice) {
+  printBox([
+    'Admin confirmation',
+    '',
+    `device   ${device}`,
+    `wants to ${operation}`,
+    '',
+    `    ${code}`,
+    '',
+    'Enter it on that device to allow this one change.',
+    'Expires in 5 minutes. Ignore it if you did not ask.',
+  ])
 }
 
 function printBox(lines: string[]) {

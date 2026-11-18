@@ -300,3 +300,5 @@ export type GlobalEvent =
   | { type: 'wakes' }
   | { type: 'webhooks' }
   | { type: 'tasks' }
+  /** Hub only: a terminal joined, left, came online, or went offline. */
+  | { type: 'terminals' }
