@@ -1,6 +1,6 @@
 # 中心与终端（Hub / Terminals）方案
 
-状态：实施中
+状态：第 1–3 步已实施
 分支：`feat/hub-terminals`（基于 `feat/ssh-remote-projects`）
 
 ## 1. 目标
@@ -84,9 +84,9 @@
 
 ## 8. 分步
 
-1. **拆分角色**：把设备认证抽成公共模块；`createApp` 增加 `identity: 'link'`；新增 `gateway.ts`。（本次）
-2. **终端连接**：加入码、token、WebSocket 转发、断线重连、推送转发。（本次）
-3. **前端**：切换终端、添加终端、接入引导、终端列表。（本次）
+1. **拆分角色**：把设备认证抽成公共模块；`createApp` 增加 `identity: 'link'`；新增 `gateway.ts`。✅
+2. **终端连接**：加入码、token、WebSocket 转发、断线重连、推送转发。✅
+3. **前端**：切换终端、添加终端、接入引导、终端列表。✅
 4. 管理操作改用 Passkey 或密码确认。
 5. SSH 一键安装：推送安装包、注册 systemd 或 launchd 服务、自动加入中心。
 6. 部署文档：中心服务器、Caddy、systemd 的配置说明。

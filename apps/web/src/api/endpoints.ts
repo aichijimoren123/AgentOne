@@ -15,13 +15,33 @@ import type {
   Webhook,
   WakePolicy,
   WakePolicyPayload,
+  Terminal,
+  TerminalProfile,
   Whoami,
 } from '@/types'
 import { deviceLabel } from '@/lib/device-label'
 import { request } from './client'
 
 const json = (body: unknown) => JSON.stringify(body)
-const sessionPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}`
+
+/**
+ * On a hub, everything about chats belongs to one terminal and goes to `/api/terminals/<id>/...`.
+ * Pairing, devices, push, and terminals themselves stay at the hub. A standalone desk has no terminal.
+ */
+let terminalId: string | null = null
+
+export function setTerminal(id: string | null) {
+  terminalId = id
+}
+
+export function currentTerminal() {
+  return terminalId
+}
+
+function node(path: string) {
+  return terminalId ? `/api/terminals/${encodeURIComponent(terminalId)}${path.slice('/api'.length)}` : path
+}
+const sessionPath = (id: string) => node(`/api/sessions/${encodeURIComponent(id)}`)
 
 // Device pairing
 
@@ -52,20 +72,59 @@ export function revokeDevice(id: string) {
   return request<unknown>(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-/** Server-sent events every paired browser gets: `hello`, then `session` / `devices`. */
-export const GLOBAL_EVENTS_URL = '/api/events'
+/** Server-sent events every paired browser gets from the desk (or, on a hub, the current terminal). */
+export function globalEventsUrl() {
+  return node('/api/events')
+}
+
+/** On a hub: devices and terminals changing. */
+export const HUB_EVENTS_URL = '/api/events'
+
+// Hub terminals
+
+export async function listTerminals() {
+  const payload = await request<{ terminals: Terminal[] }>('/api/terminals')
+  return payload.terminals
+}
+
+/** Approves a terminal waiting to join, by the code its own screen shows. */
+export async function addTerminal(code: string, label?: string) {
+  const payload = await request<{ terminal: Terminal }>('/api/terminals', {
+    method: 'POST',
+    body: json(label ? { code, label } : { code }),
+  })
+  return payload.terminal
+}
+
+export async function renameTerminal(id: string, label: string) {
+  const payload = await request<{ terminal: Terminal }>(`/api/terminals/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: json({ label }),
+  })
+  return payload.terminal
+}
+
+/** Admin action on the hub. The terminal stops and has to join again. */
+export function removeTerminal(id: string) {
+  return request<unknown>(`/api/terminals/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+/** The current terminal's own profile (its data folders), on a hub. */
+export function terminalProfile() {
+  return request<TerminalProfile>(node('/api/me'))
+}
 
 // Projects and sessions
 
 export async function listProjects() {
-  const payload = await request<{ projects: Project[] }>('/api/projects')
+  const payload = await request<{ projects: Project[] }>(node('/api/projects'))
   return payload.projects
 }
 
 /** Admin action: from another device it asks for a code from the server terminal. */
 /** With `host`, the folder is on that SSH host; the server checks it is there first. */
 export async function createProject(name: string, workspacePath: string, host?: string) {
-  const payload = await request<{ project: Project }>('/api/projects', {
+  const payload = await request<{ project: Project }>(node('/api/projects'), {
     method: 'POST',
     body: json(host ? { name, workspacePath, host } : { name, workspacePath }),
   })
@@ -74,17 +133,17 @@ export async function createProject(name: string, workspacePath: string, host?: 
 
 /** Skills and prompt templates pi finds for this project (its folder plus pi's config directory). */
 export async function listCommands(projectId: string) {
-  const payload = await request<{ commands: SlashCommand[] }>(`/api/projects/${encodeURIComponent(projectId)}/commands`)
+  const payload = await request<{ commands: SlashCommand[] }>(node(`/api/projects/${encodeURIComponent(projectId)}/commands`))
   return payload.commands
 }
 
 export async function listSessions() {
-  const payload = await request<{ sessions: Session[] }>('/api/sessions')
+  const payload = await request<{ sessions: Session[] }>(node('/api/sessions'))
   return payload.sessions
 }
 
 export async function createSession(projectId: string, approvalMode?: ApprovalMode) {
-  const payload = await request<{ session: Session }>('/api/sessions', {
+  const payload = await request<{ session: Session }>(node('/api/sessions'), {
     method: 'POST',
     body: json(approvalMode && approvalMode !== 'ask' ? { projectId, approvalMode } : { projectId }),
   })
@@ -124,40 +183,40 @@ export async function setSessionApprovalMode(id: string, approvalMode: ApprovalM
 // Background updates
 
 export function getWakePolicy() {
-  return request<WakePolicyPayload>('/api/wake-policy')
+  return request<WakePolicyPayload>(node('/api/wake-policy'))
 }
 
 /** Fields left out keep their current value. */
 export function saveWakePolicy(changes: Partial<WakePolicy>) {
-  return request<WakePolicyPayload>('/api/wake-policy', { method: 'PUT', body: json(changes) })
+  return request<WakePolicyPayload>(node('/api/wake-policy'), { method: 'PUT', body: json(changes) })
 }
 
 /** Background events across chats, newest first. */
 export async function listActivity() {
-  const payload = await request<{ wakes: WakeActivity[] }>('/api/wakes')
+  const payload = await request<{ wakes: WakeActivity[] }>(node('/api/wakes'))
   return payload.wakes
 }
 
 /** Drops an event that is still waiting. */
 export function cancelWake(id: string) {
-  return request<unknown>(`/api/wakes/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
+  return request<unknown>(node(`/api/wakes/${encodeURIComponent(id)}/cancel`), { method: 'POST' })
 }
 
 export async function listWebhooks() {
-  const payload = await request<{ webhooks: Webhook[] }>('/api/webhooks')
+  const payload = await request<{ webhooks: Webhook[] }>(node('/api/webhooks'))
   return payload.webhooks
 }
 
 /** Admin action. The secret comes back this once. */
 export function createWebhook(sessionId: string, name: string, urgent: boolean) {
-  return request<{ webhook: Webhook; secret: string }>('/api/webhooks', {
+  return request<{ webhook: Webhook; secret: string }>(node('/api/webhooks'), {
     method: 'POST',
     body: json({ sessionId, name, urgent }),
   })
 }
 
 export async function updateWebhook(id: string, changes: { enabled?: boolean; urgent?: boolean }) {
-  const payload = await request<{ webhook: Webhook }>(`/api/webhooks/${encodeURIComponent(id)}`, {
+  const payload = await request<{ webhook: Webhook }>(node(`/api/webhooks/${encodeURIComponent(id)}`), {
     method: 'PATCH',
     body: json(changes),
   })
@@ -165,16 +224,16 @@ export async function updateWebhook(id: string, changes: { enabled?: boolean; ur
 }
 
 export function deleteWebhook(id: string) {
-  return request<unknown>(`/api/webhooks/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  return request<unknown>(node(`/api/webhooks/${encodeURIComponent(id)}`), { method: 'DELETE' })
 }
 
 export async function listTasks() {
-  const payload = await request<{ tasks: BackgroundTask[] }>('/api/tasks')
+  const payload = await request<{ tasks: BackgroundTask[] }>(node('/api/tasks'))
   return payload.tasks
 }
 
 export function cancelTask(id: string) {
-  return request<unknown>(`/api/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
+  return request<unknown>(node(`/api/tasks/${encodeURIComponent(id)}/cancel`), { method: 'POST' })
 }
 
 /** The server's push key, and the endpoints this device has registered. */
@@ -194,11 +253,11 @@ export function testPush() {
   return request<unknown>('/api/push/test', { method: 'POST' })
 }
 
-const schedulePath = (id: string) => `/api/schedules/${encodeURIComponent(id)}`
+const schedulePath = (id: string) => node(`/api/schedules/${encodeURIComponent(id)}`)
 
 /** Every chat's reminders and check-ins, soonest first. */
 export async function listSchedules() {
-  const payload = await request<{ schedules: Schedule[] }>('/api/schedules')
+  const payload = await request<{ schedules: Schedule[] }>(node('/api/schedules'))
   return payload.schedules
 }
 
@@ -220,26 +279,26 @@ export function runSchedule(id: string) {
 // Models
 
 export function listModels() {
-  return request<ModelList>('/api/models')
+  return request<ModelList>(node('/api/models'))
 }
 
 /** `null` enables every available model. */
 export function setEnabledModels(ids: string[] | null) {
-  return request<ModelList>('/api/models/enabled', { method: 'PUT', body: json({ ids }) })
+  return request<ModelList>(node('/api/models/enabled'), { method: 'PUT', body: json({ ids }) })
 }
 
 export function setDefaultModel(id: string) {
-  return request<ModelList>('/api/models/default', { method: 'PUT', body: json({ id }) })
+  return request<ModelList>(node('/api/models/default'), { method: 'PUT', body: json({ id }) })
 }
 
 export async function listProviders() {
-  const payload = await request<{ providers: Provider[] }>('/api/providers')
+  const payload = await request<{ providers: Provider[] }>(node('/api/providers'))
   return payload.providers
 }
 
 /** Admin action. The key goes to pi's auth.json on the server and is never sent back. */
 export function saveProviderKey(providerId: string, key: string) {
-  return request<unknown>(`/api/providers/${encodeURIComponent(providerId)}/key`, {
+  return request<unknown>(node(`/api/providers/${encodeURIComponent(providerId)}/key`), {
     method: 'PUT',
     body: json({ key }),
   })
@@ -247,7 +306,7 @@ export function saveProviderKey(providerId: string, key: string) {
 
 /** Admin action. Removes the credential saved in auth.json; environment variables are untouched. */
 export function removeProviderKey(providerId: string) {
-  return request<unknown>(`/api/providers/${encodeURIComponent(providerId)}/key`, { method: 'DELETE' })
+  return request<unknown>(node(`/api/providers/${encodeURIComponent(providerId)}/key`), { method: 'DELETE' })
 }
 
 // Chat
@@ -266,11 +325,11 @@ export function sendMessage(
 }
 
 export function attachmentUrl(id: string) {
-  return `/api/attachments/${encodeURIComponent(id)}`
+  return node(`/api/attachments/${encodeURIComponent(id)}`)
 }
 
 export function decideToolCall(toolId: string, decision: ToolDecision) {
-  return request<unknown>(`/api/tool-calls/${encodeURIComponent(toolId)}/decision`, {
+  return request<unknown>(node(`/api/tool-calls/${encodeURIComponent(toolId)}/decision`), {
     method: 'POST',
     body: json({ decision }),
   })

@@ -375,3 +375,34 @@ test('an admin action on a terminal needs the code that terminal prints, and web
   const signed = await call(`${base}/hooks/${webhook.id}`, null, { body: { status: 'failed' }, headers: { authorization: `Bearer ${secret}` } })
   expect(signed.status).toBe(202)
 })
+
+test('the hub serves the built web app with the right types and never outside its folder', async () => {
+  const web = join(dir, 'web')
+  mkdirSync(join(web, 'assets'), { recursive: true })
+  writeFileSync(join(web, 'index.html'), '<!doctype html><title>desk</title>')
+  writeFileSync(join(web, 'sw.js'), 'self.addEventListener("push", () => {})')
+  writeFileSync(join(web, 'assets', 'app-1.js'), 'console.log(1)')
+  writeFileSync(join(dir, 'secret.txt'), 'not for the web')
+  const withWeb = createGateway({ dataDir: join(dir, 'hub-web'), webDir: web })
+  try {
+    const get = (path: string) => withWeb.app.request(path)
+    const worker = await get('/sw.js')
+    // A service worker registers only when served as JavaScript.
+    expect(worker.headers.get('content-type')).toBe('text/javascript; charset=utf-8')
+    expect(worker.headers.get('cache-control')).toBe('no-cache')
+    const asset = await get('/assets/app-1.js')
+    expect(asset.headers.get('cache-control')).toContain('immutable')
+    const route = await get('/settings/devices')
+    expect(route.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    expect(await route.text()).toContain('<title>desk</title>')
+    for (const path of ['/../secret.txt', '/%2e%2e/secret.txt', '/assets/../../secret.txt']) {
+      expect(await (await get(path)).text()).not.toContain('not for the web')
+    }
+    // API paths never fall back to the page.
+    const api = await get('/api/nothing')
+    expect(api.status).toBe(401)
+    expect(api.headers.get('content-type')).toContain('application/json')
+  } finally {
+    withWeb.close()
+  }
+})

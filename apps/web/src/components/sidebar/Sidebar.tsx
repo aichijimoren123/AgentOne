@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { SquarePen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
+import { TerminalSwitcher } from '@/components/terminals/TerminalSwitcher'
 import { SessionList } from './SessionList'
 import { SessionSearch } from './SessionSearch'
 import { SidebarHeader } from './SidebarHeader'
@@ -52,6 +53,8 @@ export function Sidebar({
         onCollapse={onCollapse}
         onToggleSearch={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
       />
+
+      <TerminalSwitcher />
 
       <nav aria-label="Primary" className="px-2">
         <SidebarNavItem

@@ -257,12 +257,35 @@ export type DeviceListItem = Device & { current: boolean }
 
 export type Me = {
   device: Device
-  dataDir: string
+  /** Standalone desk only; on a hub each terminal has its own (see `TerminalProfile`). */
+  dataDir?: string
   /** pi's config directory, shared with the `pi` command line. */
-  agentDir: string
+  agentDir?: string
   version: string
   /** This browser runs on the server machine, so admin changes need no code. */
   local: boolean
+  /** `hub`: this server only relays; chats live on its terminals. */
+  mode?: 'hub'
+  terminals?: Terminal[]
+}
+
+/** A machine that joined the hub and runs chats. */
+export type Terminal = {
+  id: string
+  label: string
+  platform: string
+  version: string
+  createdAt: number
+  lastSeenAt: number | null
+  online: boolean
+}
+
+/** A terminal's own `/api/me`, through the hub. */
+export type TerminalProfile = {
+  device: Device
+  dataDir: string
+  agentDir: string
+  version: string
 }
 
 /** A skill (`skill:name`) or prompt template (`name`) pi expands when a message starts with `/name`. */
@@ -293,5 +316,7 @@ export type GlobalEvent =
   | { type: 'wakes' }
   | { type: 'webhooks' }
   | { type: 'tasks' }
+  /** Hub only: terminals joined, left, or went on- or offline. */
+  | { type: 'terminals' }
 
 export type Whoami = { paired: false } | ({ paired: true } & Me)

@@ -4,17 +4,20 @@ import { AppShell } from '@/components/layout/AppShell'
 import { AuthProvider } from '@/state/AuthProvider'
 import { ChatProvider } from '@/state/ChatProvider'
 import { EventsProvider } from '@/state/EventsProvider'
+import { TerminalProvider } from '@/state/TerminalProvider'
 
 export default function App() {
   return (
     <AuthProvider>
       <AdminConfirmProvider>
         <AuthGate>
-          <EventsProvider>
-            <ChatProvider>
-              <AppShell />
-            </ChatProvider>
-          </EventsProvider>
+          <TerminalProvider>
+            <EventsProvider>
+              <ChatProvider>
+                <AppShell />
+              </ChatProvider>
+            </EventsProvider>
+          </TerminalProvider>
         </AuthGate>
       </AdminConfirmProvider>
     </AuthProvider>

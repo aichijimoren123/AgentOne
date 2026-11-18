@@ -53,20 +53,37 @@ export async function disablePush() {
   await subscription?.unsubscribe()
 }
 
-/** Opens the chat a clicked notification points at: from the URL on a fresh tab, or a message from the worker. */
-export function listenForOpenRequests(open: (sessionId: string) => void) {
+/** A chat to open once the app has switched to the terminal it is on (hub only). */
+let pendingSession: string | null = null
+
+export function deferOpen(sessionId: string) {
+  pendingSession = sessionId
+}
+
+export function takePendingOpen() {
+  const sessionId = pendingSession
+  pendingSession = null
+  return sessionId
+}
+
+/**
+ * Opens the chat a clicked notification points at: from the URL on a fresh tab, or a message from
+ * the worker. On a hub `terminalId` names the terminal the chat is on.
+ */
+export function listenForOpenRequests(open: (sessionId: string, terminalId: string | null) => void) {
   const params = new URLSearchParams(window.location.search)
   const fromUrl = params.get('session')
   if (fromUrl) {
-    open(fromUrl)
+    open(fromUrl, params.get('terminal'))
     params.delete('session')
+    params.delete('terminal')
     const query = params.toString()
     history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`)
   }
   if (!('serviceWorker' in navigator)) return () => {}
   const onMessage = (event: MessageEvent) => {
-    const data = event.data as { type?: string; sessionId?: string } | null
-    if (data?.type === 'open-session' && data.sessionId) open(data.sessionId)
+    const data = event.data as { type?: string; sessionId?: string; terminalId?: string | null } | null
+    if (data?.type === 'open-session' && data.sessionId) open(data.sessionId, data.terminalId ?? null)
   }
   navigator.serviceWorker.addEventListener('message', onMessage)
   return () => navigator.serviceWorker.removeEventListener('message', onMessage)

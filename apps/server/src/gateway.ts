@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
-import { join, normalize, resolve, sep } from 'node:path'
+import { extname, join, normalize, resolve, sep } from 'node:path'
 import type { Server, ServerWebSocket } from 'bun'
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
@@ -56,6 +56,18 @@ const MAX_JOIN_FAILURES = 10
 const MAX_REQUEST_BODY = 64 * 1024 * 1024
 /** A terminal that does not answer a request's head in this long is treated as stuck. */
 const HEAD_TIMEOUT_MS = 120_000
+
+const WEB_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json',
+  '.woff2': 'font/woff2',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm',
+}
 
 export type JoinNotice = { label: string; platform: string }
 
@@ -495,8 +507,15 @@ export function createGateway(options: GatewayOptions) {
       return new Response('Agent Desk hub. Build the web app (bun run --filter @agent-desk/web build) to serve it here.', { status: 404 })
     }
     const file = resolve(root, `.${normalize(decodeURIComponent(path))}`)
-    if (file.startsWith(root + sep) && existsSync(file) && statSync(file).isFile()) return new Response(Bun.file(file))
-    return new Response(Bun.file(join(root, 'index.html')), { headers: { 'content-type': 'text/html; charset=utf-8' } })
+    if (file.startsWith(root + sep) && existsSync(file) && statSync(file).isFile()) {
+      // Explicit types: a service worker only registers when served as JavaScript.
+      const type = WEB_TYPES[extname(file).toLowerCase()] ?? Bun.file(file).type
+      const cache = file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache'
+      return new Response(Bun.file(file), { headers: { 'content-type': type, 'cache-control': cache } })
+    }
+    return new Response(Bun.file(join(root, 'index.html')), {
+      headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' },
+    })
   }
 
   function pruneJoins() {

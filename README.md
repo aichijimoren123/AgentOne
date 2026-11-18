@@ -60,6 +60,28 @@ bun run typecheck
 - 管理操作（吊销设备、添加项目、保存或删除 API key，以后还有装插件）：在服务端本机的浏览器里直接生效；从手机等其他设备发起时，服务端终端会打印一次性确认码，输入后只放行这一次操作。本机判断依赖 Vite 代理的 `X-Forwarded-For`（`xfwd: true`），不要换成不带这个头的代理
 - 所有已配对浏览器共享一条全局事件流（`/api/events`），在别的设备上新建或改名的对话会实时出现在侧栏
 
+### 中心与终端（多台机器）
+
+一台**中心**统一收发，手机和浏览器只连它；多台**终端**各自运行 agent，聊天记录只保存在各自的终端上，中心只负责转发。
+
+```bash
+# 中心（可以放在独立服务器上；对外请用 HTTPS 或 Tailscale）
+bun run --filter @agent-desk/web build        # 中心直接托管网页
+PORT=3010 AGENT_DESK_PUBLIC_URL=https://desk.example.com bun apps/server/src/index.ts hub
+
+# 每台终端：先加入一次，屏幕上会显示加入码，到中心网页 Settings → Devices → Add terminal 输入
+bun apps/server/src/index.ts terminal join https://desk.example.com
+# 之后常驻运行；终端主动连中心，本机不开任何端口，断线会自动重连
+bun apps/server/src/index.ts terminal
+```
+
+- 侧栏顶部可以切换终端；终端离线时只显示"离线"，看不到它的对话（内容不在中心上）。
+- 终端上的管理操作（添加项目、API key、调高权限）的确认码打印在**那台终端**的控制台里。
+- 现在这台 Mac 上的 `data/` 直接以终端模式运行即可，已有的对话都在。
+- 不加参数启动（`bun run dev`）仍然是原来的单机模式。
+
+设计见 `docs/plan/hub-and-terminals.md`。
+
 ### 远程项目（SSH）
 
 新建项目时填上 **SSH host**（`~/.ssh/config` 里的别名或 `user@host`），文件夹就指向那台机器。模型、凭据、审批和对话记录仍在本机；`read / write / edit / bash / grep / find / ls` 通过 SSH 在远端执行，远端只需要 `sh`（有 `bash`、`rg` 更好）。
@@ -87,4 +109,4 @@ bun install
 bun run dev
 ```
 
-Open <http://127.0.0.1:3000> and enter the one-time code printed by the server. pi works in the repo root (override with `AGENT_DESK_WORKSPACE`). `bash`, `edit`, and `write` calls wait for approval in the browser; read-only tools run directly. Set `AGENT_DESK_DEMO=1` for an offline demo model. Admin actions (revoking devices, adding projects) apply directly from a browser on the server machine; from any other device they need a one-time code printed in the server terminal. Projects can live on an SSH host (key login, known hosts only): the agent stays here and its file and shell tools run there. SQLite lives in `data/`; pi's session files are shared with the `pi` CLI under `~/.pi/agent/sessions/`.
+Open <http://127.0.0.1:3000> and enter the one-time code printed by the server. pi works in the repo root (override with `AGENT_DESK_WORKSPACE`). `bash`, `edit`, and `write` calls wait for approval in the browser; read-only tools run directly. Set `AGENT_DESK_DEMO=1` for an offline demo model. Admin actions (revoking devices, adding projects) apply directly from a browser on the server machine; from any other device they need a one-time code printed in the server terminal. Several machines: run `index.ts hub` on one (phones and browsers connect only to it) and `index.ts terminal join <hub>` then `index.ts terminal` on each machine that runs chats; chat history stays on the terminals. Projects can live on an SSH host (key login, known hosts only): the agent stays here and its file and shell tools run there. SQLite lives in `data/`; pi's session files are shared with the `pi` CLI under `~/.pi/agent/sessions/`.
