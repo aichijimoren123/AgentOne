@@ -2,6 +2,7 @@ import type {
   ApprovalMode,
   ContextUsage,
   DeviceListItem,
+  FolderListing,
   Message,
   ModelList,
   Project,
@@ -142,6 +143,19 @@ export async function createProject(name: string, workspacePath: string, host?: 
     body: json(host ? { name, workspacePath, host } : { name, workspacePath }),
   })
   return payload.project
+}
+
+/** Subfolders of one folder, for the project picker. `host` null means the server machine. */
+export async function listFolders(path: string, host?: string | null) {
+  const query = new URLSearchParams({ path })
+  if (host) query.set('host', host)
+  return request<FolderListing>(node(`/api/folders?${query.toString()}`))
+}
+
+/** Host aliases from the server's ~/.ssh/config. */
+export async function listHosts() {
+  const payload = await request<{ hosts: string[] }>(node('/api/hosts'))
+  return payload.hosts
 }
 
 /** Skills and prompt templates pi finds for this project (its folder plus pi's config directory). */

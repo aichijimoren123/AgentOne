@@ -4,6 +4,7 @@ import { cors } from 'hono/cors'
 import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import type { Context } from 'hono'
 import { existsSync, rmSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import type { Database } from 'bun:sqlite'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
@@ -27,7 +28,15 @@ import {
 } from './db.ts'
 import { approvalRank, isApprovalMode } from './permissions.ts'
 import { gitBranch } from './git.ts'
-import { isValidHost, RemoteError, resolveRemoteFolder, sshTransport, type Transport } from './remote.ts'
+import { listFolders, readSshHosts } from './folders.ts'
+import {
+  isValidHost,
+  localTransport,
+  RemoteError,
+  resolveRemoteFolder,
+  sshTransport,
+  type Transport,
+} from './remote.ts'
 import { createModelService, type ModelService } from './models.ts'
 import { createAttachmentStore, type AttachmentStore } from './attachments.ts'
 import { createHub, type Hub } from './hub.ts'
@@ -328,6 +337,27 @@ export function buildApp(options: BuildOptions) {
     discoverPiSessions(syncDeps)
     return c.json({ projects: listProjects(db).map((project) => ({ ...project, branch: branchOf(project) })) })
   })
+
+  // The project picker browses folders before a project exists: on this machine, or on an SSH host.
+  app.get('/api/folders', async (c) => {
+    const host = c.req.query('host')?.trim() || null
+    const path = c.req.query('path')?.trim() || '~'
+    if (host && !isValidHost(host))
+      return c.json({ error: 'Use an SSH host alias from ~/.ssh/config or user@host.' }, 400)
+    if (path.length > 240) return c.json({ error: 'That path is too long.' }, 400)
+    try {
+      const transport = host ? remoteTransport(host) : localTransport()
+      return c.json(await listFolders(transport, path))
+    } catch (error) {
+      const message = error instanceof RemoteError || error instanceof Error ? error.message : String(error)
+      return c.json({ error: message }, 400)
+    }
+  })
+
+  // Hosts from ~/.ssh/config, so the picker can offer them instead of asking for a name.
+  app.get('/api/hosts', (c) =>
+    c.json({ hosts: readSshHosts(join(homedir(), '.ssh', 'config')).filter((host) => isValidHost(host)) }),
+  )
 
   // A project names a folder the agent can read, edit, and run commands in.
   app.post('/api/projects', admin.require('Add a project folder the agent can work in'), async (c) => {

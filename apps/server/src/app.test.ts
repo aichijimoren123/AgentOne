@@ -956,6 +956,43 @@ test('projects report their git branch and must point at a real folder', async (
   expect(relative.status).toBe(400)
 })
 
+test('the project picker browses folders on this machine and on an SSH host', async () => {
+  const cookie = await pair()
+  mkdirSync(join(workspace, 'zeta'))
+  mkdirSync(join(workspace, 'Alpha'))
+  mkdirSync(join(workspace, '.hidden'))
+  writeFileSync(join(workspace, 'file.txt'), 'not a folder\n')
+
+  const local = await getJson(`/api/folders?path=${encodeURIComponent(workspace)}`, cookie)
+  expect(local.path).toBe(realpathSync(workspace))
+  expect(local.folders).toEqual(['Alpha', 'zeta'])
+  expect(local.parent).toBe(realpathSync(dir))
+  expect(local.home).toBe(process.env.HOME ?? '')
+
+  // A folder on an SSH host is listed through the same script, over the host's transport.
+  const folder = remoteFolder()
+  mkdirSync(join(folder, 'src'))
+  const remote = await getJson(`/api/folders?host=devbox&path=${encodeURIComponent(folder)}`, cookie)
+  expect(remote.path).toBe(folder)
+  expect(remote.folders).toEqual(['src'])
+  expect(remoteRuns.some((run) => run.host === 'devbox')).toBe(true)
+
+  const missing = await desk.app.request(
+    `/api/folders?path=${encodeURIComponent(join(dir, 'nope'))}`,
+    { headers: { cookie } },
+    from(LOCAL),
+  )
+  expect(missing.status).toBe(400)
+  expect((await readJson(missing)).error).toContain('no folder')
+
+  const badHost = await desk.app.request('/api/folders?host=-oProxyCommand%3Dx', { headers: { cookie } }, from(LOCAL))
+  expect(badHost.status).toBe(400)
+
+  const offline = await desk.app.request('/api/folders?host=offline', { headers: { cookie } }, from(LOCAL))
+  expect(offline.status).toBe(400)
+  expect((await readJson(offline)).error).toContain('Connection refused')
+})
+
 test('an API key saved from the desk lands in auth.json and is never sent back', async () => {
   const saved = process.env.DEEPSEEK_API_KEY
   delete process.env.DEEPSEEK_API_KEY

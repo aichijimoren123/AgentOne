@@ -12,6 +12,19 @@ export type Project = {
   branch: string | null
 }
 
+/** Subfolders of one folder, from `GET /api/folders`. */
+export type FolderListing = {
+  /** The folder as the machine resolves it. */
+  path: string
+  /** Its parent, or null at `/`. */
+  parent: string | null
+  /** The user's home folder on that machine. */
+  home: string
+  /** Subfolder names, sorted; hidden ones are left out. */
+  folders: string[]
+  truncated: boolean
+}
+
 export type SessionStatus = 'working' | 'settled'
 /** How mutating tool calls in a user-driven turn are gated. `wake` turns ignore this and stay read-only. */
 export type ApprovalMode = 'ask' | 'auto' | 'full'

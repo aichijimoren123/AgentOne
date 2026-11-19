@@ -8,12 +8,12 @@ import { deferOpen, listenForOpenRequests, takePendingOpen } from '@/lib/push'
 import { useTerminals } from './terminal-context'
 import { readStored, writeStored } from '@/lib/storage'
 import { appendToken, mergeSnapshot, replaceProjection, upsertMessage, upsertSession } from '@/lib/transcript'
-import type { ApprovalMode, ImageDraft, Message, ModelList, ModelOption, Project, Session, ToolDecision } from '@/types'
+import type { ApprovalMode, ImageDraft, Message, ModelList, ModelOption, Session, ToolDecision } from '@/types'
 import { ChatContext, type ChatContextValue } from './chat-context'
 import { useServerEvents } from './events-context'
+import { useProjects } from './projects-store'
 
 const MODEL_KEY = 'agent-desk.model'
-const PROJECT_KEY = 'agent-desk.project'
 const APPROVAL_KEY = 'agent-desk.approval-mode'
 /** Per chat: the last background update this browser has seen. */
 const SEEN_KEY = 'agent-desk.seen-wakes'
@@ -24,7 +24,13 @@ type Transcript = { sessionId: string; messages: Message[] }
 
 /** Owns the chat list, the active chat's transcript, and the selected model. */
 export function ChatProvider({ children }: { children: ReactNode }) {
-  const [projects, setProjects] = useState<Project[]>([])
+  const projects = useProjects((state) => state.projects)
+  const newChatProject = useProjects((state) => state.newChatProject)
+  const setNewChatProject = useProjects((state) => state.setNewChatProject)
+  const addProject = useProjects((state) => state.addProject)
+  const setProjects = useProjects((state) => state.setProjects)
+  const refreshProjects = useProjects((state) => state.refresh)
+  const loadHosts = useProjects((state) => state.loadHosts)
   const [sessions, setSessions] = useState<Session[]>([])
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(() => takePendingOpen())
@@ -34,10 +40,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [defaultModel, setDefaultModel] = useState<string | null>(null)
   const [modelsLoaded, setModelsLoaded] = useState(false)
   const [storedModel, setStoredModel] = useState<string | null>(() => readStored(MODEL_KEY))
-  const [storedProject, setStoredProject] = useState<string | null>(() => readStored(PROJECT_KEY))
   const [draftApprovalMode, setDraftApprovalMode] = useState<ApprovalMode>(() => readApprovalMode())
   const [seen, setSeen] = useState<Record<string, number>>(() => readSeen())
   const { notice, notify, dismiss: dismissNotice } = useNotice()
+
+  useEffect(() => {
+    loadHosts()
+  }, [loadHosts])
 
   useEffect(() => {
     let cancelled = false
@@ -56,7 +65,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [notify])
+  }, [notify, setProjects])
 
   const applyModels = useCallback((payload: ModelList) => {
     setAllModels(payload.models)
@@ -86,13 +95,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     )
   }, [])
 
-  const refreshProjects = useCallback(() => {
-    api
-      .listProjects()
-      .then(setProjects)
-      .catch(() => {})
-  }, [])
-
   // Chats started or renamed on another device show up here too. A reconnect may have missed some.
   useServerEvents((event) => {
     if (event.type === 'session') {
@@ -116,22 +118,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         .catch(() => {})
     }
   })
-
-  const newChatProject = projects.find((project) => project.id === storedProject) ?? projects[0] ?? null
-
-  const setNewChatProject = useCallback((projectId: string) => {
-    setStoredProject(projectId)
-    writeStored(PROJECT_KEY, projectId)
-  }, [])
-
-  const addProject = useCallback(
-    async (name: string, workspacePath: string, host?: string) => {
-      const project = await api.createProject(name, workspacePath, host)
-      setProjects((list) => (list.some((item) => item.id === project.id) ? list : [...list, project]))
-      setNewChatProject(project.id)
-    },
-    [setNewChatProject],
-  )
 
   useSessionStream(activeSessionId, {
     onSnapshot: (sessionId, session, snapshot) => {

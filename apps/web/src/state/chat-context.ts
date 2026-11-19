@@ -8,7 +8,7 @@ export type ChatContextValue = {
   newChatProject: Project | null
   setNewChatProject: (projectId: string) => void
   /** Admin action. Adds the project and makes it the one new chats start in. */
-  addProject: (name: string, workspacePath: string, host?: string) => Promise<void>
+  addProject: (name: string, workspacePath: string, host?: string) => Promise<Project>
 
   /** All chats, most recently updated first. */
   sessions: Session[]
