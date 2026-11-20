@@ -20,25 +20,70 @@ export function approvalRank(mode: ApprovalMode): number {
 }
 
 const TASK_TOOLS = new Set(['start_background_task'])
-/** Tools that modify files or execute commands on the machine. */
-const GATED_TOOLS = new Set(['bash', 'edit', 'write', ...TASK_TOOLS])
+/** pi's built-in tools that only read. */
+const READ_ONLY_TOOLS = new Set(['read', 'grep', 'find', 'ls'])
+/**
+ * Tools that only run or declare other tools: `codemode` scripts and `tool_search`. They are not asked
+ * about themselves; every call a script makes passes the gate on its own, with `parentToolCallId` set.
+ */
+const TOOL_RUNNERS = new Set(['codemode', 'tool_search'])
+/** pi's MCP resource tools only list and read resources. */
+const MCP_RESOURCE_TOOLS = new Set(['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'])
+/**
+ * The desk's own tools that never ask (message-tools.ts, schedule-tools.ts). `create_schedule` only
+ * asks when it schedules a command. A desk tool missing here asks, like any tool the desk does not know.
+ */
+const DESK_QUIET_TOOLS = new Set(['send_message', 'list_schedules', 'cancel_schedule'])
+
+/** What a tool declares about itself. MCP servers send these with their tools. */
+export type ToolHints = { readOnlyHint?: boolean }
+
+/** A tool from an MCP server, named `mcp__<server>__<tool>` by pi. */
+export function isMcpTool(toolName: string) {
+  return toolName.startsWith('mcp__')
+}
+
+function schedulesCommand(toolName: string, input: unknown) {
+  return (
+    toolName === 'create_schedule' &&
+    typeof (input as { command?: unknown } | null)?.command === 'string' &&
+    (input as { command: string }).command.trim() !== ''
+  )
+}
 
 /**
- * Decides whether a tool call in a user-driven turn must pause for human approval.
- * Background (`wake`) turns never use this — they always block mutating tools outright.
+ * Calls that read and nothing else. An MCP server says which of its tools only read; the user chose
+ * to connect it, so that is trusted. Extension tools are not: their hints are not checked.
+ */
+function onlyReads(toolName: string, hints: ToolHints | undefined) {
+  if (READ_ONLY_TOOLS.has(toolName) || TOOL_RUNNERS.has(toolName) || MCP_RESOURCE_TOOLS.has(toolName)) return true
+  return isMcpTool(toolName) && hints?.readOnlyHint === true
+}
+
+/**
+ * Whether a background (`wake`) turn may run the tool. Nobody is there to approve, so only calls that
+ * read, and messages to the user. Everything else is refused, including tools the desk does not know.
+ */
+export function allowedInWake(toolName: string, hints?: ToolHints): boolean {
+  return toolName === 'send_message' || onlyReads(toolName, hints)
+}
+
+/**
+ * Decides whether a tool call in a user-driven turn must pause for human approval. Tools the desk
+ * does not know (MCP tools that may write, extension tools) ask unless the chat has full access.
+ * Background (`wake`) turns never use this; see `allowedInWake`.
  */
 export function shouldAskApproval(
   mode: ApprovalMode,
   workspacePath: string,
   toolName: string,
   input: unknown,
+  hints?: ToolHints,
 ): boolean {
-  const scheduledCommand =
-    toolName === 'create_schedule' &&
-    typeof (input as { command?: unknown } | null)?.command === 'string' &&
-    (input as { command: string }).command.trim() !== ''
+  const scheduledCommand = schedulesCommand(toolName, input)
 
-  if (!GATED_TOOLS.has(toolName) && !scheduledCommand) return false
+  if (onlyReads(toolName, hints) || DESK_QUIET_TOOLS.has(toolName)) return false
+  if (toolName === 'create_schedule' && !scheduledCommand) return false
 
   if (mode === 'full') return false
   if (mode === 'ask') return true
@@ -60,6 +105,7 @@ export function shouldAskApproval(
     return !isSafeAutoCommand(cwd, command)
   }
 
+  // MCP and extension tools: the desk cannot tell whether a call is safe.
   return true
 }
 

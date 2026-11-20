@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  allowedInWake,
   approvalRank,
   isApprovalMode,
   isProtectedWorkspacePath,
@@ -114,4 +115,56 @@ test('auto mode allows read-only and local verification commands while asking on
 
   // Unattended schedule with command always asks in auto mode
   expect(shouldAskApproval('auto', workspace, 'create_schedule', { note: 'check', command: 'ls' })).toBe(true)
+})
+
+test('MCP tools run without asking only when their server marks them read-only', () => {
+  const readOnly = { readOnlyHint: true }
+  for (const mode of ['ask', 'auto', 'full'] as const) {
+    expect(shouldAskApproval(mode, workspace, 'mcp__notes__lookup', { id: 'a' }, readOnly)).toBe(false)
+    // The resource tools only list and read.
+    expect(shouldAskApproval(mode, workspace, 'list_mcp_resources', {})).toBe(false)
+    expect(shouldAskApproval(mode, workspace, 'read_mcp_resource', { server: 'notes', uri: 'note://a' })).toBe(false)
+    // codemode and tool_search are not asked about; each call a script makes is.
+    expect(shouldAskApproval(mode, workspace, 'codemode', { code: 'return 1' })).toBe(false)
+    expect(shouldAskApproval(mode, workspace, 'tool_search', { query: 'notes' })).toBe(false)
+  }
+
+  // No hint, or a hint that says it writes: ask, also in auto mode, which cannot judge an MCP call.
+  expect(shouldAskApproval('ask', workspace, 'mcp__notes__delete_note', { id: 'a' })).toBe(true)
+  expect(shouldAskApproval('auto', workspace, 'mcp__notes__delete_note', { id: 'a' })).toBe(true)
+  expect(shouldAskApproval('auto', workspace, 'mcp__notes__delete_note', { id: 'a' }, { readOnlyHint: false })).toBe(
+    true,
+  )
+  expect(shouldAskApproval('full', workspace, 'mcp__notes__delete_note', { id: 'a' })).toBe(false)
+})
+
+test('tools the desk does not know ask unless the chat has full access, whatever they claim', () => {
+  // An extension tool's own hint is not trusted: only MCP servers' are.
+  for (const hints of [undefined, { readOnlyHint: true }]) {
+    expect(shouldAskApproval('ask', workspace, 'deploy_site', {}, hints)).toBe(true)
+    expect(shouldAskApproval('auto', workspace, 'deploy_site', {}, hints)).toBe(true)
+    expect(shouldAskApproval('full', workspace, 'deploy_site', {}, hints)).toBe(false)
+  }
+})
+
+test('background wake turns run only tools that read, and messages', () => {
+  for (const name of ['read', 'grep', 'find', 'ls', 'send_message', 'codemode', 'tool_search', 'list_mcp_resources']) {
+    expect(allowedInWake(name)).toBe(true)
+  }
+  expect(allowedInWake('mcp__notes__lookup', { readOnlyHint: true })).toBe(true)
+
+  for (const name of [
+    'bash',
+    'edit',
+    'write',
+    'start_background_task',
+    'create_schedule',
+    'list_schedules',
+    'cancel_schedule',
+  ]) {
+    expect(allowedInWake(name)).toBe(false)
+  }
+  expect(allowedInWake('mcp__notes__delete_note')).toBe(false)
+  expect(allowedInWake('mcp__notes__delete_note', { readOnlyHint: false })).toBe(false)
+  expect(allowedInWake('deploy_site', { readOnlyHint: true })).toBe(false)
 })

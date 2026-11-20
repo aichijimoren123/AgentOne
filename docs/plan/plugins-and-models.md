@@ -1,10 +1,12 @@
 # 插件系统与模型系统规划
 
-状态：决策已定，待实施（2026-11-10），基于 pi `@earendil-works/pi-coding-agent` 1.5.1 和提交 `9d27195`。
+状态：决策已定（2026-11-10），基于 pi `@earendil-works/pi-coding-agent` 1.5.1 和提交 `9d27195`。
+
+2026-11-20 更新：设置页骨架、管理确认码、全局事件流、M1、输入框 `/` 命令菜单已完成；插件部分（P0–P4）还没开始。本次加入：按终端划分（原则 4、§1.5、D5）、Customize 页（§1.3）、现有审批的两处缺口（§1.2，P0 必须一起修）、MCP OAuth 以粘贴地址为主（D6）。
 
 ## 0. 现状与总原则
 
-现在的 desk：服务端进程内跑 pi SDK，每个对话一个 pi session；工具固定为 `read/bash/edit/write/grep/find/ls`；`bash/edit/write` 由一个内联扩展拦下来等浏览器批准；模型列表来自 `ModelRuntime.getAvailable()`，启动时建一次，之后不变。没有设置页。
+现在的 desk（2026-11-20）：服务端进程内跑 pi SDK，每个对话一个 pi session；工具是白名单 `TOOLS`（`read/bash/edit/write/grep/find/ls` 加上 desk 自己的消息、定时、后台任务工具）；`bash/edit/write` 和后台任务工具由内联扩展 `approvalGate` 拦下来等浏览器批准。已有设置页（General / Models / Background / Activity / Devices）、管理确认码、全局事件流。skills 和 prompt 模板已经由 `DefaultResourceLoader` 加载，输入框的 `/` 菜单能列出来（`GET /api/projects/:id/commands`）。MCP 还没接。已有中心 + 终端模式（见 `hub-and-terminals.md`）。
 
 **原则 1：desk 不自造插件格式和模型配置格式，而是做 pi 配置的图形前端。**
 pi 已经有完整的生态：packages（npm / git / 本地，pi.dev/packages 画廊）、Agent Skills 规范、MCP（stdio / streamable HTTP / OAuth）、`models.json`、`auth.json`、40+ 内置 provider。我们只要把这些能力接进 SDK 会话，再把"安装 / 配置 / 登录 / 授权"这些原本在终端里做的事搬进浏览器。好处：社区的东西直接能用；用户在 `pi` 命令行里装的插件、登录的账号，desk 里也能用，反过来也一样。
@@ -15,6 +17,9 @@ pi 已经有完整的生态：packages（npm / git / 本地，pi.dev/packages �
 **原则 3：装插件 = 在这台电脑上执行别人的代码。**
 服务监听 `0.0.0.0`，任何配对过的手机都能调接口。一旦开放"安装插件 / 添加 MCP / 配置模型"，配对设备就等于拿到了本机的代码执行权和 API key 的使用权。所以管理类接口要单独加一道门（见 §3 和 D2），并且密钥只写不读。
 
+**原则 4：插件配置跟着终端走。**
+中心 + 终端模式下，MCP、skills、packages 配在哪台终端，就只有哪台终端能用。代理本来就跑在终端上，stdio MCP 也只能在那台机器上起进程。中心不存配置、不存密钥，只转发。（已定，见 §1.5 和 D5）
+
 ---
 
 ## 1. 插件系统
@@ -24,7 +29,7 @@ pi 已经有完整的生态：packages（npm / git / 本地，pi.dev/packages �
 | 类型 | pi 里的形态 | 来源 | desk 要做的 |
 |---|---|---|---|
 | pi package | 一个 npm/git/本地包，里面可含 extensions、skills、prompts、themes | pi.dev/packages（npm 关键字 `pi-package`）、任意 npm 包、git 仓库、本地目录 | 浏览、安装、更新、卸载、按资源开关 |
-| Skill | 含 `SKILL.md` 的目录（Agent Skills 规范） | `~/.pi/agent/skills`、`~/.agents/skills`、项目 `.agents/skills`、packages 里带的、anthropics/skills 等仓库 | 列出、开关、从 git 导入、`/skill:name` 调用 |
+| Skill | 含 `SKILL.md` 的目录（Agent Skills 规范） | `~/.pi/agent/skills`、`~/.agents/skills`、项目 `.agents/skills`、packages 里带的、anthropics/skills 等仓库 | 列出、开关、从 git 导入、`/skill:name` 调用（加载和 `/skill:name` 已完成） |
 | MCP server | `mcp.json` 里的条目，stdio 或 HTTP | 手填；从 Claude Desktop / Cursor / VS Code 配置导入；扩展注册 | 增删改、连接状态、工具列表、暴露方式、OAuth 登录 |
 | Prompt template / 扩展命令 | `prompts/*.md`、扩展 `registerCommand` | packages | 输入框里的 `/` 菜单 |
 
@@ -35,16 +40,20 @@ themes 是 TUI 用的，desk 不接。
 **会话装载（`agent.ts` 的 `openLive`）**
 
 - SDK 默认不加载 pi 的内置扩展。要在 `DefaultResourceLoader` 的 `extensionFactories` 里加 `createMcpExtension()`、`createCodemodeExtension()`、`createToolSearchExtension()`，然后调 `session.bindExtensions(...)`，MCP 才会在 `session_start` 时连服务器。
-- 现在传的 `tools: TOOLS` 是白名单，会把 `codemode`、`tool_search` 和扩展工具挡在外面。改成用 `defaultTools` 设置（或 `+name/-name` 修饰），保留扩展和 MCP 工具。
-- 用户和项目里的 packages、skills、extensions 本来就会被 `DefaultResourceLoader` 发现；~/.pi/agent 目前在这台机器上不存在，所以还没生效过。要补测试。
+  - MCP 工具默认的暴露方式是 `codemode`：不直接声明给模型，只能在 codemode 脚本里调用。所以 codemode 扩展必须一起装，否则这些工具谁都调不到。
+  - `createMcpExtension({ openUrl })` 默认在服务端本机打开浏览器，要换成 desk 的实现：把授权链接推给发起操作的浏览器（D6）。
+  - SSH 远程项目先不装 MCP 扩展（见 §1.5）。
+- 现在传的 `tools: TOOLS` 是白名单，会把 `codemode`、`tool_search` 和扩展工具挡在外面。改成用 `defaultTools` 设置（或 `+name/-name` 修饰），保留扩展和 MCP 工具；desk 自己的消息、定时、后台任务工具必须仍然启用。
+- 用户和项目里的 packages、skills、extensions 本来就会被 `DefaultResourceLoader` 发现。skills 已经在生效（`/` 菜单能列出 `/skill:name`），这一项只剩补测试。
 
 **新增 `PluginService`（`apps/server/src/plugins.ts`）**
 
-包一层 pi 的现成组件，不自己解析：
+包一层 pi 的现成组件，不自己解析。这些接口都跑在终端（或单机 desk）上，写在 `/api/...` 下；前端用 `node()` 拼路径，到了中心上自动变成 `/api/terminals/<id>/...` 转发，中心不用改（§1.5）：
 
 - packages：`DefaultPackageManager` 的 `installAndPersist / removeAndPersist / update / listConfiguredPackages / checkForAvailableUpdates`，进度回调转成 SSE 事件。
 - skills：`loadSkills()` 列出来源和诊断；开关写 settings 的资源过滤。
-- MCP：读写 `mcp.json`（用户级 / 项目级），校验用 pi-mcp 的 `validateMcpServerConfig`；连接状态和工具列表从活动会话的 MCP 扩展读，没有活动会话时起一个临时探测会话（对应 `pi mcp list`）。
+- MCP：读写 `mcp.json`（用户级 / 项目级），校验用 pi-mcp 的 `validateMcpServerConfig`；连接状态和工具列表从活动会话的 MCP 扩展读，没有活动会话时起一个临时探测会话（对应 `pi mcp list`）。每个服务器返回：来源（用户 `mcp.json` / 项目 `mcp.json` / 扩展注册）、状态（已连接 / 连接中 / 需要登录 / 出错 / 已停用）、报错原文、工具数和 resource 数、暴露方式、各工具的 annotations（`readOnlyHint` 等）。密钥（`env`、`headers`）只写不读，返回掩码。
+- MCP OAuth：登录、登出、重连。登录时把授权链接经事件推给浏览器，同时接收粘贴回来的跳转地址（D6）。
 - 画廊：服务端代理 npm registry 搜索 `keywords:pi-package`，缓存结果；浏览器不直接访问外网。
 
 **改了配置之后怎么生效**
@@ -53,7 +62,12 @@ themes 是 TUI 用的，desk 不接。
 
 **审批策略泛化**
 
-现在的门只认工具名。插件进来后工具会多很多，改成按策略决定：
+现在的门只认工具名，而且有两处缺口，接 MCP 之前必须修（和 P0 放在同一批提交里）：
+
+- `shouldAskApproval`（`permissions.ts`）只拦 `GATED_TOOLS`（`bash/edit/write` 和后台任务工具），**不认识的工具一律放行**。MCP 和扩展工具接进来后会不经询问直接运行。
+- 后台唤醒（wake）回合用的是黑名单 `WAKE_BLOCKED_TOOLS`（`agent.ts`），MCP 工具不在里面，**无人值守时也能调用会写东西的 MCP 工具**。要改成白名单：只放行内置只读工具、desk 的消息工具、MCP resource 工具和 `readOnlyHint: true` 的 MCP 工具，其余全部拦下。
+
+插件进来后工具会多很多，改成按策略决定。下表是 **Ask for approval** 档的行为；**Full access** 全放行；**Approve for me** 只对工作区内的普通修改、安全的校验命令和只读工具免询问，MCP 和扩展的其他工具照样询问（desk 判断不了它们是否安全）。`readOnlyHint` 等 annotations 从 `pi.getAllTools()` 读。
 
 | 工具 | 默认 |
 |---|---|
@@ -63,6 +77,7 @@ themes 是 TUI 用的，desk 不接。
 | MCP 工具，其他 | 询问 |
 | 扩展注册的工具 | 询问 |
 | `codemode` | 不单独询问，脚本里发起的每个子调用（带 `parentToolCallId`）按上面规则逐个询问 |
+| 不认识的工具（以上都不匹配） | 询问；wake 回合拦下 |
 
 批准卡片加"本项目内始终允许此工具"，记在 SQLite（按项目 + 工具名，`bash` 可按命令前缀）。设置页能撤销。
 
@@ -74,34 +89,82 @@ themes 是 TUI 用的，desk 不接。
 - `notify` → toast；`setStatus` → 输入框下方状态行。
 - `custom()`、页脚、编辑器替换等 TUI 专属能力不支持，返回 pi RPC 模式同样的降级值（参考 `docs/rpc-extension-ui.md`）。
 
-**`/` 命令**
+**`/` 命令**（已完成，提交 `4fffce6`）
 
-输入框输入 `/` 弹出菜单：skills（`/skill:name`）、prompt templates、扩展命令。`session.prompt()` 已经会展开它们，前端只需要列表接口 `GET /api/sessions/:id/commands`。
+输入框输入 `/` 弹出菜单：skills（`/skill:name`）、prompt templates。`session.prompt()` 会展开它们，列表接口是 `GET /api/projects/:id/commands`。还没列出扩展命令，等 P1 的扩展 UI 桥做完再加。
 
 **项目信任**
 
 项目里的 `.pi/settings.json`、`.pi/mcp.json`、`.pi/extensions` 需要用户信任该项目才加载。需要先确认 SDK 下 `DefaultResourceLoader` 遇到未决的信任会怎样（待验证），然后在 desk 里做成：第一次在某个项目开对话时弹一次"信任此项目？"，记录到 pi 的 `ProjectTrustStore`。
 
-### 1.3 界面
+### 1.3 界面：Customize 页
 
-设置页（新路由 `/settings`，侧栏底部用户菜单进入），插件部分四个标签：
+插件管理不放进设置页，单独做一个 Customize 页。参考 Cursor 的 Customize 页：侧栏顶部、New Chat 下面加一个 **Customize** 入口，路由 `/customize/:tab`，和设置页一样在对话的同一个框架里。理由：这些东西会经常看、经常处理（重新登录、重连），不是一次性的设置。
+
+**页面结构**
+
+- 顶部：当前终端的名字（中心模式）和一句范围说明“只对这台终端生效，也会影响它上面的 `pi` 命令行”；在侧栏切换终端时页面跟着切。终端离线时整页只显示“离线”。
+- 搜索框：跨标签搜名称和描述。
+- 标签：**MCPs**、**Skills**（P2），**Plugins**（P3）。Commands（prompt 模板）、Rules（AGENTS.md）以后再加，先不做。
+
+**MCPs 标签**
+
+- 分组：**Needs Attention**（需要登录、连接失败、配置错误）在最上面，然后是 **Connected**、**Disabled**；一组太长时折叠为“Show N more”。
+- 每行：图标和状态点、名称、来源标签（User / Project / Extension）、副标题（“33 tools enabled”“45 tools, 126 resources”“Needs authentication”或报错摘要）、右侧操作（Authenticate / Reconnect / 启用开关）。
+- 点开一行：配置来源文件、连接信息、报错原文、工具列表（名称、描述、是否只读、暴露方式，可以单独调）、编辑、删除。
+- 底部 **New MCP Server**：选 stdio（命令 / 参数 / 环境变量）或 HTTP（URL / headers），选写入用户级还是某个项目；或者粘贴 JSON 导入（兼容 Claude Desktop / Cursor 的 `mcpServers` 格式）。保存后立刻试连一次，显示结果。
+
+**Skills 标签**
+
+- 列表：名称、描述、来源标签（User / Project / Package）、是否只允许手动调用、启用开关；加载出错的（重名、frontmatter 不对）放在最上面。
+- 点开：渲染 `SKILL.md`，显示目录位置。
+- 从 git 仓库导入（P3）。
+
+**Plugins 标签**（P3）
 
 - **已安装**：packages 列表，版本、来源、带了哪些资源（扩展 / skills / prompts 数量）、有无更新、启用开关、卸载。
-- **发现**：pi.dev 画廊搜索 + 手动输入来源（`npm:…` / `git:…` / URL / 本地路径）。安装前展示包的 README 摘要、会加载的扩展文件、npm 下载量和发布时间，明确提示"会在本机执行代码"。
-- **MCP**：服务器列表（状态、工具数、暴露方式、来源文件），添加表单（stdio：命令 / 参数 / 环境变量；HTTP：URL / headers），粘贴 JSON 导入（兼容 Claude Desktop / Cursor 的 `mcpServers` 格式），单个工具的暴露方式调整。
-- **Skills**：已发现的 skills（名称、描述、来源、是否只允许手动调用），开关，从 git 仓库导入。
+- **发现**：pi.dev 画廊搜索 + 手动输入来源（`npm:…` / `git:…` / URL / 本地路径）。安装前展示包的 README 摘要、会加载的扩展文件、npm 下载量和发布时间，明确提示“会在这台终端上执行代码”。
 
-**MCP OAuth 的特殊情况**：pi 的回调地址是服务端机器的 `127.0.0.1:<port>/callback`。用户在服务端本机的浏览器里点登录没问题；在手机上点，授权页跳回的 localhost 是手机自己，会失败。pi 支持"把跳转后的 URL 粘贴回来"，desk 就做成：显示授权链接 → 用户授权 → 把地址栏里的 URL 粘贴回输入框。
+增、删、改、开关、登录都算管理操作，走现有的确认码（D2）。只读的列表和详情不用。
+
+**MCP OAuth**（D6）：pi 的回调地址是终端自己的 `127.0.0.1:<port>/callback`。终端可能没有屏幕，也可能在另一台机器上；用户在手机或别的电脑上授权时，跳回的 localhost 是自己的设备，会失败。pi 的 MCP OAuth 同时等两条路：本机回调和粘贴跳转后的地址，哪个先到用哪个。desk 做成：点 Authenticate → 新标签页打开授权链接，原页面显示粘贴框 → 用户授权后把地址栏里的 URL 粘贴回来。如果浏览器恰好就在终端本机上，回调会自动完成，粘贴框随之关闭。
 
 ### 1.4 里程碑
 
 | 编号 | 内容 | 验收 |
 |---|---|---|
-| P0 | 会话装载 MCP / codemode / tool_search 扩展；工具从白名单改为 `defaultTools`；配置变化后会话重载 | 手写 `~/.pi/agent/mcp.json` 加一个 filesystem server，desk 里代理能调用它的工具 |
-| P1 | 审批策略泛化 + "始终允许"；扩展 UI 桥（问答卡片、toast、状态行） | 装 `permission-gate` 示例扩展，确认框在浏览器里出现并生效 |
-| P2 | 设置页骨架 + MCP 管理（增删改、状态、导入、OAuth 粘贴流程）+ Skills 列表与开关 | 全程不碰终端，从浏览器加一个 HTTP MCP 并完成 OAuth |
-| P3 | packages 安装 / 更新 / 卸载 + pi.dev 画廊 + `/` 命令菜单 | 从画廊装一个包，它带的 skill 能用 `/skill:name` 调用 |
-| P4 | 项目信任流程、项目级配置（`--local` 等价）、按资源过滤 | 同一个包在两个项目里启用不同的资源 |
+| P0 ✅ | 会话装载 MCP / codemode / tool_search 扩展（`openUrl` 换成 desk 的实现，SSH 远程项目不装）；工具从白名单改为 `defaultTools`；**修审批的两处缺口**（不认识的工具默认询问、MCP 按 `readOnlyHint` 判断、wake 改白名单）；配置变化后会话重载 | 手写 `~/.pi/agent/mcp.json` 加一个 filesystem server，desk 里代理能调用它的工具；写类工具在 Ask 和 Approve for me 档都弹批准；wake 回合调不到写类 MCP 工具；都有测试 |
+| P1 | "始终允许"（D4）；扩展 UI 桥（问答卡片、toast、状态行）；`/` 菜单加扩展命令 | 装 `permission-gate` 示例扩展，确认框在浏览器里出现并生效 |
+| P2 | Customize 页骨架（侧栏入口、按终端、离线状态）+ MCPs 标签（增删改、状态分组、工具列表与暴露方式、JSON 导入、OAuth 粘贴流程）+ Skills 标签（列表、开关、详情） | 在中心网页上给一台没有屏幕的终端（个人模式）加一个 HTTP MCP 并完成 OAuth，全程不碰那台终端；切到另一台终端看不到这个 MCP |
+| P3 | Plugins 标签：packages 安装 / 更新 / 卸载 + pi.dev 画廊；Skills 从 git 导入 | 从画廊装一个包，它带的 skill 能用 `/skill:name` 调用 |
+| P4 | 项目信任流程、项目级配置（`--local` 等价）、按资源过滤；MCP 配置导出成 JSON（不含密钥）、在另一台终端导入 | 同一个包在两个项目里启用不同的资源 |
+
+**P0 实施记录（2026-11-20）**
+
+- `agent.ts`：三个内置扩展按 CLI 的方式装（`builtin: true`、`replaceable: true`），所以 settings 里的 `-builtin:mcp` 能关掉，装了 `pi-mcp-adapter` 这类扩展会替换内置的。工具改成 `+name` 修饰（`TOOLS`），追加在 pi 的 `defaultTools` 设置上。`session.bindExtensions()` 发出 `session_start`，MCP 在这里开始连接。
+- 关闭会话前先发 `session_shutdown`：pi 的 `dispose()` 不通知扩展，不发的话 MCP 子进程会一直留着。
+- `mcp.json`（用户级和项目级）的大小或修改时间变了，下一条消息开始前会重开会话。
+- `openUrl` 暂时只把链接打印到控制台，P2 再把它推给浏览器。
+- `permissions.ts`：`shouldAskApproval` 对不认识的工具默认询问；新增 `allowedInWake`（白名单）。
+- **发现**：pi 的 MCP 扩展从 `getAgentDir()`（`PI_CODING_AGENT_DIR`）读 `mcp.json`、`mcp-auth.json` 和 `mcp.log`，不用资源加载器收到的 `agentDir`，`loadMcpConfig` 也没有导出。正式运行时两者是同一个目录（`index.ts` 用的就是 `getAgentDir()`）。测试里由 `test-preload.ts`（`bunfig.toml`）把 `PI_CODING_AGENT_DIR` 指到临时目录，所以测试不会读到开发者真实的 `~/.pi/agent`。
+- 测试用一个真实的 stdio MCP 服务器（`fixtures/mcp-notes-server.ts`），写了五个集成测试：只读工具直接运行而写类工具等批准（Approve for me 档也一样）；codemode 脚本里的子调用逐个审批；wake 回合拦下写类工具；改了 `mcp.json` 后，下一条消息就能用上新服务器；SSH 远程对话不加载 MCP。另有三个审批规则的单元测试。
+
+### 1.5 中心与终端
+
+插件配置配在哪台终端，就只有哪台终端能用（D5）。单机 desk 可以看作只有自己一台终端，不用特殊处理。
+
+| 东西 | 放在哪 | 谁能用 |
+|---|---|---|
+| 用户级 MCP（`mcp.json`）、OAuth 凭据（`mcp-auth.json`）、skills、packages | 终端的 `~/.pi/agent`、`~/.agents/skills` | 这台终端上的所有对话，以及它上面的 `pi` 命令行 |
+| 项目级 MCP、skills | 终端上项目目录的 `.pi/`、`.agents/` | 这个项目里的对话（项目信任后，P4） |
+| stdio MCP 子进程 | 终端本机 | — |
+| 以上任何东西 | **不在中心** | — |
+
+- **接口**：都写在终端的 `/api/...` 下，前端用 `node()` 拼路径。中心已经会把 `/api/terminals/:id/*` 转发给终端的 `/api/*`，不用改。
+- **确认码**：打印在那台终端的控制台里（和现在加 API key 一样）。界面文案要写出终端名字；没有屏幕的终端建议开个人模式。
+- **离线**：Customize 页显示“终端离线”。中心不缓存 MCP 列表，和对话一致。
+- **SSH 远程项目**：stdio MCP 跑在终端上，不在远程主机上，文件系统类的 MCP 会碰到错的机器。P0 先不给远程项目装 MCP 扩展，对话里和 Customize 页都写明。
+- **不做**：跨终端同步、中心级别的“全局 MCP”。要在多台终端上装同一组 MCP，用 P4 的导出 / 导入，密钥不跟着导出。
 
 ---
 
@@ -173,28 +236,31 @@ themes 是 TUI 用的，desk 不接。
 
 ## 3. 两边共用的部分
 
-- **设置页骨架**：路由、布局、窄屏适配。先做，两边都挂在上面。
-- **管理权限**（D2）：安装插件、改 MCP、改模型源、填密钥都算"管理操作"。做法：来自本机回环地址的管理请求直接放行；从手机发起时，服务端终端打印一次性确认码，用户在手机上输入后放行这一次操作（和配对同一套机制）。
+- **设置页骨架** ✅：路由、布局、窄屏适配。插件管理改为单独的 Customize 页（§1.3），复用同一套布局。
+- **管理权限**（D2）✅：安装插件、改 MCP、改模型源、填密钥都算"管理操作"。做法：来自本机回环地址的管理请求直接放行；从手机发起时，服务端终端打印一次性确认码，用户在手机上输入后放行这一次操作（和配对同一套机制）。已有个人模式（Trust paired devices）。
 - **配置文件写入**：统一的"读 → 校验 → 原子写 → 通知刷新"工具函数，`models.json`、`mcp.json`、`settings.json` 共用；写之前备份一份 `.bak`。
-- **事件通道**：现在的 SSE 是按对话订阅的。安装进度、MCP 连接状态、登录流程需要一个全局通道 `GET /api/events`。
+- **事件通道** ✅：全局通道 `GET /api/events`（中心上是当前终端的）。MCP 连接状态、OAuth 登录、安装进度都走它。
 
 ## 4. 建议顺序
 
-1. 设置页骨架 + 管理权限 + 全局事件通道
-2. **M1**（没有模型什么都跑不起来，也最常被问）
-3. **P0 → P1**（MCP 能用、审批策略和扩展 UI 桥到位，插件生态才安全可用）
-4. **M2**、**P2**
-5. **P3**、**M3**、**M4**
-6. **P4**、**M5**
+1. ✅ 设置页骨架 + 管理权限 + 全局事件通道
+2. ✅ **M1**
+3. **P0**（MCP 能用，审批缺口一起修）
+4. **P2**（Customize 页：MCPs、Skills）。提到 P1 前面：用户最先要的是在浏览器里管理 MCP；MCP 的 OAuth 单独处理，不依赖扩展 UI 桥。
+5. **P1**、**M2**
+6. **P3**、**M3**、**M4**
+7. **P4**、**M5**
 
-1–3 大约是一个可发布的版本：浏览器里能配 key、能用 MCP、装了扩展不会因为没有 UI 而失效。
+3–4 大约是一个可发布的版本：在浏览器里给任意一台终端配好 MCP 和 skills，代理能用，审批不会被绕过。
 
-## 5. 已定决策（2026-11-10）
+## 5. 已定决策（D1–D4：2026-11-10；D5–D6：2026-11-20）
 
 - **D1 配置目录：与 `pi` CLI 共用 `~/.pi/agent`。** 终端里装的插件、登录的账号 desk 直接能用，反之亦然。逃生口是 pi 自带的 `PI_CODING_AGENT_DIR` 环境变量（SDK 的默认路径都跟着它走），不另设变量，也不做界面切换。设置页要写明"这里的改动也会影响 `pi` 命令行"。
 - **D2 管理权限：终端确认码。** 来自本机回环地址的管理请求直接放行；来自其他设备的，服务端终端打印一次性确认码，手机上输入后只放行这一次操作。复用配对码的生成、哈希、过期和失败次数限制。
 - **D3 扩展信任：安装时确认一次。** 安装页列出来源、版本、发布时间、会加载的扩展文件，确认后自动加载。更新后如果扩展文件列表或内容哈希变了，暂停加载并要求再确认一次。
 - **D4 "始终允许"粒度：工具名 + shell 按命令开头。** `edit/write`、MCP 工具、扩展工具按工具名记；`bash` 按命令开头记（取第一个命令的可执行文件和子命令，如 `bun test`、`git status`），含 `&&`、`;`、`|`、`$(...)` 的复合命令不自动放行。按项目存在 SQLite，设置页可查看和撤销。
+- **D5 插件配置按终端划分。** MCP、skills、packages 配在哪台终端，就只有哪台终端能用；中心不存配置和密钥，只转发；Customize 页跟着侧栏当前选中的终端走。不做跨终端同步，也不做中心级别的全局 MCP；以后用导出 / 导入（不含密钥）在终端之间搬配置。见 §1.5。
+- **D6 MCP OAuth 以粘贴跳转地址为主。** 终端可能没有屏幕或在别处，不用 pi 默认的在服务端本机开浏览器；授权链接推给发起操作的浏览器，用户授权后粘贴跳转地址。本机回调仍然保留，浏览器恰好在终端本机时自动完成。
 
 ## 6. 风险与待验证
 
@@ -202,4 +268,10 @@ themes 是 TUI 用的，desk 不接。
 - `ModelRuntime.refresh()` 是否会重新读 `models.json`；如果不会，需要重建 runtime。
 - MCP 扩展在多个 live session 里各自连接同一批 stdio 服务器，会起多份子进程。对话多了以后可能需要共享连接或空闲时断开。
 - 插件里的扩展跑在 desk 服务进程里，崩溃或死循环会拖垮整个服务。长期看可能要把 pi 移到子进程（pi 的 RPC 模式），现阶段先接受。
+- 打开过的对话会一直留在内存里，而每个对话都各自起一套 stdio MCP 子进程。MCP 服务器多、对话多的时候进程数会上去。下一步可以让空闲一段时间的对话自动关闭（重开很便宜，上下文都在 transcript 里）。
+- codemode 子调用在 desk 里各显示成一行工具记录，但它们不写进 pi 的 transcript（只记在父调用结果的 `nestedCalls` 里）。CLI 改动触发整份重建时，这些行会消失，只剩 `codemode` 那一行。
 - npm 安装需要网络和 npm/bun 可用；当前锁文件指向腾讯镜像，插件安装应沿用用户的 npm 配置。
+- 终端里的 SSH 远程项目：stdio MCP 只能在终端本机起进程，碰不到远程主机，项目里的 `.pi/mcp.json` 也不读（`resourceLoader` 用的是 `host.localDir`）。P0 先不给远程项目装 MCP 扩展，以后再考虑 HTTP 类 MCP 或在远程主机上起 stdio。
+- OAuth 和探测这类耗时请求要经过中心转发（`/api/terminals/:id/*`），需要确认长时间等待和 SSE 推送在转发链路上不会超时。
+- codemode 脚本发起的子调用会经过 `tool_call` 钩子（pi 文档写明 MCP 调用走同一条工具流水线），要用测试确认审批能逐个拦到。
+- 没有屏幕的终端看不到确认码，只能在那台终端开个人模式，或者到它的控制台去看码。

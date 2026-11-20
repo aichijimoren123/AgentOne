@@ -5,11 +5,16 @@ import { join } from 'node:path'
 import type { Database } from 'bun:sqlite'
 import {
   createAgentSession,
+  createCodemodeExtension,
+  createMcpExtension,
+  createToolSearchExtension,
   DefaultResourceLoader,
+  getAgentDir,
   SessionManager,
   type AgentSession,
   type AgentSessionEvent,
   type ExtensionAPI,
+  type InlineExtension,
   type ModelRuntime,
 } from '@earendil-works/pi-coding-agent'
 import {
@@ -28,7 +33,7 @@ import {
 import type { AttachmentStore } from './attachments.ts'
 import type { Hub } from './hub.ts'
 import { messageToolNames, isMessageTool, messageToolsExtension } from './message-tools.ts'
-import { shouldAskApproval } from './permissions.ts'
+import { allowedInWake, isMcpTool, shouldAskApproval, type ToolHints } from './permissions.ts'
 import { readRemoteAgentsFile, remoteToolsExtension, shq, type Transport } from './remote.ts'
 import { ensurePiProjectSessionDir, syncSessionFromPiFile } from './pi-session-sync.ts'
 import { scheduleToolNames, scheduleToolsExtension } from './schedule-tools.ts'
@@ -64,7 +69,10 @@ export class HttpError extends Error {
   }
 }
 
-/** Explicit built-in and local extension tools declared to the model. */
+/**
+ * The tools every chat starts with, added to pi's `defaultTools` setting (`+name`) rather than
+ * replacing it: an allowlist would also shut out `codemode`, `tool_search`, MCP and extension tools.
+ */
 const TOOLS = [
   'read',
   'bash',
@@ -76,9 +84,7 @@ const TOOLS = [
   ...messageToolNames,
   ...scheduleToolNames,
   ...taskToolNames,
-]
-/** Tools that change the machine; always blocked in unattended background (`wake`) turns. */
-const WAKE_BLOCKED_TOOLS = new Set(['bash', 'edit', 'write', ...taskToolNames, ...scheduleToolNames])
+].map((name) => `+${name}`)
 /** Keep huge tool output (a `cat` of a lockfile) out of SQLite and the SSE stream. */
 const MAX_TOOL_OUTPUT = 32_000
 const TOOL_UPDATE_INTERVAL_MS = 200
@@ -86,7 +92,49 @@ const TOOL_UPDATE_INTERVAL_MS = 200
 export const WAKE_CUSTOM_TYPE = 'agent-desk.wake'
 /** Nobody is there to approve, so a wake turn never changes the machine. */
 const WAKE_BLOCKED_REASON =
-  'Blocked: this turn was started by a background event, not by the user, so it cannot change files, run commands or change schedules. Tell the user what you would do and let them ask for it.'
+  'Blocked: this turn was started by a background event, not by the user, so it cannot change files, run commands, change schedules or use tools that change things. Tell the user what you would do and let them ask for it.'
+
+/**
+ * pi's own extensions, loaded the way the `pi` CLI loads them: a `-builtin:<name>` entry in the
+ * `extensions` setting turns one off, and an installed extension that registers `/mcp` (or
+ * `codemode`, `tool_search`) replaces it. MCP servers run on this machine, so a chat on an SSH host
+ * gets none: their tools would reach this machine's files instead of the host's.
+ */
+function builtInExtensions(remote: boolean): InlineExtension[] {
+  const mcp = createMcpExtension({
+    // pi opens a browser on this machine by default, which may have no screen. The sign-in flow in
+    // the browser comes with the Customize page; until then the link goes to the console.
+    openUrl: (url) => console.log(`MCP sign-in: open ${url}`),
+  })
+  return [
+    { name: 'codemode', factory: createCodemodeExtension(), replaceable: true, builtin: true },
+    { name: 'tool-search', factory: createToolSearchExtension(), replaceable: true, builtin: true },
+    ...(remote ? [] : [{ name: 'mcp', factory: mcp, replaceable: true, builtin: true }]),
+  ]
+}
+
+/**
+ * The `mcp.json` files a chat's MCP servers come from: the user's, and the project's. pi's MCP extension
+ * reads the user's from `getAgentDir()` (`PI_CODING_AGENT_DIR`), not from the `agentDir` the desk was
+ * given; they are the same folder outside tests.
+ */
+function mcpConfigFiles(cwd: string) {
+  return [join(getAgentDir(), 'mcp.json'), join(cwd, '.pi', 'mcp.json')]
+}
+
+/** Changes when one of the files is written, created or removed. */
+function filesMark(files: string[]) {
+  return files
+    .map((file) => {
+      try {
+        const stats = statSync(file)
+        return `${stats.size}:${Math.trunc(stats.mtimeMs)}`
+      } catch {
+        return '-'
+      }
+    })
+    .join('|')
+}
 
 type PiModel = NonNullable<AgentSession['model']>
 
@@ -140,7 +188,11 @@ type Live = {
   step: AssistantMessage | null
   /** File `(size, mtimeMs)` after the latest Desk turn or load, so external CLI edits trigger a reload. */
   fileMark: { size: number; mtime: number } | null
-  dispose: () => void
+  /** The `mcp.json` files the session loaded, and how they were then; a change reopens the session. */
+  mcpFiles: string[]
+  mcpMark: string
+  /** Ends the session: MCP servers are stopped (`session_shutdown`), then pi lets go of it. */
+  dispose: () => Promise<void>
 }
 
 /** Every call in the step is a message (and there is at least one). */
@@ -172,6 +224,7 @@ type Waiter = {
   sessionId: string
   toolName: string
   input: unknown
+  hints: ToolHints | undefined
   resolve: (decision: Decision) => void
 }
 
@@ -237,6 +290,7 @@ export function createAgent({
     messageId: string,
     toolName: string,
     input: unknown,
+    hints: ToolHints | undefined,
     signal: AbortSignal | undefined,
   ) {
     return new Promise<Decision>((resolve) => {
@@ -248,7 +302,7 @@ export function createAgent({
         resolve(decision)
       }
       signal?.addEventListener('abort', onAbort, { once: true })
-      waiters.set(messageId, { sessionId, toolName, input, resolve: finish })
+      waiters.set(messageId, { sessionId, toolName, input, hints, resolve: finish })
     })
   }
 
@@ -258,10 +312,14 @@ export function createAgent({
       pi.on('tool_call', async (event, ctx) => {
         const live = getLive()
         if (!live) return { block: true, reason: 'The desk lost track of this session.' }
+        // What an MCP server says about its tool, such as `readOnlyHint`.
+        const hints = isMcpTool(event.toolName)
+          ? pi.getAllTools().find((tool) => tool.name === event.toolName)?.annotations
+          : undefined
 
         // Background wake turns stay strictly read-only regardless of the session's approval mode.
         if (live.mode === 'wake') {
-          if (!WAKE_BLOCKED_TOOLS.has(event.toolName)) return undefined
+          if (allowedInWake(event.toolName, hints)) return undefined
           const messageId = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.input)
           // Not terminated: the model can still tell the user what it found.
           publishMessage(updateToolMessage(db, messageId, 'denied', ''))
@@ -271,11 +329,11 @@ export function createAgent({
         const deskSession = getSession(db, sessionId)
         const mode = effectiveApprovalMode(deskSession)
         const workspacePath = deskSession?.workspacePath ?? ctx.cwd
-        if (!shouldAskApproval(mode, workspacePath, event.toolName, event.input)) return undefined
+        if (!shouldAskApproval(mode, workspacePath, event.toolName, event.input, hints)) return undefined
 
         const messageId = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.input)
         publishMessage(updateToolMessage(db, messageId, 'pending'))
-        const decision = await waitForDecision(sessionId, messageId, event.toolName, event.input, ctx.signal)
+        const decision = await waitForDecision(sessionId, messageId, event.toolName, event.input, hints, ctx.signal)
         if (decision === 'deny') {
           publishMessage(updateToolMessage(db, messageId, 'denied', ''))
           // Stop the run so the user can say what to do instead, rather than letting the model route around it.
@@ -421,10 +479,12 @@ export function createAgent({
     if (cached) {
       const existing = await cached.catch(() => null)
       if (existing) {
-        if (!hasExternalFileChange(sessionId, existing)) return existing
+        const fileChanged = hasExternalFileChange(sessionId, existing)
+        // A server added, removed or changed in mcp.json: reopen so pi reads it (and stops the old ones).
+        if (!fileChanged && filesMark(existing.mcpFiles) === existing.mcpMark) return existing
         lives.delete(sessionId)
-        existing.dispose()
-        if (attachmentStore) {
+        await existing.dispose()
+        if (fileChanged && attachmentStore) {
           syncSessionFromPiFile({ db, agentDir, attachments: attachmentStore, hub, expandHome }, sessionId)
         }
       } else {
@@ -474,11 +534,15 @@ export function createAgent({
     }
 
     let live: Live | undefined
+    // Not the remote path: a folder with the same path on this machine must not lend its .pi/ or AGENTS.md.
+    const loaderCwd = host ? host.localDir : cwd
+    const mcpFiles = host ? [] : mcpConfigFiles(cwd)
+    const mcpMark = filesMark(mcpFiles)
     const resourceLoader = new DefaultResourceLoader({
-      // Not the remote path: a folder with the same path on this machine must not lend its .pi/ or AGENTS.md.
-      cwd: host ? host.localDir : cwd,
+      cwd: loaderCwd,
       agentDir,
       extensionFactories: [
+        ...builtInExtensions(Boolean(host)),
         ...(host ? [remoteToolsExtension({ transport: host.transport, cwd, agentsFile: host.agentsFile })] : []),
         messageToolsExtension({ endsTurn: (toolCallId) => endsTurnAfter(live, toolCallId) }),
         scheduleToolsExtension({ db, sessionId, now: Date.now, onChange: () => onSchedulesChanged() }),
@@ -519,8 +583,14 @@ export function createAgent({
       lastStop: null,
       step: null,
       fileMark: null,
-      dispose: () => {
+      mcpFiles,
+      mcpMark,
+      dispose: async () => {
         unsubscribe()
+        // pi's dispose() does not tell extensions; without this, MCP servers would outlive the session.
+        await session.extensionRunner
+          .emit({ type: 'session_shutdown', reason: 'quit' })
+          .catch((error) => console.error('could not shut down session extensions', error))
         session.dispose()
       },
     }
@@ -533,6 +603,15 @@ export function createAgent({
         console.error('could not record a pi event', error)
       }
     })
+    // Starts the extensions (`session_start`): MCP connects its servers in the background here.
+    try {
+      await session.bindExtensions({
+        onError: (error) => console.error(`extension ${error.extensionPath} failed on ${error.event}: ${error.error}`),
+      })
+    } catch (error) {
+      await current.dispose()
+      throw error
+    }
     return current
   }
 
@@ -873,6 +952,7 @@ export function createAgent({
             deskSession.workspacePath,
             waiter.toolName,
             waiter.input,
+            waiter.hints,
           )
         ) {
           waiter.resolve('approve')
@@ -902,7 +982,7 @@ export function createAgent({
         const live = await pending.catch(() => null)
         if (live) {
           await live.session.abort().catch(() => {})
-          live.dispose()
+          await live.dispose()
         }
       }
     },
@@ -910,7 +990,9 @@ export function createAgent({
     async dispose() {
       for (const [, waiter] of waiters) waiter.resolve('deny')
       const all = await Promise.allSettled(lives.values())
-      for (const result of all) if (result.status === 'fulfilled') result.value.dispose()
+      await Promise.allSettled(
+        all.map((result) => (result.status === 'fulfilled' ? result.value.dispose() : undefined)),
+      )
       lives.clear()
     },
   }
