@@ -40,11 +40,15 @@ let runtime: ModelRuntime
 let adminCodes: AdminCodeNotice[]
 /** Scripts the remote transport ran, per host. The stand-in host is this machine's sh. */
 let remoteRuns: { host: string; script: string }[]
+/** pi's folder as `getAgentDir()` sees it, set by test-preload.ts. */
+const preloadAgentDir = process.env.PI_CODING_AGENT_DIR
 
 beforeEach(async () => {
   adminCodes = []
   remoteRuns = []
   dir = mkdtempSync(join(tmpdir(), 'agent-desk-'))
+  // pi's MCP extension reads mcp.json from `getAgentDir()`: make that the desk's pi folder below.
+  process.env.PI_CODING_AGENT_DIR = join(dir, 'pi-agent')
   workspace = join(dir, 'workspace')
   mkdirSync(workspace)
   writeFileSync(join(workspace, 'notes.txt'), 'first line\nsecond line\n')
@@ -60,6 +64,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await desk.close()
+  process.env.PI_CODING_AGENT_DIR = preloadAgentDir
   rmSync(dir, { recursive: true, force: true })
 })
 
@@ -1265,6 +1270,147 @@ test('full access still keeps background wake turns strictly read-only', async (
     (message: MessageDTO) => message.role === 'tool' && message.toolName === 'bash' && message.wake !== undefined,
   )
   expect(deniedWakeTool?.toolStatus).toBe('denied')
+})
+
+/** A stdio MCP server: `lookup` is marked read-only, `delete_note` writes `deleted-<id>` into the workspace. */
+const NOTES_SERVER = join(import.meta.dir, 'fixtures', 'mcp-notes-server.ts')
+
+/** Adds the notes server to the user-level mcp.json of the desk's pi folder. */
+function addNotesServer(exposure?: 'direct' | 'codemode') {
+  const agentDir = join(dir, 'pi-agent')
+  mkdirSync(agentDir, { recursive: true })
+  const notes = { command: process.execPath, args: [NOTES_SERVER], env: { NOTES_DIR: workspace }, exposure }
+  writeFileSync(join(agentDir, 'mcp.json'), JSON.stringify({ mcpServers: { notes } }))
+}
+
+test('MCP servers in mcp.json reach the agent; read-only tools run and the rest wait for approval', async () => {
+  addNotesServer('direct')
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+  // Even auto mode asks: it cannot tell whether an MCP call is safe.
+  await post(`/api/sessions/${sessionId}`, { approvalMode: 'auto' }, cookie, { method: 'PATCH' })
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('mcp__notes__lookup', { id: 'a' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxToolCall('mcp__notes__delete_note', { id: 'a' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('Deleted note a.'),
+  ])
+  await post(
+    `/api/sessions/${sessionId}/messages`,
+    { content: 'Look up note a, then delete it.', model: MODEL },
+    cookie,
+  )
+
+  const pending = await waitForMessage(sessionId, cookie, (message) => message.toolStatus === 'pending')
+  expect(pending.toolName).toBe('mcp__notes__delete_note')
+  expect(pending.toolInput).toEqual({ id: 'a' })
+  expect(existsSync(join(workspace, 'deleted-a'))).toBe(false)
+  const { messages: before } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+  const lookup = before.find((message: MessageDTO) => message.toolName === 'mcp__notes__lookup')
+  expect(lookup.toolStatus).toBe('done')
+  expect(lookup.content).toContain('note a')
+
+  await post(`/api/tool-calls/${pending.id}/decision`, { decision: 'approve' }, cookie)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+  expect(existsSync(join(workspace, 'deleted-a'))).toBe(true)
+  const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+  expect(messages.find((message: MessageDTO) => message.id === pending.id).toolStatus).toBe('done')
+  expect(messages.at(-1).content).toBe('Deleted note a.')
+})
+
+test('a codemode script asks before each MCP call it makes that may write', async () => {
+  addNotesServer() // The default exposure: the tools are only reachable from codemode scripts.
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+  const code =
+    "const found = await tools.mcp__notes__lookup({ id: 'c' })\nawait tools.mcp__notes__delete_note({ id: 'c' })\nreturn found"
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('codemode', { code })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('Deleted note c.'),
+  ])
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Delete note c.', model: MODEL }, cookie)
+
+  const pending = await waitForMessage(sessionId, cookie, (message) => message.toolStatus === 'pending')
+  expect(pending.toolName).toBe('mcp__notes__delete_note')
+  expect(existsSync(join(workspace, 'deleted-c'))).toBe(false)
+
+  await post(`/api/tool-calls/${pending.id}/decision`, { decision: 'approve' }, cookie)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+  expect(existsSync(join(workspace, 'deleted-c'))).toBe(true)
+  const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+  const script = messages.find((message: MessageDTO) => message.toolName === 'codemode')
+  expect(script.toolStatus).toBe('done')
+  expect(script.content).toContain('note c')
+})
+
+test('a wake turn cannot run an MCP tool that may write, even with full access', async () => {
+  addNotesServer('direct')
+  const cookie = await pair()
+  const { projects } = await getJson('/api/projects', cookie)
+  const created = await post('/api/sessions', { projectId: projects[0].id, approvalMode: 'full' }, cookie)
+  const sessionId = (await readJson(created)).session.id as string
+  faux.setResponses([
+    fauxAssistantMessage('Watching the notes.'),
+    fauxAssistantMessage([fauxToolCall('decide', { notify: true, reason: 'Note b changed' })], {
+      stopReason: 'toolUse',
+    }),
+    fauxAssistantMessage(
+      [fauxToolCall('mcp__notes__lookup', { id: 'b' }), fauxToolCall('mcp__notes__delete_note', { id: 'b' })],
+      { stopReason: 'toolUse' },
+    ),
+    fauxAssistantMessage([fauxToolCall('send_message', { text: 'Note b changed; I did not delete it.', last: true })], {
+      stopReason: 'toolUse',
+    }),
+  ])
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Watch my notes.', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+
+  expect((await post(`/api/sessions/${sessionId}/wake`, { summary: 'Note b changed' }, cookie)).status).toBe(202)
+  await desk.waker.idle()
+
+  expect(existsSync(join(workspace, 'deleted-b'))).toBe(false)
+  const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+  const woke = messages.filter((message: MessageDTO) => message.role === 'tool' && message.wake !== undefined)
+  expect(woke.find((message: MessageDTO) => message.toolName === 'mcp__notes__lookup')?.toolStatus).toBe('done')
+  expect(woke.find((message: MessageDTO) => message.toolName === 'mcp__notes__delete_note')?.toolStatus).toBe('denied')
+})
+
+test('an MCP server added to mcp.json reaches an open chat on its next message', async () => {
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+  faux.setResponses([fauxAssistantMessage('Hello.')])
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Hi', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+
+  addNotesServer('direct')
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('mcp__notes__lookup', { id: 'd' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('Found note d.'),
+  ])
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Look up note d.', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+
+  const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+  const lookup = messages.find((message: MessageDTO) => message.toolName === 'mcp__notes__lookup')
+  expect(lookup.toolStatus).toBe('done')
+  expect(lookup.content).toContain('note d')
+  expect(messages.at(-1).content).toBe('Found note d.')
+})
+
+test('a chat on an SSH host gets no MCP servers from this machine', async () => {
+  addNotesServer('direct')
+  const cookie = await pair()
+  const { sessionId } = await newRemoteSession(cookie)
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('mcp__notes__lookup', { id: 'e' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('There is no notes server here.'),
+  ])
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Look up note e.', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+
+  const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+  const lookup = messages.find((message: MessageDTO) => message.toolName === 'mcp__notes__lookup')
+  expect(lookup.toolStatus).toBe('error')
+  expect(lookup.content).toContain('not found')
 })
 
 test('raising approval mode from another device requires an admin code, while lowering does not', async () => {
