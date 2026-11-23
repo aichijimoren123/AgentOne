@@ -73,7 +73,7 @@ Pi 的 JSONL 是模型上下文的规范记录。SQLite 中多条助手行只是
 
 ### 4.3 持久化、来源绑定与迁移
 
-默认数据目录为仓库 `data/`，可用 `AGENT_DESK_DATA` 覆盖。SQLite 位于其中的 `agent-desk.sqlite`，Pi JSONL 位于 `pi-sessions/`。
+默认数据目录为 `~/.agentone/`，可用 `AGENT_DESK_DATA` 覆盖。SQLite 位于其中的 `agent-desk.sqlite`；旧版本的 Pi JSONL 位于 `pi-sessions/`，新会话写在 `~/.pi/agent/sessions/`。
 
 新增 `display_sources` 保存来源 ID、Pi entry ID、展示组序号，以及含完整调用边界、消息工具名单、内容和生命周期的快照。messages 新增 `display_order`、`item_order`、`source_id`、`source_entry_id`、`item_key`。DTO 使用 `{ group, position }` 表示顺序。
 

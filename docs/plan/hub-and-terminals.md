@@ -32,7 +32,7 @@
 
 1. 在终端上执行 `terminal join https://hub`：终端向中心 `POST /api/link/requests`，带上自己生成的 secret。中心返回一个加入码，这个码**只出现在终端的屏幕上**。
 2. 你在中心网页上「添加终端」，输入加入码：`POST /api/terminals {code}`。中心创建终端记录，并生成 token。
-3. 终端用 secret 轮询 `POST /api/link/requests/:id/claim`，取到 token，存进 `data/link.json`（权限 0600）。
+3. 终端用 secret 轮询 `POST /api/link/requests/:id/claim`，取到 token，存进 `~/.agentone/link.json`（权限 0600）。
 
 加入码 10 分钟过期。全局在 10 分钟内输错 10 次，所有待加入请求都会作废；待加入请求最多同时存在 10 个。
 
@@ -79,7 +79,7 @@
 ## 7. 安全
 
 - 中心对外必须用 HTTPS：Caddy 自动申请证书，或者只放在 Tailscale 里。
-- 终端不监听任何端口；终端的 token 只存在终端的 `data/link.json` 里，中心只存它的哈希。
+- 终端不监听任何端口；终端的 token 只存在终端的 `~/.agentone/link.json` 里，中心只存它的哈希。
 - 中心能看到经过的内容（明文转发），所以中心应该是你自己的服务器。
 
 ## 8. 分步

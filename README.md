@@ -4,7 +4,7 @@
 
 浏览器 ↔ 本机 Hono 服务 ↔ pi agent（read / bash / edit / write / grep / find / ls）
 
-会话、项目和配对信息写在本地 `data/` SQLite（不进 git）；pi 的对话记录（JSONL）直接写在 `~/.pi/agent/sessions/`，与 `pi` 命令行共用并自动双向增量同步，服务重启后上下文还在。
+会话、项目和配对信息写在 `~/.agentone/` 的 SQLite 里（用 `AGENT_DESK_DATA` 可改；旧版本的 `<仓库>/data/` 会在第一次启动时自动复制过来，原目录保留作备份）；pi 的对话记录（JSONL）直接写在 `~/.pi/agent/sessions/`，与 `pi` 命令行共用并自动双向增量同步，服务重启后上下文还在。
 
 ## 环境
 
@@ -53,7 +53,7 @@ bun run typecheck
 - 代理工作时，工具调用与中间过程归入可折叠的整轮 `Worked for …` Trace（运行中与待批准时自动展开，最终回复到达后收起），对话末尾显示实时状态与已用时间；支持通过 `send_message` 拆出独立消息段
 - 后台唤醒（Wake）：支持定时提醒与检查（Schedule）、签名 Webhook、经批准的后台任务完成回调；事件先经过免打扰时段与频率预算，再由模型判断是否值得开口，需要时主动发消息并经 Web Push 推送通知
 - 与 `pi` 命令行共享会话：自动发现并增量同步 `~/.pi/agent/sessions/` 下的 CLI 对话记录
-- 输入框的 “+” 可以附图（也能粘贴或拖入），前提是所选模型支持图片；图片存在 `data/attachments/`
+- 输入框的 “+” 可以附图（也能粘贴或拖入），前提是所选模型支持图片；图片存在 `~/.agentone/attachments/`
 - 斜杠命令：在输入框开头打 `/` 弹出命令列表（方向键选、Enter / Tab 确认、Esc 关闭），也可以从 “+” 打开；手机上 “+” 是一个可搜索的底部抽屉。内置 `/compact`（压缩上下文，显示已用百分比）、`/model`、`/new`、`/images`、代理工作时的 `/stop`；另外列出 pi 在项目 `.pi/` 和 `~/.pi/agent` 里找到的 prompt 模板（`/name`）和技能（`/skill:name`），选中后填入输入框，发送时由 pi 展开
 - 设备配对后才能访问接口
 - 设置页（左下角菜单 → Settings）：本机信息与存储位置；Models 里管理服务商 API key、选择输入框里出现哪些模型和默认模型（写入 pi 的 `settings.json`，命令行也生效）；Background 与 Activity 管理免打扰、定时任务、Webhook、Web Push 与唤醒记录；已配对设备（可吊销）
@@ -77,7 +77,7 @@ bun apps/server/src/index.ts terminal
 
 - 侧栏顶部可以切换终端；终端离线时只显示"离线"，看不到它的对话（内容不在中心上）。
 - 终端上的管理操作（添加项目、API key、调高权限）的确认码打印在**那台终端**的控制台里。
-- 现在这台 Mac 上的 `data/` 直接以终端模式运行即可，已有的对话都在。
+- 现在这台 Mac 直接以终端模式运行即可，已有的对话都在 `~/.agentone/`，从哪个仓库目录启动都一样。
 - 不加参数启动（`bun run dev`）仍然是原来的单机模式。
 
 设计见 `docs/plan/hub-and-terminals.md`。
@@ -90,7 +90,7 @@ bun apps/server/src/index.ts terminal
 - 同一台主机复用一条 SSH 连接（`ControlMaster`，空闲 10 分钟后断开）。
 - 远程项目里 **Approve for me** 会对每次修改和命令都询问（本机的路径检查管不到远端）；**Full access** 照常。
 - 后台任务和带命令的定时检查只在本机执行，远程项目里会直接拒绝；git 分支和斜杠命令暂不显示。
-- 远程对话的 pi 记录存在 `data/remote-sessions/`，不与 `pi` 命令行的会话目录混在一起。
+- 远程对话的 pi 记录存在 `~/.agentone/remote-sessions/`，不与 `pi` 命令行的会话目录混在一起。
 
 设计与后续计划见 `docs/plan/ssh-remote-projects.md`。
 
@@ -109,4 +109,4 @@ bun install
 bun run dev
 ```
 
-Open <http://127.0.0.1:3000> and enter the one-time code printed by the server. pi works in the repo root (override with `AGENT_DESK_WORKSPACE`). `bash`, `edit`, and `write` calls wait for approval in the browser; read-only tools run directly. Set `AGENT_DESK_DEMO=1` for an offline demo model. Admin actions (revoking devices, adding projects) apply directly from a browser on the server machine; from any other device they need a one-time code printed in the server terminal. For personal use, turn on Settings → Devices → **Trust paired devices** from the server machine: paired devices then run admin actions without a code (any device can turn it back off). Several machines: run `index.ts hub` on one (phones and browsers connect only to it) and `index.ts terminal join <hub>` then `index.ts terminal` on each machine that runs chats; chat history stays on the terminals. Projects can live on an SSH host (key login, known hosts only): the agent stays here and its file and shell tools run there. SQLite lives in `data/`; pi's session files are shared with the `pi` CLI under `~/.pi/agent/sessions/`.
+Open <http://127.0.0.1:3000> and enter the one-time code printed by the server. pi works in the repo root (override with `AGENT_DESK_WORKSPACE`). `bash`, `edit`, and `write` calls wait for approval in the browser; read-only tools run directly. Set `AGENT_DESK_DEMO=1` for an offline demo model. Admin actions (revoking devices, adding projects) apply directly from a browser on the server machine; from any other device they need a one-time code printed in the server terminal. For personal use, turn on Settings → Devices → **Trust paired devices** from the server machine: paired devices then run admin actions without a code (any device can turn it back off). Several machines: run `index.ts hub` on one (phones and browsers connect only to it) and `index.ts terminal join <hub>` then `index.ts terminal` on each machine that runs chats; chat history stays on the terminals. Projects can live on an SSH host (key login, known hosts only): the agent stays here and its file and shell tools run there. SQLite lives in `~/.agentone/` (override with `AGENT_DESK_DATA`; an old `<repo>/data/` is copied there on first start and kept as a backup); pi's session files are shared with the `pi` CLI under `~/.pi/agent/sessions/`.

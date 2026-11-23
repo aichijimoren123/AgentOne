@@ -5,6 +5,7 @@ import { getAgentDir, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { AdminCodeNotice } from './admin.ts'
 import { createApp, type Identity } from './app.ts'
 import { expandHome } from './agent.ts'
+import { defaultDataDir, migrateLegacyData } from './data-dir.ts'
 import { registerDemoModel } from './demo.ts'
 import { createGateway } from './gateway.ts'
 import { connectToHub, loadLinkConfig, requestJoin, saveLinkConfig, type HubLink } from './terminal-link.ts'
@@ -20,7 +21,8 @@ import { VERSION } from './types.ts'
 
 const port = Number(process.env.PORT ?? 3010)
 const hostname = process.env.HOST ?? '0.0.0.0'
-const dataDir = process.env.AGENT_DESK_DATA ?? join(import.meta.dir, '../../../data')
+const dataDir = defaultDataDir()
+const legacyDataDir = join(import.meta.dir, '../../../data')
 const webUrl = process.env.AGENT_DESK_WEB ?? 'http://127.0.0.1:3000'
 const workspace = resolve(expandHome(process.env.AGENT_DESK_WORKSPACE ?? join(import.meta.dir, '../../..')))
 const agentDir = getAgentDir()
@@ -31,6 +33,7 @@ if (!Number.isInteger(port) || port <= 0) {
 }
 
 mkdirSync(dataDir, { recursive: true })
+reportLegacyData()
 
 const [role, action, target] = process.argv.slice(2)
 
@@ -203,6 +206,29 @@ async function loadModels() {
 
 function modelsLine(count: number) {
   return count > 0 ? `models   ${count} available` : 'models   none: run `pi` and /login, or set an API key'
+}
+
+function reportLegacyData() {
+  const result = migrateLegacyData(legacyDataDir, dataDir)
+  if (result.kind === 'migrated') {
+    printBox([
+      'Data moved',
+      `from     ${result.from}`,
+      `to       ${dataDir}`,
+      `copied   ${result.files.join(', ')}`,
+      '',
+      'The old folder is kept as a backup; the desk reads only the new one now.',
+    ])
+  } else if (result.kind === 'conflict') {
+    printBox([
+      'Two data folders',
+      `using    ${dataDir}`,
+      `ignored  ${result.from}`,
+      '',
+      'Both hold a database, so nothing was copied. To use the old one instead, stop the desk,',
+      `move ${dataDir} aside, and start again.`,
+    ])
+  }
 }
 
 function pairingLines(code: string) {
