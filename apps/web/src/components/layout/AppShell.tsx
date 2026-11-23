@@ -3,15 +3,19 @@ import { ChatHeader } from '@/components/chat/ChatHeader'
 import { ChatView } from '@/components/chat/ChatView'
 import { SettingsPage } from '@/components/settings/SettingsPage'
 import { Sidebar } from '@/components/sidebar/Sidebar'
+import { SidePanel, type SidePanelTool } from '@/components/side-panel/SidePanel'
+import { readStored, writeStored } from '@/lib/storage'
 import { navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useChat } from '@/state/chat-context'
 import { Toast } from './Toast'
 import { OfflineBanner } from '@/components/terminals/TerminalSwitcher'
 
+const SIDE_PANEL_KEY = 'agent-desk.side-panel'
+
 /**
- * Two columns: chat history on the left, the conversation on the right.
- * On narrow screens the sidebar becomes a drawer over the chat.
+ * Chat history on the left, the conversation in the middle, and an optional tool panel on the right.
+ * On narrow screens both side columns become drawers over the chat.
  */
 export function AppShell() {
   const route = useHashRoute()
@@ -20,14 +24,32 @@ export function AppShell() {
   const [desktopSidebar, setDesktopSidebar] = useState(true)
   const [mobileSidebar, setMobileSidebar] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [desktopPanel, setDesktopPanel] = useState(() => readStored(SIDE_PANEL_KEY) === 'open')
+  const [mobilePanel, setMobilePanel] = useState(false)
+  const [panelTool, setPanelTool] = useState<SidePanelTool | null>(null)
 
   const sidebarOpen = isDesktop ? desktopSidebar : mobileSidebar
   const setSidebarOpen = isDesktop ? setDesktopSidebar : setMobileSidebar
+  const panelOpen = isDesktop ? desktopPanel : mobilePanel
+  const setPanelOpen = isDesktop ? setDesktopPanel : setMobilePanel
+
+  useEffect(() => {
+    writeStored(SIDE_PANEL_KEY, desktopPanel ? 'open' : 'closed')
+  }, [desktopPanel])
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+      if (!(event.metaKey || event.ctrlKey)) return
       const key = event.key.toLowerCase()
+
+      // ⌘⌥B / Ctrl+Alt+B: toggle the right side panel (event.code, since ⌥ changes event.key on macOS)
+      if (event.code === 'KeyB' && event.altKey && !event.shiftKey && route.name !== 'settings') {
+        event.preventDefault()
+        if (isDesktop) setDesktopPanel((open) => !open)
+        else setMobilePanel((open) => !open)
+        return
+      }
+      if (event.altKey) return
 
       // ⌘B / Ctrl+B: toggle sidebar
       if (key === 'b' && !event.shiftKey && route.name !== 'settings') {
@@ -84,10 +106,26 @@ export function AppShell() {
         />
       ) : null}
       <main className="flex min-w-0 flex-1 flex-col">
-        <ChatHeader sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} />
+        <ChatHeader
+          sidebarOpen={sidebarOpen}
+          onOpenSidebar={() => setSidebarOpen(true)}
+          panelOpen={panelOpen}
+          onOpenPanel={() => setPanelOpen(true)}
+        />
         <OfflineBanner />
         <ChatView />
       </main>
+      {panelOpen && !isDesktop ? (
+        <div aria-hidden="true" className="fixed inset-0 z-30 bg-black/20" onClick={() => setMobilePanel(false)} />
+      ) : null}
+      {panelOpen ? (
+        <SidePanel
+          className={isDesktop ? undefined : 'fixed inset-y-0 right-0 z-40 w-[min(420px,90vw)] shadow-xl'}
+          tool={panelTool}
+          onToolChange={setPanelTool}
+          onCollapse={() => setPanelOpen(false)}
+        />
+      ) : null}
       <Toast />
     </div>
   )

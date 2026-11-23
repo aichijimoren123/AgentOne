@@ -1,4 +1,4 @@
-import { PanelLeft, SquarePen } from 'lucide-react'
+import { PanelLeft, PanelRight, SquarePen } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
@@ -6,9 +6,11 @@ import { useChat } from '@/state/chat-context'
 type ChatHeaderProps = {
   sidebarOpen: boolean
   onOpenSidebar: () => void
+  panelOpen: boolean
+  onOpenPanel: () => void
 }
 
-export function ChatHeader({ sidebarOpen, onOpenSidebar }: ChatHeaderProps) {
+export function ChatHeader({ sidebarOpen, onOpenSidebar, panelOpen, onOpenPanel }: ChatHeaderProps) {
   const { activeSession, startNewChat } = useChat()
 
   return (
@@ -31,6 +33,11 @@ export function ChatHeader({ sidebarOpen, onOpenSidebar }: ChatHeaderProps) {
           </span>
         </div>
       ) : null}
+      {panelOpen ? null : (
+        <IconButton label="Open side panel" shortcut="⌘⌥B" className="ml-auto" onClick={onOpenPanel}>
+          <PanelRight />
+        </IconButton>
+      )}
     </header>
   )
 }
