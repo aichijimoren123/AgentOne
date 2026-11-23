@@ -126,7 +126,7 @@ export function SettingsPage({ section }: { section: string | null }) {
 
         <nav
           aria-label="Settings sections"
-          className="flex gap-0.5 overflow-x-auto px-2 py-3 [scrollbar-width:none] md:flex-col md:overflow-visible"
+          className="flex scroll-fade-x scrollbar-none gap-0.5 overflow-x-auto px-2 py-3 md:scroll-fade-none md:flex-col md:overflow-visible"
         >
           {matches.map(({ id, label, icon: Icon }) => (
             <NavLink key={id} href={`#/settings/${id}`} icon={Icon} active={id === current.id}>

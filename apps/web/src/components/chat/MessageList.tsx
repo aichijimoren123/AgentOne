@@ -42,7 +42,7 @@ export function MessageList() {
       key={activeSessionId ?? 'new'}
       autoScroll
       defaultScrollPosition="end"
-      scrollPreviousItemPeek={48}
+      scrollPreviousItemPeek={64}
     >
       <MessageScroller className="min-h-0 flex-1">
         <MessageScrollerViewport aria-label="Conversation">

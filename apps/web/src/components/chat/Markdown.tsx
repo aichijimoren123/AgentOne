@@ -28,7 +28,14 @@ const components: Components = {
   hr: 'hr',
   strong: 'strong',
   blockquote: 'blockquote',
-  table: 'table',
+  // The frame stays crisp; only the inner scroller fades at the edge that has more columns.
+  table: ({ children }) => (
+    <div className="markdown-table">
+      <div className="scroll-fade-x scrollbar-thin overflow-x-auto">
+        <table>{children}</table>
+      </div>
+    </div>
+  ),
   thead: 'thead',
   tbody: 'tbody',
   tr: 'tr',

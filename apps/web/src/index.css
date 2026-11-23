@@ -208,7 +208,7 @@
   .markdown > :last-child {
     margin-bottom: 0;
   }
-  .markdown :is(p, ul, ol, table, blockquote) {
+  .markdown :is(p, ul, ol, .markdown-table, blockquote) {
     margin: 0 0 1em;
   }
   .markdown :is(h1, h2, h3, h4) {
@@ -273,16 +273,18 @@
     margin-bottom: 0;
   }
 
-  .markdown table {
-    display: block;
+  .markdown-table {
     width: max-content;
     max-width: 100%;
-    overflow-x: auto;
-    border-collapse: separate;
-    border-spacing: 0;
+    overflow: hidden;
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--card);
+  }
+  .markdown table {
+    width: max-content;
+    border-collapse: separate;
+    border-spacing: 0;
     font-size: 13.5px;
   }
   .markdown :is(th, td) {
@@ -321,4 +323,10 @@
   50% {
     opacity: 0;
   }
+}
+
+/* While the outline jumps to a message, lay out every row so the jump is aimed at real heights
+   (see TranscriptOutline). Unlayered, so it beats the row's `content-visibility: auto` utility. */
+[data-slot='message-scroller-viewport'][data-measuring] [data-slot='message-scroller-item'] {
+  content-visibility: visible;
 }
