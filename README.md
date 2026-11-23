@@ -69,12 +69,13 @@ bun run typecheck
 bun run --filter @agent-desk/web build        # 中心直接托管网页
 PORT=3010 AGENT_DESK_PUBLIC_URL=https://desk.example.com bun apps/server/src/index.ts hub
 
-# 每台终端：先加入一次，屏幕上会显示加入码，到中心网页 Settings → Devices → Add terminal 输入
+# 每台终端：先加入一次。中心的控制台会打印加入码，在这里输入；中心不用开网页
 bun apps/server/src/index.ts terminal join https://desk.example.com
 # 之后常驻运行；终端主动连中心，本机不开任何端口，断线会自动重连
 bun apps/server/src/index.ts terminal
 ```
 
+- 中心可以只跑后台服务；如果它同时托管了网页，也可以在 Settings → Devices → Add terminal 里输同一个加入码。
 - 侧栏顶部可以切换终端；终端离线时只显示"离线"，看不到它的对话（内容不在中心上）。
 - 终端上的管理操作（添加项目、API key、调高权限）的确认码打印在**那台终端**的控制台里。
 - 现在这台 Mac 直接以终端模式运行即可，已有的对话都在 `~/.agentone/`，从哪个仓库目录启动都一样。

@@ -15,7 +15,7 @@
 | :--- | :--- | :--- |
 | `bun run dev` / `bun src/index.ts` | 合一（standalone） | 现在的样子，中心和终端在同一个进程里。保持默认，现有测试照常 |
 | `bun src/index.ts hub` | 中心 | 设备配对、界面、推送、终端登记、转发。不运行 agent |
-| `bun src/index.ts terminal join <中心地址>` | 终端（首次） | 在这台机器上显示加入码，你到中心网页输入后，终端拿到长期 token |
+| `bun src/index.ts terminal join <中心地址>` | 终端（首次） | 中心控制台显示加入码，你在这台机器输入后，终端拿到长期 token |
 | `bun src/index.ts terminal` | 终端 | 主动连上中心，**不监听任何端口** |
 
 ## 3. 连接：终端主动连中心
@@ -28,13 +28,20 @@
 - 认证：WebSocket 握手时带 `Authorization: Bearer <终端 token>`，中心只保存 token 的 sha256。带 `Origin` 头的连接一律拒绝（网页发起不了）。
 - 同一个终端同时只保留一条连接，新连接上来就断开旧的。终端被移除后，中心用 4401 关闭连接，终端收到后停止重连。
 
-### 3.1 加入：用加入码证明"你能操作这台终端"
+### 3.1 加入：用加入码证明"你能操作这台中心"
 
-1. 在终端上执行 `terminal join https://hub`：终端向中心 `POST /api/link/requests`，带上自己生成的 secret。中心返回一个加入码，这个码**只出现在终端的屏幕上**。
-2. 你在中心网页上「添加终端」，输入加入码：`POST /api/terminals {code}`。中心创建终端记录，并生成 token。
-3. 终端用 secret 轮询 `POST /api/link/requests/:id/claim`，取到 token，存进 `~/.agentone/link.json`（权限 0600）。
+加入码打印在**中心**的控制台上（和浏览器配对码同一个思路），在**终端**的命令行里输入。中心可以只有后台服务，不一定要有人打开网页；同意是在两端各表一次：中心打印码说明有人在中心前面，终端输入码说明本机同意加入。
 
-加入码 10 分钟过期。全局在 10 分钟内输错 10 次，所有待加入请求都会作废；待加入请求最多同时存在 10 个。
+1. 在终端上执行 `terminal join https://hub`：终端向中心 `POST /api/link/requests`，带上自己生成的 secret。中心创建待加入请求，**不把码返回给终端**，而是打印在中心的控制台上：
+   `terminal "albert-mac" asked to join; code ABCD-1234`
+2. 终端从 stdin 读入这个码（`--code <码>` 也可以，方便脚本），提交 `POST /api/link/requests/:id/confirm {secret, code}`；中心同时校验 secret 和码，通过后创建终端记录并返回 token。
+3. 终端把 token 存进 `~/.agentone/link.json`（权限 0600）。
+
+- 码 10 分钟过期。全局在 10 分钟内输错 10 次，所有待加入请求都会作废；待加入请求最多同时存在 10 个。
+- 网页 Settings → Devices → Add terminal 输入加入码的旧路径保留（`POST /api/terminals {code}`），给"中心旁边正好开着网页"的人用，不是必须的。两条路径共用同一批待加入请求和同一套失败计数。
+- 为什么反过来也安全：旧流程证明"操作中心的人能看到这台终端"，新流程证明"在本机发起加入的人能看到中心的控制台"；本机这一侧由"命令是你自己在本机敲的"代表同意。中心仍然只存 token 的 sha256。
+
+> 现状（第 3 步）：码返回给终端、到中心网页输入。改成本节的方向属于 §8 第 4 步之前的一小块改造，涉及 `gateway.ts`（`POST /api/link/requests` 不再返回 code，新增 `.../:id/confirm`）、`terminal-link.ts`（`requestJoin` 改为读 stdin，不再轮询）、`index.ts`（`joinHub` 打印提示）。现有测试不删，只新增用例。
 
 ### 3.2 协议：在 WebSocket 上转发 HTTP
 
@@ -87,7 +94,8 @@
 1. **拆分角色**：把设备认证抽成公共模块；`createApp` 增加 `identity: 'link'`；新增 `gateway.ts`。✅
 2. **终端连接**：加入码、token、WebSocket 转发、断线重连、推送转发。✅
 3. **前端**：切换终端、添加终端、接入引导、终端列表。✅
-4. 管理操作改用 Passkey 或密码确认。
-5. SSH 一键安装：推送安装包、注册 systemd 或 launchd 服务、自动加入中心。
-6. 部署文档：中心服务器、Caddy、systemd 的配置说明。
-7. 中心缓存会话列表索引（终端离线时也能看到列表）。
+4. 加入码方向改为在终端输入、在中心控制台显示（§3.1）；中心不需要有人开网页也能加终端。
+5. 管理操作改用 Passkey 或密码确认。
+6. SSH 一键安装：推送安装包、注册 systemd 或 launchd 服务、自动加入中心。
+7. 部署文档：中心服务器、Caddy、systemd 的配置说明。
+8. 中心缓存会话列表索引（终端离线时也能看到列表）。
