@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  controlSocketDir,
   isValidHost,
   localTransport,
   readRemoteAgentsFile,
@@ -15,6 +16,7 @@ import {
   remoteWriteOps,
   resolveRemoteFolder,
   shq,
+  sshArgs,
   sshTransport,
 } from './remote.ts'
 
@@ -194,5 +196,35 @@ test('the ssh transport passes safe options and one command the remote login she
     expect(() => sshTransport('-oProxyCommand=x')).toThrow()
   } finally {
     process.env.PATH = path
+  }
+})
+
+test('the ssh control socket stays under the 104-byte limit, in a folder only we can use', () => {
+  // The default: short enough for OpenSSH even where TMPDIR is long (macOS /var/folders/...).
+  const socketDir = controlSocketDir()
+  expect(socketDir).not.toBeNull()
+  expect(Buffer.byteLength(join(socketDir!, 'x'.repeat(40)))).toBeLessThan(104)
+
+  // TMPDIR itself may be long, so the short candidates live under /tmp.
+  const base = mkdtempSync('/tmp/ad-')
+  try {
+    // A candidate too long for a socket is skipped for the next one.
+    const long = join(dir, 'x'.repeat(80))
+    const short = join(base, 's')
+    expect(controlSocketDir([long, short])).toBe(short)
+
+    // A folder others can enter is not used: someone could put their own socket in it.
+    const open = join(base, 'o')
+    mkdirSync(open)
+    chmodSync(open, 0o777)
+    expect(controlSocketDir([open])).toBeNull()
+
+    // Nothing fits: ssh runs without connection sharing rather than failing.
+    const args = sshArgs('devbox', null)
+    expect(args.some((arg) => arg.startsWith('Control'))).toBe(false)
+    expect(args[args.indexOf('--') + 1]).toBe('devbox')
+    expect(sshArgs('devbox', short)).toContain(`ControlPath=${join(short, '%C')}`)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
   }
 })

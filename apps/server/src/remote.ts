@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { lstatSync, mkdirSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { basename, dirname, join, posix } from 'node:path'
 import {
@@ -99,12 +99,40 @@ export function localTransport(label = 'local', env?: NodeJS.ProcessEnv): Transp
   return { label, loginShell: false, run: (script, options) => runProcess('/bin/sh', ['-c', script], options, env) }
 }
 
-/** One multiplexed OpenSSH connection per host; keys only, known hosts only, never a prompt. */
-export function sshTransport(host: string): Transport {
-  if (!isValidHost(host)) throw new Error(`"${host}" is not an SSH host name.`)
-  const socketDir = join(tmpdir(), `agent-desk-ssh-${userInfo().uid}`)
-  mkdirSync(socketDir, { recursive: true, mode: 0o700 })
-  const args = [
+/** OpenSSH refuses a `ControlPath` of 104 bytes or more (the Unix socket limit); keep a margin. */
+const MAX_CONTROL_PATH = 100
+/** What `%C` expands to: a 40-character hash of the connection. */
+const CONTROL_HASH = 40
+
+/**
+ * A private folder for the multiplexed connections' sockets, short enough for OpenSSH. `TMPDIR` on
+ * macOS is already ~50 bytes, so `/tmp` is tried first. `/tmp` is shared, so the folder must be ours
+ * and closed to others: someone else's folder there could swap in their own socket. Null when no
+ * candidate works; ssh then runs without connection sharing.
+ */
+export function controlSocketDir(
+  candidates = [join('/tmp', `agent-desk-${userInfo().uid}`), join(tmpdir(), `agent-desk-ssh-${userInfo().uid}`)],
+) {
+  const uid = userInfo().uid
+  for (const dir of candidates) {
+    if (Buffer.byteLength(dir) + 1 + CONTROL_HASH >= MAX_CONTROL_PATH) continue
+    try {
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      const stat = lstatSync(dir)
+      if (stat.isDirectory() && stat.uid === uid && (stat.mode & 0o077) === 0) return dir
+    } catch {
+      // Not writable here; try the next one.
+    }
+  }
+  return null
+}
+
+/** The fixed ssh options: keys only, known hosts only, never a prompt; shared connections when possible. */
+export function sshArgs(host: string, socketDir: string | null) {
+  const sharing = socketDir
+    ? ['-o', 'ControlMaster=auto', '-o', `ControlPath=${join(socketDir, '%C')}`, '-o', 'ControlPersist=10m']
+    : []
+  return [
     '-o',
     'BatchMode=yes',
     '-o',
@@ -113,15 +141,16 @@ export function sshTransport(host: string): Transport {
     'ConnectTimeout=10',
     '-o',
     'ServerAliveInterval=15',
-    '-o',
-    'ControlMaster=auto',
-    '-o',
-    `ControlPath=${join(socketDir, '%C')}`,
-    '-o',
-    'ControlPersist=10m',
+    ...sharing,
     '--',
     host,
   ]
+}
+
+/** One multiplexed OpenSSH connection per host; keys only, known hosts only, never a prompt. */
+export function sshTransport(host: string): Transport {
+  if (!isValidHost(host)) throw new Error(`"${host}" is not an SSH host name.`)
+  const args = sshArgs(host, controlSocketDir())
   return {
     label: host,
     loginShell: true,
