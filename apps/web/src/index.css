@@ -325,8 +325,10 @@
   }
 }
 
-/* While the outline jumps to a message, lay out every row so the jump is aimed at real heights
-   (see TranscriptOutline). Unlayered, so it beats the row's `content-visibility: auto` utility. */
+/* Lay out every row while a position is computed from row heights, so it is aimed at real heights
+   rather than `contain-intrinsic-size` guesses: during outline jumps (TranscriptOutline) and while the
+   scroller picks a chat's opening position (patched @shadcn/react). Unlayered, so it beats the row's
+   `content-visibility: auto` utility. */
 [data-slot='message-scroller-viewport'][data-measuring] [data-slot='message-scroller-item'] {
   content-visibility: visible;
 }
