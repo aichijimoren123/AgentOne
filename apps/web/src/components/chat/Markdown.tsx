@@ -1,55 +1,75 @@
-import { memo } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { memo, type ReactNode } from 'react'
+import { Streamdown, type Components } from 'streamdown'
+import 'streamdown/styles.css'
 import { MarkdownCode } from './MarkdownCode'
 
-const remarkPlugins = [remarkGfm]
-
-type HastNode = {
-  type: string
-  value?: string
-  tagName?: string
-  properties?: { className?: unknown }
-  children?: HastNode[]
+function textOf(children: ReactNode): string {
+  if (typeof children === 'string') return children
+  if (Array.isArray(children)) return children.map(textOf).join('')
+  return ''
 }
 
-function textOf(node: HastNode | undefined): string {
-  if (!node) return ''
-  if (node.type === 'text') return node.value ?? ''
-  return (node.children ?? []).map(textOf).join('')
-}
-
-function languageOf(node: HastNode | undefined) {
-  const className = node?.properties?.className
-  const classes = Array.isArray(className) ? className.map(String) : []
-  return classes.find((name) => name.startsWith('language-'))?.slice('language-'.length) ?? null
-}
-
+/**
+ * Streamdown parses replies block by block (finished blocks are not parsed again) and closes unfinished
+ * Markdown while it streams. Its own renderers bring Tailwind styling and controls; plain tags here keep
+ * the `.markdown` styles in index.css in charge of how replies look.
+ */
 const components: Components = {
+  p: 'p',
+  h1: 'h1',
+  h2: 'h2',
+  h3: 'h3',
+  h4: 'h4',
+  h5: 'h5',
+  h6: 'h6',
+  ul: 'ul',
+  ol: 'ol',
+  li: 'li',
+  hr: 'hr',
+  strong: 'strong',
+  blockquote: 'blockquote',
+  table: 'table',
+  thead: 'thead',
+  tbody: 'tbody',
+  tr: 'tr',
+  th: 'th',
+  td: 'td',
+  img: 'img',
+  sup: 'sup',
+  sub: 'sub',
+  section: 'section',
+  inlineCode: ({ children }) => <code>{children}</code>,
   a: ({ href, children }) => (
     <a href={href} target="_blank" rel="noreferrer">
       {children}
     </a>
   ),
-  // Fenced code arrives as <pre><code class="language-x">; render it as a code block instead.
-  pre: ({ node }) => {
-    const code = (node as HastNode | undefined)?.children?.find((child) => child.tagName === 'code')
-    return <MarkdownCode code={textOf(code)} language={languageOf(code)} />
-  },
+  // Fenced code (Streamdown marks it with data-block); inline code goes to `inlineCode` above.
+  code: ({ className, children }) => (
+    <MarkdownCode code={textOf(children)} language={/language-(\S+)/.exec(className ?? '')?.[1] ?? null} />
+  ),
 }
+
+const linkSafety = { enabled: false }
+const animated = { animation: 'fadeIn', duration: 180 } as const
 
 type MarkdownProps = {
   text: string
-  /** Shows a blinking caret after the last block while tokens arrive. */
+  /** Fades new words in and shows a blinking caret after the last block while tokens arrive. */
   streaming?: boolean
 }
 
 export const Markdown = memo(function Markdown({ text, streaming = false }: MarkdownProps) {
   return (
-    <div className="markdown" data-streaming={streaming || undefined}>
-      <ReactMarkdown remarkPlugins={remarkPlugins} components={components}>
-        {text}
-      </ReactMarkdown>
-    </div>
+    <Streamdown
+      className="markdown"
+      data-streaming={streaming || undefined}
+      components={components}
+      linkSafety={linkSafety}
+      animated={animated}
+      isAnimating={streaming}
+    >
+      {text}
+    </Streamdown>
   )
 })

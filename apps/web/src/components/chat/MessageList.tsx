@@ -47,40 +47,40 @@ export function MessageList() {
       <MessageScroller className="min-h-0 flex-1">
         <MessageScrollerViewport aria-label="Conversation">
           <MessageScrollerContent aria-busy={isWorking} className="mx-auto w-full max-w-[704px] gap-7 px-4 pt-6 pb-6">
-            {messagesLoaded ? (
-              rows.map((row) =>
-                row.kind === 'wake' ? (
-                  <MessageScrollerItem
-                    key={`wake:${row.tag.batchId}`}
-                    messageId={`wake:${row.tag.batchId}`}
-                    scrollAnchor
-                  >
-                    <WakeMarker tag={row.tag} />
-                  </MessageScrollerItem>
-                ) : row.kind === 'user' ? (
-                  <MessageScrollerItem key={row.message.id} messageId={row.message.id} scrollAnchor>
-                    <MessageItem message={row.message} />
-                  </MessageScrollerItem>
-                ) : (
-                  <MessageScrollerItem key={row.turn.id} messageId={row.turn.id}>
-                    <TurnView turn={row.turn} onDecide={decideToolCall} workspace={activeSession?.workspacePath} />
-                  </MessageScrollerItem>
-                ),
-              )
-            ) : (
-              <MessageScrollerItem>
-                <p className="sr-only" role="status">
-                  Loading conversation…
-                </p>
-              </MessageScrollerItem>
-            )}
-            {isWorking && !turnShowsWorking ? (
+            {messagesLoaded
+              ? rows.map((row) =>
+                  row.kind === 'wake' ? (
+                    <MessageScrollerItem
+                      key={`wake:${row.tag.batchId}`}
+                      messageId={`wake:${row.tag.batchId}`}
+                      scrollAnchor
+                    >
+                      <WakeMarker tag={row.tag} />
+                    </MessageScrollerItem>
+                  ) : row.kind === 'user' ? (
+                    <MessageScrollerItem key={row.message.id} messageId={row.message.id} scrollAnchor>
+                      <MessageItem message={row.message} />
+                    </MessageScrollerItem>
+                  ) : (
+                    <MessageScrollerItem key={row.turn.id} messageId={row.turn.id}>
+                      <TurnView turn={row.turn} onDecide={decideToolCall} workspace={activeSession?.workspacePath} />
+                    </MessageScrollerItem>
+                  ),
+                )
+              : null}
+            {messagesLoaded && isWorking && !turnShowsWorking ? (
               <MessageScrollerItem messageId="working-status">
                 <WorkingStatus />
               </MessageScrollerItem>
             ) : null}
           </MessageScrollerContent>
         </MessageScrollerViewport>
+        {/* Not a scroller item: the rows that replace it must count as the opening transcript, not new turns. */}
+        {messagesLoaded ? null : (
+          <p className="sr-only" role="status">
+            Loading conversation…
+          </p>
+        )}
         <TranscriptOutline entries={outline.entries} ownerOf={outline.ownerOf} />
         <MessageScrollerButton className="size-8 rounded-full border border-border-strong bg-card shadow-[0_2px_8px_rgb(0_0_0/0.06)] hover:bg-surface-subtle" />
       </MessageScroller>
