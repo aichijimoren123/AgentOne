@@ -31,6 +31,7 @@ import {
   type HubFrame,
   type TerminalFrame,
 } from './link-protocol.ts'
+import { allowedOrigins } from './ports.ts'
 import { createPusher, type PushMessage } from './push.ts'
 import {
   createTerminal,
@@ -337,10 +338,7 @@ export function createGateway(options: GatewayOptions) {
   }
 
   const app = new Hono<DeviceEnv>()
-  const origins = (process.env.AGENT_DESK_ORIGINS ?? 'http://127.0.0.1:3100,http://localhost:3100')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean)
+  const origins = allowedOrigins()
   app.use('*', cors({ origin: origins, credentials: true }))
   app.onError((error, c) => {
     console.error(error)

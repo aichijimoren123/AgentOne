@@ -65,6 +65,7 @@ import {
   verifyDelivery,
   WEBHOOK_RATE_PER_HOUR,
 } from './webhooks.ts'
+import { allowedOrigins } from './ports.ts'
 import { VERSION, type ApprovalMode, type DeviceDTO } from './types.ts'
 
 type AppEnv = DeviceEnv
@@ -223,10 +224,7 @@ export function buildApp(options: BuildOptions) {
     project.host ? null : gitBranch(project.workspacePath)
   /** Open SSE streams per device, so revoking a device also cuts its live connections. */
   const streams = new Map<string, Set<() => void>>()
-  const origins = (process.env.AGENT_DESK_ORIGINS ?? 'http://127.0.0.1:3100,http://localhost:3100')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean)
+  const origins = allowedOrigins()
 
   const app = new Hono<AppEnv>()
 

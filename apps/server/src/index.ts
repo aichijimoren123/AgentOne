@@ -9,6 +9,7 @@ import { defaultDataDir, migrateLegacyData } from './data-dir.ts'
 import { registerDemoModel } from './demo.ts'
 import { createGateway } from './gateway.ts'
 import { connectToHub, loadLinkConfig, requestJoin, saveLinkConfig, type HubLink } from './terminal-link.ts'
+import { serverPort, webPort } from './ports.ts'
 import { VERSION } from './types.ts'
 
 /**
@@ -19,18 +20,14 @@ import { VERSION } from './types.ts'
  *   bun src/index.ts terminal                run as a terminal of that hub (no listening port)
  */
 
-const port = Number(process.env.PORT ?? 3110)
+const port = serverPort()
 const hostname = process.env.HOST ?? '0.0.0.0'
 const dataDir = defaultDataDir()
 const legacyDataDir = join(import.meta.dir, '../../../data')
-const webUrl = process.env.AGENT_DESK_WEB ?? 'http://127.0.0.1:3100'
+const webUrl = process.env.AGENT_DESK_WEB ?? `http://127.0.0.1:${webPort()}`
 const workspace = resolve(expandHome(process.env.AGENT_DESK_WORKSPACE ?? join(import.meta.dir, '../../..')))
 const agentDir = getAgentDir()
 const platform = `${process.platform}-${process.arch}`
-
-if (!Number.isInteger(port) || port <= 0) {
-  throw new Error('PORT must be a positive integer.')
-}
 
 mkdirSync(dataDir, { recursive: true })
 reportLegacyData()

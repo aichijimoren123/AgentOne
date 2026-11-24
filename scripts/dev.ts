@@ -1,6 +1,7 @@
 /**
  * Starts the local Hono server and the Vite shell together.
  * Both processes share this terminal; Ctrl+C stops them.
+ * Ports come from the repo-root `.env` (Bun loads it; see `.env.example`).
  */
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,6 +14,11 @@ const shared = {
   stderr: 'inherit' as const,
   env: process.env,
 }
+
+console.log(
+  `agent-desk: web http://127.0.0.1:${process.env.AGENT_DESK_WEB_PORT || 3100}  ` +
+    `server http://127.0.0.1:${process.env.AGENT_DESK_SERVER_PORT || process.env.PORT || 3110}`,
+)
 
 const server = Bun.spawn(['bun', 'run', 'dev:server'], shared)
 const web = Bun.spawn(['bun', 'run', 'dev:web'], shared)

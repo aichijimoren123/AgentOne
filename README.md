@@ -26,6 +26,16 @@ bun run dev
 - 界面：<http://127.0.0.1:3100>
 - 服务：<http://127.0.0.1:3110>
 
+端口统一放在仓库根目录的 `.env`（从 `.env.example` 复制，已被 git 忽略），前后端都读这一份：
+
+```bash
+cp .env.example .env
+# AGENT_DESK_WEB_PORT=3100     界面（Vite）
+# AGENT_DESK_SERVER_PORT=3110  服务（Vite 把 /api 代理到这里）
+```
+
+临时改用命令行变量也行，优先于 `.env`：`AGENT_DESK_WEB_PORT=4100 AGENT_DESK_SERVER_PORT=4110 bun run dev`。旧的 `PORT` 仍可用作服务端口。
+
 服务启动时会在终端打印一次性配对码。在网页里输入该码，换取只存在本机的会话 cookie。码用过或过期后，终端会再打印一个新的。
 
 分开启动：
