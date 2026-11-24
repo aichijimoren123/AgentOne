@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { TerminalSwitcher } from '@/components/terminals/TerminalSwitcher'
 import { SessionList } from './SessionList'
+import { SessionListHeader } from './SessionListHeader'
 import { SessionSearch } from './SessionSearch'
 import { SidebarHeader } from './SidebarHeader'
 import { SidebarNavItem } from './SidebarNavItem'
@@ -71,11 +72,17 @@ export function Sidebar({
 
       {searchOpen ? <SessionSearch value={query} onChange={setQuery} onClose={closeSearch} /> : null}
 
+      <SessionListHeader />
+
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         <SessionList
           query={query}
           onSelect={(id) => {
             openSession(id)
+            onNavigate()
+          }}
+          onNewChat={(projectId) => {
+            startNewChat(projectId)
             onNavigate()
           }}
         />

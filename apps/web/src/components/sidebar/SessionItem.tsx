@@ -19,10 +19,12 @@ type SessionItemProps = {
   session: Session
   now: number
   active: boolean
+  /** Indents the row under a project heading, with a dot marking every row. */
+  inset?: boolean
   onSelect: (id: string) => void
 }
 
-export function SessionItem({ session, now, active, onSelect }: SessionItemProps) {
+export function SessionItem({ session, now, active, inset = false, onSelect }: SessionItemProps) {
   const { renameSession, deleteSession, setSessionWake, unreadIds } = useChat()
   const working = session.status === 'working'
   const unread = !working && unreadIds.has(session.id)
@@ -105,7 +107,10 @@ export function SessionItem({ session, now, active, onSelect }: SessionItemProps
         aria-current={active ? 'page' : undefined}
         title={session.title}
         onClick={() => onSelect(session.id)}
-        className="flex h-full min-w-0 flex-1 items-center gap-2 pr-8 pl-3 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+        className={cn(
+          'flex h-full min-w-0 flex-1 items-center gap-2 pr-8 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+          inset ? 'pl-6' : 'pl-3',
+        )}
       >
         {working ? (
           <>
@@ -117,6 +122,8 @@ export function SessionItem({ session, now, active, onSelect }: SessionItemProps
             <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent-blue" />
             <span className="sr-only">(new background update)</span>
           </>
+        ) : inset ? (
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-muted-foreground/30" />
         ) : null}
         <span className={cn('min-w-0 flex-1 truncate', unread && 'font-medium text-foreground')}>{session.title}</span>
         {session.wakeEnabled ? null : (
