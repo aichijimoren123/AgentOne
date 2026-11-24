@@ -1,3 +1,4 @@
+import { getSupportedThinkingLevels, type ModelThinkingLevel } from '@earendil-works/pi-ai'
 import {
   resolveModelScopeWithDiagnostics,
   SettingsManager,
@@ -8,6 +9,12 @@ import { acceptsImages, HttpError, modelKey } from './agent.ts'
 import type { ModelDTO, ProviderDTO } from './types.ts'
 
 type PiModel = NonNullable<AgentSession['model']>
+
+const THINKING_LEVELS: readonly string[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+export function isThinkingLevel(value: unknown): value is ModelThinkingLevel {
+  return typeof value === 'string' && THINKING_LEVELS.includes(value)
+}
 
 type ModelServiceOptions = {
   modelRuntime: ModelRuntime
@@ -50,7 +57,12 @@ export function createModelService({ modelRuntime, agentDir, extraModels = [] }:
     return keys
   }
 
-  async function listModels(): Promise<{ models: ModelDTO[]; defaultModel: string | null; allEnabled: boolean }> {
+  async function listModels(): Promise<{
+    models: ModelDTO[]
+    defaultModel: string | null
+    defaultThinkingLevel: ModelThinkingLevel | null
+    allEnabled: boolean
+  }> {
     await settings.reload()
     const models = await available()
     const enabled = await enabledKeys(models)
@@ -59,6 +71,7 @@ export function createModelService({ modelRuntime, agentDir, extraModels = [] }:
       name: model.name || model.id,
       provider: model.provider,
       reasoning: Boolean(model.reasoning),
+      thinkingLevels: getSupportedThinkingLevels(model),
       images: acceptsImages(model),
       contextWindow:
         typeof model.contextWindow === 'number' && model.contextWindow > 0 ? model.contextWindow : undefined,
@@ -70,7 +83,8 @@ export function createModelService({ modelRuntime, agentDir, extraModels = [] }:
     const preferred = provider && id ? `${provider}/${id}` : null
     const usable = list.filter((model) => model.enabled)
     const defaultModel = usable.find((model) => model.id === preferred)?.id ?? usable[0]?.id ?? list[0]?.id ?? null
-    return { models: list, defaultModel, allEnabled: enabled === null }
+    const defaultThinkingLevel = settings.getDefaultThinkingLevel() ?? null
+    return { models: list, defaultModel, defaultThinkingLevel, allEnabled: enabled === null }
   }
 
   async function listProviders(): Promise<ProviderDTO[]> {

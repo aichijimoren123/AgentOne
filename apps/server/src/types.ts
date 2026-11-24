@@ -96,6 +96,8 @@ export type ModelDTO = {
   name: string
   provider: string
   reasoning: boolean
+  /** Thinking levels the model takes, mildest first (`['off']` when it does not reason). */
+  thinkingLevels: string[]
   /** Accepts image input, so the composer can attach pictures. */
   images: boolean
   /** Maximum input context in tokens, when pi knows it. */

@@ -37,7 +37,7 @@ import {
   sshTransport,
   type Transport,
 } from './remote.ts'
-import { createModelService, type ModelService } from './models.ts'
+import { createModelService, isThinkingLevel, type ModelService } from './models.ts'
 import { createAttachmentStore, type AttachmentStore } from './attachments.ts'
 import { createHub, type Hub } from './hub.ts'
 import { discoverPiSessions, syncSessionFromPiFile } from './pi-session-sync.ts'
@@ -499,9 +499,13 @@ export function buildApp(options: BuildOptions) {
     if (!raw && images.length === 0) return c.json({ error: 'Write a message first.' }, 400)
     const model = typeof body?.model === 'string' ? body.model : ''
     if (!model) return c.json({ error: 'Pick a model first.' }, 400)
+    const thinkingLevel = body?.thinkingLevel
+    if (thinkingLevel !== undefined && !isThinkingLevel(thinkingLevel)) {
+      return c.json({ error: 'Unknown thinking level.' }, 400)
+    }
     const saved = await attachments.save(images)
     try {
-      return c.json(agent.startTurn(session.id, raw, model, images, saved), 202)
+      return c.json(agent.startTurn(session.id, raw, model, images, saved, thinkingLevel), 202)
     } catch (error) {
       attachments.remove(saved)
       throw error

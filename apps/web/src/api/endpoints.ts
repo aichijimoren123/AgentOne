@@ -18,6 +18,7 @@ import type {
   WakePolicyPayload,
   Terminal,
   TerminalProfile,
+  ThinkingLevel,
   Whoami,
 } from '@/types'
 import { deviceLabel } from '@/lib/device-label'
@@ -346,10 +347,11 @@ export function sendMessage(
   content: string,
   model: string,
   images: { mimeType: string; data: string; name: string }[] = [],
+  thinkingLevel?: ThinkingLevel,
 ) {
   return request<{ session: Session; userMessage: Message; queued?: boolean }>(`${sessionPath(sessionId)}/messages`, {
     method: 'POST',
-    body: json({ content, model, images }),
+    body: json({ content, model, images, thinkingLevel }),
   })
 }
 

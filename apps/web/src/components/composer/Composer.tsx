@@ -82,6 +82,8 @@ export function Composer() {
     modelsLoaded,
     model,
     setModel,
+    thinkingLevel,
+    setThinkingLevel,
     approvalMode,
     setApprovalMode,
     sendMessage,
@@ -536,7 +538,14 @@ export function Composer() {
 
             <div data-focus-text className="min-w-0 flex-1" />
 
-            <ModelPicker models={models} value={model} onChange={setModel} openRequest={modelRequest} />
+            <ModelPicker
+              models={models}
+              value={model}
+              onChange={setModel}
+              thinkingLevel={thinkingLevel}
+              onThinkingLevelChange={setThinkingLevel}
+              openRequest={modelRequest}
+            />
 
             {showStop ? (
               <Button

@@ -181,6 +181,32 @@ test('a new desk starts with one project on the default workspace and lists mode
   expect(models.defaultModel).toBe(MODEL)
 })
 
+test('models list their thinking levels and messages take one', async () => {
+  faux.setResponses([fauxAssistantMessage('Thought about it.')])
+  const cookie = await pair()
+  const models = await getJson('/api/models', cookie)
+  const faux1 = models.models.find((model: { id: string }) => model.id === MODEL)
+  expect(Array.isArray(faux1.thinkingLevels)).toBe(true)
+  expect(faux1.thinkingLevels[0]).toBe('off')
+
+  const sessionId = await newSession(cookie)
+  const bad = await post(
+    `/api/sessions/${sessionId}/messages`,
+    { content: 'Hi', model: MODEL, thinkingLevel: 'extreme' },
+    cookie,
+  )
+  expect(bad.status).toBe(400)
+  const sent = await post(
+    `/api/sessions/${sessionId}/messages`,
+    { content: 'Hi', model: MODEL, thinkingLevel: 'high' },
+    cookie,
+  )
+  expect(sent.status).toBe(202)
+  await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+  const { messages } = await getJson(`/api/sessions/${sessionId}/messages`, cookie)
+  expect(messages.at(-1).content).toBe('Thought about it.')
+})
+
 test('text streams in and read-only tools run without asking', async () => {
   faux.setResponses([
     fauxAssistantMessage([fauxText('Reading the notes.'), fauxToolCall('read', { path: 'notes.txt' })], {

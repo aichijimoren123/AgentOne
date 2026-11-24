@@ -7,13 +7,24 @@ import { useSessionStream } from '@/hooks/use-session-stream'
 import { deferOpen, listenForOpenRequests, takePendingOpen } from '@/lib/push'
 import { useTerminals } from './terminal-context'
 import { readStored, writeStored } from '@/lib/storage'
+import { clampThinkingLevel, isThinkingLevel } from '@/lib/thinking'
 import { appendToken, mergeSnapshot, replaceProjection, upsertMessage, upsertSession } from '@/lib/transcript'
-import type { ApprovalMode, ImageDraft, Message, ModelList, ModelOption, Session, ToolDecision } from '@/types'
+import type {
+  ApprovalMode,
+  ImageDraft,
+  Message,
+  ModelList,
+  ModelOption,
+  Session,
+  ThinkingLevel,
+  ToolDecision,
+} from '@/types'
 import { ChatContext, type ChatContextValue } from './chat-context'
 import { useServerEvents } from './events-context'
 import { useProjects } from './projects-store'
 
 const MODEL_KEY = 'agent-desk.model'
+const THINKING_KEY = 'agent-desk.thinking-level'
 const APPROVAL_KEY = 'agent-desk.approval-mode'
 /** Per chat: the last background update this browser has seen. */
 const SEEN_KEY = 'agent-desk.seen-wakes'
@@ -40,6 +51,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [defaultModel, setDefaultModel] = useState<string | null>(null)
   const [modelsLoaded, setModelsLoaded] = useState(false)
   const [storedModel, setStoredModel] = useState<string | null>(() => readStored(MODEL_KEY))
+  const [defaultThinkingLevel, setDefaultThinkingLevel] = useState<ThinkingLevel | null>(null)
+  const [storedThinking, setStoredThinking] = useState<ThinkingLevel | null>(() => {
+    const raw = readStored(THINKING_KEY)
+    return isThinkingLevel(raw) ? raw : null
+  })
   const [draftApprovalMode, setDraftApprovalMode] = useState<ApprovalMode>(() => readApprovalMode())
   const [seen, setSeen] = useState<Record<string, number>>(() => readSeen())
   const { notice, notify, dismiss: dismissNotice } = useNotice()
@@ -70,6 +86,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const applyModels = useCallback((payload: ModelList) => {
     setAllModels(payload.models)
     setDefaultModel(payload.defaultModel)
+    setDefaultThinkingLevel(payload.defaultThinkingLevel ?? null)
     setAllEnabled(payload.allEnabled)
   }, [])
 
@@ -88,6 +105,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const models = useMemo(() => allModels.filter((item) => item.enabled), [allModels])
   // A remembered model that is no longer offered falls back to pi's default.
   const model = models.some((item) => item.id === storedModel) ? storedModel : (defaultModel ?? models[0]?.id ?? null)
+  // The level is remembered across models and clamped to what the selected one takes.
+  const selectedModel = models.find((item) => item.id === model)
+  const thinkingLevel = clampThinkingLevel(selectedModel, storedThinking ?? defaultThinkingLevel ?? 'medium')
 
   const updateMessages = useCallback((sessionId: string, update: (messages: Message[]) => Message[]) => {
     setTranscript((current) =>
@@ -137,6 +157,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const setModel = useCallback((next: string) => {
     setStoredModel(next)
     writeStored(MODEL_KEY, next)
+  }, [])
+
+  const setThinkingLevel = useCallback((next: ThinkingLevel) => {
+    setStoredThinking(next)
+    writeStored(THINKING_KEY, next)
   }, [])
 
   const startNewChat = useCallback(
@@ -219,11 +244,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         content,
         model,
         images.map(({ mimeType, data, name }) => ({ mimeType, data, name })),
+        selectedModel?.thinkingLevels ? thinkingLevel : undefined,
       )
       setSessions((list) => upsertSession(list, session))
       updateMessages(sessionId, (list) => upsertMessage(list, userMessage))
     },
-    [activeSessionId, draftApprovalMode, model, newChatProject, updateMessages],
+    [activeSessionId, draftApprovalMode, model, newChatProject, selectedModel, thinkingLevel, updateMessages],
   )
 
   const decideToolCall = useCallback(
@@ -325,6 +351,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       refreshModels,
       model,
       setModel,
+      thinkingLevel,
+      setThinkingLevel,
       approvalMode,
       setApprovalMode,
       startNewChat,
@@ -362,6 +390,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       refreshModels,
       model,
       setModel,
+      thinkingLevel,
+      setThinkingLevel,
       approvalMode,
       setApprovalMode,
       startNewChat,

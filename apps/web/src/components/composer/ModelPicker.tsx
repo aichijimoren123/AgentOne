@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
-import { Check, ChevronDown, Search } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { thinkingLabel, thinkingLevelsOf } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
-import type { ModelOption } from '@/types'
+import type { ModelOption, ThinkingLevel } from '@/types'
 
 type ModelPickerProps = {
   models: ModelOption[]
   value: string | null
   onChange: (model: string) => void
+  /** Selected thinking level; with `onThinkingLevelChange`, reasoning models get an Effort choice. */
+  thinkingLevel?: ThinkingLevel
+  onThinkingLevelChange?: (level: ThinkingLevel) => void
   /** Bump to open the picker from elsewhere (the `/model` command). */
   openRequest?: number
 }
@@ -127,94 +131,353 @@ function groupModels(models: ModelOption[], multipleProviders: boolean): GroupBu
   return [...map.entries()].map(([label, items]) => ({ label, items }))
 }
 
+const popupSurface =
+  'rounded-(--radius-popover) bg-popover text-popover-foreground shadow-[0_10px_30px_-6px_rgb(0_0_0/0.12),0_2px_8px_-2px_rgb(0_0_0/0.05)] ring-1 ring-border'
+
 /**
  * Models come from pi on the server: whatever its credentials can reach.
- * Desktop uses a clean searchable list with a side detail card on hover/keyboard focus;
- * phones use a bottom sheet with search.
+ * Desktop: a small menu with Effort and Model rows; each opens a side panel (effort levels, or a
+ * searchable model list). Models that do not reason skip the menu and show the list directly.
+ * Phones use a bottom sheet with effort chips and search.
  */
-export function ModelPicker({ models, value, onChange, openRequest = 0 }: ModelPickerProps) {
+export function ModelPicker({
+  models,
+  value,
+  onChange,
+  thinkingLevel,
+  onThinkingLevelChange,
+  openRequest = 0,
+}: ModelPickerProps) {
   const isPhone = useMediaQuery('(max-width: 767px)')
   const current = models.find((model) => model.id === value)
   if (!current) return null
 
-  if (isPhone) return <ModelSheet models={models} current={current} onChange={onChange} openRequest={openRequest} />
-  return <ModelPopover models={models} current={current} onChange={onChange} openRequest={openRequest} />
+  const props = { models, current, onChange, thinkingLevel, onThinkingLevelChange, openRequest }
+  if (isPhone) return <ModelSheet {...props} />
+  return <ModelPopover {...props} />
 }
+
+type PickerInnerProps = {
+  models: ModelOption[]
+  current: ModelOption
+  onChange: (model: string) => void
+  thinkingLevel?: ThinkingLevel
+  onThinkingLevelChange?: (level: ThinkingLevel) => void
+  openRequest: number
+}
+
+type Panel = 'effort' | 'model' | null
 
 function ModelPopover({
   models,
   current,
   onChange,
+  thinkingLevel,
+  onThinkingLevelChange,
   openRequest,
-}: {
-  models: ModelOption[]
-  current: ModelOption
-  onChange: (model: string) => void
-  openRequest: number
-}) {
+}: PickerInnerProps) {
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const [activeIndex, setActiveIndex] = useState(0)
-  const [pointerDetail, setPointerDetail] = useState(false)
-  const listRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const [panel, setPanel] = useState<Panel>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
 
   const multipleProviders = useMemo(() => new Set(models.map((m) => m.provider)).size > 1, [models])
-  const visible = useMemo(() => filterModels(models, query), [models, query])
-  const groups = useMemo(() => groupModels(visible, multipleProviders), [visible, multipleProviders])
-  const flatVisible = useMemo(() => groups.flatMap((group) => group.items), [groups])
-
   const currentDisplay = parseModelDisplay(current, multipleProviders)
-  const clampedIndex = flatVisible.length === 0 ? -1 : Math.min(activeIndex, flatVisible.length - 1)
-  const activeModel = clampedIndex >= 0 ? flatVisible[clampedIndex] : null
+  const levels = onThinkingLevelChange ? thinkingLevelsOf(current) : []
+  const effort = levels.length > 0 && thinkingLevel ? thinkingLevel : null
+  // Nothing to choose besides the model: show the list directly.
+  const listOnly = effort === null
 
-  useEffect(() => {
-    if (!open || clampedIndex < 0) return
-    const item = listRef.current?.querySelector<HTMLElement>(`[data-index="${clampedIndex}"]`)
-    item?.scrollIntoView({ block: 'nearest' })
-  }, [open, clampedIndex])
-
-  function handleOpenChange(next: boolean) {
+  function handleOpenChange(next: boolean, nextPanel: Panel = null) {
     setOpen(next)
-    if (next) {
-      const initialGroups = groupModels(models, multipleProviders).flatMap((g) => g.items)
-      const selectedIdx = initialGroups.findIndex((model) => model.id === current.id)
-      setActiveIndex(selectedIdx >= 0 ? selectedIdx : 0)
-      setPointerDetail(false)
-      requestAnimationFrame(() => inputRef.current?.focus())
-    } else {
-      setQuery('')
-      setPointerDetail(false)
+    setPanel(next ? nextPanel : null)
+    if (next && !listOnly && nextPanel === null) {
+      requestAnimationFrame(() => menuRef.current?.querySelector<HTMLElement>('[data-menu-row]')?.focus())
     }
   }
 
-  function choose(id: string) {
+  function chooseModel(id: string) {
     onChange(id)
-    setOpen(false)
-    setQuery('')
+    handleOpenChange(false)
+  }
+
+  function chooseEffort(level: ThinkingLevel) {
+    onThinkingLevelChange?.(level)
+    handleOpenChange(false)
   }
 
   const handledRequest = useRef(openRequest)
   useEffect(() => {
     if (openRequest === handledRequest.current) return
     handledRequest.current = openRequest
-    handleOpenChange(true)
+    handleOpenChange(true, 'model')
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request should open it
   }, [openRequest])
 
-  function onInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  /** Back from a side panel to its row in the menu. */
+  function backToMenu(from: Exclude<Panel, null>) {
+    setPanel(null)
+    menuRef.current?.querySelector<HTMLElement>(`[data-menu-row="${from}"]`)?.focus()
+  }
+
+  function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const rows = [...(menuRef.current?.querySelectorAll<HTMLElement>('[data-menu-row]') ?? [])]
+    const index = rows.indexOf(document.activeElement as HTMLElement)
+    if (index < 0) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      rows[(index + step + rows.length) % rows.length]?.focus()
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      setPanel(rows[index].dataset.menuRow as Panel)
+    }
+  }
+
+  const modelList = (
+    <ModelListPanel
+      models={models}
+      current={current}
+      multipleProviders={multipleProviders}
+      onChoose={chooseModel}
+      onBack={listOnly ? undefined : () => backToMenu('model')}
+    />
+  )
+
+  return (
+    <PopoverPrimitive.Root open={open} onOpenChange={(next) => handleOpenChange(next)}>
+      <PopoverPrimitive.Trigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={`Model: ${current.name}${effort ? `, effort ${thinkingLabel(effort)}` : ''}`}
+            className={triggerClass}
+          />
+        }
+      >
+        <span className="flex min-w-0 items-baseline gap-1">
+          <span className="truncate">{currentDisplay.base}</span>
+          {currentDisplay.descriptor ? (
+            <span className="shrink-0 text-[11.5px] text-muted-foreground">{currentDisplay.descriptor}</span>
+          ) : null}
+          {effort ? (
+            <span className="shrink-0 text-[11.5px] text-muted-foreground">{thinkingLabel(effort)}</span>
+          ) : null}
+        </span>
+        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </PopoverPrimitive.Trigger>
+
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Positioner side="top" align="end" sideOffset={8} className="isolate z-50 outline-none">
+          <PopoverPrimitive.Popup
+            aria-label={listOnly ? 'Choose a model' : 'Model and effort'}
+            className={cn(
+              'relative flex max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+              popupSurface,
+              listOnly ? 'w-60' : 'w-56',
+            )}
+          >
+            {effort === null ? (
+              modelList
+            ) : (
+              <>
+                <div ref={menuRef} role="menu" aria-label="Model and effort" className="p-1" onKeyDown={onMenuKeyDown}>
+                  <MenuRow
+                    id="effort"
+                    label="Effort"
+                    value={thinkingLabel(effort)}
+                    active={panel === 'effort'}
+                    onOpen={() => setPanel('effort')}
+                  />
+                  <div role="separator" className="mx-2 my-1 h-px bg-border-subtle" />
+                  <MenuRow
+                    id="model"
+                    label="Model"
+                    value={currentDisplay.base}
+                    active={panel === 'model'}
+                    onOpen={() => setPanel('model')}
+                  />
+                </div>
+
+                {/* Side panel: to the left of the menu, bottom-aligned since the menu opens upward. */}
+                {panel ? (
+                  <div
+                    className={cn(
+                      'absolute right-[calc(100%+6px)] bottom-0 flex flex-col',
+                      popupSurface,
+                      panel === 'model' ? 'w-60' : 'w-44',
+                    )}
+                  >
+                    {panel === 'model' ? (
+                      modelList
+                    ) : (
+                      <EffortPanel
+                        levels={levels}
+                        value={effort}
+                        onChoose={chooseEffort}
+                        onBack={() => backToMenu('effort')}
+                      />
+                    )}
+                  </div>
+                ) : null}
+              </>
+            )}
+          </PopoverPrimitive.Popup>
+        </PopoverPrimitive.Positioner>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
+  )
+}
+
+function MenuRow({
+  id,
+  label,
+  value,
+  active,
+  onOpen,
+}: {
+  id: Exclude<Panel, null>
+  label: string
+  value: string
+  active: boolean
+  onOpen: () => void
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      aria-haspopup="true"
+      aria-expanded={active}
+      data-menu-row={id}
+      onMouseEnter={onOpen}
+      onClick={onOpen}
+      className={cn(
+        'flex h-8 w-full items-center gap-2 rounded-(--radius-popover-item) px-2 text-left text-[13px] text-foreground/90 transition-colors outline-none hover:bg-accent focus-visible:bg-accent',
+        active ? 'bg-accent text-foreground' : undefined,
+      )}
+    >
+      <span className="shrink-0">{label}</span>
+      <span className="ml-auto min-w-0 truncate text-[12.5px] text-muted-foreground">{value}</span>
+      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+    </button>
+  )
+}
+
+function EffortPanel({
+  levels,
+  value,
+  onChoose,
+  onBack,
+}: {
+  levels: ThinkingLevel[]
+  value: ThinkingLevel
+  onChoose: (level: ThinkingLevel) => void
+  onBack: () => void
+}) {
+  const listRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true })
+  }, [])
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const items = [...(listRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])]
+    const index = items.indexOf(document.activeElement as HTMLElement)
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      items[(index + step + items.length) % items.length]?.focus()
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      onBack()
+    }
+  }
+
+  return (
+    <div ref={listRef} role="menu" aria-label="Effort" className="flex flex-col gap-px p-1" onKeyDown={onKeyDown}>
+      {levels.map((level) => {
+        const selected = level === value
+        return (
+          <button
+            key={level}
+            type="button"
+            role="menuitemradio"
+            aria-checked={selected}
+            onClick={() => onChoose(level)}
+            className="flex h-8 w-full items-center justify-between gap-2 rounded-(--radius-popover-item) px-2 text-left text-[13px] text-foreground/90 transition-colors outline-none hover:bg-accent focus-visible:bg-accent"
+          >
+            <span className={cn('truncate', selected ? 'font-medium text-foreground' : undefined)}>
+              {thinkingLabel(level)}
+            </span>
+            {selected ? (
+              <Check className="size-3.5 shrink-0 text-foreground" strokeWidth={2} aria-hidden="true" />
+            ) : null}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function ModelListPanel({
+  models,
+  current,
+  multipleProviders,
+  onChoose,
+  onBack,
+}: {
+  models: ModelOption[]
+  current: ModelOption
+  multipleProviders: boolean
+  onChoose: (id: string) => void
+  /** Present when the list is a side panel: ArrowRight returns to the menu. */
+  onBack?: () => void
+}) {
+  const [query, setQuery] = useState('')
+  const listRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const visible = useMemo(() => filterModels(models, query), [models, query])
+  const groups = useMemo(() => groupModels(visible, multipleProviders), [visible, multipleProviders])
+  const flatVisible = useMemo(() => groups.flatMap((group) => group.items), [groups])
+  const [activeIndex, setActiveIndex] = useState(() =>
+    Math.max(
+      0,
+      flatVisible.findIndex((m) => m.id === current.id),
+    ),
+  )
+  const clampedIndex = flatVisible.length === 0 ? -1 : Math.min(activeIndex, flatVisible.length - 1)
+  const searchable = models.length > 5
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => (searchable ? inputRef.current : listRef.current)?.focus())
+    return () => cancelAnimationFrame(id)
+  }, [searchable])
+
+  useEffect(() => {
+    if (clampedIndex < 0) return
+    const item = listRef.current?.querySelector<HTMLElement>(`[data-index="${clampedIndex}"]`)
+    item?.scrollIntoView({ block: 'nearest' })
+  }, [clampedIndex])
+
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key === 'ArrowDown') {
       event.preventDefault()
-      setPointerDetail(true)
       if (flatVisible.length > 0) setActiveIndex((i) => (i + 1) % flatVisible.length)
     } else if (event.key === 'ArrowUp') {
       event.preventDefault()
-      setPointerDetail(true)
       if (flatVisible.length > 0) setActiveIndex((i) => (i - 1 + flatVisible.length) % flatVisible.length)
     } else if (event.key === 'Enter') {
       event.preventDefault()
       const target = flatVisible[clampedIndex]
-      if (target) choose(target.id)
+      if (target) onChoose(target.id)
+    } else if (event.key === 'ArrowRight' && onBack) {
+      const input = inputRef.current
+      // In the search field, ArrowRight moves the caret until it reaches the end.
+      if (event.target === input && input && input.selectionEnd !== input.value.length) return
+      event.preventDefault()
+      onBack()
     }
   }
 
@@ -225,160 +488,85 @@ function ModelPopover({
   }, [flatVisible])
 
   return (
-    <PopoverPrimitive.Root open={open} onOpenChange={handleOpenChange}>
-      <PopoverPrimitive.Trigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-label={`Model: ${current.name}`}
-            className={triggerClass}
+    <>
+      {searchable ? (
+        <div className="flex items-center gap-2 border-b border-border-subtle px-3 py-2">
+          <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <input
+            ref={inputRef}
+            type="search"
+            value={query}
+            placeholder="Search models"
+            aria-label="Search models"
+            className="w-full min-w-0 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setActiveIndex(0)
+            }}
+            onKeyDown={onKeyDown}
           />
-        }
-      >
-        <span className="flex min-w-0 items-baseline gap-1">
-          <span className="truncate">{currentDisplay.base}</span>
-          {currentDisplay.descriptor ? (
-            <span className="shrink-0 text-[11.5px] text-muted-foreground">{currentDisplay.descriptor}</span>
-          ) : null}
-        </span>
-        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      </PopoverPrimitive.Trigger>
-
-      <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Positioner side="top" align="end" sideOffset={8} className="isolate z-50 outline-none">
-          <PopoverPrimitive.Popup
-            aria-label="Choose a model"
-            className="relative flex w-[280px] max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col rounded-(--radius-popover) bg-popover text-popover-foreground shadow-[0_10px_30px_-6px_rgb(0_0_0/0.12),0_2px_8px_-2px_rgb(0_0_0/0.05)] ring-1 ring-border duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
-          >
-            {/* Flush, borderless search header matching the reference IDE menu */}
-            {models.length > 5 ? (
-              <div className="flex items-center gap-2 border-b border-border-subtle px-3 py-2">
-                <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <input
-                  ref={inputRef}
-                  type="search"
-                  value={query}
-                  placeholder="Search models"
-                  aria-label="Search models"
-                  className="w-full min-w-0 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
-                  onChange={(event) => {
-                    setQuery(event.target.value)
-                    setActiveIndex(0)
-                    setPointerDetail(true)
-                  }}
-                  onKeyDown={onInputKeyDown}
-                />
-              </div>
-            ) : null}
-
-            <div
-              ref={listRef}
-              role="listbox"
-              aria-label="Available models"
-              onMouseLeave={() => setPointerDetail(false)}
-              className="max-h-[340px] divide-y divide-border-subtle overflow-y-auto px-1.5 py-1"
-            >
-              {groups.map((group) => (
-                <div key={group.label} className="py-1.5 first:pt-0.5 last:pb-0.5">
-                  <div className="px-2 py-1 text-[11.5px] font-medium text-muted-foreground select-none">
-                    {group.label}
-                  </div>
-                  <div className="flex flex-col gap-px">
-                    {group.items.map((model) => {
-                      const selected = model.id === current.id
-                      const idx = indexById.get(model.id) ?? -1
-                      const active = idx === clampedIndex
-                      const display = parseModelDisplay(model, multipleProviders)
-
-                      return (
-                        <button
-                          key={model.id}
-                          type="button"
-                          role="option"
-                          aria-selected={selected}
-                          data-index={idx}
-                          onMouseEnter={() => {
-                            setActiveIndex(idx)
-                            setPointerDetail(true)
-                          }}
-                          onClick={() => choose(model.id)}
-                          className={cn(
-                            'flex min-h-[30px] w-full items-center justify-between gap-2 rounded-(--radius-popover-item) px-2 py-1 text-left text-[13px] transition-colors outline-none',
-                            active ? 'bg-accent text-foreground' : 'text-foreground/90',
-                          )}
-                        >
-                          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                            <span className={cn('truncate', selected ? 'font-medium text-foreground' : undefined)}>
-                              {display.base}
-                            </span>
-                            {display.descriptor ? (
-                              <span className="shrink-0 text-[12px] font-normal text-muted-foreground">
-                                {display.descriptor}
-                              </span>
-                            ) : null}
-                          </span>
-
-                          {selected ? (
-                            <Check className="size-3.5 shrink-0 text-foreground" strokeWidth={2} aria-hidden="true" />
-                          ) : null}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
-              {flatVisible.length === 0 ? (
-                <p className="px-3 py-6 text-center text-[12.5px] text-muted-foreground">
-                  No models match “{query.trim()}”.
-                </p>
-              ) : null}
-            </div>
-
-            {/* Companion detail card beside the menu on hover/keyboard navigation (wide screens) */}
-            {pointerDetail && activeModel ? (
-              <ModelDetailCard model={activeModel} multipleProviders={multipleProviders} />
-            ) : null}
-          </PopoverPrimitive.Popup>
-        </PopoverPrimitive.Positioner>
-      </PopoverPrimitive.Portal>
-    </PopoverPrimitive.Root>
-  )
-}
-
-function ModelDetailCard({ model, multipleProviders }: { model: ModelOption; multipleProviders: boolean }) {
-  const display = parseModelDisplay(model, multipleProviders)
-  const ctx = formatTokens(model.contextWindow)
-  const maxOut = formatTokens(model.maxTokens)
-
-  const capabilities = [model.reasoning ? 'Reasoning' : null, model.images ? 'Vision' : null].filter(Boolean)
-
-  return (
-    <aside
-      aria-hidden="true"
-      className="pointer-events-none absolute top-2 right-[calc(100%+8px)] hidden w-56 flex-col gap-1.5 rounded-(--radius-popover) bg-popover p-3.5 text-[12.5px] leading-relaxed text-popover-foreground shadow-[0_10px_30px_-6px_rgb(0_0_0/0.12),0_2px_8px_-2px_rgb(0_0_0/0.05)] ring-1 ring-border lg:flex"
-    >
-      <div className="font-medium text-foreground">
-        {display.base}
-        {display.descriptor ? (
-          <span className="ml-1 font-normal text-muted-foreground">({display.descriptor.toLowerCase()})</span>
-        ) : null}
-      </div>
-
-      <div className="text-[12px] text-muted-foreground">
-        {capabilities.length > 0 ? capabilities.join(' · ') : 'Standard text generation'}
-        {display.sourceLabel ? ` via ${display.sourceLabel}` : ''}
-      </div>
-
-      {ctx ? (
-        <div className="pt-0.5 text-[12px] text-muted-foreground tabular-nums">
-          {ctx} context window{maxOut ? ` · ${maxOut} max output` : ''}
         </div>
       ) : null}
 
-      <div className="truncate pt-0.5 font-mono text-[11px] text-muted-foreground/75">{model.id}</div>
-    </aside>
+      <div
+        ref={listRef}
+        role="listbox"
+        aria-label="Available models"
+        tabIndex={searchable ? undefined : -1}
+        onKeyDown={searchable ? undefined : onKeyDown}
+        className="max-h-[340px] scrollbar-thin divide-y divide-border-subtle overflow-y-auto px-1 py-1 outline-none"
+      >
+        {groups.map((group) => (
+          <div key={group.label} className="py-1.5 first:pt-0.5 last:pb-0.5">
+            <div className="px-2 py-1 text-[11.5px] font-medium text-muted-foreground select-none">{group.label}</div>
+            <div className="flex flex-col gap-px">
+              {group.items.map((model) => {
+                const selected = model.id === current.id
+                const idx = indexById.get(model.id) ?? -1
+                const active = idx === clampedIndex
+                const display = parseModelDisplay(model, multipleProviders)
+
+                return (
+                  <button
+                    key={model.id}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    tabIndex={-1}
+                    data-index={idx}
+                    title={model.id}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    onClick={() => onChoose(model.id)}
+                    className={cn(
+                      'flex min-h-[30px] w-full items-center justify-between gap-2 rounded-(--radius-popover-item) px-2 py-1 text-left text-[13px] transition-colors outline-none',
+                      active ? 'bg-accent text-foreground' : 'text-foreground/90',
+                    )}
+                  >
+                    <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                      <span className={cn('truncate', selected ? 'font-medium text-foreground' : undefined)}>
+                        {display.base}
+                      </span>
+                      {display.descriptor ? (
+                        <span className="shrink-0 text-[12px] font-normal text-muted-foreground">
+                          {display.descriptor}
+                        </span>
+                      ) : null}
+                    </span>
+
+                    {selected ? (
+                      <Check className="size-3.5 shrink-0 text-foreground" strokeWidth={2} aria-hidden="true" />
+                    ) : null}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+        {flatVisible.length === 0 ? (
+          <p className="px-3 py-6 text-center text-[12.5px] text-muted-foreground">No models match “{query.trim()}”.</p>
+        ) : null}
+      </div>
+    </>
   )
 }
 
@@ -386,13 +574,10 @@ function ModelSheet({
   models,
   current,
   onChange,
+  thinkingLevel,
+  onThinkingLevelChange,
   openRequest,
-}: {
-  models: ModelOption[]
-  current: ModelOption
-  onChange: (model: string) => void
-  openRequest: number
-}) {
+}: PickerInnerProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
 
@@ -407,6 +592,8 @@ function ModelSheet({
   const visible = useMemo(() => filterModels(models, query), [models, query])
   const groups = useMemo(() => groupModels(visible, multipleProviders), [visible, multipleProviders])
   const currentDisplay = parseModelDisplay(current, multipleProviders)
+  const levels = onThinkingLevelChange ? thinkingLevelsOf(current) : []
+  const effort = levels.length > 0 && thinkingLevel ? thinkingLevel : null
 
   function choose(id: string) {
     onChange(id)
@@ -426,6 +613,7 @@ function ModelSheet({
         onClick={() => setOpen(true)}
       >
         <span className="truncate">{currentDisplay.base}</span>
+        {effort ? <span className="shrink-0 text-[11.5px] text-muted-foreground">{thinkingLabel(effort)}</span> : null}
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
       </Button>
 
@@ -437,20 +625,45 @@ function ModelSheet({
         }}
         title="Model"
         header={
-          models.length > 5 ? (
-            <InputGroup className="h-10 border-transparent bg-surface-subtle">
-              <InputGroupAddon className="pl-3">
-                <Search />
-              </InputGroupAddon>
-              <InputGroupInput
-                type="search"
-                value={query}
-                placeholder="Search models"
-                aria-label="Search models"
-                className="[&::-webkit-search-cancel-button]:hidden"
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </InputGroup>
+          effort || models.length > 5 ? (
+            <div className="flex flex-col gap-3">
+              {effort ? (
+                <div role="radiogroup" aria-label="Effort" className="flex scrollbar-none gap-1.5 overflow-x-auto">
+                  {levels.map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      role="radio"
+                      aria-checked={level === effort}
+                      onClick={() => onThinkingLevelChange?.(level)}
+                      className={cn(
+                        'h-8 shrink-0 rounded-full px-3 text-[13px] transition-colors',
+                        level === effort
+                          ? 'bg-foreground text-background'
+                          : 'bg-surface-subtle text-foreground/80 active:bg-surface-active',
+                      )}
+                    >
+                      {thinkingLabel(level)}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {models.length > 5 ? (
+                <InputGroup className="h-10 border-transparent bg-surface-subtle">
+                  <InputGroupAddon className="pl-3">
+                    <Search />
+                  </InputGroupAddon>
+                  <InputGroupInput
+                    type="search"
+                    value={query}
+                    placeholder="Search models"
+                    aria-label="Search models"
+                    className="[&::-webkit-search-cancel-button]:hidden"
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </InputGroup>
+              ) : null}
+            </div>
           ) : null
         }
       >

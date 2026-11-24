@@ -212,6 +212,8 @@ export type ModelOption = {
   name: string
   provider: string
   reasoning: boolean
+  /** Thinking levels the model takes, mildest first; missing from older servers. */
+  thinkingLevels?: ThinkingLevel[]
   /** Accepts image input, so the composer can attach pictures. */
   images: boolean
   /** Maximum input context in tokens, when pi knows it. */
@@ -222,9 +224,13 @@ export type ModelOption = {
   enabled: boolean
 }
 
+export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+
 export type ModelList = {
   models: ModelOption[]
   defaultModel: string | null
+  /** pi's `defaultThinkingLevel`, when set. */
+  defaultThinkingLevel?: ThinkingLevel | null
   /** pi's `enabledModels` is unset, so every available model is enabled. */
   allEnabled: boolean
 }

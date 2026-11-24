@@ -1,4 +1,4 @@
-import type { AssistantMessage } from '@earendil-works/pi-ai'
+import type { AssistantMessage, ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -626,7 +626,14 @@ export function createAgent({
     publishMessage(message)
   }
 
-  async function runTurn(sessionId: string, text: string, model: PiModel, images: TurnImage[], userMessageId?: string) {
+  async function runTurn(
+    sessionId: string,
+    text: string,
+    model: PiModel,
+    images: TurnImage[],
+    userMessageId?: string,
+    thinkingLevel?: ThinkingLevel,
+  ) {
     let live: Live | undefined
     try {
       live = await getLive(sessionId, model)
@@ -642,6 +649,8 @@ export function createAgent({
       }
       const current = live.session.model
       if (!current || modelKey(current) !== modelKey(model)) await live.session.setModel(model)
+      // Session-only: pi clamps the level to what the model supports.
+      if (thinkingLevel) live.session.setThinkingLevel(thinkingLevel)
       live.step = null
       await live.session.prompt(
         text,
@@ -809,6 +818,7 @@ export function createAgent({
       modelId: string,
       images: TurnImage[] = [],
       attachments: AttachmentDTO[] = [],
+      thinkingLevel?: ThinkingLevel,
     ) {
       const session = getSession(db, sessionId)
       if (!session) throw new HttpError(404, 'Session not found.')
@@ -822,7 +832,7 @@ export function createAgent({
         running.add(sessionId)
         const next = setSessionStatus(db, sessionId, 'working', title)
         publishSession(next)
-        void runTurn(sessionId, userText, model, images, userMessageId)
+        void runTurn(sessionId, userText, model, images, userMessageId, thinkingLevel)
         return next
       }
 
