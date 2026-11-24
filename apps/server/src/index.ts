@@ -19,11 +19,11 @@ import { VERSION } from './types.ts'
  *   bun src/index.ts terminal                run as a terminal of that hub (no listening port)
  */
 
-const port = Number(process.env.PORT ?? 3010)
+const port = Number(process.env.PORT ?? 3110)
 const hostname = process.env.HOST ?? '0.0.0.0'
 const dataDir = defaultDataDir()
 const legacyDataDir = join(import.meta.dir, '../../../data')
-const webUrl = process.env.AGENT_DESK_WEB ?? 'http://127.0.0.1:3000'
+const webUrl = process.env.AGENT_DESK_WEB ?? 'http://127.0.0.1:3100'
 const workspace = resolve(expandHome(process.env.AGENT_DESK_WORKSPACE ?? join(import.meta.dir, '../../..')))
 const agentDir = getAgentDir()
 const platform = `${process.platform}-${process.arch}`

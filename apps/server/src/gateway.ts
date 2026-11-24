@@ -337,7 +337,7 @@ export function createGateway(options: GatewayOptions) {
   }
 
   const app = new Hono<DeviceEnv>()
-  const origins = (process.env.AGENT_DESK_ORIGINS ?? 'http://127.0.0.1:3000,http://localhost:3000')
+  const origins = (process.env.AGENT_DESK_ORIGINS ?? 'http://127.0.0.1:3100,http://localhost:3100')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean)

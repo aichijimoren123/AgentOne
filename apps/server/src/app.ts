@@ -223,7 +223,7 @@ export function buildApp(options: BuildOptions) {
     project.host ? null : gitBranch(project.workspacePath)
   /** Open SSE streams per device, so revoking a device also cuts its live connections. */
   const streams = new Map<string, Set<() => void>>()
-  const origins = (process.env.AGENT_DESK_ORIGINS ?? 'http://127.0.0.1:3000,http://localhost:3000')
+  const origins = (process.env.AGENT_DESK_ORIGINS ?? 'http://127.0.0.1:3100,http://localhost:3100')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean)

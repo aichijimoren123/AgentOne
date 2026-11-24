@@ -104,7 +104,7 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-打开 `http://127.0.0.1:3000`，输入终端打印的一次性配对码，选择可用模型。后端默认端口为 3010。也可分别使用 `bun run dev:server` 和 `bun run dev:web`。两者都属于本地服务，不代表部署到外部主机。
+打开 `http://127.0.0.1:3100`，输入终端打印的一次性配对码，选择可用模型。后端默认端口为 3110。也可分别使用 `bun run dev:server` 和 `bun run dev:web`。两者都属于本地服务，不代表部署到外部主机。
 
 建议让模型执行以下请求：
 

@@ -3,7 +3,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-const serverPort = process.env.AGENT_DESK_SERVER_PORT ?? '3010'
+const serverPort = process.env.AGENT_DESK_SERVER_PORT ?? '3110'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -14,7 +14,7 @@ export default defineConfig({
   },
   server: {
     host: '0.0.0.0',
-    port: 3000,
+    port: 3100,
     strictPort: true,
     proxy: {
       '/api': {
