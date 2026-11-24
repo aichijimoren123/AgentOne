@@ -20,8 +20,9 @@ type ModelPickerProps = {
   openRequest?: number
 }
 
+// Quiet until hovered or open, with no border; 24px tall like the send button beside it.
 const triggerClass =
-  'h-6 max-w-64 gap-1 rounded-full bg-secondary/80 px-2.5 text-[12px] font-normal text-foreground/80 hover:bg-surface-active hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground'
+  'h-6 max-w-72 gap-1 rounded-full border-0 bg-transparent px-2 text-[12px] font-normal text-foreground/80 hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground'
 
 type ModelDisplay = {
   /** Base model title, rendered dark (e.g. "Claude Opus 4.7", "Grok 4.7", "GPT-5.6 Sol"). */
@@ -250,7 +251,7 @@ function ModelPopover({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size="xs"
             aria-label={`Model: ${current.name}${effort ? `, effort ${thinkingLabel(effort)}` : ''}`}
             className={triggerClass}
           />
@@ -514,7 +515,7 @@ function ModelListPanel({
         aria-label="Available models"
         tabIndex={searchable ? undefined : -1}
         onKeyDown={searchable ? undefined : onKeyDown}
-        className="max-h-[340px] scrollbar-thin divide-y divide-border-subtle overflow-y-auto px-1 py-1 outline-none"
+        className="max-h-[min(340px,calc(var(--available-height,340px)-56px))] scrollbar-thin divide-y divide-border-subtle overflow-y-auto px-1 py-1 outline-none"
       >
         {groups.map((group) => (
           <div key={group.label} className="py-1.5 first:pt-0.5 last:pb-0.5">
@@ -605,7 +606,7 @@ function ModelSheet({
       <Button
         type="button"
         variant="ghost"
-        size="sm"
+        size="xs"
         aria-label={`Model: ${current.name}`}
         aria-haspopup="dialog"
         aria-expanded={open}
