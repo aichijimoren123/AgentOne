@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { SquarePen } from 'lucide-react'
+import { GitPullRequestArrow, SquarePen } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 import { TerminalSwitcher } from '@/components/terminals/TerminalSwitcher'
 import { SessionList } from './SessionList'
@@ -27,6 +28,7 @@ export function Sidebar({
   onNavigate,
 }: SidebarProps) {
   const { activeSessionId, startNewChat, openSession } = useChat()
+  const route = useHashRoute()
   const [internalSearchOpen, setInternalSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
 
@@ -62,9 +64,19 @@ export function Sidebar({
           icon={<SquarePen />}
           label="New Chat"
           shortcut="⌘⇧O"
-          active={activeSessionId === null}
+          active={route.name === 'chat' && activeSessionId === null}
           onClick={() => {
+            navigate('')
             startNewChat()
+            onNavigate()
+          }}
+        />
+        <SidebarNavItem
+          icon={<GitPullRequestArrow />}
+          label="Code review"
+          active={route.name === 'review'}
+          onClick={() => {
+            navigate('/review')
             onNavigate()
           }}
         />
@@ -78,10 +90,12 @@ export function Sidebar({
         <SessionList
           query={query}
           onSelect={(id) => {
+            navigate('')
             openSession(id)
             onNavigate()
           }}
           onNewChat={(projectId) => {
+            navigate('')
             startNewChat(projectId)
             onNavigate()
           }}

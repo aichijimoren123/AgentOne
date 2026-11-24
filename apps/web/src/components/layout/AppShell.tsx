@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ChatHeader } from '@/components/chat/ChatHeader'
 import { ChatView } from '@/components/chat/ChatView'
 import { SettingsPage } from '@/components/settings/SettingsPage'
+import { CodeReviewView } from '@/components/review/CodeReviewView'
 import { Sidebar } from '@/components/sidebar/Sidebar'
 import { SidePanel, type SidePanelTool } from '@/components/side-panel/SidePanel'
 import { readStored, writeStored } from '@/lib/storage'
@@ -72,7 +73,7 @@ export function AppShell() {
       // ⌘⇧O / Ctrl+Shift+O: start a new chat
       if (key === 'o' && event.shiftKey) {
         event.preventDefault()
-        if (route.name === 'settings') navigate('')
+        if (route.name !== 'chat') navigate('')
         startNewChat()
         setMobileSidebar(false)
       }
@@ -113,7 +114,7 @@ export function AppShell() {
           onOpenPanel={() => setPanelOpen(true)}
         />
         <OfflineBanner />
-        <ChatView />
+        {route.name === 'review' ? <CodeReviewView /> : <ChatView />}
       </main>
       {panelOpen && !isDesktop ? (
         <div aria-hidden="true" className="fixed inset-0 z-30 bg-black/20" onClick={() => setMobilePanel(false)} />

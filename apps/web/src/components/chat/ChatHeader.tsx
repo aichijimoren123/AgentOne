@@ -1,6 +1,7 @@
 import { PanelLeft, PanelRight, SquarePen } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
 import { cn } from '@/lib/utils'
+import { navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 
 type ChatHeaderProps = {
@@ -11,7 +12,9 @@ type ChatHeaderProps = {
 }
 
 export function ChatHeader({ sidebarOpen, onOpenSidebar, panelOpen, onOpenPanel }: ChatHeaderProps) {
-  const { activeSession, startNewChat } = useChat()
+  const { activeSession: session, startNewChat } = useChat()
+  // Off the chat route (e.g. code review) the header carries no chat title.
+  const activeSession = useHashRoute().name === 'chat' ? session : null
 
   return (
     <header className={cn('flex h-12 shrink-0 items-center gap-1.5 px-3', activeSession ? 'bg-background' : undefined)}>
@@ -20,7 +23,14 @@ export function ChatHeader({ sidebarOpen, onOpenSidebar, panelOpen, onOpenPanel 
           <IconButton label="Open sidebar" shortcut="⌘B" onClick={onOpenSidebar}>
             <PanelLeft />
           </IconButton>
-          <IconButton label="New chat" shortcut="⌘⇧O" onClick={() => startNewChat()}>
+          <IconButton
+            label="New chat"
+            shortcut="⌘⇧O"
+            onClick={() => {
+              navigate('')
+              startNewChat()
+            }}
+          >
             <SquarePen />
           </IconButton>
         </div>
