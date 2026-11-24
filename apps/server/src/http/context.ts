@@ -1,0 +1,34 @@
+import type { Hono } from 'hono'
+import type { Database } from 'bun:sqlite'
+import type { Agent } from '../agent/agent.ts'
+import type { AdminGate } from '../auth/admin.ts'
+import type { DeviceEnv } from '../auth/device-auth.ts'
+import type { AttachmentStore } from '../chat/attachments.ts'
+import type { SyncDeps } from '../chat/pi-session-sync.ts'
+import type { Hub } from '../events/hub.ts'
+import type { ModelService } from '../models/models.ts'
+import type { Pusher } from '../push/push.ts'
+import type { Scheduler } from '../schedule/scheduler.ts'
+import type { TaskRunner } from '../tasks/tasks.ts'
+import type { Waker } from '../wake/wake.ts'
+import type { Streams } from './streams.ts'
+
+export type AppEnv = DeviceEnv
+export type App = Hono<AppEnv>
+
+/** What each feature's routes can use. Made once per desk in `buildApp`. */
+export type Services = {
+  db: Database
+  hub: Hub
+  agent: Agent
+  waker: Waker
+  scheduler: Scheduler
+  tasks: TaskRunner
+  pusher: Pusher
+  models: ModelService
+  attachments: AttachmentStore
+  admin: AdminGate
+  /** Picks up chats the pi CLI wrote, before the desk lists or opens them. */
+  piSync: SyncDeps
+  streams: Streams
+}

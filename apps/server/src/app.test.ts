@@ -11,9 +11,9 @@ import {
 } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createApp } from './app.ts'
-import { resultText, titleFromPrompt } from './agent.ts'
+import { resultText, titleFromPrompt } from './agent/agent.ts'
 import { mergeSnapshot, orderMessages, replaceProjection, upsertMessage } from '../../web/src/lib/transcript'
-import type { AdminCodeNotice } from './admin.ts'
+import type { AdminCodeNotice } from './auth/admin.ts'
 import type { MessageDTO, SessionDTO } from './types.ts'
 
 type Desk = ReturnType<typeof createApp>

@@ -103,6 +103,27 @@ pi 的配置目录默认是 `~/.pi/agent`，与 `pi` 命令行共用；要单独
 
 前端代码在 `apps/web/src`：`api/` 请求、`state/` 鉴权与对话状态、`hooks/`、`components/{auth,layout,sidebar,chat,composer}`。
 
+服务端代码在 `apps/server/src`，按功能分目录，每个目录自带存储（`*-store.ts`）、路由（`routes.ts`）和测试：
+
+| 目录 | 内容 |
+| :--- | :--- |
+| `index.ts`、`app.ts` | 启动入口（单机 / 中心 / 终端）；`createApp` 创建各模块的服务并挂上各模块的路由 |
+| `auth/` | 设备配对、设备 cookie、管理操作确认码、个人模式 |
+| `agent/` | pi 会话运行时、审批规则、`send_message` 工具、演示模型 |
+| `chat/` | 对话与消息的存储和接口、展示投影、与 pi 会话文件同步、附件 |
+| `projects/` | 项目、本机文件夹浏览、git 分支 |
+| `models/` | 模型列表、默认模型、API key |
+| `wake/` | 后台唤醒：事件队列、规则、webhook |
+| `schedule/` | 提醒和定时检查 |
+| `tasks/` | 后台命令 |
+| `push/` | Web Push |
+| `link/` | 中心与终端：协议、中心网关、终端连接 |
+| `events/` | 进程内事件分发（SSE 订阅的来源） |
+| `http/` | 路由共用的东西：请求体解析、SSE、`Services` 类型；端口和 CORS 来源（`ports.ts`） |
+| `db/` | SQLite 打开与迁移、id 和哈希、数据目录 |
+
+`app.test.ts`、`background.test.ts` 是跨模块的集成测试，留在 `src/` 根目录。
+
 ## English
 
 Agent Desk is a local web console for driving a coding agent from a phone or browser. The agent is [pi](https://pi.dev), embedded through its SDK and sharing credentials with the `pi` CLI (`~/.pi/agent`, or API key env vars).

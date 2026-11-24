@@ -1,0 +1,360 @@
+import { mkdirSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { Database } from 'bun:sqlite'
+import { createProject } from '../projects/project-store.ts'
+
+/**
+ * The SQLite files: the desk's (chats, projects, devices, background work) and the hub's. Schema and
+ * migrations live here; each feature keeps its own queries next to it (`*-store.ts`).
+ */
+
+/** Paired browsers. Shared by the standalone desk and the hub. */
+const DEVICES_DDL = `CREATE TABLE IF NOT EXISTS devices (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL DEFAULT '',
+      pairing_code_hash TEXT,
+      pairing_expires_at INTEGER,
+      pairing_attempts INTEGER NOT NULL DEFAULT 0,
+      token_hash TEXT,
+      created_at INTEGER NOT NULL,
+      paired_at INTEGER,
+      last_seen_at INTEGER
+    );`
+
+const SETTINGS_DDL = 'CREATE TABLE IF NOT EXISTS desk_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);'
+
+/** Web Push subscriptions, per paired device. */
+const PUSH_DDL = `CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY,
+      device_id TEXT NOT NULL REFERENCES devices(id),
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      last_sent_at INTEGER,
+      failures INTEGER NOT NULL DEFAULT 0
+    );`
+
+/**
+ * The hub's database: paired devices, joined terminals, push subscriptions, and settings (VAPID
+ * keys). No chats: those stay on the terminals.
+ */
+export function openHubDatabase(dataDir: string) {
+  mkdirSync(dataDir, { recursive: true })
+  const db = new Database(join(dataDir, 'agent-desk-hub.sqlite'), { create: true })
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    ${DEVICES_DDL}
+    ${SETTINGS_DDL}
+    ${PUSH_DDL}
+    CREATE INDEX IF NOT EXISTS idx_devices_token ON devices(token_hash);
+    CREATE TABLE IF NOT EXISTS terminals (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      platform TEXT NOT NULL DEFAULT '',
+      version TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      last_seen_at INTEGER
+    );
+  `)
+  return db
+}
+
+/** Bump when the chat tables change shape. Older chat data is dropped; paired devices are kept. */
+const SCHEMA_VERSION = 2
+
+export function openDatabase(dataDir: string, defaultWorkspace: string) {
+  mkdirSync(dataDir, { recursive: true })
+  const db = new Database(join(dataDir, 'agent-desk.sqlite'), { create: true })
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+  `)
+
+  const { user_version: version } = db.query(`PRAGMA user_version`).get() as { user_version: number }
+  if (version < SCHEMA_VERSION) {
+    // v1 held mock-agent transcripts that a real agent has no context for.
+    db.exec(`
+      DROP TABLE IF EXISTS messages;
+      DROP TABLE IF EXISTS sessions;
+      DROP TABLE IF EXISTS projects;
+      PRAGMA user_version = ${SCHEMA_VERSION};
+    `)
+  }
+
+  db.exec(`
+    ${DEVICES_DDL}
+
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      slug TEXT NOT NULL UNIQUE,
+      workspace_path TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id),
+      title TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('working', 'settled')),
+      pi_session_file TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS messages (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'tool')),
+      content TEXT NOT NULL DEFAULT '',
+      tool_name TEXT,
+      tool_input TEXT,
+      attachments TEXT,
+      tool_status TEXT CHECK (
+        tool_status IS NULL OR tool_status IN ('pending', 'running', 'done', 'error', 'denied')
+      ),
+      status TEXT NOT NULL CHECK (status IN ('complete', 'streaming', 'pending')),
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_devices_token ON devices(token_hash);
+    CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at);
+  `)
+  // Added after v2 shipped; old databases get the column in place.
+  const columns = db.query(`PRAGMA table_info(messages)`).all() as { name: string }[]
+  if (!columns.some((column) => column.name === 'attachments')) {
+    db.exec(`ALTER TABLE messages ADD COLUMN attachments TEXT`)
+  }
+  dropSshHosts(db)
+  migrateDisplayProjection(db)
+  migrateWake(db)
+  settleInterruptedWork(db)
+  const { n } = db.query(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }
+  if (n === 0) createProject(db, basename(defaultWorkspace) || 'Workspace', defaultWorkspace)
+  return db
+}
+
+/**
+ * SSH remote projects were removed: a machine with work on it runs its own terminal instead. A project
+ * that was on a host keeps its chats, with a path no folder here has, so nothing runs in a local folder
+ * that happens to share the host's path.
+ */
+function dropSshHosts(db: Database) {
+  const columns = db.query(`PRAGMA table_info(projects)`).all() as { name: string }[]
+  if (!columns.some((column) => column.name === 'host')) return
+  db.exec(`
+    UPDATE projects SET workspace_path = 'ssh://' || host || workspace_path WHERE host IS NOT NULL;
+    ALTER TABLE projects DROP COLUMN host;
+  `)
+}
+
+/** A previous server process died mid-turn. Nothing it started is still running. */
+function settleInterruptedWork(db: Database) {
+  db.exec(`
+    UPDATE messages
+    SET tool_status = 'error',
+        status = 'complete',
+        content = CASE WHEN content = '' THEN 'Interrupted: the server stopped before this finished.' ELSE content END
+    WHERE role = 'tool' AND tool_status IN ('pending', 'running');
+    UPDATE messages SET status = 'complete' WHERE status != 'complete';
+    UPDATE sessions SET status = 'settled', run_kind = NULL WHERE status = 'working';
+  `)
+}
+
+/** Additive migration: never increment the historical destructive v2 migration. */
+function migrateDisplayProjection(db: Database) {
+  db.transaction(() => {
+    const columns = db.query<{ name: string }, []>('PRAGMA table_info(messages)').all()
+    const additions = [
+      ['display_order', 'INTEGER NOT NULL DEFAULT 0'],
+      ['item_order', 'INTEGER NOT NULL DEFAULT 0'],
+      ['source_id', 'TEXT'],
+      ['source_entry_id', 'TEXT'],
+      ['item_key', 'TEXT'],
+    ]
+    for (const [name, type] of additions) {
+      if (!columns.some((column) => column.name === name)) db.exec(`ALTER TABLE messages ADD COLUMN ${name} ${type}`)
+    }
+    if (!columns.some((column) => column.name === 'display_order')) {
+      db.exec('UPDATE messages SET display_order = rowid')
+    }
+    db.exec(`CREATE TABLE IF NOT EXISTS display_sources (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      entry_id TEXT,
+      display_order INTEGER NOT NULL,
+      snapshot TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_display_source_item ON messages(source_id, item_key);
+    CREATE INDEX IF NOT EXISTS idx_display_sources_session ON display_sources(session_id);`)
+  })()
+}
+
+/** The wake queue. Adding a status means rebuilding it, since SQLite cannot alter a CHECK. */
+const WAKE_COLUMNS = [
+  'id',
+  'session_id',
+  'source',
+  'dedupe_key',
+  'summary',
+  'payload',
+  'occurred_at',
+  'available_at',
+  'expires_at',
+  'status',
+  'attempts',
+  'batch_id',
+  'hold',
+  'reason',
+  'error',
+  'created_at',
+  'finished_at',
+]
+
+const wakeTable = (name: string) => `CREATE TABLE ${name} (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id),
+  source TEXT NOT NULL CHECK (source IN ('manual', 'schedule', 'webhook', 'task')),
+  dedupe_key TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  payload TEXT,
+  occurred_at INTEGER NOT NULL,
+  available_at INTEGER NOT NULL,
+  expires_at INTEGER,
+  status TEXT NOT NULL CHECK (status IN (
+    'pending', 'judging', 'speaking', 'silent', 'suppressed', 'notified', 'failed', 'expired', 'cancelled'
+  )),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  batch_id TEXT,
+  hold TEXT CHECK (hold IS NULL OR hold IN ('quiet-hours', 'chat-limit', 'daily-limit')),
+  reason TEXT,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  finished_at INTEGER
+)`
+
+/**
+ * The wake queue, desk settings, and two session columns: the model a chat last used and whether it
+ * may speak up on its own. Never drops rows: an older queue is copied into the new shape.
+ */
+function migrateWake(db: Database) {
+  db.transaction(() => {
+    const columns = db.query<{ name: string }, []>('PRAGMA table_info(sessions)').all()
+    if (!columns.some((column) => column.name === 'last_model'))
+      db.exec('ALTER TABLE sessions ADD COLUMN last_model TEXT')
+    if (!columns.some((column) => column.name === 'wake_enabled')) {
+      db.exec('ALTER TABLE sessions ADD COLUMN wake_enabled INTEGER NOT NULL DEFAULT 1')
+    }
+    db.exec(SETTINGS_DDL)
+
+    const existing = db
+      .query<{ sql: string }, []>(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'wake_events'`)
+      .get()
+    if (!existing) {
+      db.exec(wakeTable('wake_events'))
+    } else if (!existing.sql.includes(`'suppressed'`)) {
+      const kept = db
+        .query<{ name: string }, []>('PRAGMA table_info(wake_events)')
+        .all()
+        .map((column) => column.name)
+      const shared = WAKE_COLUMNS.filter((column) => kept.includes(column)).join(', ')
+      db.exec(`DROP TABLE IF EXISTS wake_events_next;
+        ${wakeTable('wake_events_next')};
+        INSERT INTO wake_events_next (${shared}) SELECT ${shared} FROM wake_events;
+        DROP TABLE wake_events;
+        ALTER TABLE wake_events_next RENAME TO wake_events;`)
+    }
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_wake_dedupe ON wake_events(session_id, dedupe_key);
+    CREATE INDEX IF NOT EXISTS idx_wake_status ON wake_events(status, available_at);
+    CREATE INDEX IF NOT EXISTS idx_wake_batch ON wake_events(batch_id);
+    CREATE TABLE IF NOT EXISTS wake_schedules (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      note TEXT NOT NULL,
+      spec TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      next_run_at INTEGER,
+      last_run_at INTEGER,
+      run_count INTEGER NOT NULL DEFAULT 0,
+      created_by TEXT NOT NULL CHECK (created_by IN ('user', 'model')),
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_schedules_due ON wake_schedules(enabled, next_run_at);
+    CREATE INDEX IF NOT EXISTS idx_schedules_session ON wake_schedules(session_id);
+    CREATE TABLE IF NOT EXISTS webhooks (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      name TEXT NOT NULL,
+      secret TEXT NOT NULL,
+      urgent INTEGER NOT NULL DEFAULT 0,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      use_count INTEGER NOT NULL DEFAULT 0,
+      last_used_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_webhooks_session ON webhooks(session_id);
+    CREATE TABLE IF NOT EXISTS tasks (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      command TEXT NOT NULL,
+      note TEXT NOT NULL,
+      origin TEXT NOT NULL CHECK (origin IN ('agent', 'schedule')),
+      schedule_id TEXT,
+      scheduled_for INTEGER,
+      status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed', 'timed_out', 'cancelled', 'interrupted')),
+      exit_code INTEGER,
+      timeout_ms INTEGER NOT NULL,
+      urgent INTEGER NOT NULL DEFAULT 0,
+      expires_at INTEGER,
+      output TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      started_at INTEGER,
+      finished_at INTEGER
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_run ON tasks(schedule_id, scheduled_for);
+    CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, created_at);
+    ${PUSH_DDL}`)
+    // Columns added after the wake tables first shipped.
+    addColumns(db, 'wake_events', [['urgent', 'INTEGER NOT NULL DEFAULT 0']])
+    addColumns(db, 'wake_schedules', [
+      ['command', 'TEXT'],
+      ['timeout_ms', 'INTEGER'],
+      ['urgent', 'INTEGER NOT NULL DEFAULT 0'],
+    ])
+    addColumns(db, 'messages', [['wake', 'TEXT']])
+    addColumns(db, 'display_sources', [['wake', 'TEXT']])
+    addColumns(db, 'sessions', [
+      ['approval_mode', "TEXT NOT NULL DEFAULT 'ask'"],
+      ['last_wake_at', 'INTEGER'],
+      ['run_kind', 'TEXT'],
+      ['pi_sync_offset', 'INTEGER NOT NULL DEFAULT 0'],
+      ['pi_sync_mtime', 'INTEGER NOT NULL DEFAULT 0'],
+      ['pi_leaf_id', 'TEXT'],
+    ])
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_pi_file ON sessions(pi_session_file)`)
+  })()
+}
+
+function addColumns(db: Database, table: string, columns: [string, string][]) {
+  const existing = db
+    .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
+    .all()
+    .map((column) => column.name)
+  for (const [name, type] of columns) {
+    if (!existing.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
+  }
+}
+
+export function getSetting(db: Database, key: string) {
+  const row = db.query<{ value: string }, [string]>('SELECT value FROM desk_settings WHERE key = ?').get(key)
+  return row?.value ?? null
+}
+
+export function setSetting(db: Database, key: string, value: string) {
+  db.query(
+    'INSERT INTO desk_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+  ).run(key, value)
+}

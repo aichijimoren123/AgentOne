@@ -1,0 +1,200 @@
+import { rmSync } from 'node:fs'
+import { approvalRank, isApprovalMode } from '../agent/permissions.ts'
+import { clipText, readJsonBody as readJson } from '../http/body.ts'
+import type { App, Services } from '../http/context.ts'
+import { isThinkingLevel } from '../models/models.ts'
+import { getProject } from '../projects/project-store.ts'
+import type { ApprovalMode } from '../types.ts'
+import { discoverPiSessions, syncSessionFromPiFile } from './pi-session-sync.ts'
+import {
+  createSession,
+  deleteSession,
+  getSession,
+  listMessages,
+  renameSession,
+  setSessionApprovalMode,
+  setSessionWake,
+} from './session-store.ts'
+
+/** Chats: creating and changing them, sending messages, approvals, and their live streams. */
+export function mountChatRoutes(
+  app: App,
+  { db, hub, agent, waker, tasks, attachments, admin, piSync, streams }: Services,
+) {
+  app.get('/api/sessions', (c) => c.json({ sessions: discoverPiSessions(piSync) }))
+
+  app.post('/api/sessions', async (c) => {
+    const body = await readJson(c)
+    const projectId = typeof body?.projectId === 'string' ? body.projectId : ''
+    if (!getProject(db, projectId)) return c.json({ error: 'Project not found.' }, 404)
+    let approvalMode: ApprovalMode = 'ask'
+    if (body?.approvalMode !== undefined) {
+      if (!isApprovalMode(body.approvalMode)) {
+        return c.json({ error: 'approvalMode must be ask, auto, or full.' }, 400)
+      }
+      approvalMode = body.approvalMode
+    }
+    if (approvalRank(approvalMode) > approvalRank('ask')) {
+      const denied = await admin.verify(c, describeApprovalAction(approvalMode))
+      if (denied) return denied
+    }
+    const title = clipText(body?.title, 120) ?? 'New chat'
+    const session = createSession(db, projectId, title, approvalMode)
+    hub.publish(session.id, { type: 'session', session })
+    return c.json({ session }, 201)
+  })
+
+  app.patch('/api/sessions/:id', async (c) => {
+    const existing = getSession(db, c.req.param('id'))
+    if (!existing) return c.json({ error: 'Session not found.' }, 404)
+    const body = await readJson(c)
+    const hasTitle = body?.title !== undefined
+    const hasWake = body?.wakeEnabled !== undefined
+    const hasApproval = body?.approvalMode !== undefined
+    if (!hasTitle && !hasWake && !hasApproval) {
+      return c.json({ error: 'Send a title, wakeEnabled, or approvalMode.' }, 400)
+    }
+    const title = hasTitle ? clipText(body?.title, 120) : null
+    if (hasTitle && !title) return c.json({ error: 'Give the session a title.' }, 400)
+    if (hasWake && typeof body?.wakeEnabled !== 'boolean') {
+      return c.json({ error: 'wakeEnabled must be true or false.' }, 400)
+    }
+    let nextApproval: ApprovalMode | null = null
+    if (hasApproval) {
+      if (!isApprovalMode(body?.approvalMode)) {
+        return c.json({ error: 'approvalMode must be ask, auto, or full.' }, 400)
+      }
+      nextApproval = body.approvalMode
+      if (approvalRank(nextApproval) > approvalRank(existing.approvalMode)) {
+        const denied = await admin.verify(c, describeApprovalAction(nextApproval, existing.title))
+        if (denied) return denied
+      }
+    }
+    let session = existing
+    if (title) {
+      session = renameSession(db, existing.id, title) ?? session
+      agent.renameInPi(existing.id, title)
+    }
+    if (hasWake) {
+      session = setSessionWake(db, existing.id, body?.wakeEnabled === true) ?? session
+      waker.rulesChanged(existing.id)
+    }
+    if (nextApproval && nextApproval !== existing.approvalMode) {
+      session = setSessionApprovalMode(db, existing.id, nextApproval) ?? session
+      agent.recheckApprovals(existing.id)
+    }
+    hub.publish(session.id, { type: 'session', session })
+    return c.json({ session })
+  })
+
+  app.delete('/api/sessions/:id', async (c) => {
+    const id = c.req.param('id')
+    if (!getSession(db, id)) return c.json({ error: 'Session not found.' }, 404)
+    await agent.closeSession(id)
+    tasks.discardSession(id)
+    const removed = deleteSession(db, id)
+    if (removed) {
+      attachments.remove(removed.attachments)
+      if (removed.piSessionFile) rmSync(removed.piSessionFile, { force: true })
+    }
+    hub.broadcast({ type: 'session-deleted', sessionId: id })
+    return c.json({ ok: true })
+  })
+
+  app.get('/api/sessions/:id/messages', (c) => {
+    const existing = getSession(db, c.req.param('id'))
+    if (!existing) return c.json({ error: 'Session not found.' }, 404)
+    syncSessionFromPiFile(piSync, existing.id)
+    const session = getSession(db, existing.id) ?? existing
+    return c.json({ session, messages: listMessages(db, session.id) })
+  })
+
+  app.post('/api/sessions/:id/messages', async (c) => {
+    const session = getSession(db, c.req.param('id'))
+    if (!session) return c.json({ error: 'Session not found.' }, 404)
+    const body = await readJson(c)
+    const images = attachments.parse(body?.images)
+    const raw = typeof body?.content === 'string' ? body.content.trim() : ''
+    if (raw.length > 8000) return c.json({ error: 'That message is too long.' }, 400)
+    if (!raw && images.length === 0) return c.json({ error: 'Write a message first.' }, 400)
+    const model = typeof body?.model === 'string' ? body.model : ''
+    if (!model) return c.json({ error: 'Pick a model first.' }, 400)
+    const thinkingLevel = body?.thinkingLevel
+    if (thinkingLevel !== undefined && !isThinkingLevel(thinkingLevel)) {
+      return c.json({ error: 'Unknown thinking level.' }, 400)
+    }
+    const saved = await attachments.save(images)
+    try {
+      return c.json(agent.startTurn(session.id, raw, model, images, saved, thinkingLevel), 202)
+    } catch (error) {
+      attachments.remove(saved)
+      throw error
+    }
+  })
+
+  app.get('/api/attachments/:id', (c) => {
+    const found = attachments.file(c.req.param('id'))
+    if (!found) return c.json({ error: 'Not found.' }, 404)
+    return new Response(found.handle, {
+      headers: {
+        'content-type': found.mimeType,
+        'cache-control': 'private, max-age=31536000, immutable',
+        'x-content-type-options': 'nosniff',
+      },
+    })
+  })
+
+  app.post('/api/sessions/:id/abort', async (c) => c.json(await agent.abort(c.req.param('id'))))
+
+  app.get('/api/sessions/:id/context', async (c) => c.json({ usage: await agent.contextUsage(c.req.param('id')) }))
+
+  app.post('/api/sessions/:id/compact', async (c) => {
+    const body = await readJson(c)
+    const model = typeof body?.model === 'string' ? body.model : ''
+    if (!model) return c.json({ error: 'Pick a model first.' }, 400)
+    return c.json(agent.startCompaction(c.req.param('id'), model), 202)
+  })
+
+  app.post('/api/tool-calls/:id/decision', async (c) => {
+    const body = await readJson(c)
+    const decision = body?.decision
+    if (decision !== 'approve' && decision !== 'deny') {
+      return c.json({ error: 'Decision must be approve or deny.' }, 400)
+    }
+    return c.json(agent.decide(c.req.param('id'), decision))
+  })
+
+  app.get('/api/sessions/:id/stream', (c) => {
+    const session = getSession(db, c.req.param('id'))
+    if (!session) return c.json({ error: 'Session not found.' }, 404)
+    return streams.open(c, {
+      initial: () => {
+        syncSessionFromPiFile(piSync, session.id)
+        return {
+          event: 'snapshot',
+          data: { session: getSession(db, session.id), messages: listMessages(db, session.id) },
+        }
+      },
+      subscribe: (send) =>
+        hub.subscribe(session.id, (event) =>
+          // "message" is EventSource's default event, so named upserts use their own type.
+          send(event.type === 'message' ? 'upsert' : event.type, event),
+        ),
+    })
+  })
+
+  /** Every paired browser listens here for changes that are not tied to one chat. */
+  app.get('/api/events', (c) =>
+    streams.open(c, {
+      initial: () => ({ event: 'hello', data: {} }),
+      subscribe: (send) => hub.subscribeGlobal((event) => send(event.type, event)),
+    }),
+  )
+}
+
+function describeApprovalAction(mode: ApprovalMode, title?: string) {
+  const target = title ? ` in "${title}"` : ''
+  return mode === 'full'
+    ? `Grant Full access (run commands and edit any file without asking)${target}`
+    : `Enable Auto-approve for safe workspace edits and commands${target}`
+}

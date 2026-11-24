@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxProviderHandle } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
-import { createApp, plainPreview } from './app.ts'
-import { openDatabase } from './db.ts'
-import { encryptPayload } from './push.ts'
-import { enqueueWake } from './wake-store.ts'
+import { createApp } from './app.ts'
+import { plainPreview } from './push/push.ts'
+import { openDatabase } from './db/database.ts'
+import { encryptPayload } from './push/push.ts'
+import { enqueueWake } from './wake/wake-store.ts'
 import type { MessageDTO, SessionDTO, TaskDTO, WakeActivityDTO, WakeEventDTO, WebhookDTO } from './types.ts'
 
 const MODEL = 'faux/faux-1'
@@ -580,7 +581,7 @@ test('a device subscribes, gets an encrypted, signed notification when a chat sp
     await post('/api/push/subscription', subscription, cookie)
     const me = (await getJson('/api/me', cookie)).device.id
     desk.db.query('UPDATE devices SET token_hash = token_hash WHERE id = ?').run(me)
-    const { revokeDevice } = await import('./db.ts')
+    const { revokeDevice } = await import('./auth/device-store.ts')
     revokeDevice(desk.db, me)
     expect(desk.db.query('SELECT COUNT(*) AS n FROM push_subscriptions').get()).toEqual({ n: 0 })
   } finally {

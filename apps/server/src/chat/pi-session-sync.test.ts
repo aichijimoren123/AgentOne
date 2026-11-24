@@ -1,0 +1,330 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxToolCall,
+  type FauxProviderHandle,
+} from '@earendil-works/pi-ai'
+import { ModelRuntime, SessionManager } from '@earendil-works/pi-coding-agent'
+import { createApp } from '../app.ts'
+import { getPiSessionFile, getPiSyncState } from './session-store.ts'
+import { ensurePiProjectSessionDir, MAX_TOOL_OUTPUT } from './pi-session-sync.ts'
+import type { MessageDTO, ProjectDTO, SessionDTO } from '../types.ts'
+
+type Desk = ReturnType<typeof createApp>
+
+const MODEL = 'faux/faux-1'
+const LOCAL = '127.0.0.1'
+
+let desk: Desk
+let dir: string
+let workspace: string
+let agentDir: string
+let faux: FauxProviderHandle
+let runtime: ModelRuntime
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'agent-desk-pi-sync-'))
+  workspace = join(dir, 'workspace')
+  agentDir = join(dir, 'pi-agent')
+  mkdirSync(workspace)
+  runtime = await ModelRuntime.create({
+    authPath: join(dir, 'auth.json'),
+    modelsPath: null,
+    refreshOnCreate: false,
+  })
+  faux = fauxProvider({ tokensPerSecond: 100_000 })
+  runtime.registerNativeProvider(faux.provider)
+  desk = open()
+})
+
+afterEach(async () => {
+  await desk.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+function open() {
+  return createApp({
+    dataDir: join(dir, 'data'),
+    defaultWorkspace: workspace,
+    modelRuntime: runtime,
+    agentDir,
+    extraModels: faux.models,
+    onPairingCode() {},
+  })
+}
+
+test('desk chats write directly to the shared .pi/agent/sessions/<encoded-cwd> directory', async () => {
+  faux.setResponses([fauxAssistantMessage('Stored in shared pi dir.')])
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Check path', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
+
+  const expectedDir = ensurePiProjectSessionDir(workspace, agentDir)
+  const file = getPiSessionFile(desk.db, sessionId)
+  expect(file).toBeTruthy()
+  expect(file!.startsWith(expectedDir)).toBe(true)
+
+  // `SessionManager.continueRecent` from the pi CLI finds this exact session in the shared dir.
+  const cliResumed = SessionManager.continueRecent(workspace, expectedDir)
+  expect(cliResumed.getSessionFile()).toBe(file!)
+  const branch = cliResumed.getBranch()
+  expect(branch.some((e) => e.type === 'message' && e.message.role === 'assistant')).toBe(true)
+})
+
+test('external CLI sessions in .pi/agent/sessions are auto-discovered and projected into slim UI rows', async () => {
+  const sharedDir = ensurePiProjectSessionDir(workspace, agentDir)
+  const cli = SessionManager.create(workspace, sharedDir)
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+
+  cli.appendMessage({
+    role: 'user',
+    content: [
+      { type: 'text', text: 'Inspect big output and image' },
+      { type: 'image', mimeType: 'image/png', data: png },
+    ],
+    timestamp: 1_700_000_001_000,
+  })
+  const assistantMsg = fauxAssistantMessage(
+    [fauxText('Let me read that.'), fauxToolCall('read', { path: 'huge.lock' }, { id: 'call_big' })],
+    { stopReason: 'toolUse', timestamp: 1_700_000_002_000 },
+  )
+  cli.appendMessage(assistantMsg)
+  const hugeText = 'A'.repeat(MAX_TOOL_OUTPUT + 5_000)
+  cli.appendMessage({
+    role: 'toolResult',
+    toolCallId: 'call_big',
+    toolName: 'read',
+    content: [{ type: 'text', text: hugeText }],
+    isError: false,
+    timestamp: 1_700_000_003_000,
+  })
+  cli.appendMessage(fauxAssistantMessage('All checked.', { timestamp: 1_700_000_004_000 }))
+
+  const cookie = await pair()
+  const { sessions } = (await getJson('/api/sessions', cookie)) as { sessions: SessionDTO[] }
+  expect(sessions).toHaveLength(1)
+  expect(sessions[0]!.title).toBe('Inspect big output and image')
+
+  const { messages } = (await getJson(`/api/sessions/${sessions[0]!.id}/messages`, cookie)) as {
+    messages: MessageDTO[]
+  }
+  expect(messages.map((m) => m.role)).toEqual(['user', 'assistant', 'tool', 'assistant'])
+
+  // User image is extracted to attachment store, not kept inline as raw base64.
+  expect(messages[0]!.content).toBe('Inspect big output and image')
+  expect(messages[0]!.attachments).toHaveLength(1)
+  const attRes = await desk.app.request(
+    `/api/attachments/${messages[0]!.attachments[0]!.id}`,
+    { headers: { cookie } },
+    from(LOCAL),
+  )
+  expect(attRes.status).toBe(200)
+  expect(Buffer.from(await attRes.arrayBuffer()).toString('base64')).toBe(png)
+
+  // Tool call and result are paired, and huge output is clipped to MAX_TOOL_OUTPUT.
+  expect(messages[2]!.toolName).toBe('read')
+  expect(messages[2]!.toolInput).toEqual({ path: 'huge.lock' })
+  expect(messages[2]!.toolStatus).toBe('done')
+  expect(messages[2]!.content.length).toBeLessThan(hugeText.length)
+  expect(messages[2]!.content).toContain('5000 more characters not shown')
+  expect(messages[3]!.content).toBe('All checked.')
+})
+
+test('incremental byte-offset sync appends new CLI lines without duplicating rows and reloads live leafId before replying', async () => {
+  const seenContextLengths: number[] = []
+  faux.setResponses([
+    fauxAssistantMessage('First reply from Desk.'),
+    (ctx) => {
+      seenContextLengths.push(ctx.messages.length)
+      return fauxAssistantMessage('Desk saw the CLI turn and replied.')
+    },
+  ])
+
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Hello from Desk', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
+
+  const beforeMessages = ((await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as { messages: MessageDTO[] })
+    .messages
+  const firstIds = beforeMessages.map((m) => m.id)
+  const file = getPiSessionFile(desk.db, sessionId)!
+  const cursorBefore = getPiSyncState(desk.db, sessionId)!
+  expect(cursorBefore.offset).toBeGreaterThan(0)
+
+  // Simulate user continuing the same session in the terminal `pi -c` CLI!
+  const cli = SessionManager.open(file)
+  cli.appendMessage({
+    role: 'user',
+    content: 'Follow-up from terminal CLI',
+    timestamp: Date.now() + 100,
+  })
+  cli.appendMessage(fauxAssistantMessage('Reply from terminal CLI.', { timestamp: Date.now() + 200 }))
+  cli.appendSessionInfo('Renamed in CLI')
+
+  // Reading messages incrementally parses only the appended tail, keeping original row IDs intact!
+  const synced = (await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as {
+    session: SessionDTO
+    messages: MessageDTO[]
+  }
+  expect(synced.session.title).toBe('Renamed in CLI')
+  expect(synced.messages.slice(0, firstIds.length).map((m) => m.id)).toEqual(firstIds)
+  expect(synced.messages.slice(firstIds.length).map((m) => [m.role, m.content])).toEqual([
+    ['user', 'Follow-up from terminal CLI'],
+    ['assistant', 'Reply from terminal CLI.'],
+  ])
+  const cursorAfter = getPiSyncState(desk.db, sessionId)!
+  expect(cursorAfter.offset).toBeGreaterThan(cursorBefore.offset)
+  expect(cursorAfter.leafId).toBe(cli.getLeafId())
+
+  // Now reply again from Desk: Live session detects the external file change, reloads leafId,
+  // and does NOT fork over the terminal turns!
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Back on Desk', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
+
+  // system + Desk user + Desk assistant + CLI user + CLI assistant + Desk user = at least 6 messages in LLM context.
+  expect(seenContextLengths[0]).toBeGreaterThanOrEqual(6)
+
+  const finalCheck = SessionManager.open(file)
+  const branchTexts = finalCheck.getBranch().flatMap((e) => {
+    if (e.type !== 'message') return []
+    const msg = e.message
+    if (msg.role !== 'user' && msg.role !== 'assistant') return []
+    const text =
+      typeof msg.content === 'string'
+        ? msg.content
+        : msg.content.map((p) => ('text' in p && typeof p.text === 'string' ? p.text : '')).join('')
+    return [text]
+  })
+  expect(branchTexts).toEqual([
+    'Hello from Desk',
+    'First reply from Desk.',
+    'Follow-up from terminal CLI',
+    'Reply from terminal CLI.',
+    'Back on Desk',
+    'Desk saw the CLI turn and replied.',
+  ])
+})
+
+test('in-place CLI branching (/tree) falls back to full active-branch rebuild cleanly', async () => {
+  const sharedDir = ensurePiProjectSessionDir(workspace, agentDir)
+  const cli = SessionManager.create(workspace, sharedDir)
+  const rootUserId = cli.appendMessage({ role: 'user', content: 'Root question', timestamp: 1_700_000_010_000 })
+  const rootAssistantId = cli.appendMessage(fauxAssistantMessage('Root answer', { timestamp: 1_700_000_011_000 }))
+  cli.appendMessage({ role: 'user', content: 'Abandoned path', timestamp: 1_700_000_012_000 })
+  cli.appendMessage(fauxAssistantMessage('Abandoned reply', { timestamp: 1_700_000_013_000 }))
+
+  const cookie = await pair()
+  const { sessions } = (await getJson('/api/sessions', cookie)) as { sessions: SessionDTO[] }
+  const sessionId = sessions[0]!.id
+  const initial = ((await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as { messages: MessageDTO[] })
+    .messages
+  expect(initial.map((m) => m.content)).toEqual(['Root question', 'Root answer', 'Abandoned path', 'Abandoned reply'])
+
+  // User branches back to `rootAssistantId` in the CLI and goes in a new direction.
+  expect(rootUserId).toBeTruthy()
+  cli.branch(rootAssistantId)
+  cli.appendMessage({ role: 'user', content: 'New branch question', timestamp: 1_700_000_020_000 })
+  cli.appendMessage(fauxAssistantMessage('New branch answer', { timestamp: 1_700_000_021_000 }))
+
+  const afterBranch = ((await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as { messages: MessageDTO[] })
+    .messages
+  expect(afterBranch.map((m) => m.content)).toEqual([
+    'Root question',
+    'Root answer',
+    'New branch question',
+    'New branch answer',
+  ])
+})
+
+test('CLI sessions from other folders on the machine auto-register their project workspace, and partial trailing lines wait safely', async () => {
+  const otherWorkspace = join(dir, 'other-repo')
+  mkdirSync(otherWorkspace)
+  writeFileSync(join(otherWorkspace, 'README.md'), '# Other\n')
+
+  const otherSharedDir = ensurePiProjectSessionDir(otherWorkspace, agentDir)
+  const cli = SessionManager.create(otherWorkspace, otherSharedDir)
+  cli.appendMessage({ role: 'user', content: 'Hello other repo', timestamp: 1_700_000_050_000 })
+  cli.appendMessage(fauxAssistantMessage('Hi from other repo!', { timestamp: 1_700_000_051_000 }))
+  const file = cli.getSessionFile()!
+
+  const cookie = await pair()
+  const { sessions } = (await getJson('/api/sessions', cookie)) as { sessions: SessionDTO[] }
+  expect(sessions).toHaveLength(1)
+  expect(sessions[0]!.projectName).toBe('other-repo')
+
+  const { projects } = (await getJson('/api/projects', cookie)) as { projects: ProjectDTO[] }
+  expect(projects.map((p) => p.name)).toContain('other-repo')
+
+  // Simulate a CLI process mid-write (a partial JSON line without trailing newline).
+  const partialLine = '{"type":"message","id":"half9999","parentId":'
+  appendFileSync(file, partialLine)
+  const midWrite = ((await getJson(`/api/sessions/${sessions[0]!.id}/messages`, cookie)) as { messages: MessageDTO[] })
+    .messages
+  expect(midWrite.map((m) => m.content)).toEqual(['Hello other repo', 'Hi from other repo!'])
+
+  // Renaming from Desk writes `session_info` back to the shared `.jsonl` when clean.
+  const renameSessionId = await newSession(cookie, 'Initial')
+  faux.setResponses([fauxAssistantMessage('Ack.')])
+  await post(`/api/sessions/${renameSessionId}/messages`, { content: 'Start file', model: MODEL }, cookie)
+  await waitForSession(renameSessionId, cookie, (s) => s.status === 'settled')
+  const patchRes = await desk.app.request(
+    `/api/sessions/${renameSessionId}`,
+    {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({ title: 'Synced Title' }),
+    },
+    from(LOCAL),
+  )
+  expect(patchRes.status).toBe(200)
+  const reopened = SessionManager.open(getPiSessionFile(desk.db, renameSessionId)!)
+  expect(reopened.getSessionName()).toBe('Synced Title')
+})
+
+function from(address: string) {
+  return { requestIP: () => ({ address, family: 'IPv4', port: 0 }) }
+}
+
+async function pair() {
+  const response = await post('/api/pair', { code: desk.getPairingCode(), label: 'Laptop' })
+  expect(response.status).toBe(200)
+  const raw = response.headers.getSetCookie?.()[0] ?? response.headers.get('set-cookie') ?? ''
+  return raw.split(';')[0] ?? ''
+}
+
+async function newSession(cookie: string, title?: string): Promise<string> {
+  const { projects } = (await getJson('/api/projects', cookie)) as { projects: ProjectDTO[] }
+  const created = await post('/api/sessions', { projectId: projects[0]!.id, title }, cookie)
+  expect(created.status).toBe(201)
+  return ((await created.json()) as { session: SessionDTO }).session.id
+}
+
+function post(path: string, body: unknown, cookie?: string) {
+  const headers = new Headers({ 'content-type': 'application/json' })
+  if (cookie) headers.set('cookie', cookie)
+  return desk.app.request(path, { method: 'POST', headers, body: JSON.stringify(body) }, from(LOCAL))
+}
+
+async function getJson(path: string, cookie: string): Promise<unknown> {
+  const res = await desk.app.request(path, { headers: { cookie } }, from(LOCAL))
+  expect(res.status).toBe(200)
+  return res.json()
+}
+
+async function waitForSession(id: string, cookie: string, predicate: (session: SessionDTO) => boolean) {
+  const started = Date.now()
+  for (;;) {
+    const payload = (await getJson('/api/sessions', cookie)) as { sessions: SessionDTO[] }
+    const session = payload.sessions.find((item) => item.id === id)
+    if (session && predicate(session)) return session
+    if (Date.now() - started > 8_000) throw new Error(`session ${id} did not reach expected state`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}

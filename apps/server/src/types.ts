@@ -1,5 +1,5 @@
-import type { ScheduleSpec } from './schedule.ts'
-import type { WakeHold } from './wake-policy.ts'
+import type { ScheduleSpec } from './schedule/schedule.ts'
+import type { WakeHold } from './wake/wake-policy.ts'
 
 export const VERSION = '0.4.0'
 
@@ -48,7 +48,7 @@ export type SessionDTO = {
 }
 
 /** Global rules for background updates. See `wake-policy.ts`. */
-export type { WakeHold, WakePolicy } from './wake-policy.ts'
+export type { WakeHold, WakePolicy } from './wake/wake-policy.ts'
 
 /** An image the user attached to a message. The bytes are served from `/api/attachments/:id`. */
 export type AttachmentDTO = {

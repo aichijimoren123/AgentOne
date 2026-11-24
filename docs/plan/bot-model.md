@@ -105,6 +105,7 @@ Desk 的这些东西 Bots **不碰**：`projects`、`sessions`、`messages`、`d
 **规则：现有测试一个都不删。** 这条规则包括本文涉及的测试，也包括以前写的所有测试。功能从 Desk 移到 Bots 时，测试跟着功能走，换成测 Bots 的实现，不清理，也不另外复制一份。
 
 - **文件和用例都保留**：`app.test.ts`、`message-projection.test.ts`、`projection-store.test.ts`、`transcript-sync.test.ts`、`wake.test.ts`、`wake-policy.test.ts`、`schedule.test.ts`、`background.test.ts` 都留在 `apps/server/src/` 原来的位置，不挪、不删、不跳过（不加 `skip` / `todo`）。
+  - 2026-11 服务端按功能分了目录（见 README），这些测试跟着各自的模块走：`chat/message-projection.test.ts`、`chat/projection-store.test.ts`、`chat/transcript-sync.test.ts`、`wake/wake.test.ts`、`wake/wake-policy.test.ts`、`schedule/schedule.test.ts`；`app.test.ts`、`background.test.ts` 仍在 `src/` 根目录。本文其他地方提到的 `admin.ts`、`hub.ts`、`push.ts`、`models.ts`、`attachments.ts`、`db.ts` 现在分别是 `auth/admin.ts`、`events/hub.ts`、`push/push.ts`、`models/models.ts`、`chat/attachments.ts`、`db/database.ts`（各模块的查询拆到了各自的 `*-store.ts`）。以后 Bots 移植时，从这些新位置开始。
 - **怎么复用**：被测功能移到 Bots 以后，只改测试里“测的是谁”这一层：
   - import 改成 `bots/**` 里的模块；
   - 准备数据时建 Bot，不建对话；

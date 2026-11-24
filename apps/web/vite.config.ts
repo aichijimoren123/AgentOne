@@ -3,7 +3,7 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-// Ports live in the repo-root `.env` (see `.env.example`), shared with apps/server/src/ports.ts.
+// Ports live in the repo-root `.env` (see `.env.example`), shared with apps/server/src/http/ports.ts.
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 
 export default defineConfig(({ mode }) => {

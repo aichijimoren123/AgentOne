@@ -240,4 +240,4 @@ Webhook 触发源已实装（`webhooks.ts`）：
 
 不自动部署，不创建新仓库、fork 或 PR，不改默认分支、远端地址或证书，不 amend，不强推。分支发布只使用现有 origin 的普通非强制 push；失败应原样报告并停止，不换协议或另一个远端重试。
 
-更贴近实现的简要说明见 [第一阶段展示投影说明](../apps/server/src/MESSAGE-PROJECTION.md)。本文补充产品边界、验收方法和尚未实施的唤醒层方案。
+更贴近实现的简要说明见 [第一阶段展示投影说明](../apps/server/src/chat/MESSAGE-PROJECTION.md)。本文补充产品边界、验收方法和尚未实施的唤醒层方案。
