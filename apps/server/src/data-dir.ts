@@ -16,7 +16,7 @@ export const DB_FILE = 'agent-desk.sqlite'
 export const HUB_DB_FILE = 'agent-desk-hub.sqlite'
 /** Written into the old folder once it has been copied, so it is not copied or warned about again. */
 export const MOVED_MARKER = 'MOVED-TO-AGENTONE.txt'
-const COPIED_DIRS = ['attachments', 'pi-sessions', 'remote-sessions']
+const COPIED_DIRS = ['attachments', 'pi-sessions']
 const COPIED_FILES = ['link.json']
 
 export function defaultDataDir(env: Record<string, string | undefined> = process.env, home = homedir()) {

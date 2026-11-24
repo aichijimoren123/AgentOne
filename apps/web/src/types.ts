@@ -5,8 +5,6 @@ export type Project = {
   name: string
   slug: string
   workspacePath: string
-  /** SSH host the folder is on; null for the server machine. */
-  host: string | null
   createdAt: number
   /** Checked-out git branch of the folder, or null when it is not a repository. */
   branch: string | null
@@ -37,8 +35,6 @@ export type Session = {
   projectName: string
   projectSlug: string
   workspacePath: string
-  /** The project's SSH host; null for the server machine. */
-  host: string | null
   title: string
   status: SessionStatus
   createdAt: number

@@ -1,7 +1,7 @@
 # 中心与终端（Hub / Terminals）方案
 
 状态：第 1–3 步已实施
-分支：`feat/hub-terminals`（基于 `feat/ssh-remote-projects`）
+分支：`feat/hub-terminals`（已合入 main）。SSH 远程项目已废弃，另一台机器上的工作一律由那台机器的终端运行（见 `ssh-remote-projects.md` 开头）。
 
 ## 1. 目标
 

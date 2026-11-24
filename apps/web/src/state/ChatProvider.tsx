@@ -41,7 +41,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const addProject = useProjects((state) => state.addProject)
   const setProjects = useProjects((state) => state.setProjects)
   const refreshProjects = useProjects((state) => state.refresh)
-  const loadHosts = useProjects((state) => state.loadHosts)
   const [sessions, setSessions] = useState<Session[]>([])
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(() => takePendingOpen())
@@ -59,10 +58,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [draftApprovalMode, setDraftApprovalMode] = useState<ApprovalMode>(() => readApprovalMode())
   const [seen, setSeen] = useState<Record<string, number>>(() => readSeen())
   const { notice, notify, dismiss: dismissNotice } = useNotice()
-
-  useEffect(() => {
-    loadHosts()
-  }, [loadHosts])
 
   useEffect(() => {
     let cancelled = false

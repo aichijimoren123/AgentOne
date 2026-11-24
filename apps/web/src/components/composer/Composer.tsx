@@ -45,7 +45,6 @@ import { ModelPicker } from './ModelPicker'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
 import { SlashMenu } from './SlashMenu'
 import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type SlashItem } from './slash-commands'
-import { projectLocation } from '@/lib/project-location'
 
 const MAX_IMAGES = 6
 
@@ -607,7 +606,7 @@ export function Composer() {
       ) : (
         <div className="flex h-8 items-center gap-3 px-3 text-[12px] text-muted-foreground">
           {project ? (
-            <span className="flex min-w-0 items-center" title={projectLocation(project)}>
+            <span className="flex min-w-0 items-center" title={project.workspacePath}>
               <span className="truncate">{project.name}</span>
               {project.branch ? <BranchLabel branch={project.branch} /> : null}
             </span>

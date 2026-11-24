@@ -1,5 +1,5 @@
 import type { AssistantMessage, ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Database } from 'bun:sqlite'
@@ -34,7 +34,6 @@ import type { AttachmentStore } from './attachments.ts'
 import type { Hub } from './hub.ts'
 import { messageToolNames, isMessageTool, messageToolsExtension } from './message-tools.ts'
 import { allowedInWake, isMcpTool, shouldAskApproval, type ToolHints } from './permissions.ts'
-import { readRemoteAgentsFile, remoteToolsExtension, shq, type Transport } from './remote.ts'
 import { ensurePiProjectSessionDir, syncSessionFromPiFile } from './pi-session-sync.ts'
 import { scheduleToolNames, scheduleToolsExtension } from './schedule-tools.ts'
 import type { TaskInput } from './task-store.ts'
@@ -97,10 +96,9 @@ const WAKE_BLOCKED_REASON =
 /**
  * pi's own extensions, loaded the way the `pi` CLI loads them: a `-builtin:<name>` entry in the
  * `extensions` setting turns one off, and an installed extension that registers `/mcp` (or
- * `codemode`, `tool_search`) replaces it. MCP servers run on this machine, so a chat on an SSH host
- * gets none: their tools would reach this machine's files instead of the host's.
+ * `codemode`, `tool_search`) replaces it.
  */
-function builtInExtensions(remote: boolean): InlineExtension[] {
+function builtInExtensions(): InlineExtension[] {
   const mcp = createMcpExtension({
     // pi opens a browser on this machine by default, which may have no screen. The sign-in flow in
     // the browser comes with the Customize page; until then the link goes to the console.
@@ -109,7 +107,7 @@ function builtInExtensions(remote: boolean): InlineExtension[] {
   return [
     { name: 'codemode', factory: createCodemodeExtension(), replaceable: true, builtin: true },
     { name: 'tool-search', factory: createToolSearchExtension(), replaceable: true, builtin: true },
-    ...(remote ? [] : [{ name: 'mcp', factory: mcp, replaceable: true, builtin: true }]),
+    { name: 'mcp', factory: mcp, replaceable: true, builtin: true },
   ]
 }
 
@@ -157,17 +155,10 @@ type AgentOptions = {
   onSchedulesChanged?: () => void
   /** Queues an approved background command for a chat. */
   startTask?: (input: TaskInput) => TaskDTO | string
-  /** Remote (SSH) projects: how to reach a host, and where their pi transcripts live. */
-  remote?: { transport: (host: string) => Transport; sessionDir: string }
 }
 
-/**
- * `auto` decides with this machine's realpath checks, which say nothing about files on another
- * host. Remote projects ask instead; `full` stays full.
- */
-export function effectiveApprovalMode(session: Pick<SessionDTO, 'approvalMode' | 'host'> | null): ApprovalMode {
-  const mode = session?.approvalMode ?? 'ask'
-  return session?.host && mode === 'auto' ? 'ask' : mode
+function approvalModeOf(session: Pick<SessionDTO, 'approvalMode'> | null): ApprovalMode {
+  return session?.approvalMode ?? 'ask'
 }
 
 /** One live pi session, bound to one desk session. */
@@ -238,7 +229,6 @@ export function createAgent({
   extraModels = [],
   onSchedulesChanged = () => {},
   startTask = () => 'Background tasks are not available.',
-  remote,
 }: AgentOptions) {
   recoverDisplaySources(db)
   const lives = new Map<string, Promise<Live>>()
@@ -327,7 +317,7 @@ export function createAgent({
         }
 
         const deskSession = getSession(db, sessionId)
-        const mode = effectiveApprovalMode(deskSession)
+        const mode = approvalModeOf(deskSession)
         const workspacePath = deskSession?.workspacePath ?? ctx.cwd
         if (!shouldAskApproval(mode, workspacePath, event.toolName, event.input, hints)) return undefined
 
@@ -497,35 +487,11 @@ export function createAgent({
     return created
   }
 
-  /** Checks the host answers and prepares the local folders a remote session needs. */
-  async function openHost(hostName: string, workspacePath: string) {
-    if (!remote) throw new HttpError(400, 'Remote projects are not available on this desk.')
-    const transport = remote.transport(hostName)
-    const probe = await transport.run(`test -d ${shq(workspacePath)}`)
-    if (probe.code !== 0) {
-      const reason = probe.stderr.toString('utf8').trim()
-      throw new HttpError(
-        502,
-        probe.code === 1
-          ? `The folder ${workspacePath} is gone from ${hostName}.`
-          : `Could not reach ${hostName}: ${reason || 'no reason given'}`,
-      )
-    }
-    const key = `${hostName}${workspacePath}`.replace(/[^A-Za-z0-9._-]+/g, '-')
-    const sessionDir = join(remote.sessionDir, key)
-    const localDir = join(remote.sessionDir, '.cwd')
-    mkdirSync(sessionDir, { recursive: true })
-    mkdirSync(localDir, { recursive: true })
-    return { transport, sessionDir, localDir, agentsFile: await readRemoteAgentsFile(transport, workspacePath) }
-  }
-
   async function openLive(sessionId: string, model: PiModel): Promise<Live> {
     const desk = getSession(db, sessionId)
     if (!desk) throw new HttpError(404, 'Session not found.')
-    const host = desk.host ? await openHost(desk.host, desk.workspacePath) : null
-    // A remote folder's path means nothing here; pi still needs a local cwd to load resources from.
-    const cwd = host ? desk.workspacePath : expandHome(desk.workspacePath)
-    if (!host && (!existsSync(cwd) || !statSync(cwd).isDirectory())) {
+    const cwd = expandHome(desk.workspacePath)
+    if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
       throw new HttpError(400, `The workspace folder ${desk.workspacePath} does not exist on this machine.`)
     }
 
@@ -534,16 +500,13 @@ export function createAgent({
     }
 
     let live: Live | undefined
-    // Not the remote path: a folder with the same path on this machine must not lend its .pi/ or AGENTS.md.
-    const loaderCwd = host ? host.localDir : cwd
-    const mcpFiles = host ? [] : mcpConfigFiles(cwd)
+    const mcpFiles = mcpConfigFiles(cwd)
     const mcpMark = filesMark(mcpFiles)
     const resourceLoader = new DefaultResourceLoader({
-      cwd: loaderCwd,
+      cwd,
       agentDir,
       extensionFactories: [
-        ...builtInExtensions(Boolean(host)),
-        ...(host ? [remoteToolsExtension({ transport: host.transport, cwd, agentsFile: host.agentsFile })] : []),
+        ...builtInExtensions(),
         messageToolsExtension({ endsTurn: (toolCallId) => endsTurnAfter(live, toolCallId) }),
         scheduleToolsExtension({ db, sessionId, now: Date.now, onChange: () => onSchedulesChanged() }),
         taskToolsExtension({ sessionId, start: (input) => startTask(input) }),
@@ -552,8 +515,7 @@ export function createAgent({
     })
     await resourceLoader.reload()
 
-    // Remote transcripts stay out of ~/.pi/agent/sessions, where CLI discovery matches folders by path.
-    const targetDir = host ? host.sessionDir : (sessionDir ?? ensurePiProjectSessionDir(cwd, agentDir))
+    const targetDir = sessionDir ?? ensurePiProjectSessionDir(cwd, agentDir)
     const file = getPiSessionFile(db, sessionId)
     const sessionManager =
       file && existsSync(file) ? SessionManager.open(file, targetDir, cwd) : SessionManager.create(cwd, targetDir)
@@ -876,9 +838,7 @@ export function createAgent({
     },
 
     /** Skills and prompt templates pi would expand for a message in this folder. */
-    async listCommands(workspacePath: string, host: string | null = null): Promise<CommandDTO[]> {
-      // Skills and templates load from this machine's folders; a remote project has none here yet.
-      if (host) return []
+    async listCommands(workspacePath: string): Promise<CommandDTO[]> {
       const cwd = expandHome(workspacePath)
       if (!existsSync(cwd) || !statSync(cwd).isDirectory()) return []
       const loader = new DefaultResourceLoader({
@@ -958,7 +918,7 @@ export function createAgent({
         if (waiter.sessionId !== sessionId) continue
         if (
           !shouldAskApproval(
-            effectiveApprovalMode(deskSession),
+            approvalModeOf(deskSession),
             deskSession.workspacePath,
             waiter.toolName,
             waiter.input,

@@ -25,8 +25,6 @@ export type ProjectDTO = {
   name: string
   slug: string
   workspacePath: string
-  /** SSH host the folder is on (`~/.ssh/config` alias or user@host); null for this machine. */
-  host: string | null
   createdAt: number
 }
 
@@ -36,8 +34,6 @@ export type SessionDTO = {
   projectName: string
   projectSlug: string
   workspacePath: string
-  /** The project's SSH host; null for this machine. */
-  host: string | null
   title: string
   status: SessionStatus
   createdAt: number

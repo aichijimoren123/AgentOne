@@ -11,13 +11,11 @@ import {
   Laptop,
   LoaderCircle,
   Search,
-  Server,
 } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
 import { NewProjectDialog } from '@/components/projects/NewProjectDialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useMediaQuery } from '@/hooks/use-media-query'
-import { projectLocation } from '@/lib/project-location'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { useProjects } from '@/state/projects-store'
@@ -33,7 +31,7 @@ const row =
  * The line above a new chat's composer: which project it starts in (switchable) and that folder's
  * current git branch. The switcher is a popover on wide screens and a bottom sheet on phones.
  *
- * The popover is one panel with two views: the projects and machines to start in, and a folder
+ * The popover is one panel with two views: the projects to start in, and a folder
  * browser for opening a folder that is not a project yet. Opening a folder adds it as a project
  * named after the folder, so the common case never asks for a name.
  */
@@ -115,13 +113,21 @@ type ProjectPanelProps = {
   variant: 'popover' | 'sheet'
   /** Closes the popover or sheet. */
   onDone: () => void
-  /** Opens the full dialog: type a path, pick a name, or use a host that is not in ~/.ssh/config. */
+  /** Opens the full dialog: type a path and pick a name. */
   onNewProject: () => void
 }
 
-/** The picker's body: projects and machines, or the folder browser. */
+/** The picker's body: projects, or the folder browser. */
 function ProjectPanel({ variant, onDone, onNewProject }: ProjectPanelProps) {
-  const { projects, newChatProject, setNewChatProject, hosts, folder, openFolder, openHost, addProject } = useProjects()
+  const {
+    projects,
+    newChatProject,
+    setNewChatProject,
+    folder,
+    openFolder,
+    startBrowsing: browse,
+    addProject,
+  } = useProjects()
   const [query, setQuery] = useState('')
   const [browsing, setBrowsing] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
@@ -129,12 +135,11 @@ function ProjectPanel({ variant, onDone, onNewProject }: ProjectPanelProps) {
 
   const sheet = variant === 'sheet'
   const visible = useMemo(() => filterProjects(projects, query), [projects, query])
-  const machines = useMemo(() => groupMachines(projects, hosts), [projects, hosts])
 
-  function startBrowsing(host: string | null) {
+  function startBrowsing() {
     setError(null)
     setBrowsing(true)
-    void openHost(host)
+    void browse()
   }
 
   function choose(project: Project) {
@@ -143,14 +148,13 @@ function ProjectPanel({ variant, onDone, onNewProject }: ProjectPanelProps) {
   }
 
   async function open(path: string) {
-    const host = folder?.host ?? null
     // A folder that is already a project is just selected; no second project for the same place.
-    const existing = projects.find((project) => project.workspacePath === path && project.host === host)
+    const existing = projects.find((project) => project.workspacePath === path)
     if (existing) return choose(existing)
     setError(null)
     setBusy(path)
     try {
-      await addProject(folderName(path), path, host ?? undefined)
+      await addProject(folderName(path), path)
       onDone()
     } catch (reason) {
       setError(reason instanceof Error && reason.message ? reason.message : 'Could not open that folder.')
@@ -175,12 +179,8 @@ function ProjectPanel({ variant, onDone, onNewProject }: ProjectPanelProps) {
             <ChevronLeft className="size-4" aria-hidden="true" />
           </button>
           <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px]">
-            {folder?.host ? (
-              <Server className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            ) : (
-              <Laptop className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            )}
-            <span className="truncate font-medium">{folder?.host ?? 'This machine'}</span>
+            <Laptop className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="truncate font-medium">This machine</span>
           </span>
           <button
             type="button"
@@ -317,7 +317,7 @@ function ProjectPanel({ variant, onDone, onNewProject }: ProjectPanelProps) {
                 </TooltipTrigger>
                 {sheet ? null : (
                   <TooltipContent side="left" sideOffset={8} className="max-w-sm font-mono text-[11px] break-all">
-                    {projectLocation(project)}
+                    {project.workspacePath}
                   </TooltipContent>
                 )}
               </Tooltip>
@@ -331,19 +331,13 @@ function ProjectPanel({ variant, onDone, onNewProject }: ProjectPanelProps) {
         </Section>
 
         <Section label="Open a folder">
-          <button type="button" className={cn(row, 'hover:bg-accent')} onClick={() => startBrowsing(null)}>
+          <button type="button" className={cn(row, 'hover:bg-accent')} onClick={startBrowsing}>
             <Laptop className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span className="flex-1 truncate">This machine</span>
           </button>
-          {machines.map((host) => (
-            <button key={host} type="button" className={cn(row, 'hover:bg-accent')} onClick={() => startBrowsing(host)}>
-              <Server className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="flex-1 truncate">{host}</span>
-            </button>
-          ))}
           <button type="button" className={cn(row, 'hover:bg-accent')} onClick={onNewProject}>
             <FolderPlus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="flex-1 truncate">Another host…</span>
+            <span className="flex-1 truncate">Type a path…</span>
           </button>
         </Section>
       </div>
@@ -383,14 +377,8 @@ function filterProjects(projects: Project[], query: string) {
   const needle = query.trim().toLowerCase()
   if (!needle) return projects
   return projects.filter(
-    (project) => project.name.toLowerCase().includes(needle) || projectLocation(project).toLowerCase().includes(needle),
+    (project) => project.name.toLowerCase().includes(needle) || project.workspacePath.toLowerCase().includes(needle),
   )
-}
-
-/** SSH hosts worth offering: the ones a project already lives on, then the rest of ~/.ssh/config. */
-function groupMachines(projects: Project[], hosts: string[]) {
-  const used = projects.map((project) => project.host).filter((host): host is string => Boolean(host))
-  return [...new Set([...used, ...hosts])]
 }
 
 /** `~/code/app` when the folder is under the home folder, so long paths stay readable. */

@@ -137,26 +137,18 @@ export async function listProjects() {
 }
 
 /** Admin action: from another device it asks for a code from the server terminal. */
-/** With `host`, the folder is on that SSH host; the server checks it is there first. */
-export async function createProject(name: string, workspacePath: string, host?: string) {
+export async function createProject(name: string, workspacePath: string) {
   const payload = await request<{ project: Project }>(node('/api/projects'), {
     method: 'POST',
-    body: json(host ? { name, workspacePath, host } : { name, workspacePath }),
+    body: json({ name, workspacePath }),
   })
   return payload.project
 }
 
-/** Subfolders of one folder, for the project picker. `host` null means the server machine. */
-export async function listFolders(path: string, host?: string | null) {
+/** Subfolders of one folder on the server machine, for the project picker. */
+export async function listFolders(path: string) {
   const query = new URLSearchParams({ path })
-  if (host) query.set('host', host)
   return request<FolderListing>(node(`/api/folders?${query.toString()}`))
-}
-
-/** Host aliases from the server's ~/.ssh/config. */
-export async function listHosts() {
-  const payload = await request<{ hosts: string[] }>(node('/api/hosts'))
-  return payload.hosts
 }
 
 /** Skills and prompt templates pi finds for this project (its folder plus pi's config directory). */

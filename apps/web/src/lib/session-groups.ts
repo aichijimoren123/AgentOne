@@ -1,4 +1,3 @@
-import { projectLocation } from '@/lib/project-location'
 import type { Project, Session } from '@/types'
 
 export type ProjectGroup = {
@@ -23,7 +22,7 @@ export function groupByProject(sessions: Session[], projects: Project[], include
       group = {
         projectId: session.projectId,
         name: names.get(session.projectId) ?? session.projectName,
-        location: projectLocation(session),
+        location: session.workspacePath,
         sessions: [],
       }
       groups.set(session.projectId, group)
@@ -42,7 +41,7 @@ export function groupByProject(sessions: Session[], projects: Project[], include
     .map((project) => ({
       projectId: project.id,
       name: project.name,
-      location: projectLocation(project),
+      location: project.workspacePath,
       sessions: [],
     }))
   return [...active, ...empty]

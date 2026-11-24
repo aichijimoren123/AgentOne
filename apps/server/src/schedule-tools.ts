@@ -1,6 +1,5 @@
 import type { Database } from 'bun:sqlite'
 import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-agent'
-import { getSession } from './db.ts'
 import { parseScheduleInput, MIN_INTERVAL_MINUTES } from './schedule.ts'
 import { createSchedule, deleteSchedule, getSchedule, listSchedules } from './schedule-store.ts'
 import type { ScheduleDTO } from './types.ts'
@@ -86,12 +85,6 @@ export function scheduleToolsExtension(context: Context) {
     async execute(_id, params) {
       const parsed = parseScheduleInput(params, { timeZone: timeZone(), now: now() })
       if (typeof parsed === 'string') throw new Error(parsed)
-      const host = getSession(db, sessionId)?.host
-      if (parsed.command && host) {
-        throw new Error(
-          `Scheduled commands run on the desk machine, and this project is on the SSH host ${host}. Schedule a reminder without a command instead.`,
-        )
-      }
       const created = createSchedule(db, { sessionId, ...parsed, createdBy: 'model' }, now())
       if (typeof created === 'string') throw new Error(created)
       onChange()

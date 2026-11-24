@@ -78,21 +78,6 @@ export function createTaskRunner({ db, hub, enqueue, now = Date.now }: RunnerOpt
 
   function launch(task: StoredTask) {
     const session = getSession(db, task.sessionId)
-    if (session?.host) {
-      // Never fall back to a same-named folder on this machine.
-      const ended = finishTask(
-        db,
-        task.id,
-        {
-          status: 'failed',
-          output: `Background commands run on the desk machine, and this project is on the SSH host ${session.host}. Use bash instead.`,
-        },
-        now(),
-      )
-      if (ended) report(ended)
-      changed()
-      return
-    }
     const cwd = session ? expandHome(session.workspacePath) : ''
     if (!session || !existsSync(cwd) || !statSync(cwd).isDirectory()) {
       const ended = finishTask(
@@ -199,9 +184,6 @@ export function createTaskRunner({ db, hub, enqueue, now = Date.now }: RunnerOpt
     /** Queues a command for a chat. A message when the desk is already running as many as it allows. */
     start(input: TaskInput): StoredTask | string {
       if (disposed) return 'The desk is shutting down.'
-      const session = getSession(db, input.sessionId)
-      if (session?.host)
-        return `Background commands run on the desk machine, and this project is on the SSH host ${session.host}. Use bash instead.`
       if (countActiveTasks(db) >= MAX_ACTIVE_TASKS) {
         return `${MAX_ACTIVE_TASKS} background tasks are already queued or running. Wait for some to finish.`
       }

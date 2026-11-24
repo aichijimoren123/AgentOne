@@ -5,7 +5,6 @@ import { useAuth } from '@/state/auth-context'
 import { useTerminals } from '@/state/terminal-context'
 import type { Project } from '@/types'
 import { Mono, RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
-import { projectLocation } from '@/lib/project-location'
 
 export function GeneralSection() {
   const { me, logout } = useAuth()
@@ -75,7 +74,7 @@ export function GeneralSection() {
       >
         {projects?.map((project) => (
           <SettingsRow key={project.id} label={project.name}>
-            <Mono>{projectLocation(project)}</Mono>
+            <Mono>{project.workspacePath}</Mono>
           </SettingsRow>
         ))}
         {projects === null && !error ? <SettingsRow label="Loading…" /> : null}

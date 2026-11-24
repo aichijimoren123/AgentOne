@@ -93,17 +93,9 @@ bun apps/server/src/index.ts terminal
 
 设计见 `docs/plan/hub-and-terminals.md`。
 
-### 远程项目（SSH）
+### 另一台机器上的项目
 
-新建项目时填上 **SSH host**（`~/.ssh/config` 里的别名或 `user@host`），文件夹就指向那台机器。模型、凭据、审批和对话记录仍在本机；`read / write / edit / bash / grep / find / ls` 通过 SSH 在远端执行，远端只需要 `sh`（有 `bash`、`rg` 更好）。
-
-- 只用密钥登录，且主机必须已在 `known_hosts` 里：先在服务端终端 `ssh <host>` 一次确认指纹。服务端不会弹出任何密码提示。
-- 同一台主机复用一条 SSH 连接（`ControlMaster`，空闲 10 分钟后断开）。
-- 远程项目里 **Approve for me** 会对每次修改和命令都询问（本机的路径检查管不到远端）；**Full access** 照常。
-- 后台任务和带命令的定时检查只在本机执行，远程项目里会直接拒绝；git 分支和斜杠命令暂不显示。
-- 远程对话的 pi 记录存在 `~/.agentone/remote-sessions/`，不与 `pi` 命令行的会话目录混在一起。
-
-设计与后续计划见 `docs/plan/ssh-remote-projects.md`。
+项目只能是终端本机的文件夹。要在另一台机器（开发机、云服务器）上干活，就在那台机器上也装一份，以终端身份加入中心（见上一节），agent 在它自己的机器上运行。原来"通过 SSH 远程执行工具"的远程项目已经去掉，原因见 `docs/plan/ssh-remote-projects.md`。
 
 pi 的配置目录默认是 `~/.pi/agent`，与 `pi` 命令行共用；要单独一套，启动前设置 `PI_CODING_AGENT_DIR`。
 
@@ -120,4 +112,4 @@ bun install
 bun run dev
 ```
 
-Open <http://127.0.0.1:3100> and enter the one-time code printed by the server. pi works in the repo root (override with `AGENT_DESK_WORKSPACE`). `bash`, `edit`, and `write` calls wait for approval in the browser; read-only tools run directly. Set `AGENT_DESK_DEMO=1` for an offline demo model. Admin actions (revoking devices, adding projects) apply directly from a browser on the server machine; from any other device they need a one-time code printed in the server terminal. For personal use, turn on Settings → Devices → **Trust paired devices** from the server machine: paired devices then run admin actions without a code (any device can turn it back off). Several machines: run `index.ts hub` on one (phones and browsers connect only to it) and `index.ts terminal join <hub>` then `index.ts terminal` on each machine that runs chats; chat history stays on the terminals. Projects can live on an SSH host (key login, known hosts only): the agent stays here and its file and shell tools run there. SQLite lives in `~/.agentone/` (override with `AGENT_DESK_DATA`; an old `<repo>/data/` is copied there on first start and kept as a backup); pi's session files are shared with the `pi` CLI under `~/.pi/agent/sessions/`.
+Open <http://127.0.0.1:3100> and enter the one-time code printed by the server. pi works in the repo root (override with `AGENT_DESK_WORKSPACE`). `bash`, `edit`, and `write` calls wait for approval in the browser; read-only tools run directly. Set `AGENT_DESK_DEMO=1` for an offline demo model. Admin actions (revoking devices, adding projects) apply directly from a browser on the server machine; from any other device they need a one-time code printed in the server terminal. For personal use, turn on Settings → Devices → **Trust paired devices** from the server machine: paired devices then run admin actions without a code (any device can turn it back off). Several machines: run `index.ts hub` on one (phones and browsers connect only to it) and `index.ts terminal join <hub>` then `index.ts terminal` on each machine that runs chats; chat history stays on the terminals. A project is always a folder on the machine that runs its chats; for work on another machine, run a terminal there. SQLite lives in `~/.agentone/` (override with `AGENT_DESK_DATA`; an old `<repo>/data/` is copied there on first start and kept as a backup); pi's session files are shared with the `pi` CLI under `~/.pi/agent/sessions/`.

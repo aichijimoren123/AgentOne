@@ -4,8 +4,7 @@ import { cors } from 'hono/cors'
 import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import type { Context } from 'hono'
 import { existsSync, rmSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute } from 'node:path'
 import type { Database } from 'bun:sqlite'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createAdminGate, isLocalRequest, type AdminCodeNotice, type AdminGate } from './admin.ts'
@@ -28,15 +27,7 @@ import {
 } from './db.ts'
 import { approvalRank, isApprovalMode } from './permissions.ts'
 import { gitBranch } from './git.ts'
-import { listFolders, readSshHosts } from './folders.ts'
-import {
-  isValidHost,
-  localTransport,
-  RemoteError,
-  resolveRemoteFolder,
-  sshTransport,
-  type Transport,
-} from './remote.ts'
+import { listFolders } from './folders.ts'
 import { createModelService, isThinkingLevel, type ModelService } from './models.ts'
 import { createAttachmentStore, type AttachmentStore } from './attachments.ts'
 import { createHub, type Hub } from './hub.ts'
@@ -91,7 +82,6 @@ type BuildOptions = {
   dataDir: string
   agentDir: string
   rotatePairingCode: () => string
-  remoteTransport: (host: string) => Transport
   identity: Identity
 }
 
@@ -107,8 +97,6 @@ export type CreateAppOptions = {
   onPairingCode?: (code: string) => void
   /** A device that is not this machine asked for an admin action; print the code for the user. */
   onAdminCode?: (notice: AdminCodeNotice) => void
-  /** How to reach an SSH host for remote projects. Defaults to OpenSSH; tests pass a local shell. */
-  remoteTransport?: (host: string) => Transport
   /** `link` runs this desk as a hub's terminal: no pairing of its own. Default `cookie`. */
   identity?: Identity
   /** Where a chat's notification goes. Default: Web Push to this desk's paired devices. */
@@ -120,7 +108,6 @@ export function createApp(options: CreateAppOptions) {
   const db = openDatabase(options.dataDir, options.defaultWorkspace)
   const hub = createHub()
   const attachments = createAttachmentStore(options.dataDir)
-  const remoteTransport = options.remoteTransport ?? sshTransport
   const agent = createAgent({
     db,
     hub,
@@ -131,7 +118,6 @@ export function createApp(options: CreateAppOptions) {
     // Late-bound: the scheduler and the task runner are made after the agent they serve.
     onSchedulesChanged: () => scheduler.changed(),
     startTask: (input) => tasks.start(input),
-    remote: { transport: remoteTransport, sessionDir: join(options.dataDir, 'remote-sessions') },
   })
 
   const identity = options.identity ?? 'cookie'
@@ -192,7 +178,6 @@ export function createApp(options: CreateAppOptions) {
     dataDir: options.dataDir,
     agentDir: options.agentDir,
     rotatePairingCode,
-    remoteTransport,
     identity,
   })
 
@@ -217,11 +202,8 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent, waker, scheduler, tasks, pusher, models, attachments, admin, remoteTransport, identity } =
-    options
-  /** Branches come from this machine's git; a remote folder has none here. */
-  const branchOf = (project: { workspacePath: string; host: string | null }) =>
-    project.host ? null : gitBranch(project.workspacePath)
+  const { db, hub, agent, waker, scheduler, tasks, pusher, models, attachments, admin, identity } = options
+  const branchOf = (project: { workspacePath: string }) => gitBranch(project.workspacePath)
   /** Open SSE streams per device, so revoking a device also cuts its live connections. */
   const streams = new Map<string, Set<() => void>>()
   const origins = allowedOrigins()
@@ -336,26 +318,16 @@ export function buildApp(options: BuildOptions) {
     return c.json({ projects: listProjects(db).map((project) => ({ ...project, branch: branchOf(project) })) })
   })
 
-  // The project picker browses folders before a project exists: on this machine, or on an SSH host.
-  app.get('/api/folders', async (c) => {
-    const host = c.req.query('host')?.trim() || null
+  // The project picker browses folders on this machine before a project exists.
+  app.get('/api/folders', (c) => {
     const path = c.req.query('path')?.trim() || '~'
-    if (host && !isValidHost(host))
-      return c.json({ error: 'Use an SSH host alias from ~/.ssh/config or user@host.' }, 400)
     if (path.length > 240) return c.json({ error: 'That path is too long.' }, 400)
     try {
-      const transport = host ? remoteTransport(host) : localTransport()
-      return c.json(await listFolders(transport, path))
+      return c.json(listFolders(path))
     } catch (error) {
-      const message = error instanceof RemoteError || error instanceof Error ? error.message : String(error)
-      return c.json({ error: message }, 400)
+      return c.json({ error: error instanceof Error ? error.message : String(error) }, 400)
     }
   })
-
-  // Hosts from ~/.ssh/config, so the picker can offer them instead of asking for a name.
-  app.get('/api/hosts', (c) =>
-    c.json({ hosts: readSshHosts(join(homedir(), '.ssh', 'config')).filter((host) => isValidHost(host)) }),
-  )
 
   // A project names a folder the agent can read, edit, and run commands in.
   app.post('/api/projects', admin.require('Add a project folder the agent can work in'), async (c) => {
@@ -364,24 +336,6 @@ export function buildApp(options: BuildOptions) {
     const workspacePath = clipText(body?.workspacePath, 240)
     if (!name) return c.json({ error: 'Give the project a name.' }, 400)
     if (!workspacePath) return c.json({ error: 'Give the project a workspace path.' }, 400)
-    const host = typeof body?.host === 'string' && body.host.trim() ? body.host.trim() : null
-    if (host) {
-      // A folder on an SSH host: check it is there and store the path the host resolves it to.
-      if (!isValidHost(host)) return c.json({ error: 'Use an SSH host alias from ~/.ssh/config or user@host.' }, 400)
-      if (!workspacePath.startsWith('/') && !workspacePath.startsWith('~')) {
-        return c.json({ error: 'Use a full path on the host, such as ~/code/app or /srv/app.' }, 400)
-      }
-      let resolved: string
-      try {
-        resolved = await resolveRemoteFolder(remoteTransport(host), workspacePath)
-      } catch (error) {
-        const message = error instanceof RemoteError || error instanceof Error ? error.message : String(error)
-        return c.json({ error: message }, 400)
-      }
-      const project = createProject(db, name, resolved, host)
-      hub.broadcast({ type: 'projects' })
-      return c.json({ project: { ...project, branch: null } }, 201)
-    }
     const folder = expandHome(workspacePath)
     if (!isAbsolute(folder)) return c.json({ error: 'Use a full path, such as ~/code/app or /Users/me/app.' }, 400)
     if (!existsSync(folder) || !statSync(folder).isDirectory()) {
@@ -396,7 +350,7 @@ export function buildApp(options: BuildOptions) {
   app.get('/api/projects/:id/commands', async (c) => {
     const project = getProject(db, c.req.param('id'))
     if (!project) return c.json({ error: 'Project not found.' }, 404)
-    return c.json({ commands: await agent.listCommands(project.workspacePath, project.host) })
+    return c.json({ commands: await agent.listCommands(project.workspacePath) })
   })
 
   app.get('/api/sessions', (c) => c.json({ sessions: discoverPiSessions(syncDeps) }))
