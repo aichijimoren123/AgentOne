@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
 import { NewProjectDialog } from '@/components/projects/NewProjectDialog'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { projectLocation } from '@/lib/project-location'
 import { cn } from '@/lib/utils'
@@ -297,22 +298,29 @@ function ProjectPanel({ variant, onDone, onNewProject }: ProjectPanelProps) {
           {visible.map((project) => {
             const selected = project.id === newChatProject?.id
             return (
-              <button
-                key={project.id}
-                type="button"
-                aria-pressed={selected}
-                className={cn(row, 'hover:bg-accent', selected ? 'bg-accent/60' : undefined)}
-                onClick={() => choose(project)}
-              >
-                <Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className={cn('truncate', selected ? 'font-medium' : undefined)}>{project.name}</span>
-                  <span className="truncate font-mono text-[11px] text-muted-foreground">
-                    {projectLocation(project)}
+              <Tooltip key={project.id}>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      className={cn(row, 'hover:bg-accent', selected ? 'bg-accent/60' : undefined)}
+                      onClick={() => choose(project)}
+                    />
+                  }
+                >
+                  <Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className={cn('min-w-0 flex-1 truncate', selected ? 'font-medium' : undefined)}>
+                    {project.name}
                   </span>
-                </span>
-                {selected ? <Check className="size-3.5 shrink-0 text-foreground" aria-hidden="true" /> : null}
-              </button>
+                  {selected ? <Check className="size-3.5 shrink-0 text-foreground" aria-hidden="true" /> : null}
+                </TooltipTrigger>
+                {sheet ? null : (
+                  <TooltipContent side="left" sideOffset={8} className="max-w-sm font-mono text-[11px] break-all">
+                    {projectLocation(project)}
+                  </TooltipContent>
+                )}
+              </Tooltip>
             )
           })}
           {visible.length === 0 ? (
