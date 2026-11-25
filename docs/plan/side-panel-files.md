@@ -1,6 +1,6 @@
 # 右侧面板：标签页 + Files（只读）方案
 
-状态：已确认，待实施  
+状态：已实施（v0.5.0 之后）  
 关联：`docs/plan/desk-gaps.md` D4（文件浏览与预览），本方案是它的第一步，先做项目级、只读。
 
 ## 1. 目标
@@ -186,7 +186,15 @@ Terminal / Changes / Side Chat 仍是 “coming soon”，但也改成标签形�
 
 `AppShell` 改动：`panelTool` 状态移进 store；桌面端用 `ResizablePanelGroup` 包住 `<main>` 和 `<SidePanel>`；关闭最后一个标签时调 `onCollapse`。
 
-## 6. 实施步骤（每步一个提交，提交前 `bun run check`）
+## 6. 实施中的调整
+
+- **最大化不记忆**：刷新或关掉面板后恢复成普通宽度。实现上不用折叠聊天栏（`collapsible` 在窗口变窄时会被库自动折叠），而是把聊天栏最小宽度临时改成 0，再把面板拉到 100%。
+- **面板最小宽度会让步**：`min(760px, 50vw)` 放不下时（窗口窄、左侧栏开着），最小宽度降到“可用宽度 − 聊天栏 360px”，至少 280px，保证聊天栏不被挤没。
+- **面板和文件树都按像素保持宽度**（`groupResizeBehavior="preserve-pixel-size"`）：窗口变宽时多出来的空间给聊天栏 / 文件页，不按比例放大。
+- **手机上文件树的开关单独记**（组件内状态，默认关），不影响桌面端按项目保存的开关。
+- **存储**：所有项目的标签状态放在一个 localStorage key `agent-desk.side-panel.v1` 里（zustand `persist`），按 `终端 id:项目 id` 分组。
+
+## 7. 实施步骤（每步一个提交，提交前 `bun run check`）
 
 1. **服务端**：`files.ts` + 四个路由 + `files.test.ts`（列目录排序、隐藏 `.git`、ignored 标记、`..` 越界、符号链接逃逸、二进制、大文件、非 git 仓库搜索、搜索打分、刷新清缓存）。
 2. **标签外框 + 调宽**：`shadcn add resizable`、store、PanelTabs；启动页 → 开标签、×、+、最后一个关闭即收起、最大化、聊天区 ↔ 面板拖宽并记住宽度。

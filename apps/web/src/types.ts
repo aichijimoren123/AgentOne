@@ -11,6 +11,33 @@ export type Project = {
 }
 
 /** Subfolders of one folder, from `GET /api/folders`. */
+/** One entry of a project folder in the side panel's file tree. */
+export type FileEntry = {
+  name: string
+  kind: 'dir' | 'file'
+  size?: number
+  /** Left out by `.gitignore`, or inside a folder that is. */
+  ignored: boolean
+}
+
+export type FileListing = {
+  /** Relative to the project; `''` is the project folder. */
+  path: string
+  entries: FileEntry[]
+  truncated: boolean
+}
+
+/** A file's text, or why there is none to show. */
+export type FileContent = {
+  path: string
+  size: number
+  content?: string
+  binary?: true
+  tooLarge?: true
+}
+
+export type FileSearchResult = { path: string; kind: 'dir' | 'file' }
+
 export type FolderListing = {
   /** The folder as the machine resolves it. */
   path: string

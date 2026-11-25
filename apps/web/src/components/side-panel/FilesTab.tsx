@@ -1,0 +1,232 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { PanelImperativeHandle } from 'react-resizable-panels'
+import { ArrowLeft, ArrowRight, ChevronRight, Ellipsis, PanelRightClose, PanelRightOpen, Search } from 'lucide-react'
+import { IconButton } from '@/components/common/IconButton'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { copyText } from '@/lib/clipboard'
+import { useFileTree } from '@/state/file-tree-store'
+import { currentPage, useSidePanel, type PanelTab, type ProjectPanel } from '@/state/side-panel-store'
+import type { Project } from '@/types'
+import { FileTree } from './FileTree'
+import { FileViewer } from './FileViewer'
+import { FilesHome } from './FilesHome'
+
+const TREE_DEFAULT = 260
+const TREE_MIN = 180
+
+type FilesTabProps = {
+  panelKey: string
+  project: Project
+  panel: ProjectPanel
+  tab: PanelTab
+  /** Wide screens show the tree beside the page; narrow ones show one or the other. */
+  isDesktop: boolean
+}
+
+/** A Files tab: back / forward and the path on top, the home or a file in the middle, the tree on the right. */
+export function FilesTab({ panelKey, project, panel, tab, isDesktop }: FilesTabProps) {
+  const store = useSidePanel()
+  const scrollTo = useFileTree((state) => state.scrollTo)
+  const [focusToken, setFocusToken] = useState(0)
+  const [reloadToken, setReloadToken] = useState(0)
+  const page = currentPage(tab)
+  const filePath = page.kind === 'file' ? page.path : null
+  // Phones have no room for both: the tree replaces the page while it is open, and starts closed.
+  const [phoneTree, setPhoneTree] = useState(false)
+  const showTree = isDesktop ? panel.treeVisible : phoneTree
+  const treeOnly = !isDesktop && showTree
+  const setShowTree = (visible: boolean) =>
+    isDesktop ? store.setTreeVisible(panelKey, visible) : setPhoneTree(visible)
+
+  function openFile(path: string, newTab: boolean) {
+    store.openFile(panelKey, path, { newTab })
+    if (!isDesktop) setPhoneTree(false)
+  }
+
+  function revealFolder(path: string) {
+    store.reveal(panelKey, path, true)
+    if (!isDesktop) setPhoneTree(true)
+    scrollTo(panelKey, path)
+  }
+
+  function search() {
+    store.goHome(panelKey)
+    if (!isDesktop) setPhoneTree(false)
+    setFocusToken((n) => n + 1)
+  }
+
+  const absolute = (path: string) => `${project.workspacePath.replace(/\/+$/, '')}/${path}`
+
+  const main = treeOnly ? null : filePath ? (
+    <FileViewer key={filePath} projectId={project.id} path={filePath} reloadToken={reloadToken} />
+  ) : (
+    <FilesHome
+      projectId={project.id}
+      recents={panel.recents}
+      focusToken={focusToken}
+      onOpenFile={openFile}
+      onRevealFolder={revealFolder}
+    />
+  )
+
+  const tree = (
+    <FileTree
+      panelKey={panelKey}
+      projectId={project.id}
+      projectName={project.name}
+      expanded={panel.expanded}
+      activePath={filePath}
+      onOpenFile={openFile}
+      onToggleFolder={(path) => store.toggleFolder(panelKey, path)}
+    />
+  )
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-10 shrink-0 items-center gap-0.5 border-b border-border-subtle px-2">
+        <IconButton label="Back" disabled={tab.index === 0} onClick={() => store.back(panelKey)}>
+          <ArrowLeft />
+        </IconButton>
+        <IconButton
+          label="Forward"
+          disabled={tab.index >= tab.history.length - 1}
+          onClick={() => store.forward(panelKey)}
+        >
+          <ArrowRight />
+        </IconButton>
+        <div className="min-w-0 flex-1 pl-1">
+          {filePath ? <Breadcrumbs path={filePath} onFolder={revealFolder} /> : null}
+        </div>
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <DropdownMenuTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="More"
+                      className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover [&_svg]:size-4"
+                    />
+                  }
+                />
+              }
+            >
+              <Ellipsis />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">More</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem disabled={!filePath} onClick={() => filePath && void copyText(absolute(filePath))}>
+              Copy Path
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!filePath} onClick={() => filePath && void copyText(filePath)}>
+              Copy Relative Path
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!filePath} onClick={() => setReloadToken((n) => n + 1)}>
+              Reload File
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <IconButton label="Search files" onClick={search}>
+          <Search />
+        </IconButton>
+        <IconButton label={showTree ? 'Hide file tree' : 'Show file tree'} onClick={() => setShowTree(!showTree)}>
+          {showTree ? <PanelRightClose /> : <PanelRightOpen />}
+        </IconButton>
+      </div>
+
+      <div className="flex min-h-0 flex-1">
+        {treeOnly ? (
+          <div className="min-w-0 flex-1">{tree}</div>
+        ) : isDesktop && showTree ? (
+          <TreeSplit main={main} tree={tree} />
+        ) : (
+          <div className="min-w-0 flex-1">{main}</div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** The page and the tree side by side, the tree's width dragged and remembered. */
+function TreeSplit({ main, tree }: { main: ReactNode; tree: ReactNode }) {
+  const treeRef = useRef<PanelImperativeHandle | null>(null)
+  const treeWidth = useSidePanel((state) => state.treeWidth)
+  const setTreeWidth = useSidePanel((state) => state.setTreeWidth)
+
+  return (
+    <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
+      <ResizablePanel id="page" minSize={240} style={{ overflow: 'hidden' }}>
+        {main}
+      </ResizablePanel>
+      <ResizableHandle
+        className="bg-border-subtle transition-colors after:w-2 data-[separator=active]:bg-ring/50 data-[separator=hover]:bg-border-strong"
+        onDoubleClick={() => {
+          treeRef.current?.resize(TREE_DEFAULT)
+          setTreeWidth(null)
+        }}
+      />
+      <ResizablePanel
+        id="tree"
+        panelRef={treeRef}
+        defaultSize={treeWidth ?? TREE_DEFAULT}
+        minSize={TREE_MIN}
+        maxSize="50%"
+        groupResizeBehavior="preserve-pixel-size"
+        style={{ overflow: 'hidden' }}
+        className="bg-background"
+        onResize={(size, _id, previous) => {
+          // Remember widths the user dragged to, not the first layout.
+          if (previous) setTreeWidth(Math.round(size.inPixels))
+        }}
+      >
+        {tree}
+      </ResizablePanel>
+    </ResizablePanelGroup>
+  )
+}
+
+function Breadcrumbs({ path, onFolder }: { path: string; onFolder: (path: string) => void }) {
+  const parts = path.split('/')
+  const navRef = useRef<HTMLElement>(null)
+  // A long path keeps the file name in view; the folders scroll off to the left.
+  useEffect(() => {
+    const nav = navRef.current
+    if (nav) nav.scrollLeft = nav.scrollWidth
+  }, [path])
+  return (
+    <nav
+      ref={navRef}
+      aria-label="File path"
+      className="scrollbar-none flex min-w-0 items-center overflow-x-auto text-[13px]"
+    >
+      {parts.map((part, index) => {
+        const last = index === parts.length - 1
+        const folder = parts.slice(0, index + 1).join('/')
+        return (
+          <span key={folder} className="flex shrink-0 items-center">
+            {last ? (
+              <span className="px-1 text-foreground" aria-current="page">
+                {part}
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onFolder(folder)}
+                  className="rounded px-1 text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+                >
+                  {part}
+                </button>
+                <ChevronRight className="size-3 text-muted-foreground/60" />
+              </>
+            )}
+          </span>
+        )
+      })}
+    </nav>
+  )
+}

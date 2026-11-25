@@ -1,0 +1,103 @@
+import { useEffect, useRef, type MouseEvent } from 'react'
+import { Maximize2, Minimize2, PanelRight, Plus, X } from 'lucide-react'
+import { IconButton } from '@/components/common/IconButton'
+import { cn } from '@/lib/utils'
+import type { PanelTab } from '@/state/side-panel-store'
+import { tabLabel } from './tools'
+
+type PanelTabsProps = {
+  tabs: PanelTab[]
+  activeTabId: string | null
+  onActivate: (tabId: string) => void
+  onClose: (tabId: string) => void
+  onNewTab: () => void
+  /** Wide screens only: the panel can take the chat's room. */
+  maximized?: boolean
+  onToggleMaximize?: () => void
+  onCollapse: () => void
+}
+
+/** The side panel's top row: its tabs, a new-tab button, and maximize / close on the right. */
+export function PanelTabs({
+  tabs,
+  activeTabId,
+  onActivate,
+  onClose,
+  onNewTab,
+  maximized,
+  onToggleMaximize,
+  onCollapse,
+}: PanelTabsProps) {
+  const listRef = useRef<HTMLDivElement>(null)
+
+  // Keep the active tab in view when it changes (a new tab, or one opened from the tree).
+  useEffect(() => {
+    const active = listRef.current?.querySelector<HTMLElement>('[data-active="true"]')
+    active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [activeTabId, tabs.length])
+
+  return (
+    <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border-subtle pr-3 pl-2">
+      <div
+        ref={listRef}
+        role="tablist"
+        aria-label="Side panel tabs"
+        className="scrollbar-none flex min-w-0 items-center gap-1 overflow-x-auto"
+      >
+        {tabs.map((tab) => {
+          const { title, icon } = tabLabel(tab)
+          const active = tab.id === activeTabId
+          return (
+            <div
+              key={tab.id}
+              data-active={active}
+              className={cn(
+                'group relative flex h-8 w-[180px] min-w-[96px] shrink items-center rounded-lg text-[13px] transition-colors',
+                active ? 'bg-surface-active text-foreground' : 'text-muted-foreground hover:bg-surface-hover',
+              )}
+              onAuxClick={(event: MouseEvent) => {
+                if (event.button === 1) {
+                  event.preventDefault()
+                  onClose(tab.id)
+                }
+              }}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={active}
+                title={title}
+                onClick={() => onActivate(tab.id)}
+                className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pr-7 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-[15px] [&_svg]:shrink-0"
+              >
+                {icon}
+                <span className="min-w-0 truncate">{title}</span>
+              </button>
+              <button
+                type="button"
+                aria-label={`Close ${title}`}
+                onClick={() => onClose(tab.id)}
+                className="absolute right-1 flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-has-[:focus-visible]:opacity-100 group-hover:opacity-100 hover:bg-surface-active hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3.5"
+              >
+                <X />
+              </button>
+            </div>
+          )
+        })}
+      </div>
+      <IconButton label="New tab" className="shrink-0" onClick={onNewTab}>
+        <Plus />
+      </IconButton>
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {onToggleMaximize ? (
+          <IconButton label={maximized ? 'Restore panel' : 'Maximize panel'} onClick={onToggleMaximize}>
+            {maximized ? <Minimize2 /> : <Maximize2 />}
+          </IconButton>
+        ) : null}
+        <IconButton label="Close side panel" shortcut="⌘⌥B" onClick={onCollapse}>
+          <PanelRight />
+        </IconButton>
+      </div>
+    </div>
+  )
+}

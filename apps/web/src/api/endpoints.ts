@@ -2,6 +2,9 @@ import type {
   ApprovalMode,
   ContextUsage,
   DeviceListItem,
+  FileContent,
+  FileListing,
+  FileSearchResult,
   FolderListing,
   Message,
   ModelList,
@@ -149,6 +152,31 @@ export async function createProject(name: string, workspacePath: string) {
 export async function listFolders(path: string) {
   const query = new URLSearchParams({ path })
   return request<FolderListing>(node(`/api/folders?${query.toString()}`))
+}
+
+const projectPath = (id: string, rest: string) => node(`/api/projects/${encodeURIComponent(id)}${rest}`)
+
+/** One folder of a project, relative to its root (`''` is the root). */
+export function listProjectFiles(projectId: string, path: string) {
+  return request<FileListing>(projectPath(projectId, `/files?${new URLSearchParams({ path })}`))
+}
+
+/** A project file's text; binary and very large files come back with only their size. */
+export function readProjectFile(projectId: string, path: string) {
+  return request<FileContent>(projectPath(projectId, `/file?${new URLSearchParams({ path })}`))
+}
+
+/** Files and folders in a project whose name matches `query`, best first. */
+export async function searchProjectFiles(projectId: string, query: string) {
+  const payload = await request<{ results: FileSearchResult[] }>(
+    projectPath(projectId, `/files/search?${new URLSearchParams({ q: query })}`),
+  )
+  return payload.results
+}
+
+/** Drops the server's cached file index, so search sees files added or removed since. */
+export function refreshProjectFiles(projectId: string) {
+  return request<{ ok: true }>(projectPath(projectId, '/files/refresh'), { method: 'POST' })
 }
 
 /** Skills and prompt templates pi finds for this project (its folder plus pi's config directory). */
