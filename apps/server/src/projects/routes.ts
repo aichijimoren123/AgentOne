@@ -2,8 +2,10 @@ import { existsSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { discoverPiSessions } from '../chat/pi-session-sync.ts'
 import { clipText, readJsonBody as readJson } from '../http/body.ts'
-import type { App, Services } from '../http/context.ts'
+import type { Context } from 'hono'
+import type { App, AppEnv, Services } from '../http/context.ts'
 import { expandHome, listFolders } from './folders.ts'
+import { FileAccessError, listProjectFiles, readProjectFile, refreshProjectFiles, searchProjectFiles } from './files.ts'
 import { gitBranch } from './git.ts'
 import { createProject, getProject, listProjects } from './project-store.ts'
 
@@ -50,4 +52,31 @@ export function mountProjectRoutes(app: App, { db, hub, agent, admin, piSync }: 
     if (!project) return c.json({ error: 'Project not found.' }, 404)
     return c.json({ commands: await agent.listCommands(project.workspacePath) })
   })
+
+  // The side panel's Files: read-only browsing inside a project folder.
+  function withProject<T>(c: Context<AppEnv>, read: (workspacePath: string) => T) {
+    const project = getProject(db, c.req.param('id') ?? '')
+    if (!project) return c.json({ error: 'Project not found.' }, 404)
+    try {
+      return c.json(read(project.workspacePath) as object)
+    } catch (error) {
+      if (error instanceof FileAccessError) return c.json({ error: error.message }, error.status)
+      throw error
+    }
+  }
+
+  app.get('/api/projects/:id/files', (c) => withProject(c, (root) => listProjectFiles(root, c.req.query('path') ?? '')))
+
+  app.get('/api/projects/:id/file', (c) => withProject(c, (root) => readProjectFile(root, c.req.query('path') ?? '')))
+
+  app.get('/api/projects/:id/files/search', (c) =>
+    withProject(c, (root) => ({ results: searchProjectFiles(root, (c.req.query('q') ?? '').slice(0, 200)) })),
+  )
+
+  app.post('/api/projects/:id/files/refresh', (c) =>
+    withProject(c, (root) => {
+      refreshProjectFiles(root)
+      return { ok: true }
+    }),
+  )
 }

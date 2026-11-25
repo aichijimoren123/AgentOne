@@ -592,6 +592,43 @@ test('projects and session titles can be created and deleted', async () => {
   expect(missing.status).toBe(404)
 })
 
+test('a project folder can be browsed, read, and searched, but not left', async () => {
+  const cookie = await pair()
+  const { projects } = await getJson('/api/projects', cookie)
+  const base = `/api/projects/${projects[0].id}`
+  mkdirSync(join(workspace, 'src'))
+  writeFileSync(join(workspace, 'src', 'index.ts'), 'export {}\n')
+
+  const root = await getJson(`${base}/files`, cookie)
+  expect(root).toEqual({
+    path: '',
+    entries: [
+      { name: 'src', kind: 'dir', ignored: false },
+      { name: 'notes.txt', kind: 'file', size: 23, ignored: false },
+    ],
+    truncated: false,
+  })
+  expect((await getJson(`${base}/files?path=src`, cookie)).entries[0].name).toBe('index.ts')
+  expect(await getJson(`${base}/file?path=notes.txt`, cookie)).toEqual({
+    path: 'notes.txt',
+    size: 23,
+    content: 'first line\nsecond line\n',
+  })
+  expect((await getJson(`${base}/files/search?q=index`, cookie)).results).toEqual([
+    { path: 'src/index.ts', kind: 'file' },
+  ])
+  expect((await post(`${base}/files/refresh`, {}, cookie)).status).toBe(200)
+
+  const outside = await desk.app.request(`${base}/file?path=../data`, { headers: { cookie } }, from(LOCAL))
+  expect(outside.status).toBe(400)
+  const missing = await desk.app.request(`${base}/file?path=nope.txt`, { headers: { cookie } }, from(LOCAL))
+  expect(missing.status).toBe(404)
+  const noProject = await desk.app.request('/api/projects/nope/files', { headers: { cookie } }, from(LOCAL))
+  expect(noProject.status).toBe(404)
+  const stranger = await desk.app.request(`${base}/files`, {}, from(LOCAL))
+  expect(stranger.status).toBe(401)
+})
+
 test('a browser on this machine is local, and a forwarded or remote one is not', async () => {
   const cookie = await pair()
   expect((await getJson('/api/me', cookie)).local).toBe(true)
