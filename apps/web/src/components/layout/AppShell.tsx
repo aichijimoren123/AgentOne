@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChatHeader } from '@/components/chat/ChatHeader'
 import { ChatView } from '@/components/chat/ChatView'
+import { PluginsPage } from '@/components/plugins/PluginsPage'
 import { SettingsPage } from '@/components/settings/SettingsPage'
 import { CodeReviewView } from '@/components/review/CodeReviewView'
 import { Sidebar } from '@/components/sidebar/Sidebar'
@@ -114,7 +115,7 @@ export function AppShell() {
           onOpenPanel={() => setPanelOpen(true)}
         />
         <OfflineBanner />
-        {route.name === 'review' ? <CodeReviewView /> : <ChatView />}
+        {route.name === 'review' ? <CodeReviewView /> : route.name === 'plugins' ? <PluginsPage /> : <ChatView />}
       </main>
       {panelOpen && !isDesktop ? (
         <div aria-hidden="true" className="fixed inset-0 z-30 bg-black/20" onClick={() => setMobilePanel(false)} />

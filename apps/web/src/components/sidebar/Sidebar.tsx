@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { GitPullRequestArrow, SquarePen } from 'lucide-react'
+import { Blocks, GitPullRequestArrow, SquarePen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
@@ -29,6 +29,7 @@ export function Sidebar({
 }: SidebarProps) {
   const { activeSessionId, startNewChat, openSession } = useChat()
   const route = useHashRoute()
+  const onChat = route.name === 'chat'
   const [internalSearchOpen, setInternalSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
 
@@ -59,12 +60,12 @@ export function Sidebar({
 
       <TerminalSwitcher />
 
-      <nav aria-label="Primary" className="px-2">
+      <nav aria-label="Primary" className="flex flex-col gap-1 px-2">
         <SidebarNavItem
           icon={<SquarePen />}
           label="New Chat"
           shortcut="⌘⇧O"
-          active={route.name === 'chat' && activeSessionId === null}
+          active={onChat && activeSessionId === null}
           onClick={() => {
             navigate('')
             startNewChat()
@@ -80,6 +81,15 @@ export function Sidebar({
             onNavigate()
           }}
         />
+        <SidebarNavItem
+          icon={<Blocks />}
+          label="Plugins"
+          active={route.name === 'plugins'}
+          onClick={() => {
+            navigate('/plugins')
+            onNavigate()
+          }}
+        />
       </nav>
 
       {searchOpen ? <SessionSearch value={query} onChange={setQuery} onClose={closeSearch} /> : null}
@@ -89,6 +99,7 @@ export function Sidebar({
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         <SessionList
           query={query}
+          showActive={onChat}
           onSelect={(id) => {
             navigate('')
             openSession(id)

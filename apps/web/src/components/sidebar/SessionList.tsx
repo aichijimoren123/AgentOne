@@ -10,6 +10,8 @@ import { SessionItem } from './SessionItem'
 
 type SessionListProps = {
   query: string
+  /** Highlight the open chat. Off while another page (e.g. Plugins) fills the main area. */
+  showActive?: boolean
   onSelect: (id: string) => void
   /** Starts a new chat in a project (from a project heading). */
   onNewChat: (projectId: string) => void
@@ -19,8 +21,9 @@ type SessionListProps = {
 const PROJECT_PREVIEW = 5
 
 /** Chat history, either by date (Today / Last 30 Days / Older) or nested under projects. */
-export function SessionList({ query, onSelect, onNewChat }: SessionListProps) {
-  const { sessions, sessionsLoaded, projects, activeSessionId } = useChat()
+export function SessionList({ query, showActive = true, onSelect, onNewChat }: SessionListProps) {
+  const { sessions, sessionsLoaded, projects, activeSessionId: openSessionId } = useChat()
+  const activeSessionId = showActive ? openSessionId : null
   const grouping = useSidebarPrefs((state) => state.grouping)
   const now = useNow()
 

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 
 /**
- * The app has three places: chats (no hash), code review (`#/review`) and settings (`#/settings/<section>`). A hash keeps
- * the back button and reloads working without a router or server-side routes.
+ * The app has four places: chats (no hash), code review (`#/review`), plugins (`#/plugins`), and
+ * settings (`#/settings/<section>`). A hash keeps the back button and reloads working without a
+ * router or server-side routes.
  */
-export type Route = { name: 'chat' } | { name: 'review' } | { name: 'settings'; section: string | null }
+export type Route =
+  { name: 'chat' } | { name: 'review' } | { name: 'plugins' } | { name: 'settings'; section: string | null }
 
 export function useHashRoute(): Route {
   const [hash, setHash] = useState(() => window.location.hash)
@@ -32,5 +34,6 @@ function parse(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean)
   if (parts[0] === 'review') return { name: 'review' }
   if (parts[0] === 'settings') return { name: 'settings', section: parts[1] ?? null }
+  if (parts[0] === 'plugins') return { name: 'plugins' }
   return { name: 'chat' }
 }
