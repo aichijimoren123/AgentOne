@@ -4,7 +4,7 @@ import * as api from '@/api/endpoints'
 import { IconButton } from '@/components/common/IconButton'
 import { useOpenTerminal } from '@/hooks/use-open-terminal'
 import { cn } from '@/lib/utils'
-import { panelKey, emptyPanel, useSidePanel } from '@/state/side-panel-store'
+import { panelKey, emptyPanel, useSidePanel, type PanelTool } from '@/state/side-panel-store'
 import { useShells } from '@/state/shell-store'
 import { useTerminals } from '@/state/terminal-context'
 import type { Project } from '@/types'
@@ -27,7 +27,7 @@ type SidePanelProps = {
 
 /**
  * Right-hand panel beside the chat. With no tabs it is a launcher for File, Terminal, Changes and
- * Side Chat; each opens as a tab. Every project keeps its own tabs, so switching chats to another
+ * Side Chat; each opens as a tab. With tabs, the + beside them offers the same tools as a menu. Every project keeps its own tabs, so switching chats to another
  * project switches the tabs too. Closing the last tab closes the panel.
  */
 export function SidePanel({ className, project, isDesktop, maximized, onToggleMaximize, onCollapse }: SidePanelProps) {
@@ -67,6 +67,20 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
     setClosing({ tabId, shellId, title: shell.title, cwd: shell.cwd, exit: shell.exit !== null })
   }
 
+  /**
+   * Opens a tool from the launcher or the + menu: File opens a Files home, Terminal a new shell,
+   * Changes switches to the Changes tab when there is one, anything else opens as a new tab.
+   */
+  function openFromMenu(projectId: string, picked: PanelTool) {
+    if (picked === 'terminal') return void openTerminal(projectId)
+    if (picked === 'files') return newTab(key)
+    if (picked === 'changes') {
+      const existing = panel.tabs.find((tab) => tab.tool === 'changes')
+      if (existing) return activate(key, existing.id)
+    }
+    openTool(key, picked)
+  }
+
   function closeAnyTab(tabId: string) {
     const tab = panel.tabs.find((item) => item.id === tabId)
     if (tab?.tool === 'terminal' && tab.shellId) return closeTerminalTab(tabId, tab.shellId)
@@ -82,9 +96,7 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
             activeTabId={activeTab.id}
             onActivate={(tabId) => activate(key, tabId)}
             onClose={closeAnyTab}
-            // Beside a terminal, + opens another terminal; elsewhere a Files home.
-            onNewTab={() => (activeTab.tool === 'terminal' ? void openTerminal(project.id) : newTab(key))}
-            newTabLabel={activeTab.tool === 'terminal' ? 'New terminal' : 'New tab'}
+            onOpenTool={(picked) => openFromMenu(project.id, picked)}
             maximized={maximized}
             onToggleMaximize={onToggleMaximize}
             onCollapse={onCollapse}
@@ -131,7 +143,7 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => (item.id === 'terminal' ? void openTerminal(project.id) : openTool(key, item.id))}
+                    onClick={() => openFromMenu(project.id, item.id)}
                     className="flex aspect-[4/3] flex-col items-center justify-center gap-2.5 rounded-xl border border-border bg-card text-[13px] text-foreground transition-colors hover:bg-surface-subtle focus-visible:outline-2 [&_svg]:size-[18px] [&_svg]:text-foreground/70"
                   >
                     {item.icon}

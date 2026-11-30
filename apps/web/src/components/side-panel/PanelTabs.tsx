@@ -1,32 +1,31 @@
 import { useEffect, useRef, type MouseEvent } from 'react'
 import { Maximize2, Minimize2, PanelRight, Plus, X } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import type { PanelTab } from '@/state/side-panel-store'
-import { tabLabel } from './tools'
+import type { PanelTab, PanelTool } from '@/state/side-panel-store'
+import { tabLabel, TOOLS } from './tools'
 
 type PanelTabsProps = {
   tabs: PanelTab[]
   activeTabId: string | null
   onActivate: (tabId: string) => void
   onClose: (tabId: string) => void
-  onNewTab: () => void
-  /** What + opens, for its tooltip. Default "New tab". */
-  newTabLabel?: string
+  /** A tool picked from the + menu. */
+  onOpenTool: (tool: PanelTool) => void
   /** Wide screens only: the panel can take the chat's room. */
   maximized?: boolean
   onToggleMaximize?: () => void
   onCollapse: () => void
 }
 
-/** The side panel's top row: its tabs, a new-tab button, and maximize / close on the right. */
+/** The side panel's top row: its tabs, a + menu of tools to open, and maximize / close on the right. */
 export function PanelTabs({
   tabs,
   activeTabId,
   onActivate,
   onClose,
-  onNewTab,
-  newTabLabel = 'New tab',
+  onOpenTool,
   maximized,
   onToggleMaximize,
   onCollapse,
@@ -88,9 +87,30 @@ export function PanelTabs({
           )
         })}
       </div>
-      <IconButton label={newTabLabel} className="shrink-0" onClick={onNewTab}>
-        <Plus />
-      </IconButton>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <IconButton
+              label="New tab"
+              className="shrink-0 aria-expanded:bg-surface-active aria-expanded:text-foreground"
+            />
+          }
+        >
+          <Plus />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-48">
+          {TOOLS.map((item) => (
+            <DropdownMenuItem
+              key={item.id}
+              className="h-8 gap-2 [&_svg]:size-[15px] [&_svg]:text-foreground/70"
+              onClick={() => onOpenTool(item.id)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         {onToggleMaximize ? (
           <IconButton label={maximized ? 'Restore panel' : 'Maximize panel'} onClick={onToggleMaximize}>
