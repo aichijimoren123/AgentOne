@@ -9,6 +9,7 @@ import { mountDeviceAuth } from './auth/device-auth.ts'
 import { issuePairingCode, trustsPairedDevices } from './auth/device-store.ts'
 import { mountSecurityRoutes } from './auth/routes.ts'
 import { createAttachmentStore, type AttachmentStore } from './chat/attachments.ts'
+import { mountChangeRoutes } from './changes/routes.ts'
 import { mountChatRoutes } from './chat/routes.ts'
 import { getSession, listMessages } from './chat/session-store.ts'
 import { openDatabase } from './db/database.ts'
@@ -258,6 +259,7 @@ export function buildApp(options: BuildOptions) {
   mountScheduleRoutes(app, services)
   mountSecurityRoutes(app, services)
   mountShellRoutes(app, services)
+  mountChangeRoutes(app, services)
 
   function profile(c: Context, device: DeviceDTO) {
     return {

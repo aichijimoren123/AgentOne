@@ -14,6 +14,7 @@ import { createApp } from './app.ts'
 import { resultText, titleFromPrompt } from './agent/agent.ts'
 import { mergeSnapshot, orderMessages, replaceProjection, upsertMessage } from '../../web/src/lib/transcript'
 import type { AdminCodeNotice } from './auth/admin.ts'
+import { insertMessage } from './chat/session-store.ts'
 import { isAlive } from './shells/process-tree.ts'
 import type { MessageDTO, SessionDTO } from './types.ts'
 
@@ -664,6 +665,74 @@ test('a terminal opens in the project folder, streams output, and closing it kil
   expect((await post(`/api/shells/${shell.id}/input`, { data: 'ls\n' }, cookie)).status).toBe(404)
   expect((await post('/api/projects/nope/shells', {}, cookie)).status).toBe(404)
   expect((await post(`/api/projects/${projectId}/shells`, {})).status).toBe(401)
+})
+
+test('changes list uncommitted files, the share one turn wrote, and both sides of a file', async () => {
+  const cookie = await pair()
+  const { projects } = await getJson('/api/projects', cookie)
+  const base = `/api/projects/${projects[0].id}/changes`
+  expect(await getJson(base, cookie)).toEqual({ git: false })
+
+  const git = (...args: string[]) => {
+    const result = Bun.spawnSync(['git', '-c', 'user.name=T', '-c', 'user.email=t@e.x', ...args], { cwd: workspace })
+    expect(result.exitCode).toBe(0)
+  }
+  git('init', '-q', '-b', 'main')
+  git('add', '-A')
+  git('-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'first')
+  writeFileSync(join(workspace, 'notes.txt'), 'first line\nsecond line, edited\n')
+  writeFileSync(join(workspace, 'added.md'), '# new\n')
+
+  const all = await getJson(base, cookie)
+  expect(all).toMatchObject({ git: true, branch: 'main', additions: 2, deletions: 1, prefix: '' })
+  expect(all.files.map((file: { path: string; status: string }) => [file.path, file.status])).toEqual([
+    ['added.md', 'added'],
+    ['notes.txt', 'modified'],
+  ])
+  expect((await getJson(`${base}?mode=staged`, cookie)).files).toEqual([])
+  expect((await desk.app.request(`${base}?mode=nope`, { headers: { cookie } }, from(LOCAL))).status).toBe(400)
+
+  const file = await getJson(`${base}/file?path=notes.txt`, cookie)
+  expect(file.oldFile.contents).toBe('first line\nsecond line\n')
+  expect(file.newFile.contents).toBe('first line\nsecond line, edited\n')
+  const escape = await desk.app.request(`${base}/file?path=../x`, { headers: { cookie } }, from(LOCAL))
+  expect(escape.status).toBe(400)
+
+  // A chat whose one turn wrote notes.txt (and a file outside the project).
+  const sessionId = await newSession(cookie, 'Edits')
+  const asked = insertMessage(desk.db, { sessionId, role: 'user', content: 'Edit the notes', status: 'complete' })
+  for (const path of ['notes.txt', join(workspace, 'notes.txt'), '/tmp/elsewhere.md']) {
+    insertMessage(desk.db, {
+      sessionId,
+      role: 'tool',
+      toolName: 'edit',
+      toolInput: { path },
+      toolStatus: 'done',
+      status: 'complete',
+    })
+  }
+  const { turns } = await getJson(`/api/sessions/${sessionId}/turn-changes`, cookie)
+  expect(turns).toHaveLength(1)
+  expect(turns[0]).toMatchObject({ id: asked.id, prompt: 'Edit the notes', additions: 1, deletions: 1 })
+  expect(turns[0].files.map((item: { path: string; state: string }) => [item.path, item.state])).toEqual([
+    ['notes.txt', 'changed'],
+    ['/tmp/elsewhere.md', 'outside'],
+  ])
+
+  const last = await getJson(`${base}?mode=turn&session=${sessionId}&turn=last`, cookie)
+  expect(last.files.map((item: { path: string }) => item.path)).toEqual(['notes.txt'])
+  expect(last.turn.id).toBe(asked.id)
+  const byId = await getJson(`${base}?mode=turn&session=${sessionId}&turn=${asked.id}`, cookie)
+  expect(byId.additions).toBe(1)
+  const allPatch = await getJson(`${base}/patch`, cookie)
+  expect(allPatch.patch).toContain('+++ b/added.md')
+  expect(allPatch.patch).toContain('+second line, edited')
+  const turnPatch = await getJson(`${base}/patch?mode=turn&session=${sessionId}`, cookie)
+  expect(turnPatch.patch).toContain('notes.txt')
+  expect(turnPatch.patch).not.toContain('added.md')
+  const otherChat = await desk.app.request(`${base}?mode=turn&session=nope`, { headers: { cookie } }, from(LOCAL))
+  expect(otherChat.status).toBe(404)
+  expect((await desk.app.request(base, {}, from(LOCAL))).status).toBe(401)
 })
 
 test('a browser on this machine is local, and a forwarded or remote one is not', async () => {

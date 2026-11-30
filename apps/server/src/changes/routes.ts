@@ -1,0 +1,124 @@
+import type { Context } from 'hono'
+import { getSession, listMessages } from '../chat/session-store.ts'
+import type { App, AppEnv, Services } from '../http/context.ts'
+import { expandHome } from '../projects/folders.ts'
+import { getProject } from '../projects/project-store.ts'
+import {
+  CHANGE_MODES,
+  ChangesError,
+  changesPatch,
+  listChanges,
+  readChangedFile,
+  repoRoot,
+  type ChangeList,
+  type ChangeMode,
+} from './git-changes.ts'
+import { turnChanges, turnFiles, type TurnFiles } from './turns.ts'
+
+/**
+ * The Changes tab: a project's uncommitted git changes in several cuts, and what each turn of a chat
+ * wrote. Read-only. See docs/plan/changes.md.
+ */
+export function mountChangeRoutes(app: App, { db }: Services) {
+  function modeOf(value: string | undefined): ChangeMode | 'turn' | null {
+    if (!value) return 'uncommitted'
+    if (value === 'turn') return 'turn'
+    return (CHANGE_MODES as readonly string[]).includes(value) ? (value as ChangeMode) : null
+  }
+
+  /** The turns of a chat that wrote files, oldest first. */
+  function turnsOf(sessionId: string, workspacePath: string): TurnFiles[] {
+    const root = repoRoot(workspacePath)
+    return turnFiles(listMessages(db, sessionId), root, expandHome(workspacePath))
+  }
+
+  /** The chat turn a `turn`-mode request names (`turn=last` by default), or a 404 response. */
+  function requestedTurn(c: Context<AppEnv>, project: { id: string; workspacePath: string }) {
+    const session = getSession(db, c.req.query('session') ?? '')
+    if (!session || session.projectId !== project.id) {
+      return { error: c.json({ error: 'Chat not found in this project.' }, 404) }
+    }
+    const turns = turnsOf(session.id, project.workspacePath)
+    const wanted = c.req.query('turn') || 'last'
+    return { turn: wanted === 'last' ? turns.at(-1) : turns.find((item) => item.id === wanted) }
+  }
+
+  function fail(c: Context<AppEnv>, error: unknown) {
+    if (error instanceof ChangesError) return c.json({ error: error.message }, error.status)
+    throw error
+  }
+
+  app.get('/api/projects/:id/changes', (c) => {
+    const project = getProject(db, c.req.param('id'))
+    if (!project) return c.json({ error: 'Project not found.' }, 404)
+    const mode = modeOf(c.req.query('mode'))
+    if (!mode) return c.json({ error: `Use one of: ${[...CHANGE_MODES, 'turn'].join(', ')}.` }, 400)
+    if (mode !== 'turn') return c.json(listChanges(project.workspacePath, mode))
+
+    const { turn, error } = requestedTurn(c, project)
+    if (error) return error
+    const all = listChanges(project.workspacePath, 'uncommitted')
+    if (!turn) return c.json({ ...narrow(all, []), turn: null })
+    const [changes] = turnChanges([turn], all)
+    return c.json({ ...narrow(all, turn.paths), turn: changes })
+  })
+
+  /** The diff text the Changes tab renders, for the same cut as the list. */
+  app.get('/api/projects/:id/changes/patch', (c) => {
+    const project = getProject(db, c.req.param('id'))
+    if (!project) return c.json({ error: 'Project not found.' }, 404)
+    const mode = modeOf(c.req.query('mode'))
+    if (!mode) return c.json({ error: 'Unknown mode.' }, 400)
+    const ignoreWhitespace = c.req.query('ignoreWhitespace') === '1'
+    if (mode !== 'turn') {
+      return c.json(changesPatch(project.workspacePath, mode, { ignoreWhitespace }) ?? { patch: '', truncated: false })
+    }
+    const { turn, error } = requestedTurn(c, project)
+    if (error) return error
+    // A renamed file is asked for under both names, so the rename shows whole.
+    const all = listChanges(project.workspacePath, 'uncommitted')
+    const paths = new Set(turn?.paths ?? [])
+    if (all.git) for (const file of all.files) if (file.oldPath && paths.has(file.oldPath)) paths.add(file.path)
+    const patch = changesPatch(project.workspacePath, 'uncommitted', { paths: [...paths], ignoreWhitespace })
+    return c.json(patch ?? { patch: '', truncated: false })
+  })
+
+  app.get('/api/projects/:id/changes/file', (c) => {
+    const project = getProject(db, c.req.param('id'))
+    if (!project) return c.json({ error: 'Project not found.' }, 404)
+    const mode = modeOf(c.req.query('mode'))
+    if (!mode) return c.json({ error: 'Unknown mode.' }, 400)
+    const path = c.req.query('path') ?? ''
+    if (!path || path.length > 1000) return c.json({ error: 'Give a file path.' }, 400)
+    try {
+      const oldPath = c.req.query('oldPath') || undefined
+      return c.json(readChangedFile(project.workspacePath, mode === 'turn' ? 'uncommitted' : mode, path, oldPath))
+    } catch (error) {
+      return fail(c, error)
+    }
+  })
+
+  /** Every turn of a chat that wrote files, with what those files look like against HEAD now. */
+  app.get('/api/sessions/:id/turn-changes', (c) => {
+    const session = getSession(db, c.req.param('id'))
+    if (!session) return c.json({ error: 'Chat not found.' }, 404)
+    const turns = turnsOf(session.id, session.workspacePath)
+    // Not even `git status` for a chat that never wrote a file.
+    if (turns.length === 0) return c.json({ turns: [] })
+    return c.json({ turns: turnChanges(turns, listChanges(session.workspacePath, 'uncommitted')) })
+  })
+}
+
+/** The list cut down to `paths` (and files renamed from them), totals recounted. */
+function narrow(list: ChangeList, paths: string[]): ChangeList {
+  if (!list.git) return list
+  const wanted = new Set(paths)
+  const files = list.files.filter((file) => wanted.has(file.path) || (file.oldPath && wanted.has(file.oldPath)))
+  return {
+    ...list,
+    files,
+    additions: files.reduce((sum, file) => sum + file.additions, 0),
+    deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+    truncated: false,
+  }
+}
