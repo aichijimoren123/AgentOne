@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { localId } from '@/lib/id'
 import { readStored, writeStored } from '@/lib/storage'
+import type { ChangeMode } from '@/types'
 
 /**
  * The right side panel's tabs, kept per project (and per terminal on a hub): which tabs are open,
@@ -22,6 +23,18 @@ export type PanelTab = {
   index: number
   /** A terminal tab: the shell on the server it shows. */
   shellId?: string
+  /** A Changes tab: which changes it shows, and a file to scroll to. */
+  changes?: ChangesView
+}
+
+/** What a Changes tab shows: one cut of the project's changes, and maybe a file to bring into view. */
+export type ChangesView = {
+  mode: ChangeMode
+  /** `turn` mode: the chat and the user message starting the turn; `last` for the latest one. */
+  sessionId?: string
+  turnId?: string
+  /** Scroll to and open this file (repository-relative); `nonce` makes the same file count again. */
+  focus?: { path: string; nonce: number }
 }
 
 export type ProjectPanel = {
@@ -74,6 +87,13 @@ type SidePanelState = {
    * otherwise opens one after the active tab.
    */
   openShell: (key: string, shellId: string) => void
+  /**
+   * Shows changes: in the active tab when it is a Changes tab, else the first Changes tab, else a new
+   * one after the active tab. "Review" on a chat's files-changed card comes through here.
+   */
+  openChanges: (key: string, view: ChangesView) => void
+  /** Changes what the given Changes tab shows (its mode menu). */
+  setChangesView: (key: string, tabId: string, view: ChangesView) => void
   /** Forgets a terminal tab whose shell is gone (closed here or elsewhere); returns how many are left. */
   dropShell: (key: string, shellId: string) => number
   /** A new Files home tab after the active one. */
@@ -156,6 +176,26 @@ export const useSidePanel = create<SidePanelState>()(
             if (showing) return { ...panel, activeTabId: showing.id }
             return insertAfterActive(panel, { ...newTabOf('terminal'), shellId })
           }),
+
+        openChanges: (key, view) =>
+          update(key, (panel) => {
+            const active = panel.tabs.find((tab) => tab.id === panel.activeTabId)
+            const target = active?.tool === 'changes' ? active : panel.tabs.find((tab) => tab.tool === 'changes')
+            if (target) {
+              return {
+                ...panel,
+                activeTabId: target.id,
+                tabs: panel.tabs.map((tab) => (tab.id === target.id ? { ...tab, changes: view } : tab)),
+              }
+            }
+            return insertAfterActive(panel, { ...newTabOf('changes'), changes: view })
+          }),
+
+        setChangesView: (key, tabId, view) =>
+          update(key, (panel) => ({
+            ...panel,
+            tabs: panel.tabs.map((tab) => (tab.id === tabId ? { ...tab, changes: view } : tab)),
+          })),
 
         dropShell: (key, shellId) => {
           update(key, (panel) => {

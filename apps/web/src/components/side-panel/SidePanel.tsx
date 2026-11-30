@@ -8,6 +8,7 @@ import { panelKey, emptyPanel, useSidePanel } from '@/state/side-panel-store'
 import { useShells } from '@/state/shell-store'
 import { useTerminals } from '@/state/terminal-context'
 import type { Project } from '@/types'
+import { ChangesTab } from './changes/ChangesTab'
 import { CloseTerminalDialog } from './CloseTerminalDialog'
 import { FilesTab } from './FilesTab'
 import { PanelTabs } from './PanelTabs'
@@ -97,6 +98,8 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
               tab={activeTab}
               isDesktop={isDesktop}
             />
+          ) : activeTab.tool === 'changes' ? (
+            <ChangesTab key={activeTab.id} panelKey={key} project={project} tab={activeTab} />
           ) : activeTab.tool === 'terminal' && activeTab.shellId ? (
             <TerminalTab
               key={activeTab.id}

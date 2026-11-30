@@ -38,6 +38,66 @@ export type FileContent = {
 
 export type FileSearchResult = { path: string; kind: 'dir' | 'file' }
 
+/** Which changes the Changes tab shows. `turn` is one chat turn's share of the uncommitted ones. */
+export type ChangeMode = 'turn' | 'uncommitted' | 'unstaged' | 'staged' | 'branch'
+
+export type ChangeStatus = 'added' | 'modified' | 'deleted' | 'renamed'
+
+export type ChangedFile = {
+  /** Relative to the repository root. */
+  path: string
+  oldPath?: string
+  status: ChangeStatus
+  additions: number
+  deletions: number
+  binary: boolean
+}
+
+export type ChangeList =
+  | { git: false }
+  | {
+      git: true
+      branch: string | null
+      /** What `branch` mode compares against. */
+      base: string | null
+      /** The project folder inside the repository; `''` when it is the repository. */
+      prefix: string
+      files: ChangedFile[]
+      additions: number
+      deletions: number
+      truncated: boolean
+      /** `turn` mode: the turn shown, or null when the chat has none that wrote files. */
+      turn?: TurnChanges | null
+    }
+
+export type TurnFileChange =
+  | (ChangedFile & { state: 'changed' })
+  /** Written in the turn, but no different from HEAD now. */
+  | { path: string; state: 'committed' }
+  /** Written outside the repository: git cannot show it. */
+  | { path: string; state: 'outside' }
+
+/** What one chat turn wrote (its `edit` / `write` calls), as those files differ from HEAD now. */
+export type TurnChanges = {
+  /** The user message that starts the turn. */
+  id: string
+  prompt: string
+  createdAt: number
+  files: TurnFileChange[]
+  additions: number
+  deletions: number
+}
+
+export type FileSide = { name: string; contents: string } | null
+
+export type ChangedFileContents = {
+  path: string
+  oldFile: FileSide
+  newFile: FileSide
+  binary?: true
+  tooLarge?: true
+}
+
 /** A terminal open in a project folder: a shell on a pseudo-terminal, on the machine that runs it. */
 export type Shell = {
   id: string

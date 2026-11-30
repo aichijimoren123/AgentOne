@@ -9,7 +9,10 @@ import {
 } from '@/components/ui/message-scroller'
 import { plainText } from '@/lib/plain-text'
 import { orderMessages } from '@/lib/transcript'
+import { useTurnChanges } from '@/hooks/use-turn-changes'
 import { useChat } from '@/state/chat-context'
+import { panelKey, useSidePanel } from '@/state/side-panel-store'
+import { useTerminals } from '@/state/terminal-context'
 import type { Message, WakeTag } from '@/types'
 import { MessageItem } from './MessageItem'
 import { TranscriptOutline, type OutlineEntry } from './TranscriptOutline'
@@ -31,6 +34,21 @@ export function MessageList() {
   const { activeSessionId, activeSession, messages, messagesLoaded, decideToolCall, isWorking } = useChat()
   const rows = useMemo(() => groupRows(orderMessages(messages), isWorking), [messages, isWorking])
   const outline = useMemo(() => buildOutline(rows), [rows])
+  const turnChanges = useTurnChanges(activeSessionId)
+  const changesByTurn = useMemo(() => new Map(turnChanges.map((turn) => [turn.id, turn])), [turnChanges])
+  const { current: terminal } = useTerminals()
+
+  /** "Review" or a file on a turn's card: the Changes tab on that turn, scrolled to the file. */
+  function review(turnId: string, path?: string) {
+    if (!activeSession) return
+    useSidePanel.getState().openChanges(panelKey(terminal?.id ?? null, activeSession.projectId), {
+      mode: 'turn',
+      sessionId: activeSession.id,
+      turnId,
+      focus: path ? { path, nonce: Date.now() } : undefined,
+    })
+    window.dispatchEvent(new Event('agent-desk:open-side-panel'))
+  }
   const lastRow = rows.at(-1)
   // A live turn that is still stepping shows its own "Working for …" header and a trailing "Thinking"
   // line inside the trace, so the bottom WorkingStatus row would only repeat it.
@@ -67,7 +85,13 @@ export function MessageList() {
                     </MessageScrollerItem>
                   ) : (
                     <MessageScrollerItem key={row.turn.id} messageId={row.turn.id}>
-                      <TurnView turn={row.turn} onDecide={decideToolCall} workspace={activeSession?.workspacePath} />
+                      <TurnView
+                        turn={row.turn}
+                        onDecide={decideToolCall}
+                        workspace={activeSession?.workspacePath}
+                        changes={row.turn.userMessageId ? changesByTurn.get(row.turn.userMessageId) : undefined}
+                        onReview={(path) => row.turn.userMessageId && review(row.turn.userMessageId, path)}
+                      />
                     </MessageScrollerItem>
                   ),
                 )
@@ -130,10 +154,11 @@ function groupRows(messages: Message[], isWorking: boolean): Row[] {
   let activeWakeBatch: string | null = null
   let pendingAnchorTime: number | null = null
   let turnItems: Message[] = []
+  let userMessageId: string | null = null
 
   function flushTurn(live: boolean) {
     if (turnItems.length === 0) return
-    const turn = buildTurnGroup(turnItems, pendingAnchorTime, live)
+    const turn = buildTurnGroup(turnItems, pendingAnchorTime, live, userMessageId)
     turnItems = []
     if (turn) rows.push({ kind: 'turn', turn })
   }
@@ -145,6 +170,7 @@ function groupRows(messages: Message[], isWorking: boolean): Row[] {
     const wakeBatch = message.wake?.batchId ?? null
     if (wakeBatch && wakeBatch !== activeWakeBatch) {
       flushTurn(false)
+      userMessageId = null
       rows.push({ kind: 'wake', tag: message.wake! })
       pendingAnchorTime = message.createdAt
     } else if (!wakeBatch && activeWakeBatch) {
@@ -156,6 +182,7 @@ function groupRows(messages: Message[], isWorking: boolean): Row[] {
       // A user message waiting on a running background turn sits at the bottom as pending; flush prior turn first.
       flushTurn(false)
       rows.push({ kind: 'user', message })
+      userMessageId = message.id
       pendingAnchorTime = message.status === 'pending' ? null : message.createdAt
       continue
     }
@@ -170,7 +197,12 @@ function groupRows(messages: Message[], isWorking: boolean): Row[] {
   return rows
 }
 
-function buildTurnGroup(items: Message[], anchorTime: number | null, live: boolean): TurnGroup | null {
+function buildTurnGroup(
+  items: Message[],
+  anchorTime: number | null,
+  live: boolean,
+  userMessageId: string | null,
+): TurnGroup | null {
   let lastToolIdx = -1
   for (let i = items.length - 1; i >= 0; i--) {
     if (items[i].role === 'tool') {
@@ -205,6 +237,7 @@ function buildTurnGroup(items: Message[], anchorTime: number | null, live: boole
 
   return {
     id: `turn:${items[0].id}`,
+    userMessageId,
     work,
     finalMessages,
     startedAt,

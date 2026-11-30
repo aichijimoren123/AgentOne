@@ -5,6 +5,10 @@ import type {
   FileContent,
   FileListing,
   FileSearchResult,
+  ChangeList,
+  ChangeMode,
+  ChangedFileContents,
+  TurnChanges,
   Shell,
   FolderListing,
   Message,
@@ -180,6 +184,43 @@ export function refreshProjectFiles(projectId: string) {
   return request<{ ok: true }>(projectPath(projectId, '/files/refresh'), { method: 'POST' })
 }
 
+// Changes: a project's uncommitted git changes (docs/plan/changes.md)
+
+export type ChangesQuery = { mode: ChangeMode; sessionId?: string; turnId?: string; ignoreWhitespace?: boolean }
+
+function changesQuery({ mode, sessionId, turnId, ignoreWhitespace }: ChangesQuery) {
+  const query = new URLSearchParams({ mode })
+  if (mode === 'turn') {
+    if (sessionId) query.set('session', sessionId)
+    query.set('turn', turnId ?? 'last')
+  }
+  if (ignoreWhitespace) query.set('ignoreWhitespace', '1')
+  return query.toString()
+}
+
+/** The files that changed, their line counts, and the branch. */
+export function listChanges(projectId: string, query: ChangesQuery) {
+  return request<ChangeList>(projectPath(projectId, `/changes?${changesQuery({ ...query, ignoreWhitespace: false })}`))
+}
+
+/** The same changes as unified diff text, for the diff view. */
+export function changesPatch(projectId: string, query: ChangesQuery) {
+  return request<{ patch: string; truncated: boolean }>(projectPath(projectId, `/changes/patch?${changesQuery(query)}`))
+}
+
+/** Both sides of one changed file in full, so the diff can show unchanged lines around a change. */
+export function readChangedFile(projectId: string, mode: ChangeMode, path: string, oldPath?: string) {
+  const query = new URLSearchParams({ mode: mode === 'turn' ? 'uncommitted' : mode, path })
+  if (oldPath) query.set('oldPath', oldPath)
+  return request<ChangedFileContents>(projectPath(projectId, `/changes/file?${query}`))
+}
+
+/** Each turn of a chat that wrote files, for the "files changed" cards. */
+export async function listTurnChanges(sessionId: string) {
+  const payload = await request<{ turns: TurnChanges[] }>(`${sessionPath(sessionId)}/turn-changes`)
+  return payload.turns
+}
+
 // Terminals: shells in a project folder (docs/plan/terminal.md)
 
 /** Opens a terminal in the project folder. The size gives the shell the browser's rows and columns. */
@@ -199,14 +240,14 @@ export async function listShells(projectId?: string) {
 }
 
 export function sendShellInput(id: string, data: string) {
-  return request<{ ok: true }>(`/api/shells/${encodeURIComponent(id)}/input`, {
+  return request<{ ok: true }>(node(`/api/shells/${encodeURIComponent(id)}/input`), {
     method: 'POST',
     body: json({ data }),
   })
 }
 
 export function resizeShell(id: string, cols: number, rows: number) {
-  return request<{ shell: Shell }>(`/api/shells/${encodeURIComponent(id)}/resize`, {
+  return request<{ shell: Shell }>(node(`/api/shells/${encodeURIComponent(id)}/resize`), {
     method: 'POST',
     body: json({ cols, rows }),
   })
@@ -214,7 +255,7 @@ export function resizeShell(id: string, cols: number, rows: number) {
 
 /** Ends the terminal's shell and everything started in it. */
 export function closeShell(id: string) {
-  return request<{ ok: true; signalled: number; forced: number }>(`/api/shells/${encodeURIComponent(id)}`, {
+  return request<{ ok: true; signalled: number; forced: number }>(node(`/api/shells/${encodeURIComponent(id)}`), {
     method: 'DELETE',
   })
 }

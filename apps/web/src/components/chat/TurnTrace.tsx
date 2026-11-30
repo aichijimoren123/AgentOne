@@ -8,8 +8,9 @@ import {
   TraceTitle,
 } from '@/components/ui/trace'
 import { useNow } from '@/hooks/use-now'
-import type { Message, ToolDecision } from '@/types'
+import type { Message, ToolDecision, TurnChanges } from '@/types'
 import { AssistantMessage } from './AssistantMessage'
+import { FilesChangedCard } from './FilesChangedCard'
 import { ToolTrace } from './ToolTrace'
 
 type Decide = (toolId: string, decision: ToolDecision) => Promise<void>
@@ -18,6 +19,8 @@ export type TurnStep = { kind: 'tools'; tools: Message[] } | { kind: 'text'; mes
 
 export type TurnGroup = {
   id: string
+  /** The user message that started the turn: the server's id for the turn. Null for wake turns. */
+  userMessageId: string | null
   /** Intermediate work (tool calls and commentary before the final answer) that folds under "Worked for …". */
   work: TurnStep[]
   /** The concluding assistant message(s) shown directly under the collapsed/expanded work trace. */
@@ -37,7 +40,20 @@ export type TurnGroup = {
  *   collapsed once settled). While live and between steps, a `Thinking` line closes the trace.
  * - Final reply prose sits below the `TraceCollapsible` in full document measure.
  */
-export function TurnView({ turn, onDecide, workspace }: { turn: TurnGroup; onDecide: Decide; workspace?: string }) {
+export function TurnView({
+  turn,
+  onDecide,
+  workspace,
+  changes,
+  onReview,
+}: {
+  turn: TurnGroup
+  onDecide: Decide
+  workspace?: string
+  /** The files this turn wrote, once it has ended. */
+  changes?: TurnChanges
+  onReview?: (path?: string) => void
+}) {
   const hasWork = turn.work.length > 0
   const hasPendingApproval = turn.work.some(
     (step) => step.kind === 'tools' && step.tools.some((tool) => tool.toolStatus === 'pending'),
@@ -57,6 +73,9 @@ export function TurnView({ turn, onDecide, workspace }: { turn: TurnGroup; onDec
         {turn.finalMessages.map((message) => (
           <AssistantMessage key={message.id} content={message.content} streaming={message.status === 'streaming'} />
         ))}
+        {changes && onReview && !turn.live && changes.files.length > 0 ? (
+          <FilesChangedCard changes={changes} onReview={onReview} />
+        ) : null}
       </MessageContent>
     </MessageRow>
   )
