@@ -20,6 +20,8 @@ export type PanelTab = {
   history: PanelPage[]
   /** The page shown, an index into `history`. */
   index: number
+  /** A terminal tab: the shell on the server it shows. */
+  shellId?: string
 }
 
 export type ProjectPanel = {
@@ -67,6 +69,13 @@ type SidePanelState = {
   treeWidth: number | null
 
   openTool: (key: string, tool: PanelTool) => void
+  /**
+   * Makes a terminal tab for `shellId` active: switches to it when one already shows that shell,
+   * otherwise opens one after the active tab.
+   */
+  openShell: (key: string, shellId: string) => void
+  /** Forgets a terminal tab whose shell is gone (closed here or elsewhere); returns how many are left. */
+  dropShell: (key: string, shellId: string) => number
   /** A new Files home tab after the active one. */
   newTab: (key: string) => void
   /** Closes a tab. Returns how many are left. */
@@ -140,6 +149,23 @@ export const useSidePanel = create<SidePanelState>()(
         treeWidth: null,
 
         openTool: (key, tool) => update(key, (panel) => insertAfterActive(panel, newTabOf(tool))),
+
+        openShell: (key, shellId) =>
+          update(key, (panel) => {
+            const showing = panel.tabs.find((tab) => tab.tool === 'terminal' && tab.shellId === shellId)
+            if (showing) return { ...panel, activeTabId: showing.id }
+            return insertAfterActive(panel, { ...newTabOf('terminal'), shellId })
+          }),
+
+        dropShell: (key, shellId) => {
+          update(key, (panel) => {
+            const tabs = panel.tabs.filter((tab) => !(tab.tool === 'terminal' && tab.shellId === shellId))
+            if (tabs.length === panel.tabs.length) return panel
+            const activeGone = !tabs.some((tab) => tab.id === panel.activeTabId)
+            return { ...panel, tabs, activeTabId: activeGone ? (tabs.at(-1)?.id ?? null) : panel.activeTabId }
+          })
+          return panelOf(key).tabs.length
+        },
 
         newTab: (key) => update(key, (panel) => insertAfterActive(panel, newTabOf('files'))),
 

@@ -38,6 +38,24 @@ export type FileContent = {
 
 export type FileSearchResult = { path: string; kind: 'dir' | 'file' }
 
+/** A terminal open in a project folder: a shell on a pseudo-terminal, on the machine that runs it. */
+export type Shell = {
+  id: string
+  projectId: string
+  /** The folder it was opened in. */
+  cwd: string
+  /** The shell's program, shown as the tab's name. */
+  title: string
+  pid: number
+  cols: number
+  rows: number
+  createdAt: number
+  /** Set once the shell exited by itself; it stays listed until closed. */
+  exit: { code: number | null; signal: string | null } | null
+  /** Browsers streaming it now. With none for 30 minutes, the server ends it. */
+  watchers: number
+}
+
 export type FolderListing = {
   /** The folder as the machine resolves it. */
   path: string
@@ -348,5 +366,7 @@ export type GlobalEvent =
   | { type: 'security' }
   /** Hub only: terminals joined, left, or went on- or offline. */
   | { type: 'terminals' }
+  /** A terminal (shell) in a project opened, exited, or closed. */
+  | { type: 'shells' }
 
 export type Whoami = { paired: false } | ({ paired: true } & Me)

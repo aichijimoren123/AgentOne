@@ -74,6 +74,13 @@ export function AppShell() {
     writeStored(SIDE_PANEL_KEY, desktopPanel ? 'open' : 'closed')
   }, [desktopPanel])
 
+  // Anything in the chat can ask for the panel (a terminal opened from the composer, say).
+  useEffect(() => {
+    const open = () => (isDesktop ? setDesktopPanel(true) : setMobilePanel(true))
+    window.addEventListener('agent-desk:open-side-panel', open)
+    return () => window.removeEventListener('agent-desk:open-side-panel', open)
+  }, [isDesktop])
+
   // Maximizing lets the chat shrink to nothing and gives the panel the whole width; restoring goes
   // back to the remembered width. Runs after render so the chat's minimum has changed first.
   const panelMinRef = useRef(panelMin)

@@ -5,6 +5,7 @@ import type {
   FileContent,
   FileListing,
   FileSearchResult,
+  Shell,
   FolderListing,
   Message,
   ModelList,
@@ -178,6 +179,48 @@ export async function searchProjectFiles(projectId: string, query: string) {
 export function refreshProjectFiles(projectId: string) {
   return request<{ ok: true }>(projectPath(projectId, '/files/refresh'), { method: 'POST' })
 }
+
+// Terminals: shells in a project folder (docs/plan/terminal.md)
+
+/** Opens a terminal in the project folder. The size gives the shell the browser's rows and columns. */
+export async function openShell(projectId: string, size: { cols: number; rows: number }) {
+  const payload = await request<{ shell: Shell }>(projectPath(projectId, '/shells'), {
+    method: 'POST',
+    body: json(size),
+  })
+  return payload.shell
+}
+
+/** Every terminal still running, or just one project's. */
+export async function listShells(projectId?: string) {
+  const query = projectId ? `?${new URLSearchParams({ projectId })}` : ''
+  const payload = await request<{ shells: Shell[] }>(node(`/api/shells${query}`))
+  return payload.shells
+}
+
+export function sendShellInput(id: string, data: string) {
+  return request<{ ok: true }>(`/api/shells/${encodeURIComponent(id)}/input`, {
+    method: 'POST',
+    body: json({ data }),
+  })
+}
+
+export function resizeShell(id: string, cols: number, rows: number) {
+  return request<{ shell: Shell }>(`/api/shells/${encodeURIComponent(id)}/resize`, {
+    method: 'POST',
+    body: json({ cols, rows }),
+  })
+}
+
+/** Ends the terminal's shell and everything started in it. */
+export function closeShell(id: string) {
+  return request<{ ok: true; signalled: number; forced: number }>(`/api/shells/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+}
+
+export const shellStreamUrl = (id: string, since: number) =>
+  node(`/api/shells/${encodeURIComponent(id)}/stream?${new URLSearchParams({ since: String(since) })}`)
 
 /** Skills and prompt templates pi finds for this project (its folder plus pi's config directory). */
 export async function listCommands(projectId: string) {

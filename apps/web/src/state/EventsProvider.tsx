@@ -18,6 +18,7 @@ const TYPES: StreamEvent['type'][] = [
   'tasks',
   'terminals',
   'security',
+  'shells',
 ]
 
 /**

@@ -1,11 +1,17 @@
+import { useState } from 'react'
 import { FolderOpen, PanelRight } from 'lucide-react'
+import * as api from '@/api/endpoints'
 import { IconButton } from '@/components/common/IconButton'
+import { useOpenTerminal } from '@/hooks/use-open-terminal'
 import { cn } from '@/lib/utils'
 import { panelKey, emptyPanel, useSidePanel } from '@/state/side-panel-store'
+import { useShells } from '@/state/shell-store'
 import { useTerminals } from '@/state/terminal-context'
 import type { Project } from '@/types'
+import { CloseTerminalDialog } from './CloseTerminalDialog'
 import { FilesTab } from './FilesTab'
 import { PanelTabs } from './PanelTabs'
+import { TerminalTab } from './TerminalTab'
 import { TOOLS } from './tools'
 
 type SidePanelProps = {
@@ -31,9 +37,40 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
   const newTab = useSidePanel((state) => state.newTab)
   const closeTab = useSidePanel((state) => state.closeTab)
   const activate = useSidePanel((state) => state.activate)
+  const openTerminal = useOpenTerminal()
+  // A terminal tab being closed, waiting for the confirmation that ends its processes.
+  const [closing, setClosing] = useState<{
+    tabId: string
+    shellId: string
+    title: string
+    cwd: string
+    exit: boolean
+  } | null>(null)
 
   const activeTab = panel.tabs.find((tab) => tab.id === panel.activeTabId) ?? panel.tabs[0] ?? null
   const tool = activeTab ? TOOLS.find((item) => item.id === activeTab.tool) : null
+  const shellOf = (shellId: string | undefined) =>
+    shellId
+      ? Object.values(useShells.getState().byProject)
+          .flat()
+          .find((shell) => shell.id === shellId)
+      : undefined
+
+  /** Closing a terminal tab ends its shell and everything it started, so that one asks first. */
+  function closeTerminalTab(tabId: string, shellId: string) {
+    const shell = shellOf(shellId)
+    if (!shell) {
+      if (closeTab(key, tabId) === 0) onCollapse()
+      return
+    }
+    setClosing({ tabId, shellId, title: shell.title, cwd: shell.cwd, exit: shell.exit !== null })
+  }
+
+  function closeAnyTab(tabId: string) {
+    const tab = panel.tabs.find((item) => item.id === tabId)
+    if (tab?.tool === 'terminal' && tab.shellId) return closeTerminalTab(tabId, tab.shellId)
+    if (closeTab(key, tabId) === 0) onCollapse()
+  }
 
   return (
     <aside aria-label="Side panel" className={cn('flex h-full w-full min-w-0 flex-col bg-background', className)}>
@@ -43,10 +80,10 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
             tabs={panel.tabs}
             activeTabId={activeTab.id}
             onActivate={(tabId) => activate(key, tabId)}
-            onClose={(tabId) => {
-              if (closeTab(key, tabId) === 0) onCollapse()
-            }}
-            onNewTab={() => newTab(key)}
+            onClose={closeAnyTab}
+            // Beside a terminal, + opens another terminal; elsewhere a Files home.
+            onNewTab={() => (activeTab.tool === 'terminal' ? void openTerminal(project.id) : newTab(key))}
+            newTabLabel={activeTab.tool === 'terminal' ? 'New terminal' : 'New tab'}
             maximized={maximized}
             onToggleMaximize={onToggleMaximize}
             onCollapse={onCollapse}
@@ -59,6 +96,16 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
               panel={panel}
               tab={activeTab}
               isDesktop={isDesktop}
+            />
+          ) : activeTab.tool === 'terminal' && activeTab.shellId ? (
+            <TerminalTab
+              key={activeTab.id}
+              project={project}
+              shellId={activeTab.shellId}
+              visible
+              onDropped={() => {
+                if (closeTab(key, activeTab.id) === 0) onCollapse()
+              }}
             />
           ) : (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
@@ -81,7 +128,7 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => openTool(key, item.id)}
+                    onClick={() => (item.id === 'terminal' ? void openTerminal(project.id) : openTool(key, item.id))}
                     className="flex aspect-[4/3] flex-col items-center justify-center gap-2.5 rounded-xl border border-border bg-card text-[13px] text-foreground transition-colors hover:bg-surface-subtle focus-visible:outline-2 [&_svg]:size-[18px] [&_svg]:text-foreground/70"
                   >
                     {item.icon}
@@ -98,6 +145,20 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
           )}
         </>
       )}
+      <CloseTerminalDialog
+        shell={closing}
+        onOpenChange={(open) => {
+          if (!open) setClosing(null)
+        }}
+        onConfirm={async () => {
+          if (!closing) return
+          const { tabId, shellId, exit } = closing
+          setClosing(null)
+          if (!exit) await api.closeShell(shellId).catch(() => {})
+          useShells.getState().remove(shellId)
+          if (closeTab(key, tabId) === 0) onCollapse()
+        }}
+      />
     </aside>
   )
 }

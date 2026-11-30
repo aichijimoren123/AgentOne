@@ -11,6 +11,8 @@ type PanelTabsProps = {
   onActivate: (tabId: string) => void
   onClose: (tabId: string) => void
   onNewTab: () => void
+  /** What + opens, for its tooltip. Default "New tab". */
+  newTabLabel?: string
   /** Wide screens only: the panel can take the chat's room. */
   maximized?: boolean
   onToggleMaximize?: () => void
@@ -24,6 +26,7 @@ export function PanelTabs({
   onActivate,
   onClose,
   onNewTab,
+  newTabLabel = 'New tab',
   maximized,
   onToggleMaximize,
   onCollapse,
@@ -85,7 +88,7 @@ export function PanelTabs({
           )
         })}
       </div>
-      <IconButton label="New tab" className="shrink-0" onClick={onNewTab}>
+      <IconButton label={newTabLabel} className="shrink-0" onClick={onNewTab}>
         <Plus />
       </IconButton>
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
