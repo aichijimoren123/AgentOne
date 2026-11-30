@@ -1,19 +1,5 @@
 import type { ReactNode } from 'react'
-import {
-  Check,
-  ChevronDown,
-  Columns2,
-  Ellipsis,
-  FileSearch,
-  GitBranch,
-  ArrowRight,
-  PanelRightClose,
-  PanelRightOpen,
-  RefreshCw,
-  Rows3,
-  Space,
-  WrapText,
-} from 'lucide-react'
+import { Check, ChevronDown, Ellipsis, GitBranch, ArrowRight, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
 import {
   DropdownMenu,
@@ -49,7 +35,7 @@ type ChangesBarProps = {
 
 /**
  * The Changes tab's top bar: which changes (Last Turn, a turn, Uncommitted, Unstaged, Staged, Branch),
- * their line totals, the branch, and the view's tools on the right ending with Show / Hide files.
+ * their line totals, the branch, and on the right a ⋯ menu of view settings and Show / Hide files.
  */
 export function ChangesBar({
   view,
@@ -207,32 +193,6 @@ export function ChangesBar({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <IconButton label="Find in Changes" shortcut="⌘F" onClick={onFind}>
-          <FileSearch />
-        </IconButton>
-        <IconButton label="Refresh Changes" shortcut="⌘R" onClick={onRefresh}>
-          <RefreshCw />
-        </IconButton>
-        <Toggle
-          label={prefs.wordWrap ? 'Word wrap is on' : 'Word wrap is off'}
-          active={prefs.wordWrap}
-          onClick={() => prefs.set({ wordWrap: !prefs.wordWrap })}
-        >
-          <WrapText />
-        </Toggle>
-        <Toggle
-          label={prefs.ignoreWhitespace ? 'Whitespace changes hidden' : 'Whitespace changes shown'}
-          active={prefs.ignoreWhitespace}
-          onClick={() => prefs.set({ ignoreWhitespace: !prefs.ignoreWhitespace })}
-        >
-          <Space />
-        </Toggle>
-        <IconButton
-          label={prefs.layout === 'split' ? 'Split view (switch to unified)' : 'Unified view (switch to split)'}
-          onClick={() => prefs.set({ layout: prefs.layout === 'split' ? 'unified' : 'split' })}
-        >
-          {prefs.layout === 'split' ? <Columns2 /> : <Rows3 />}
-        </IconButton>
         <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
         <Toggle
           label={prefs.treeVisible ? 'Hide files' : 'Show files'}
