@@ -8,3 +8,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), 'agent-desk-pi-'))
+
+// Terminals in tests run a plain sh, not the user's login shell and its profile.
+process.env.AGENT_DESK_SHELL = '/bin/sh'

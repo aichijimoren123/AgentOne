@@ -24,6 +24,8 @@ import { mountProjectRoutes } from './projects/routes.ts'
 import { createPusher, plainPreview, type PushMessage, type Pusher } from './push/push.ts'
 import { mountScheduleRoutes } from './schedule/routes.ts'
 import { createScheduler, type Scheduler } from './schedule/scheduler.ts'
+import { mountShellRoutes } from './shells/routes.ts'
+import { createShellManager, type ShellManager, type ShellOptions } from './shells/shells.ts'
 import { mountTaskRoutes } from './tasks/routes.ts'
 import { createTaskRunner, type TaskRunner } from './tasks/tasks.ts'
 import { mountWakeRoutes } from './wake/routes.ts'
@@ -57,6 +59,7 @@ type BuildOptions = {
   agentDir: string
   rotatePairingCode: () => string
   identity: Identity
+  shells: ShellManager
 }
 
 export type CreateAppOptions = {
@@ -75,6 +78,8 @@ export type CreateAppOptions = {
   identity?: Identity
   /** Where a chat's notification goes. Default: Web Push to this desk's paired devices. */
   notify?: (message: PushMessage) => void
+  /** Terminals: shell command, idle timeout, and so on. Tests use a plain `/bin/sh`. */
+  shells?: Omit<ShellOptions, 'onChange'>
 }
 
 export function createApp(options: CreateAppOptions) {
@@ -137,6 +142,7 @@ export function createApp(options: CreateAppOptions) {
   })
   const tasks = createTaskRunner({ db, hub, enqueue: (input) => waker.enqueue(input) })
   const scheduler = createScheduler({ db, hub, waker, startTasks: () => tasks.pump() })
+  const shells = createShellManager({ ...options.shells, onChange: () => hub.broadcast({ type: 'shells' }) })
 
   const app = buildApp({
     db,
@@ -153,6 +159,7 @@ export function createApp(options: CreateAppOptions) {
     agentDir: options.agentDir,
     rotatePairingCode,
     identity,
+    shells,
   })
 
   return {
@@ -163,8 +170,10 @@ export function createApp(options: CreateAppOptions) {
     scheduler,
     tasks,
     pusher,
+    shells,
     getPairingCode: () => pairingCode,
     close: async () => {
+      await shells.dispose()
       scheduler.dispose()
       await waker.dispose()
       // After the waker: interrupted tasks are recorded as events for the next start, not judged now.
@@ -176,7 +185,7 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent, waker, scheduler, tasks, pusher, models, attachments, admin, identity } = options
+  const { db, hub, agent, waker, scheduler, tasks, pusher, models, attachments, admin, identity, shells } = options
   const streams = createStreams()
   const origins = allowedOrigins()
 
@@ -239,6 +248,7 @@ export function buildApp(options: BuildOptions) {
     admin,
     piSync: { db, agentDir: options.agentDir, attachments, hub, isBusy: (id) => agent.isBusy(id), expandHome },
     streams,
+    shells,
   }
   mountModelRoutes(app, services)
   mountProjectRoutes(app, services)
@@ -247,6 +257,7 @@ export function buildApp(options: BuildOptions) {
   mountTaskRoutes(app, services)
   mountScheduleRoutes(app, services)
   mountSecurityRoutes(app, services)
+  mountShellRoutes(app, services)
 
   function profile(c: Context, device: DeviceDTO) {
     return {

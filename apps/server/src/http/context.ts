@@ -9,6 +9,7 @@ import type { Hub } from '../events/hub.ts'
 import type { ModelService } from '../models/models.ts'
 import type { Pusher } from '../push/push.ts'
 import type { Scheduler } from '../schedule/scheduler.ts'
+import type { ShellManager } from '../shells/shells.ts'
 import type { TaskRunner } from '../tasks/tasks.ts'
 import type { Waker } from '../wake/wake.ts'
 import type { Streams } from './streams.ts'
@@ -31,4 +32,6 @@ export type Services = {
   /** Picks up chats the pi CLI wrote, before the desk lists or opens them. */
   piSync: SyncDeps
   streams: Streams
+  /** Terminals in project folders. */
+  shells: ShellManager
 }

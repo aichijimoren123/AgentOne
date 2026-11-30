@@ -14,6 +14,7 @@ import { createApp } from './app.ts'
 import { resultText, titleFromPrompt } from './agent/agent.ts'
 import { mergeSnapshot, orderMessages, replaceProjection, upsertMessage } from '../../web/src/lib/transcript'
 import type { AdminCodeNotice } from './auth/admin.ts'
+import { isAlive } from './shells/process-tree.ts'
 import type { MessageDTO, SessionDTO } from './types.ts'
 
 type Desk = ReturnType<typeof createApp>
@@ -627,6 +628,42 @@ test('a project folder can be browsed, read, and searched, but not left', async 
   expect(noProject.status).toBe(404)
   const stranger = await desk.app.request(`${base}/files`, {}, from(LOCAL))
   expect(stranger.status).toBe(401)
+})
+
+test('a terminal opens in the project folder, streams output, and closing it kills the shell', async () => {
+  const cookie = await pair()
+  const { projects } = await getJson('/api/projects', cookie)
+  const projectId = projects[0].id as string
+  const created = await post(`/api/projects/${projectId}/shells`, { cols: 100, rows: 30 }, cookie)
+  expect(created.status).toBe(201)
+  const { shell } = await readJson(created)
+  expect(shell).toMatchObject({ projectId, cwd: workspace, cols: 100, rows: 30, exit: null })
+  const listed = (await getJson(`/api/shells?projectId=${projectId}`, cookie)).shells
+  expect(listed.map((item: { id: string }) => item.id)).toEqual([shell.id])
+
+  const stream = await readEvents(`/api/shells/${shell.id}/stream`, cookie, (text) =>
+    printedBy(text).includes('done-42'),
+  )
+  const typed = await post(`/api/shells/${shell.id}/input`, { data: 'pwd; echo "done-$((40 + 2))"\n' }, cookie)
+  expect(typed.status).toBe(200)
+  const { text } = await stream.done
+  expect(text).toContain('event: snapshot')
+  expect(printedBy(text)).toContain(workspace)
+  await stream.close()
+
+  expect((await post(`/api/shells/${shell.id}/resize`, { cols: 120, rows: 40 }, cookie)).status).toBe(200)
+  expect((await post(`/api/shells/${shell.id}/resize`, { cols: 0, rows: 40 }, cookie)).status).toBe(400)
+  expect((await post(`/api/shells/${shell.id}/input`, { data: '' }, cookie)).status).toBe(400)
+
+  const closed = await post(`/api/shells/${shell.id}`, {}, cookie, { method: 'DELETE' })
+  expect(closed.status).toBe(200)
+  expect((await readJson(closed)).ok).toBe(true)
+  expect(isAlive(shell.pid)).toBe(false)
+  expect((await getJson('/api/shells', cookie)).shells).toEqual([])
+  expect((await post(`/api/shells/${shell.id}`, {}, cookie, { method: 'DELETE' })).status).toBe(404)
+  expect((await post(`/api/shells/${shell.id}/input`, { data: 'ls\n' }, cookie)).status).toBe(404)
+  expect((await post('/api/projects/nope/shells', {}, cookie)).status).toBe(404)
+  expect((await post(`/api/projects/${projectId}/shells`, {})).status).toBe(401)
 })
 
 test('a browser on this machine is local, and a forwarded or remote one is not', async () => {
@@ -1296,6 +1333,13 @@ async function getJson(path: string, cookie: string, address = LOCAL, headers: R
   const response = await desk.app.request(path, { headers: { cookie, ...headers } }, from(address))
   expect(response.status).toBe(200)
   return readJson(response)
+}
+
+/** Text a terminal printed, from the base64 `data` of its stream's events. */
+function printedBy(sse: string) {
+  return [...sse.matchAll(/"data":"([A-Za-z0-9+/=]*)"/g)]
+    .map((match) => Buffer.from(match[1] ?? '', 'base64').toString())
+    .join('')
 }
 
 async function readEvents(path: string, cookie: string, until: (text: string) => boolean) {

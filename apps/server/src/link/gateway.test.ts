@@ -14,6 +14,7 @@ import {
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { AdminCodeNotice } from '../auth/admin.ts'
 import { createApp } from '../app.ts'
+import { isAlive, listDescendants } from '../shells/process-tree.ts'
 import { createGateway, type Gateway } from './gateway.ts'
 import { DEVICE_HEADER, encodeDevice } from './protocol.ts'
 import type { PushMessage } from '../push/push.ts'
@@ -327,6 +328,51 @@ test('the hub forwards requests to the terminal, names the device itself, and ke
     .map((row) => row.name)
   expect(tables).not.toContain('sessions')
   expect(tables).not.toContain('messages')
+})
+
+test('a terminal on a hub machine streams through the link and is killed from the browser', async () => {
+  const cookie = await pair('Phone')
+  const id = await joinAndConnect(cookie)
+  const base = `/api/terminals/${id}`
+  const { projects } = await json(await call(`${base}/projects`, cookie))
+
+  const created = await call(`${base}/projects/${projects[0].id}/shells`, cookie, { body: { cols: 90, rows: 20 } })
+  expect(created.status).toBe(201)
+  const { shell } = await json(created)
+  const printed = (sse: string) =>
+    [...sse.matchAll(/"data":"([A-Za-z0-9+/=]*)"/g)]
+      .map((match) => Buffer.from(match[1] ?? '', 'base64').toString())
+      .join('')
+
+  const stream = await readStream(await call(`${base}/shells/${shell.id}/stream`, cookie), (text) =>
+    printed(text).includes('via-hub-7'),
+  )
+  const typed = await call(`${base}/shells/${shell.id}/input`, cookie, {
+    body: { data: 'sleep 1000 &\necho "via-hub-$((3 + 4))"\n' },
+  })
+  expect(typed.status).toBe(200)
+  const { text } = await stream.finished
+  expect(text).toContain('event: snapshot')
+  const sleeper = await until(
+    () => listDescendants(shell.pid),
+    (pids) => pids.length > 0,
+    'the background job',
+  )
+
+  const closed = await call(`${base}/shells/${shell.id}`, cookie, { method: 'DELETE' })
+  expect(closed.status).toBe(200)
+  expect(isAlive(shell.pid)).toBe(false)
+  for (const pid of sleeper) expect(isAlive(pid)).toBe(false)
+  // The stream it was watching hears that the terminal is gone.
+  let rest = ''
+  while (!rest.includes('event: closed')) {
+    const { value, done } = await stream.reader.read()
+    if (done) break
+    rest += new TextDecoder().decode(value)
+  }
+  expect(rest).toContain(`"type":"closed","id":"${shell.id}"`)
+  await stream.reader.cancel()
+  expect((await json(await call(`${base}/shells`, cookie))).shells).toEqual([])
 })
 
 test('large bodies cross the link in chunks both ways', async () => {

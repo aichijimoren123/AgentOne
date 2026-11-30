@@ -288,3 +288,21 @@ export type GlobalEvent =
   | { type: 'security' }
   /** Hub only: a terminal joined, left, came online, or went offline. */
   | { type: 'terminals' }
+  /** A terminal (shell) in a project opened, exited, or closed. */
+  | { type: 'shells' }
+
+/** A terminal open in a project folder: a shell on a PTY (`shells/shells.ts`). */
+export type ShellDTO = {
+  id: string
+  projectId: string
+  cwd: string
+  title: string
+  pid: number
+  cols: number
+  rows: number
+  createdAt: number
+  /** Set once the shell has exited by itself; it stays listed until closed. */
+  exit: { code: number | null; signal: string | null } | null
+  /** Browsers streaming it now. With none, it is closed after the idle timeout. */
+  watchers: number
+}

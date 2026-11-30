@@ -10,6 +10,7 @@ import { registerDemoModel } from './agent/demo.ts'
 import { createGateway } from './link/gateway.ts'
 import { connectToHub, loadLinkConfig, requestJoin, saveLinkConfig, type HubLink } from './link/terminal-link.ts'
 import { serverPort, webPort } from './http/ports.ts'
+import type { ShellManager } from './shells/shells.ts'
 import { VERSION } from './types.ts'
 
 /**
@@ -45,7 +46,7 @@ else {
 
 async function runStandalone() {
   const { modelRuntime, extraModels, models } = await loadModels()
-  const { app } = createApp({
+  const { app, shells } = createApp({
     dataDir,
     defaultWorkspace: workspace,
     modelRuntime,
@@ -65,6 +66,7 @@ async function runStandalone() {
     },
     onAdminCode: printAdminCode,
   })
+  endShellsOnExit(shells)
 
   Bun.serve({
     port,
@@ -153,7 +155,7 @@ async function runTerminal() {
   const label = process.env.AGENT_DESK_NAME ?? machineName().replace(/\.local$/, '')
   let link: HubLink | null = null
   const identity: Identity = 'link'
-  const { app } = createApp({
+  const { app, shells } = createApp({
     dataDir,
     defaultWorkspace: workspace,
     modelRuntime,
@@ -191,6 +193,16 @@ async function runTerminal() {
   }
   process.on('SIGINT', stop)
   process.on('SIGTERM', stop)
+  endShellsOnExit(shells)
+}
+
+/** Terminals opened from the browser end with the desk, not linger as orphans. */
+function endShellsOnExit(shells: ShellManager) {
+  process.on('exit', () => shells.disposeNow())
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    // Without a handler these signals end the process without running 'exit' listeners.
+    if (process.listenerCount(signal) === 0) process.on(signal, () => process.exit(0))
+  }
 }
 
 async function loadModels() {
