@@ -2,6 +2,8 @@
 
 状态：草案，待评审（2026-11-13）。参考 [Lody 文档](https://lody.ai/docs/)（约 40 页），对照 Desk 当前代码（`apps/server/src`、`apps/web/src`），基于 pi `@earendil-works/pi-coding-agent` 1.5.1。
 
+> 2026-12-01：D1–D21 的进度核对和新的排期见 `docs/plan/lody-gap.md`。其中 D1 关于 pi “没有清空队列 API” 的判断已过时（`clearQueue()` 存在）。
+
 ## 0. 范围和原则
 
 Desk 的定位是**在自己电脑上跑 pi，用手机或浏览器驱动编码代理**。本文只补这条线上缺的能力。
