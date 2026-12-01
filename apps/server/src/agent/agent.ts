@@ -33,6 +33,7 @@ import type { AttachmentStore } from '../chat/attachments.ts'
 import type { Hub } from '../events/hub.ts'
 import { expandHome } from '../projects/folders.ts'
 import { messageToolNames, isMessageTool, messageToolsExtension } from './message-tools.ts'
+import { toolResultImagesExtension } from './tool-result-images.ts'
 import { allowedInWake, isMcpTool, shouldAskApproval, type ToolHints } from './permissions.ts'
 import { ensurePiProjectSessionDir, syncSessionFromPiFile } from '../chat/pi-session-sync.ts'
 import { scheduleToolNames, scheduleToolsExtension } from '../schedule/schedule-tools.ts'
@@ -511,6 +512,7 @@ export function createAgent({
         scheduleToolsExtension({ db, sessionId, now: Date.now, onChange: () => onSchedulesChanged() }),
         taskToolsExtension({ sessionId, start: (input) => startTask(input) }),
         approvalGate(sessionId, () => live),
+        toolResultImagesExtension(),
       ],
     })
     await resourceLoader.reload()
