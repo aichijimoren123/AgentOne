@@ -13,6 +13,9 @@ const shared = {
   stdout: 'inherit' as const,
   stderr: 'inherit' as const,
   env: process.env,
+  // Each in its own process group, so stopping it reaches vite and the watched server under the
+  // `bun run` wrappers, not only the wrapper (which left them running, holding ports and the database).
+  detached: true,
 }
 
 console.log(
@@ -25,11 +28,19 @@ const web = Bun.spawn(['bun', 'run', 'dev:web'], shared)
 
 let stopping = false
 
+function killGroup(child: Bun.Subprocess) {
+  try {
+    process.kill(-child.pid, 'SIGTERM')
+  } catch {
+    child.kill()
+  }
+}
+
 async function stop(code = 0) {
   if (stopping) return
   stopping = true
-  server.kill()
-  web.kill()
+  killGroup(server)
+  killGroup(web)
   await Promise.allSettled([server.exited, web.exited])
   process.exit(code)
 }

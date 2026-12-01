@@ -67,6 +67,7 @@ async function runStandalone() {
     onAdminCode: printAdminCode,
   })
   endShellsOnExit(shells)
+  exitOnSignals()
 
   Bun.serve({
     port,
@@ -101,6 +102,7 @@ async function runHub() {
       console.log(`terminal "${label}" (${platform || 'unknown'}) asked to join; enter the code its screen shows.`)
     },
   })
+  exitOnSignals()
 
   Bun.serve({
     port,
@@ -191,18 +193,24 @@ async function runTerminal() {
     link?.close()
     process.exit(0)
   }
-  process.on('SIGINT', stop)
-  process.on('SIGTERM', stop)
   endShellsOnExit(shells)
+  exitOnSignals(stop)
 }
 
 /** Terminals opened from the browser end with the desk, not linger as orphans. */
 function endShellsOnExit(shells: ShellManager) {
   process.on('exit', () => shells.disposeNow())
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-    // Without a handler these signals end the process without running 'exit' listeners.
-    if (process.listenerCount(signal) === 0) process.on(signal, () => process.exit(0))
-  }
+}
+
+/**
+ * Ends the process on SIGINT, SIGTERM and SIGHUP through `process.exit`, so 'exit' listeners run.
+ * Installed whatever else listens: pi loads `proper-lockfile`, whose `signal-exit` listens to these
+ * signals too and, when it is the only listener, sends the signal again to kill the process.
+ * `bun --watch` delivers a SIGTERM on every reload, so an edit to the server killed it (exit 143)
+ * and `bun run dev` went down with it.
+ */
+function exitOnSignals(stop: () => void = () => process.exit(0)) {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, stop)
 }
 
 async function loadModels() {
