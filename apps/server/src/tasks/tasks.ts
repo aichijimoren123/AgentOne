@@ -67,12 +67,19 @@ export function createTaskRunner({ db, hub, enqueue, now = Date.now }: RunnerOpt
     if (!disposed) hub.broadcast({ type: 'tasks' })
   }
 
-  /** Starts queued tasks while there is room. */
+  /**
+   * Starts queued tasks while there is room. Also runs from child process callbacks, where a thrown
+   * database error would end the desk: it is logged instead, and the next pump tries again.
+   */
   function pump() {
     if (disposed) return
-    for (const task of tasksWithStatus(db, 'queued')) {
-      if (running.size >= MAX_RUNNING_TASKS) break
-      launch(task)
+    try {
+      for (const task of tasksWithStatus(db, 'queued')) {
+        if (running.size >= MAX_RUNNING_TASKS) break
+        launch(task)
+      }
+    } catch (error) {
+      console.error('could not start queued tasks', error)
     }
   }
 
@@ -126,9 +133,14 @@ export function createTaskRunner({ db, hub, enqueue, now = Date.now }: RunnerOpt
             : code === 0
               ? 'done'
               : 'failed'
-      const finished = finishTask(db, task.id, { status, exitCode: code, output }, now())
-      // Someone stopped it on purpose; nobody needs to be told.
-      if (finished && status !== 'cancelled') report(finished)
+      try {
+        const finished = finishTask(db, task.id, { status, exitCode: code, output }, now())
+        // Someone stopped it on purpose; nobody needs to be told.
+        if (finished && status !== 'cancelled') report(finished)
+      } catch (error) {
+        // Left `running` in the database; the next start reports it as interrupted.
+        console.error(`could not record how task ${task.id} ended`, error)
+      }
       changed()
       pump()
     }

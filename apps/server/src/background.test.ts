@@ -10,6 +10,7 @@ import { plainPreview } from './push/push.ts'
 import { openDatabase } from './db/database.ts'
 import { encryptPayload } from './push/push.ts'
 import { enqueueWake } from './wake/wake-store.ts'
+import { failWrites } from './fixtures/busy-db.ts'
 import type { MessageDTO, SessionDTO, TaskDTO, WakeActivityDTO, WakeEventDTO, WebhookDTO } from './types.ts'
 
 const MODEL = 'faux/faux-1'
@@ -429,6 +430,73 @@ test('tasks time out, can be cancelled without a wake, and are reported as inter
   expect((interrupted[0].payload as { result: string }).result).toBe(
     'The command was interrupted because the desk server stopped.',
   )
+})
+
+test('a task whose end cannot be recorded leaves the runner working', async () => {
+  const errors: unknown[] = []
+  const onError = (reason: unknown) => errors.push(reason)
+  process.on('unhandledRejection', onError)
+  process.on('uncaughtException', onError)
+  try {
+    const cookie = await pair()
+    const id = await newSession(cookie)
+    faux.setResponses([decide(false, 'Fine.')])
+    const locked = failWrites(desk.db, /^UPDATE tasks SET status = \?, exit_code = \?/, { times: 1 })
+    const first = desk.tasks.start({
+      sessionId: id,
+      command: 'true',
+      note: 'First',
+      origin: 'agent',
+      timeoutMs: 60_000,
+    }) as TaskDTO
+    await desk.tasks.idle()
+    expect(locked.failed).toBe(1)
+    locked.restore()
+    // Left as it was; the next start reports it as interrupted.
+    expect((await getJson('/api/tasks', cookie)).tasks.find((task: TaskDTO) => task.id === first.id).status).toBe(
+      'running',
+    )
+
+    const second = desk.tasks.start({
+      sessionId: id,
+      command: 'true',
+      note: 'Second',
+      origin: 'agent',
+      timeoutMs: 60_000,
+    }) as TaskDTO
+    await desk.tasks.idle()
+    await desk.waker.idle()
+    expect((await getJson('/api/tasks', cookie)).tasks.find((task: TaskDTO) => task.id === second.id).status).toBe(
+      'done',
+    )
+    expect(errors).toEqual([])
+  } finally {
+    process.off('unhandledRejection', onError)
+    process.off('uncaughtException', onError)
+  }
+})
+
+test('a locked database while a schedule fires retries it instead of pausing it', async () => {
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  faux.setResponses([decide(false, 'Nothing to say.')])
+  const created = await post(`/api/sessions/${id}/schedules`, { note: 'Check in', inMinutes: 30 }, cookie)
+  expect(created.status).toBe(201)
+  const schedule = (await readJson(created)).schedule as { id: string }
+  desk.db.query('UPDATE wake_schedules SET next_run_at = ? WHERE id = ?').run(Date.now() - 1000, schedule.id)
+  const locked = failWrites(desk.db, /wake_events/, { times: 1, when: () => true })
+  desk.scheduler.check()
+  expect(locked.failed).toBe(1)
+  locked.restore()
+  const listed = (await getJson(`/api/sessions/${id}/schedules`, cookie)).schedules as {
+    id: string
+    enabled: boolean
+  }[]
+  expect(listed.find((item) => item.id === schedule.id)?.enabled).toBe(true)
+  // The retry fires it.
+  desk.scheduler.check()
+  const wakes = (await getJson(`/api/sessions/${id}/wakes`, cookie)).wakes as WakeEventDTO[]
+  expect(wakes.map((wake) => wake.summary)).toEqual(['Check in'])
 })
 
 test('a scheduled check needs approval, runs its command, and stays quiet when nothing is wrong', async () => {

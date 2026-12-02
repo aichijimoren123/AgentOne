@@ -8,6 +8,13 @@ import { createProject } from '../projects/project-store.ts'
  * migrations live here; each feature keeps its own queries next to it (`*-store.ts`).
  */
 
+/**
+ * How long a write waits when something outside the desk (the `sqlite3` shell, a backup) holds the
+ * lock. Short on purpose: the wait blocks the whole event loop, every chat with it. Two desks on one
+ * file are kept apart by the lease (`lease.ts`), not by waiting.
+ */
+const BUSY_TIMEOUT_MS = 250
+
 /** Paired browsers. Shared by the standalone desk and the hub. */
 const DEVICES_DDL = `CREATE TABLE IF NOT EXISTS devices (
       id TEXT PRIMARY KEY,
@@ -44,6 +51,7 @@ export function openHubDatabase(dataDir: string) {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};
     ${DEVICES_DDL}
     ${SETTINGS_DDL}
     ${PUSH_DDL}
@@ -70,6 +78,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};
   `)
 
   const { user_version: version } = db.query(`PRAGMA user_version`).get() as { user_version: number }

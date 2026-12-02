@@ -32,6 +32,7 @@ const agentDir = getAgentDir()
 const platform = `${process.platform}-${process.arch}`
 
 mkdirSync(dataDir, { recursive: true })
+logUncaughtErrors()
 
 const [role, action, target] = process.argv.slice(2)
 
@@ -220,6 +221,17 @@ async function holdDataFolder(name: 'desk' | 'hub', label: string) {
       unlinkSync(socketPath)
     } catch {}
   })
+}
+
+/**
+ * Bun ends the process on an unhandled rejection or an error thrown from a timer or event callback.
+ * Every chat goes down with it, for what is usually one failed write in one of them. Nothing
+ * restarts the desk, so it logs the error and carries on; the code that failed recovers on its own
+ * path (a turn settles, a timer re-arms).
+ */
+function logUncaughtErrors() {
+  process.on('unhandledRejection', (reason) => console.error('unhandled rejection (the desk keeps running):', reason))
+  process.on('uncaughtException', (error) => console.error('uncaught exception (the desk keeps running):', error))
 }
 
 /** Terminals opened from the browser end with the desk, not linger as orphans. */

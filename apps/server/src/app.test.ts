@@ -15,6 +15,7 @@ import { resultText, titleFromPrompt } from './agent/agent.ts'
 import { mergeSnapshot, orderMessages, replaceProjection, upsertMessage } from '../../web/src/lib/transcript'
 import type { AdminCodeNotice } from './auth/admin.ts'
 import { insertMessage } from './chat/session-store.ts'
+import { failWrites } from './fixtures/busy-db.ts'
 import { isAlive } from './shells/process-tree.ts'
 import type { MessageDTO, SessionDTO } from './types.ts'
 
@@ -546,6 +547,52 @@ test('a model error and a missing workspace both land in the transcript', async 
 
   const unknown = await post(`/api/sessions/${sessionId}/messages`, { content: 'Hi', model: 'nope/nothing' }, cookie)
   expect(unknown.status).toBe(400)
+})
+
+test('a locked database when a turn ends neither stops the desk nor leaves the chat busy', async () => {
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => unhandled.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+  const settling = /^UPDATE sessions SET status = \?, run_kind = \?, updated_at = \?/
+  const toSettled = (args: unknown[]) => args[0] === 'settled'
+  try {
+    faux.setResponses([
+      fauxAssistantMessage('First answer.'),
+      fauxAssistantMessage('Second answer.'),
+      fauxAssistantMessage('Third answer.'),
+    ])
+    const cookie = await pair()
+    const id = await newSession(cookie)
+
+    // Locked for a moment: the chat settles on a retry.
+    const brief = failWrites(desk.db, settling, { times: 2, when: toSettled })
+    expect((await post(`/api/sessions/${id}/messages`, { content: 'One', model: MODEL }, cookie)).status).toBe(202)
+    await waitForSession(id, cookie, (session) => session.status === 'settled')
+    expect(brief.failed).toBe(2)
+    brief.restore()
+
+    // Locked for good: the database still says working, but the chat takes the next message.
+    const stuck = failWrites(desk.db, settling, { when: toSettled })
+    await post(`/api/sessions/${id}/messages`, { content: 'Two', model: MODEL }, cookie)
+    await waitForMessage(id, cookie, (message) => message.content === 'Second answer.')
+    const started = Date.now()
+    while (desk.agent.isBusy(id) && Date.now() - started < 8_000) await new Promise((r) => setTimeout(r, 10))
+    expect(desk.agent.isBusy(id)).toBe(false)
+    expect(stuck.failed).toBeGreaterThan(0)
+    stuck.restore()
+    const third = await post(`/api/sessions/${id}/messages`, { content: 'Three', model: MODEL }, cookie)
+    expect(third.status).toBe(202)
+    await waitForSession(id, cookie, (session) => session.status === 'settled')
+    const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+    expect(messages.filter((m: MessageDTO) => m.role === 'assistant').map((m: MessageDTO) => m.content)).toEqual([
+      'First answer.',
+      'Second answer.',
+      'Third answer.',
+    ])
+    expect(unhandled).toEqual([])
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+  }
 })
 
 test('sse snapshot starts the event stream', async () => {

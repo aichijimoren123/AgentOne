@@ -33,6 +33,8 @@ const PAYLOAD_CHARS = 4_000
 const NOTIFIED_WINDOW_MS = 24 * 60 * 60 * 1000
 /** setTimeout cannot wait longer than ~24.8 days; re-check at least hourly. */
 const MAX_TIMER_MS = 60 * 60 * 1000
+/** After a failed read of the queue, look again this much later. */
+const RETRY_AFTER_ERROR_MS = 5_000
 
 const JUDGE_PROMPT = `You decide whether background events are worth interrupting a user who is not talking to their assistant right now.
 
@@ -156,24 +158,35 @@ export function createWaker({
     draining.set(sessionId, run)
   }
 
-  /** Arms one timer for the next due event of a chat that could take it. */
+  /**
+   * Arms one timer for the next due event of a chat that could take it. Runs from timers and promise
+   * callbacks, so a failed read is logged and retried, never thrown: nothing up there would catch it.
+   */
   function schedule() {
     if (disposed) return
     if (timer) clearTimeout(timer)
     timer = undefined
-    const waiting = pendingWakeTimes(db).filter(
-      (item) => !draining.has(item.sessionId) && !agent.isBusy(item.sessionId),
-    )
-    if (!waiting.length) return
-    const due = Math.min(...waiting.map((item) => item.due))
-    timer = setTimeout(
-      () => {
-        timer = undefined
+    let delay: number
+    try {
+      const waiting = pendingWakeTimes(db).filter(
+        (item) => !draining.has(item.sessionId) && !agent.isBusy(item.sessionId),
+      )
+      if (!waiting.length) return
+      const due = Math.min(...waiting.map((item) => item.due))
+      delay = Math.min(Math.max(0, due - now()), MAX_TIMER_MS)
+    } catch (error) {
+      console.error('could not read the wake queue; trying again shortly', error)
+      delay = RETRY_AFTER_ERROR_MS
+    }
+    timer = setTimeout(() => {
+      timer = undefined
+      try {
         for (const item of pendingWakeTimes(db)) if (item.due <= now()) kick(item.sessionId)
-        schedule()
-      },
-      Math.min(Math.max(0, due - now()), MAX_TIMER_MS),
-    )
+      } catch (error) {
+        console.error('could not read the wake queue', error)
+      }
+      schedule()
+    }, delay)
   }
 
   async function drain(sessionId: string) {

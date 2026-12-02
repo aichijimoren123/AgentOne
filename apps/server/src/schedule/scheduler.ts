@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite'
+import { isBusyError } from '../db/sqlite-errors.ts'
 import type { Hub } from '../events/hub.ts'
 import {
   dueSchedules,
@@ -12,6 +13,8 @@ import type { Waker } from '../wake/wake.ts'
 
 /** Timers drift and machines sleep; never wait longer than this before looking again. */
 const MAX_TIMER_MS = 60 * 60 * 1000
+/** After the database refused a read or write, look again this much later. */
+const RETRY_AFTER_ERROR_MS = 5_000
 
 /**
  * Fires due schedules as wake events. One timer for the soonest run; anything missed while the server
@@ -37,18 +40,34 @@ export function createScheduler({
   function check() {
     if (disposed) return
     let fired = false
-    for (const schedule of dueSchedules(db, now())) {
-      try {
-        followUp(schedule.sessionId, fireSchedule(db, schedule.id, now()))
-      } catch (error) {
-        // Off, so a schedule that cannot fire is not due again on every tick.
-        console.error('could not fire a schedule; pausing it', error)
-        setScheduleEnabled(db, schedule.id, false, now())
+    try {
+      for (const schedule of dueSchedules(db, now())) {
+        try {
+          followUp(schedule.sessionId, fireSchedule(db, schedule.id, now()))
+        } catch (error) {
+          // A locked database is not the schedule's fault: it fires on the retry below.
+          if (isBusyError(error)) throw error
+          // Off, so a schedule that cannot fire is not due again on every tick.
+          console.error('could not fire a schedule; pausing it', error)
+          setScheduleEnabled(db, schedule.id, false, now())
+        }
+        fired = true
       }
-      fired = true
+    } catch (error) {
+      // Runs from a timer: thrown, this would end the desk.
+      console.error('could not check schedules; trying again shortly', error)
+      if (fired) hub.broadcast({ type: 'schedules' })
+      retryLater()
+      return
     }
     if (fired) hub.broadcast({ type: 'schedules' })
     arm()
+  }
+
+  function retryLater() {
+    if (disposed) return
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(check, RETRY_AFTER_ERROR_MS)
   }
 
   function followUp(sessionId: string, result: FireResult | null) {
@@ -61,7 +80,14 @@ export function createScheduler({
     if (disposed) return
     if (timer) clearTimeout(timer)
     timer = undefined
-    const next = nextScheduleTime(db)
+    let next: number | null
+    try {
+      next = nextScheduleTime(db)
+    } catch (error) {
+      console.error('could not read when the next schedule is due; trying again shortly', error)
+      retryLater()
+      return
+    }
     if (next === null) return
     timer = setTimeout(check, Math.min(Math.max(0, next - now()), MAX_TIMER_MS))
   }

@@ -88,6 +88,9 @@ const TOOLS = [
 /** Keep huge tool output (a `cat` of a lockfile) out of SQLite and the SSE stream. */
 const MAX_TOOL_OUTPUT = 32_000
 const TOOL_UPDATE_INTERVAL_MS = 200
+/** Marking a chat settled is retried after 200ms, 400ms, … 3.2s, then left to the next start. */
+const SETTLE_RETRIES = 5
+const SETTLE_RETRY_MS = 200
 /** `customType` of the session entry a wake turn starts from. Its `details.batchId` names the wake batch. */
 export const WAKE_CUSTOM_TYPE = 'agent-desk.wake'
 /** Nobody is there to approve, so a wake turn never changes the machine. */
@@ -239,12 +242,50 @@ export function createAgent({
   const waiters = new Map<string, Waiter>()
   /** A message the user sent while a wake turn was running; it starts when that turn settles. */
   const queued = new Map<string, () => void>()
+  /** The desk is closing (or closed its database): turns still finishing write nothing more. */
+  let disposed = false
 
   const publishMessage = (message: MessageDTO | null) => {
     if (message) hub.publish(message.sessionId, { type: 'message', message })
   }
   const publishSession = (session: SessionDTO | null) => {
     if (session) hub.publish(session.id, { type: 'session', session })
+  }
+
+  /**
+   * Runs a write the chat can do without. A failure is logged, never thrown: thrown from a turn's
+   * `finally` it became an unhandled rejection, and Bun ends the process on those.
+   */
+  function safely(what: string, write: () => void) {
+    try {
+      write()
+      return true
+    } catch (error) {
+      console.error(`could not ${what}`, error)
+      return false
+    }
+  }
+
+  /** Marks the chat settled, retrying a few times: a chat left `working` in the database looks stuck to every browser. */
+  function settle(sessionId: string, attempt = 0) {
+    if (disposed || running.has(sessionId)) return
+    const done = safely('mark the chat settled', () => publishSession(setSessionStatus(db, sessionId, 'settled')))
+    if (!done && attempt < SETTLE_RETRIES) {
+      setTimeout(() => settle(sessionId, attempt + 1), SETTLE_RETRY_MS * 2 ** attempt).unref?.()
+    }
+  }
+
+  /** Marks the chat working, or takes back the claim: a chat in `running` that never starts stays busy forever. */
+  function claim(sessionId: string, mark: () => SessionDTO | null) {
+    running.add(sessionId)
+    try {
+      const next = mark()
+      publishSession(next)
+      return next
+    } catch (error) {
+      running.delete(sessionId)
+      throw error
+    }
   }
 
   function resolveModel(key: string): PiModel {
@@ -342,8 +383,13 @@ export function createAgent({
     live.pendingBindings = live.pendingBindings.filter((pending) => {
       const entry = entries.find((entry) => entry.type === 'message' && entry.message === pending.message)
       if (!entry) return true // SDK public message_end precedes its own persistence.
-      hub.publish(sessionId, rebindDisplaySource(db, pending.id, entry.id))
-      return false
+      try {
+        hub.publish(sessionId, rebindDisplaySource(db, pending.id, entry.id))
+        return false
+      } catch (error) {
+        console.error('could not bind a reply to its pi entry; trying again on the next event', error)
+        return true
+      }
     })
   }
 
@@ -627,11 +673,12 @@ export function createAgent({
     } catch (error) {
       // An HttpError is a problem the user can fix (missing folder, unknown model); it shows in the chat.
       if (!(error instanceof HttpError)) console.error('pi turn failed', error)
-      failTurn(sessionId, error)
+      safely('record why the turn failed', () => failTurn(sessionId, error))
     } finally {
-      if (live) recordLiveCursor(sessionId, live)
+      // In memory first: whatever the database does next, the chat takes messages again.
       running.delete(sessionId)
-      publishSession(setSessionStatus(db, sessionId, 'settled'))
+      if (live) safely('record where the transcript ends', () => recordLiveCursor(sessionId, live!))
+      settle(sessionId)
     }
   }
 
@@ -659,17 +706,19 @@ export function createAgent({
       const text = error instanceof Error ? error.message : String(error)
       const expected = error instanceof HttpError || /nothing to compact|already compacted/i.test(text)
       if (!expected) console.error('pi compaction failed', error)
-      publishMessage(
-        insertMessage(db, {
-          sessionId,
-          role: 'assistant',
-          content: `**Could not compact the context.** ${text}`,
-          status: 'complete',
-        }),
+      safely('record why compaction failed', () =>
+        publishMessage(
+          insertMessage(db, {
+            sessionId,
+            role: 'assistant',
+            content: `**Could not compact the context.** ${text}`,
+            status: 'complete',
+          }),
+        ),
       )
     } finally {
       running.delete(sessionId)
-      publishSession(setSessionStatus(db, sessionId, 'settled'))
+      settle(sessionId)
     }
   }
 
@@ -694,8 +743,7 @@ export function createAgent({
       if (!getSession(db, sessionId)) throw new HttpError(404, 'Session not found.')
       if (running.has(sessionId)) return { status: 'busy' }
       const model = resolveModel(input.modelId)
-      running.add(sessionId)
-      publishSession(setSessionStatus(db, sessionId, 'working', undefined, 'wake'))
+      claim(sessionId, () => setSessionStatus(db, sessionId, 'working', undefined, 'wake'))
       let live: Live | undefined
       try {
         live = await getLive(sessionId, model)
@@ -720,16 +768,15 @@ export function createAgent({
         return { status: 'error', error: error instanceof Error ? error.message : String(error) }
       } finally {
         if (live) {
-          recordLiveCursor(sessionId, live)
           live.mode = 'user'
           live.wake = null
         }
         running.delete(sessionId)
+        if (live) safely('record where the transcript ends', () => recordLiveCursor(sessionId, live!))
         const next = queued.get(sessionId)
         queued.delete(sessionId)
         // A message the user sent meanwhile goes now, without the chat settling in between.
-        if (next) next()
-        else publishSession(setSessionStatus(db, sessionId, 'settled'))
+        if (!next || !safely('start the message sent during the background turn', next)) settle(sessionId)
       }
     },
 
@@ -793,10 +840,10 @@ export function createAgent({
       const title =
         session.title === 'New chat' ? titleFromPrompt(userText || (images.length ? 'Image' : '')) : undefined
       const begin = (userMessageId: string) => {
-        running.add(sessionId)
-        const next = setSessionStatus(db, sessionId, 'working', title)
-        publishSession(next)
-        void runTurn(sessionId, userText, model, images, userMessageId, thinkingLevel)
+        const next = claim(sessionId, () => setSessionStatus(db, sessionId, 'working', title))
+        void runTurn(sessionId, userText, model, images, userMessageId, thinkingLevel).catch((error) =>
+          console.error('pi turn failed', error),
+        )
         return next
       }
 
@@ -891,10 +938,8 @@ export function createAgent({
       }
       if (!getPiSessionFile(db, sessionId)) throw new HttpError(400, 'Nothing to compact yet. Send a message first.')
       const model = resolveModel(modelId)
-      running.add(sessionId)
-      const next = setSessionStatus(db, sessionId, 'working', undefined, 'compaction')
-      publishSession(next)
-      void runCompaction(sessionId, model)
+      const next = claim(sessionId, () => setSessionStatus(db, sessionId, 'working', undefined, 'compaction'))
+      void runCompaction(sessionId, model).catch((error) => console.error('pi compaction failed', error))
       return { session: next ?? session }
     },
 
@@ -960,6 +1005,7 @@ export function createAgent({
     },
 
     async dispose() {
+      disposed = true
       for (const [, waiter] of waiters) waiter.resolve('deny')
       const all = await Promise.allSettled(lives.values())
       await Promise.allSettled(
