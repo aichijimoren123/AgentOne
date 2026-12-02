@@ -49,3 +49,17 @@ export function failWrites(
     restore,
   }
 }
+
+/** Counts how many times statements whose SQL matches `pattern` run, until `restore`. */
+export function countWrites(db: Database, pattern: RegExp) {
+  let runs = 0
+  const restore = interceptRuns(db, pattern, () => {
+    runs++
+  })
+  return {
+    get runs() {
+      return runs
+    },
+    restore,
+  }
+}

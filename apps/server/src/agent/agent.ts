@@ -39,7 +39,7 @@ import { ensurePiProjectSessionDir, syncSessionFromPiFile } from '../chat/pi-ses
 import { scheduleToolNames, scheduleToolsExtension } from '../schedule/schedule-tools.ts'
 import type { TaskInput } from '../tasks/task-store.ts'
 import { taskToolNames, taskToolsExtension } from '../tasks/task-tools.ts'
-import { sourceSnapshot } from '../chat/message-projection.ts'
+import { sourceSnapshot, type DisplaySource } from '../chat/message-projection.ts'
 import {
   bindRestoredDisplaySources,
   createDisplaySource,
@@ -54,6 +54,7 @@ import type {
   ContextUsageDTO,
   Decision,
   MessageDTO,
+  ProjectionEvent,
   SessionDTO,
   TaskDTO,
   ToolInput,
@@ -88,6 +89,16 @@ const TOOLS = [
 /** Keep huge tool output (a `cat` of a lockfile) out of SQLite and the SSE stream. */
 const MAX_TOOL_OUTPUT = 32_000
 const TOOL_UPDATE_INTERVAL_MS = 200
+/**
+ * A streaming reply is written to SQLite in batches, not on every token (docs/plan/sqlite-writes.md):
+ * the first batch soon, so a new reply shows up at once, then at most every 100ms. Browsers follow
+ * the same batches. A failed write is retried after 100ms, 200ms, … 1.6s, five times at most.
+ */
+const FIRST_BATCH_MS = 10
+const STREAM_BATCH_MS = 100
+const STREAM_RETRY_MS = 100
+const STREAM_RETRY_MAX_MS = 1_600
+const STREAM_MAX_FAILURES = 5
 /** Marking a chat settled is retried after 200ms, 400ms, … 3.2s, then left to the next start. */
 const SETTLE_RETRIES = 5
 const SETTLE_RETRY_MS = 200
@@ -186,6 +197,17 @@ type Live = {
   /** The `mcp.json` files the session loaded, and how they were then; a change reopens the session. */
   mcpFiles: string[]
   mcpMark: string
+  /**
+   * Snapshots of replies not written to SQLite yet, by display source. Streaming changes a reply on
+   * every token; it is written in batches instead (`queueSnapshot`). Only the newest snapshot of a
+   * source matters, as each one replaces the whole source.
+   */
+  unwritten: Map<string, DisplaySource>
+  /** Sources whose first batch is written; later batches wait longer. */
+  written: Set<string>
+  flushTimer: ReturnType<typeof setTimeout> | null
+  /** Failed writes in a row; retries back off, then stop until the next change or the turn's end. */
+  flushFailures: number
   /** Ends the session: MCP servers are stopped (`session_shutdown`), then pi lets go of it. */
   dispose: () => Promise<void>
 }
@@ -344,6 +366,8 @@ export function createAgent({
       pi.on('tool_call', async (event, ctx) => {
         const live = getLive()
         if (!live) return { block: true, reason: 'The desk lost track of this session.' }
+        // The call's row comes from its reply's snapshot: written before the gate marks it.
+        flush(sessionId, live)
         // What an MCP server says about its tool, such as `readOnlyHint`.
         const hints = isMcpTool(event.toolName)
           ? pi.getAllTools().find((tool) => tool.name === event.toolName)?.annotations
@@ -381,6 +405,8 @@ export function createAgent({
     if (!live.pendingBindings.length) return
     const entries = live.session.sessionManager.getEntries()
     live.pendingBindings = live.pendingBindings.filter((pending) => {
+      // Rebinding rebuilds rows from the stored snapshot: wait until the newest one is written.
+      if (live.unwritten.has(pending.id)) return true
       const entry = entries.find((entry) => entry.type === 'message' && entry.message === pending.message)
       if (!entry) return true // SDK public message_end precedes its own persistence.
       try {
@@ -393,16 +419,78 @@ export function createAgent({
     })
   }
 
+  /** Holds the newest snapshot of a streaming reply and arranges for it to be written soon. */
+  function queueSnapshot(sessionId: string, live: Live, sourceId: string, snapshot: DisplaySource) {
+    live.unwritten.set(sourceId, snapshot)
+    if (live.flushTimer) return
+    const delay = live.written.has(sourceId) ? STREAM_BATCH_MS : FIRST_BATCH_MS
+    live.flushTimer = setTimeout(() => {
+      live.flushTimer = null
+      flush(sessionId, live)
+    }, delay)
+  }
+
+  /**
+   * Writes every unwritten snapshot now, and sends browsers the rows. True when nothing is left.
+   * Never throws: a failed write stays in memory and is retried with backoff, then on the next change.
+   */
+  function flush(sessionId: string, live: Live): boolean {
+    if (live.flushTimer) {
+      clearTimeout(live.flushTimer)
+      live.flushTimer = null
+    }
+    // Left unwritten; the next start marks the reply interrupted.
+    if (disposed) return true
+    for (const [sourceId, snapshot] of live.unwritten) {
+      let event: ProjectionEvent
+      try {
+        event = recordDisplaySource(db, sourceId, snapshot)
+      } catch (error) {
+        live.flushFailures++
+        console.error(`could not write a reply (attempt ${live.flushFailures})`, error)
+        if (live.flushFailures < STREAM_MAX_FAILURES) {
+          const delay = Math.min(STREAM_RETRY_MS * 2 ** (live.flushFailures - 1), STREAM_RETRY_MAX_MS)
+          live.flushTimer = setTimeout(() => {
+            live.flushTimer = null
+            flush(sessionId, live)
+          }, delay)
+        }
+        return false
+      }
+      live.unwritten.delete(sourceId)
+      live.written.add(sourceId)
+      live.flushFailures = 0
+      for (const item of event.messages) {
+        if (item.role === 'tool' && item.projection?.key.startsWith('call:')) {
+          live.tools.set(item.projection.key.slice(5), item.id)
+        }
+      }
+      hub.publish(sessionId, event)
+    }
+    return true
+  }
+
+  /**
+   * Before a turn counts as over: everything it streamed is written and bound to pi's entries. Tries
+   * for about three seconds; after that the rows keep their last written state, and the next start
+   * marks them interrupted.
+   */
+  async function drainWrites(sessionId: string, live: Live) {
+    for (let round = 0; ; round++) {
+      if (flush(sessionId, live)) break
+      if (round >= STREAM_MAX_FAILURES) {
+        console.error(`gave up writing the end of a reply in chat ${sessionId}`)
+        return
+      }
+      await new Promise((resolve) => setTimeout(resolve, Math.min(STREAM_RETRY_MS * 2 ** round, STREAM_RETRY_MAX_MS)))
+    }
+    bindSources(sessionId, live)
+  }
+
   function projectAssistant(sessionId: string, live: Live, message: AssistantMessage, final: boolean) {
     const source = live.source
     if (!source) return
-    const event = recordDisplaySource(db, source.id, sourceSnapshot(message, source.completed, messageToolNames, final))
-    for (const item of event.messages) {
-      if (item.role === 'tool' && item.projection?.key.startsWith('call:')) {
-        live.tools.set(item.projection.key.slice(5), item.id)
-      }
-    }
-    hub.publish(sessionId, event)
+    queueSnapshot(sessionId, live, source.id, sourceSnapshot(message, source.completed, messageToolNames, final))
   }
 
   function handleEvent(sessionId: string, live: Live, event: AgentSessionEvent) {
@@ -417,10 +505,14 @@ export function createAgent({
       }
       case 'message_update': {
         if (event.message.role !== 'assistant') return
+        const callEnded = event.assistantMessageEvent.type === 'toolcall_end'
         if (event.assistantMessageEvent.type === 'toolcall_end') {
           live.source?.completed.add(event.assistantMessageEvent.toolCall.id)
         }
         projectAssistant(sessionId, live, event.message, false)
+        // A finished call shows at once: a message line the moment its text is complete, and the
+        // tool's row before it runs, so the tool's own updates land on that row.
+        if (callEnded) flush(sessionId, live)
         return
       }
       case 'message_end': {
@@ -437,18 +529,22 @@ export function createAgent({
             state: 'complete' as const,
             note: null,
           }
-          hub.publish(sessionId, recordDisplaySource(db, live.source.id, quiet))
+          queueSnapshot(sessionId, live, live.source.id, quiet)
           void live.session.abort().catch(() => {})
         } else {
           live.lastStop = { reason: event.message.stopReason, error: event.message.errorMessage ?? null }
           projectAssistant(sessionId, live, event.message, true)
         }
+        // The reply is complete: write it now rather than with the next batch.
+        flush(sessionId, live)
         live.pendingBindings.push({ id: live.source.id, message: event.message })
         live.source = null
         return
       }
       case 'tool_execution_start': {
         if (isMessageTool(event.toolName)) return
+        // The call's row comes from its reply's snapshot; write that first so it is not made twice.
+        flush(sessionId, live)
         ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.args)
         return
       }
@@ -595,8 +691,14 @@ export function createAgent({
       fileMark: null,
       mcpFiles,
       mcpMark,
+      unwritten: new Map(),
+      written: new Set(),
+      flushTimer: null,
+      flushFailures: 0,
       dispose: async () => {
         unsubscribe()
+        if (current.flushTimer) clearTimeout(current.flushTimer)
+        current.flushTimer = null
         // pi's dispose() does not tell extensions; without this, MCP servers would outlive the session.
         await session.extensionRunner
           .emit({ type: 'session_shutdown', reason: 'quit' })
@@ -668,13 +770,15 @@ export function createAgent({
           ? { images: images.map((image) => ({ type: 'image' as const, data: image.data, mimeType: image.mimeType })) }
           : undefined,
       )
-      bindSources(sessionId, live)
+      await drainWrites(sessionId, live)
       recordLiveCursor(sessionId, live)
     } catch (error) {
       // An HttpError is a problem the user can fix (missing folder, unknown model); it shows in the chat.
       if (!(error instanceof HttpError)) console.error('pi turn failed', error)
       safely('record why the turn failed', () => failTurn(sessionId, error))
     } finally {
+      // A turn that threw may still hold the end of its reply.
+      if (live) await drainWrites(sessionId, live)
       // In memory first: whatever the database does next, the chat takes messages again.
       running.delete(sessionId)
       if (live) safely('record where the transcript ends', () => recordLiveCursor(sessionId, live!))
@@ -757,7 +861,7 @@ export function createAgent({
           { customType: WAKE_CUSTOM_TYPE, content: input.content, display: true, details: { batchId: input.batchId } },
           { triggerTurn: true },
         )
-        bindSources(sessionId, live)
+        await drainWrites(sessionId, live)
         recordLiveCursor(sessionId, live)
         const stop = live.lastStop as Live['lastStop']
         if (stop?.reason === 'aborted') return { status: 'aborted' }
@@ -767,6 +871,7 @@ export function createAgent({
         if (!(error instanceof HttpError)) console.error('pi wake turn failed', error)
         return { status: 'error', error: error instanceof Error ? error.message : String(error) }
       } finally {
+        if (live) await drainWrites(sessionId, live)
         if (live) {
           live.mode = 'user'
           live.wake = null

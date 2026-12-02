@@ -31,6 +31,12 @@ is rebound separately. After a crash an unbound source can bind on session open 
 timestamp/content match. Ambiguous or never-persisted sources stay explicitly unbound.
 Pi JSONL alone does not store our completed-call boundaries; do not guess them on restore.
 
+Snapshots are written in batches, not per token (`agent.ts`: `queueSnapshot` / `flush` /
+`drainWrites`; [plan](../../../../docs/plan/sqlite-writes.md)): the first batch after 10ms, then
+at most every 100ms, and at once on `toolcall_end`, `message_end`, before a tool starts or asks for
+approval, and before the turn settles. A source is rebound only after its newest snapshot is
+written. A failed write stays in memory and is retried with backoff.
+
 The `projection` SSE event replaces **all rows of one source**, carries retracted IDs,
 and includes authoritative row text, status, source-entry binding and `{group, position}`
 order. Apply it atomically, including empty replacements. Snapshots replace client state

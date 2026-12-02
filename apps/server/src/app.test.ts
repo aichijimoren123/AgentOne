@@ -15,7 +15,7 @@ import { resultText, titleFromPrompt } from './agent/agent.ts'
 import { mergeSnapshot, orderMessages, replaceProjection, upsertMessage } from '../../web/src/lib/transcript'
 import type { AdminCodeNotice } from './auth/admin.ts'
 import { insertMessage } from './chat/session-store.ts'
-import { failWrites } from './fixtures/busy-db.ts'
+import { countWrites, failWrites } from './fixtures/busy-db.ts'
 import { isAlive } from './shells/process-tree.ts'
 import type { MessageDTO, SessionDTO } from './types.ts'
 
@@ -593,6 +593,86 @@ test('a locked database when a turn ends neither stops the desk nor leaves the c
   } finally {
     process.off('unhandledRejection', onUnhandled)
   }
+})
+
+/** A reply long enough to stream for a while: `tokens` tokens of four characters. */
+function longReply(tokens: number) {
+  return Array.from({ length: tokens }, (_, index) => `w${String(index % 100).padStart(2, '0')} `).join('')
+}
+
+function slowFaux(tokensPerSecond: number) {
+  faux = fauxProvider({ tokensPerSecond, tokenSize: { min: 4, max: 4 } })
+  runtime.registerNativeProvider(faux.provider)
+}
+
+test('a streamed reply is written in batches, not on every token', async () => {
+  // 300 tokens over about 150ms.
+  slowFaux(2_000)
+  const reply = longReply(300)
+  faux.setResponses([fauxAssistantMessage(reply)])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  const stream = await readEvents(`/api/sessions/${id}/stream`, cookie, (text) =>
+    /"type":"session","session":\{[^\n]*"status":"settled"/.test(text),
+  )
+  const writes = countWrites(desk.db, /^UPDATE display_sources SET snapshot/)
+  try {
+    await post(`/api/sessions/${id}/messages`, { content: 'Talk for a while', model: MODEL }, cookie)
+    await waitForSession(id, cookie, (session) => session.status === 'settled')
+    writes.restore()
+    const { text } = await stream.done
+    const projections = text.split('\n\n').filter((frame) => /^event: projection$/m.test(frame)).length
+    // On every token this was one write per token, 300 of them.
+    expect(writes.runs).toBeGreaterThan(0)
+    expect(writes.runs).toBeLessThanOrEqual(8)
+    // Browsers get what was written, plus the binding to pi's entry once the reply is saved.
+    expect(projections).toBeLessThanOrEqual(writes.runs + 1)
+    const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+    expect(messages.at(-1)).toMatchObject({ role: 'assistant', content: reply, status: 'complete' })
+  } finally {
+    writes.restore()
+    await stream.close()
+  }
+})
+
+test('a reply still streaming is already in the transcript when the chat is opened', async () => {
+  // 300 tokens over about 1.5s.
+  slowFaux(200)
+  const reply = longReply(300)
+  faux.setResponses([fauxAssistantMessage(reply)])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  await post(`/api/sessions/${id}/messages`, { content: 'Talk for a while', model: MODEL }, cookie)
+  const partial = await waitForMessage(id, cookie, (message) => message.role === 'assistant' && !!message.content)
+  expect(partial.status).toBe('streaming')
+  expect(reply.startsWith(partial.content)).toBe(true)
+  expect(partial.content.length).toBeLessThan(reply.length)
+  await waitForSession(id, cookie, (session) => session.status === 'settled')
+  const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+  expect(messages.at(-1)).toMatchObject({ id: partial.id, content: reply, status: 'complete' })
+})
+
+test('writes that fail while a reply streams are retried, and the whole reply is kept', async () => {
+  slowFaux(2_000)
+  const reply = longReply(300)
+  faux.setResponses([fauxAssistantMessage(reply)])
+  const cookie = await pair()
+  const id = await newSession(cookie)
+  const locked = failWrites(desk.db, /^UPDATE display_sources SET snapshot/, { times: 3 })
+  try {
+    await post(`/api/sessions/${id}/messages`, { content: 'Talk for a while', model: MODEL }, cookie)
+    await waitForSession(id, cookie, (session) => session.status === 'settled')
+    expect(locked.failed).toBe(3)
+  } finally {
+    locked.restore()
+  }
+  const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
+  expect(messages.map((message: MessageDTO) => message.role)).toEqual(['user', 'assistant'])
+  expect(messages[1]).toMatchObject({ content: reply, status: 'complete' })
+  expect(messages[1].projection?.sourceEntryId).toBeTruthy()
+  await desk.close()
+  desk = open()
+  expect((await getJson(`/api/sessions/${id}/messages`, cookie)).messages).toEqual(messages)
 })
 
 test('sse snapshot starts the event stream', async () => {
