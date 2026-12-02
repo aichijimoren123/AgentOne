@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, unlinkSync } from 'node:fs'
 import { hostname as machineName } from 'node:os'
 import { join, resolve } from 'node:path'
 import { getAgentDir, ModelRuntime } from '@earendil-works/pi-coding-agent'
@@ -6,6 +6,7 @@ import type { AdminCodeNotice } from './auth/admin.ts'
 import { createApp, type Identity } from './app.ts'
 import { expandHome } from './projects/folders.ts'
 import { defaultDataDir, migrateLegacyData } from './db/data-dir.ts'
+import { acquireLease, describeHolder } from './db/lease.ts'
 import { registerDemoModel } from './agent/demo.ts'
 import { createGateway } from './link/gateway.ts'
 import { connectToHub, loadLinkConfig, requestJoin, saveLinkConfig, type HubLink } from './link/terminal-link.ts'
@@ -31,9 +32,14 @@ const agentDir = getAgentDir()
 const platform = `${process.platform}-${process.arch}`
 
 mkdirSync(dataDir, { recursive: true })
-reportLegacyData()
 
 const [role, action, target] = process.argv.slice(2)
+
+// Before anything opens the database (the legacy copy included): one desk process per data folder.
+if (role === undefined || role === 'hub' || (role === 'terminal' && action === undefined)) {
+  await holdDataFolder(role === 'hub' ? 'hub' : 'desk', role ?? 'standalone')
+}
+reportLegacyData()
 
 if (role === 'hub') await runHub()
 else if (role === 'terminal' && action === 'join') await joinHub(target)
@@ -195,6 +201,25 @@ async function runTerminal() {
   }
   endShellsOnExit(shells)
   exitOnSignals(stop)
+}
+
+/**
+ * A desk and its terminal role share `agent-desk.sqlite` (`desk`); the hub has its own database (`hub`).
+ * Exits when another process holds it: two writers on one SQLite file make each other's writes fail.
+ */
+async function holdDataFolder(name: 'desk' | 'hub', label: string) {
+  const result = await acquireLease({ dataDir, name, role: label })
+  if (!result.ok) {
+    console.error(describeHolder(result.holder, dataDir, result.socketPath))
+    process.exit(2)
+  }
+  const { socketPath } = result.lease
+  // The OS closes the listener whatever ends the process; removing the file just saves the next start a probe.
+  process.on('exit', () => {
+    try {
+      unlinkSync(socketPath)
+    } catch {}
+  })
 }
 
 /** Terminals opened from the browser end with the desk, not linger as orphans. */
