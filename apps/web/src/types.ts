@@ -404,6 +404,59 @@ export type SlashCommand = {
   scope: 'project' | 'user'
 }
 
+/** How an MCP server's tools reach the model. `codemode` is pi's default: only from codemode scripts. */
+export type McpExposure = 'codemode' | 'deferred' | 'direct' | 'hidden'
+
+/**
+ * connecting: still starting. disconnected: the connection dropped, the next call reconnects.
+ * needs-auth: an OAuth sign-in is required. failed: it did not start.
+ */
+export type McpServerState =
+  'connected' | 'connecting' | 'disconnected' | 'needs-auth' | 'failed' | 'disabled' | 'unknown'
+
+/** An MCP server on this terminal. `config` has its `env` and `headers` values masked. */
+export type McpServer = {
+  name: string
+  scope: 'user' | 'project'
+  /** The `mcp.json` file the entry is in. */
+  source: string
+  enabled: boolean
+  exposure: McpExposure
+  transport: 'stdio' | 'http'
+  command: string | null
+  url: string | null
+  description: string | null
+  state: McpServerState
+  error: string | null
+  tools: { name: string; exposure: McpExposure }[]
+  resources: boolean
+  authProvider: string | null
+  envKeys: string[]
+  headerKeys: string[]
+  config: Record<string, unknown>
+}
+
+/** A skill pi loads, with its on/off switch. A package can bring skills too. */
+export type Skill = {
+  name: string
+  description: string
+  /** `SKILL.md`. */
+  path: string
+  baseDir: string
+  scope: 'user' | 'project' | 'other'
+  origin: 'top-level' | 'package'
+  source: string
+  manualOnly: boolean
+  enabled: boolean
+}
+
+/** What pi reported while loading skills: a bad frontmatter, or two skills with one name. */
+export type SkillIssue = {
+  type: 'warning' | 'error' | 'collision'
+  message: string
+  path: string | null
+}
+
 /** How full the model's context window is, as pi estimates it. */
 export type ContextUsage = {
   tokens: number | null
@@ -418,6 +471,8 @@ export type GlobalEvent =
   | { type: 'devices' }
   | { type: 'projects' }
   | { type: 'models' }
+  /** MCP servers or skills were added, changed, removed, or reconnected. */
+  | { type: 'plugins' }
   | { type: 'wake-policy' }
   | { type: 'schedules' }
   | { type: 'wakes' }

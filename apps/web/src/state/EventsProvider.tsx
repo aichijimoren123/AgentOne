@@ -11,6 +11,7 @@ const TYPES: StreamEvent['type'][] = [
   'devices',
   'projects',
   'models',
+  'plugins',
   'wake-policy',
   'schedules',
   'wakes',

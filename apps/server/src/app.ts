@@ -20,6 +20,9 @@ import { createStreams } from './http/streams.ts'
 import { DEVICE_HEADER, readLinkedDevice } from './link/protocol.ts'
 import { createModelService, type ModelService } from './models/models.ts'
 import { mountModelRoutes } from './models/routes.ts'
+import { createMcpService, type McpService } from './plugins/mcp.ts'
+import { mountPluginRoutes } from './plugins/routes.ts'
+import { createSkillService, type SkillService } from './plugins/skills.ts'
 import { expandHome } from './projects/folders.ts'
 import { mountProjectRoutes } from './projects/routes.ts'
 import { createPusher, plainPreview, type PushMessage, type Pusher } from './push/push.ts'
@@ -54,6 +57,8 @@ type BuildOptions = {
   tasks: TaskRunner
   pusher: Pusher
   models: ModelService
+  mcp: McpService
+  skills: SkillService
   attachments: AttachmentStore
   admin: AdminGate
   dataDir: string
@@ -116,6 +121,8 @@ export function createApp(options: CreateAppOptions) {
     agentDir: options.agentDir,
     extraModels: options.extraModels,
   })
+  const mcp = createMcpService({ agentDir: options.agentDir })
+  const skills = createSkillService({ agentDir: options.agentDir })
   const admin = createAdminGate({
     onCode: (notice) => options.onAdminCode?.(notice),
     trusted: () => trustsPairedDevices(db),
@@ -154,6 +161,8 @@ export function createApp(options: CreateAppOptions) {
     tasks,
     pusher,
     models,
+    mcp,
+    skills,
     attachments,
     admin,
     dataDir: options.dataDir,
@@ -186,7 +195,8 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent, waker, scheduler, tasks, pusher, models, attachments, admin, identity, shells } = options
+  const { db, hub, agent, waker, scheduler, tasks, pusher, models, mcp, skills, attachments, admin, identity, shells } =
+    options
   const streams = createStreams()
   const origins = allowedOrigins()
 
@@ -245,6 +255,8 @@ export function buildApp(options: BuildOptions) {
     tasks,
     pusher,
     models,
+    mcp,
+    skills,
     attachments,
     admin,
     piSync: { db, agentDir: options.agentDir, attachments, hub, isBusy: (id) => agent.isBusy(id), expandHome },
@@ -252,6 +264,7 @@ export function buildApp(options: BuildOptions) {
     shells,
   }
   mountModelRoutes(app, services)
+  mountPluginRoutes(app, services)
   mountProjectRoutes(app, services)
   mountChatRoutes(app, services)
   mountWakeRoutes(app, services)

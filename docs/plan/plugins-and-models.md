@@ -97,27 +97,32 @@ themes 是 TUI 用的，desk 不接。
 
 项目里的 `.pi/settings.json`、`.pi/mcp.json`、`.pi/extensions` 需要用户信任该项目才加载。需要先确认 SDK 下 `DefaultResourceLoader` 遇到未决的信任会怎样（待验证），然后在 desk 里做成：第一次在某个项目开对话时弹一次"信任此项目？"，记录到 pi 的 `ProjectTrustStore`。
 
-### 1.3 界面：Customize 页
+### 1.3 界面：Plugins 页
 
-插件管理不放进设置页，单独做一个 Customize 页。参考 Cursor 的 Customize 页：侧栏顶部、New Chat 下面加一个 **Customize** 入口，路由 `/customize/:tab`，和设置页一样在对话的同一个框架里。理由：这些东西会经常看、经常处理（重新登录、重连），不是一次性的设置。
+插件管理不放进设置页，单独做一个 **Plugins** 页（侧栏 New Chat、Code review 下面的现有入口），路由 `#/plugins/<tab>`，和对话在同一个框架里。理由：这些东西会经常看、经常处理（重新登录、重连），不是一次性的设置。
+
+> 2026-12-01 决定：不另建 Customize 页。侧栏已经有 Plugins 入口，三个标签都放在这里；MCP 和 Skills 先做，扩展包（pi package）后做。对照 Lody 后确认：Lody 界面上只管理 MCP 和（只读的）Skills，远程装插件的能力被它自己撤掉了。
 
 **页面结构**
 
 - 顶部：当前终端的名字（中心模式）和一句范围说明“只对这台终端生效，也会影响它上面的 `pi` 命令行”；在侧栏切换终端时页面跟着切。终端离线时整页只显示“离线”。
-- 搜索框：跨标签搜名称和描述。
-- 标签：**MCPs**、**Skills**（P2），**Plugins**（P3）。Commands（prompt 模板）、Rules（AGENTS.md）以后再加，先不做。
+- 搜索框：搜名称和描述。项目级的配置属于某一个项目，右上角可以切换当前项目（默认是正在看的对话所属项目）。
+- 标签：**MCPs**、**Skills**（已做），**Plugins**（扩展包，P3）。Commands（prompt 模板）、Rules（AGENTS.md）以后再加，先不做。
 
-**MCPs 标签**
+**MCPs 标签**（已做）
 
-- 分组：**Needs Attention**（需要登录、连接失败、配置错误）在最上面，然后是 **Connected**、**Disabled**；一组太长时折叠为“Show N more”。
-- 每行：图标和状态点、名称、来源标签（User / Project / Extension）、副标题（“33 tools enabled”“45 tools, 126 resources”“Needs authentication”或报错摘要）、右侧操作（Authenticate / Reconnect / 启用开关）。
-- 点开一行：配置来源文件、连接信息、报错原文、工具列表（名称、描述、是否只读、暴露方式，可以单独调）、编辑、删除。
-- 底部 **New MCP Server**：选 stdio（命令 / 参数 / 环境变量）或 HTTP（URL / headers），选写入用户级还是某个项目；或者粘贴 JSON 导入（兼容 Claude Desktop / Cursor 的 `mcpServers` 格式）。保存后立刻试连一次，显示结果。
+- 分组：**Needs Attention**（需要登录、连接失败、配置错误）在最上面，然后是 **Connected**、**Off**。
+- 每行：状态点、名称、来源标签（User / Project）、副标题（“2 tools”“Needs sign-in”“Disconnected; reconnects on the next call”或报错摘要）、右侧启用开关；右上角有 **Check**（让 pi 重新连一次）和 **New server**。
+- 点开一行：配置文件路径、命令或 URL、工具怎么提供给模型（codemode / tool search / direct）、环境变量和 header 的**名字**（值不返回）、报错原文、工具列表、编辑、删除（要再点一次确认）。
+- **New server**：stdio（命令 / 参数 / 环境变量）、HTTP（URL / headers），或粘贴 JSON（兼容 Claude Desktop / Cursor 的 `mcpServers`，也认 VS Code 的 `servers`）；选写入用户级还是当前项目。保存后立刻试连一次，状态直接显示在列表里。
+- **还没做**：OAuth 登录按钮（现在显示 `pi mcp login <name>` 的提示）、按工具单独调暴露方式、需要更多字段的 OAuth 客户端配置。
 
-**Skills 标签**
+**Skills 标签**（已做）
 
-- 列表：名称、描述、来源标签（User / Project / Package）、是否只允许手动调用、启用开关；加载出错的（重名、frontmatter 不对）放在最上面。
-- 点开：渲染 `SKILL.md`，显示目录位置。
+- 列表：名称、描述、来源标签（User / Project / Package）、是否只允许手动调用（Manual）、启用开关；加载出错的（重名、frontmatter 不对）放在最上面。
+- 点开：渲染 `SKILL.md` 正文，显示目录位置。
+- 开关写的是 pi 自己的资源过滤（`+skills/x/SKILL.md` / `-skills/x/SKILL.md`），包里的 skill 写进那个包的 `skills` 列表；和 `pi` 的 `/resources` 界面改的是同一处，命令行看到的结果一样。
+- 只读：不新建、不编辑、不同步 skill 文件（和 Lody 一样，第一版不做）。
 - 从 git 仓库导入（P3）。
 
 **Plugins 标签**（P3）
@@ -135,7 +140,8 @@ themes 是 TUI 用的，desk 不接。
 |---|---|---|
 | P0 ✅ | 会话装载 MCP / codemode / tool_search 扩展（`openUrl` 换成 desk 的实现，SSH 远程项目不装）；工具从白名单改为 `defaultTools`；**修审批的两处缺口**（不认识的工具默认询问、MCP 按 `readOnlyHint` 判断、wake 改白名单）；配置变化后会话重载 | 手写 `~/.pi/agent/mcp.json` 加一个 filesystem server，desk 里代理能调用它的工具；写类工具在 Ask 和 Approve for me 档都弹批准；wake 回合调不到写类 MCP 工具；都有测试 |
 | P1 | "始终允许"（D4）；扩展 UI 桥（问答卡片、toast、状态行）；`/` 菜单加扩展命令 | 装 `permission-gate` 示例扩展，确认框在浏览器里出现并生效 |
-| P2 | Customize 页骨架（侧栏入口、按终端、离线状态）+ MCPs 标签（增删改、状态分组、工具列表与暴露方式、JSON 导入、OAuth 粘贴流程）+ Skills 标签（列表、开关、详情） | 在中心网页上给一台没有屏幕的终端（个人模式）加一个 HTTP MCP 并完成 OAuth，全程不碰那台终端；切到另一台终端看不到这个 MCP |
+| P2 ✅ | Plugins 页（侧栏入口、按终端、离线状态）+ MCPs 标签（增删改、开关、状态分组、工具列表与暴露方式、JSON 导入）+ Skills 标签（列表、开关、详情） | 在浏览器里加一个 MCP 并看到它的工具；开关一个 skill 之后 `/` 菜单里跟着变；切到另一台终端看不到这些 |
+| P2b | MCP OAuth 登录（授权链接推给浏览器 + 粘贴跳转地址）、按工具单独调暴露方式、常用服务器清单 | 在中心网页上给一台没有屏幕的终端加一个 HTTP MCP 并完成 OAuth，全程不碰那台终端 |
 | P3 | Plugins 标签：packages 安装 / 更新 / 卸载 + pi.dev 画廊；Skills 从 git 导入 | 从画廊装一个包，它带的 skill 能用 `/skill:name` 调用 |
 | P4 | 项目信任流程、项目级配置（`--local` 等价）、按资源过滤；MCP 配置导出成 JSON（不含密钥）、在另一台终端导入 | 同一个包在两个项目里启用不同的资源 |
 
@@ -236,22 +242,25 @@ themes 是 TUI 用的，desk 不接。
 
 ## 3. 两边共用的部分
 
-- **设置页骨架** ✅：路由、布局、窄屏适配。插件管理改为单独的 Customize 页（§1.3），复用同一套布局。
+- **设置页骨架** ✅：路由、布局、窄屏适配。插件管理放在单独的 Plugins 页（§1.3），复用同一套布局。
 - **管理权限**（D2）✅：安装插件、改 MCP、改模型源、填密钥都算"管理操作"。做法：来自本机回环地址的管理请求直接放行；从手机发起时，服务端终端打印一次性确认码，用户在手机上输入后放行这一次操作（和配对同一套机制）。已有个人模式（Trust paired devices）。
-- **配置文件写入**：统一的"读 → 校验 → 原子写 → 通知刷新"工具函数，`models.json`、`mcp.json`、`settings.json` 共用；写之前备份一份 `.bak`。
-- **事件通道** ✅：全局通道 `GET /api/events`（中心上是当前终端的）。MCP 连接状态、OAuth 登录、安装进度都走它。
+- **配置文件写入** ✅：统一的"读 → 校验 → 原子写 → 通知刷新"工具函数在 `apps/server/src/plugins/json-file.ts`，`mcp.json` 用它；写之前备份一份 `.bak`。`models.json` / `settings.json` 目前还是各自经 pi 的 `SettingsManager` / `ModelRuntime` 写。
+- **事件通道** ✅：全局通道 `GET /api/events`（中心上是当前终端的）。新增 `plugins` 事件：MCP 或 skill 变了就广播，各标签重新读一次。
 
 ## 4. 建议顺序
 
 1. ✅ 设置页骨架 + 管理权限 + 全局事件通道
 2. ✅ **M1**
-3. **P0**（MCP 能用，审批缺口一起修）
-4. **P2**（Customize 页：MCPs、Skills）。提到 P1 前面：用户最先要的是在浏览器里管理 MCP；MCP 的 OAuth 单独处理，不依赖扩展 UI 桥。
-5. **P1**、**M2**
-6. **P3**、**M3**、**M4**
-7. **P4**、**M5**
+3. ✅ **P0**（MCP 能用，审批缺口一起修）
+4. ✅ **P2**（Plugins 页：MCPs、Skills）
+5. **P2b**（MCP OAuth、常用服务器清单）
+6. **P1**、**M2**
+7. **P3**、**M3**、**M4**
+8. **P4**、**M5**
 
-3–4 大约是一个可发布的版本：在浏览器里给任意一台终端配好 MCP 和 skills，代理能用，审批不会被绕过。
+3–4 已经是一个可发布的版本：在浏览器里给任意一台终端配好 MCP 和 skills，代理能用，审批不会被绕过。
+
+2026-12-01 决定，对照 Lody 之后：先 MCP 和 Skills，都放进 Plugins 标签页，之后再做扩展包。Lody 界面上只有 MCP（含它自选的一批官方服务器）和只读的 Skills，没有给用户的插件安装；它做过一版 DSH 插件管理界面又撤了，改成只能在本机终端敲命令。所以扩展包（P3）要收紧：只在本机浏览器上装，或者每次都要输确认码，不开个人模式的豁免。
 
 ## 5. 已定决策（D1–D4：2026-11-10；D5–D6：2026-11-20）
 
@@ -259,7 +268,7 @@ themes 是 TUI 用的，desk 不接。
 - **D2 管理权限：终端确认码。** 来自本机回环地址的管理请求直接放行；来自其他设备的，服务端终端打印一次性确认码，手机上输入后只放行这一次操作。复用配对码的生成、哈希、过期和失败次数限制。
 - **D3 扩展信任：安装时确认一次。** 安装页列出来源、版本、发布时间、会加载的扩展文件，确认后自动加载。更新后如果扩展文件列表或内容哈希变了，暂停加载并要求再确认一次。
 - **D4 "始终允许"粒度：工具名 + shell 按命令开头。** `edit/write`、MCP 工具、扩展工具按工具名记；`bash` 按命令开头记（取第一个命令的可执行文件和子命令，如 `bun test`、`git status`），含 `&&`、`;`、`|`、`$(...)` 的复合命令不自动放行。按项目存在 SQLite，设置页可查看和撤销。
-- **D5 插件配置按终端划分。** MCP、skills、packages 配在哪台终端，就只有哪台终端能用；中心不存配置和密钥，只转发；Customize 页跟着侧栏当前选中的终端走。不做跨终端同步，也不做中心级别的全局 MCP；以后用导出 / 导入（不含密钥）在终端之间搬配置。见 §1.5。
+- **D5 插件配置按终端划分。** MCP、skills、packages 配在哪台终端，就只有哪台终端能用；中心不存配置和密钥，只转发；Plugins 页跟着侧栏当前选中的终端走。不做跨终端同步，也不做中心级别的全局 MCP；以后用导出 / 导入（不含密钥）在终端之间搬配置。见 §1.5。
 - **D6 MCP OAuth 以粘贴跳转地址为主。** 终端可能没有屏幕或在别处，不用 pi 默认的在服务端本机开浏览器；授权链接推给发起操作的浏览器，用户授权后粘贴跳转地址。本机回调仍然保留，浏览器恰好在终端本机时自动完成。
 
 ## 6. 风险与待验证
@@ -275,3 +284,19 @@ themes 是 TUI 用的，desk 不接。
 - OAuth 和探测这类耗时请求要经过中心转发（`/api/terminals/:id/*`），需要确认长时间等待和 SSE 推送在转发链路上不会超时。
 - codemode 脚本发起的子调用会经过 `tool_call` 钩子（pi 文档写明 MCP 调用走同一条工具流水线），要用测试确认审批能逐个拦到。
 - 没有屏幕的终端看不到确认码，只能在那台终端开个人模式，或者到它的控制台去看码。
+
+## 7. P2 实施记录（2026-12-01）
+
+**服务端**（`apps/server/src/plugins/`）
+
+- `mcp.ts`：pi 只导出了 `createMcpExtension`，读配置、连接检查、读写 `mcp.json` 的函数都没导出。所以**连接检查跑子进程** `pi mcp list --json`（用这个包自带的 `dist/bundle/cli.js`，`PI_CODING_AGENT_DIR` 指到 desk 的 pi 目录），它返回的正是标签页要的：范围、来源文件、启用状态、暴露方式、状态、工具名、报错原文。结果缓存 15 秒（一个探针会把每个服务器都启一遍），文件一变或点 Check 就重跑。`mcp.json` 自己读写。
+- **密钥**：`env` 和 `headers` 里的每个字面量都当作私密值，一律返回 `••••`；`${VAR}` 和 `!command` 原样返回。编辑时把 `••••` 原样发回来就保留库里那个值。不猜哪个字段名像密码——和 Lody 的做法一致。
+- `skills.ts`：列表来自 `DefaultPackageManager.resolve()`（用户目录、`~/.agents/skills`、项目、包，同一次解析里带 `enabled`），名称和描述读每个 `SKILL.md` 的 frontmatter，诊断信息取自 `DefaultResourceLoader`（重名、frontmatter 不对）。开关写 pi 自己的过滤条目：`+skills/x/SKILL.md` / `-skills/x/SKILL.md`，包里的写进该包的 `skills` 列表；和 `pi` 的 `/resources` 改的是同一处，所以命令行看到的结果一样。
+- `routes.ts`：`GET /api/plugins/mcp`、`PUT/PATCH/DELETE /api/plugins/mcp/:name`、`GET /api/plugins/skills`、`GET /api/plugins/skills/file`、`PATCH /api/plugins/skills`。读开放给已配对设备；写走 `admin.require`（本机直接放开，其他设备要那台终端的确认码）。
+- `agent.ts`：会话重开的判据从"只有 `mcp.json`"扩到 `mcp.json`、`settings.json`（用户级和项目级）和四个 skills 目录。所以装包、开关 skill 之后，下一条消息就会重开会话。
+
+**前端**（`apps/web/src/components/plugins/`）：`PluginsPage`（路由 `#/plugins/mcps|skills`，终端名、项目选择、搜索、离线状态）、`McpTab` + `McpForm`（分组、开关、详情、新建/编辑/删除、JSON 导入）、`SkillsTab`（开关、详情，渲染 `SKILL.md`）、`parts.tsx`（共用的小组件）。
+
+**测试**：`apps/server/src/plugins/plugins.test.ts`，12 个用例，用真的 stdio 服务器（`fixtures/mcp-notes-server.ts`）和真的 `pi mcp list`：列表与掩码、新建与掩码回写、开关与删除保留其余字段、错误配置 400、跨设备要确认码（并验证码能用）、skill 列表覆盖三种来源、开关写出过滤条目且 `/` 菜单跟着变、项目级开关写项目文件、详情只读已加载的 skill、重名冲突上报、跨设备开关要确认码。
+
+**已知缺口**：MCP OAuth 的登录按钮（现在只显示 `pi mcp login <name>` 的提示）；按工具单独调暴露方式；常用服务器清单（Lody 有一批内置的 HTTP 服务器，点一下就有）。

@@ -170,7 +170,13 @@ export function AppShell() {
         onOpenPanel={() => setPanelOpen(true)}
       />
       <OfflineBanner />
-      {route.name === 'review' ? <CodeReviewView /> : route.name === 'plugins' ? <PluginsPage /> : <ChatView />}
+      {route.name === 'review' ? (
+        <CodeReviewView />
+      ) : route.name === 'plugins' ? (
+        <PluginsPage tab={route.tab} />
+      ) : (
+        <ChatView />
+      )}
     </main>
   )
 

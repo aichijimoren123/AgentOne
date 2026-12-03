@@ -146,6 +146,78 @@ export type CommandDTO = {
   scope: 'project' | 'user'
 }
 
+/**
+ * An MCP server as the Plugins tab shows it: the entry from `mcp.json`, plus what pi found when it
+ * connected. Secrets in `config` come back masked (see `plugins/mcp.ts`).
+ */
+export type McpServerDTO = {
+  name: string
+  /** `user` for `~/.pi/agent/mcp.json`, `project` for the project's `.pi/mcp.json`. */
+  scope: 'user' | 'project'
+  /** The file the entry is in. */
+  source: string
+  enabled: boolean
+  /** How the model reaches its tools. `codemode` is pi's default: only from codemode scripts. */
+  exposure: 'codemode' | 'deferred' | 'direct' | 'hidden'
+  transport: 'stdio' | 'http'
+  /** The command line of a stdio server. */
+  command: string | null
+  url: string | null
+  description: string | null
+  state: McpServerState
+  /** Why it did not connect, as the server said it. */
+  error: string | null
+  tools: { name: string; exposure: McpServerDTO['exposure'] }[]
+  resources: boolean
+  /** Set when the server uses another provider's credentials (`auth.provider`). */
+  authProvider: string | null
+  /** Names of `env` and `headers` entries; their values stay on the machine. */
+  envKeys: string[]
+  headerKeys: string[]
+  /** The entry as stored, with `env` and `headers` values masked. */
+  config: Record<string, unknown>
+}
+
+/**
+ * `connecting` while it is still starting, `disconnected` after a dropped connection (the next call
+ * reconnects), `needs-auth` until an OAuth sign-in, `failed` when it did not start at all.
+ */
+export type McpServerState =
+  'connected' | 'connecting' | 'disconnected' | 'needs-auth' | 'failed' | 'disabled' | 'unknown'
+
+/** What the New MCP Server form sends. `config` is the entry, in the usual `mcpServers` shape. */
+export type McpServerInput = {
+  name: string
+  scope: 'user' | 'project'
+  config: Record<string, unknown>
+}
+
+/** A skill pi can load, from a user or project folder, or from a package. */
+export type SkillDTO = {
+  name: string
+  description: string
+  /** `SKILL.md`. */
+  path: string
+  /** The skill's folder, which its instructions can refer to. */
+  baseDir: string
+  scope: 'user' | 'project' | 'other'
+  /** `package` when a pi package brings it. */
+  origin: 'top-level' | 'package'
+  /** The package's source when `origin` is `package`. */
+  source: string
+  /** Available only through `/skill:name`, never chosen by the model on its own. */
+  manualOnly: boolean
+  /** The on/off switch writes a pi settings entry; off means pi skips the file. */
+  enabled: boolean
+}
+
+/** Something pi reported while loading skills, such as two skills with one name. */
+export type SkillIssueDTO = {
+  type: 'warning' | 'error' | 'collision'
+  message: string
+  path: string | null
+}
+
 /** How full the model's context window is, as pi estimates it. */
 export type ContextUsageDTO = {
   tokens: number | null
@@ -280,6 +352,8 @@ export type GlobalEvent =
   | { type: 'devices' }
   | { type: 'projects' }
   | { type: 'models' }
+  /** MCP servers or skills were added, changed, removed, or connected. */
+  | { type: 'plugins' }
   | { type: 'wake-policy' }
   | { type: 'schedules' }
   | { type: 'wakes' }

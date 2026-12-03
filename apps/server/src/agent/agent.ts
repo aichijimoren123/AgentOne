@@ -1,5 +1,6 @@
 import type { AssistantMessage, ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai'
 import { existsSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Database } from 'bun:sqlite'
 import {
@@ -127,15 +128,26 @@ function builtInExtensions(): InlineExtension[] {
 }
 
 /**
- * The `mcp.json` files a chat's MCP servers come from: the user's, and the project's. pi's MCP extension
- * reads the user's from `getAgentDir()` (`PI_CODING_AGENT_DIR`), not from the `agentDir` the desk was
- * given; they are the same folder outside tests.
+ * The files a chat's plugins come from; a change to any of them reopens the chat before its next turn.
+ * - `mcp.json`, the user's and the project's. pi's MCP extension reads the user's from `getAgentDir()`
+ *   (`PI_CODING_AGENT_DIR`), not from the `agentDir` the desk was given; they are the same folder outside tests.
+ * - `settings.json`, the user's and the project's: skill on/off entries and packages.
+ * - The skill folders: a skill added or removed changes the folder.
  */
-function mcpConfigFiles(cwd: string) {
-  return [join(getAgentDir(), 'mcp.json'), join(cwd, '.pi', 'mcp.json')]
+function configFiles(agentDir: string, cwd: string) {
+  return [
+    join(getAgentDir(), 'mcp.json'),
+    join(cwd, '.pi', 'mcp.json'),
+    join(agentDir, 'settings.json'),
+    join(cwd, '.pi', 'settings.json'),
+    join(agentDir, 'skills'),
+    join(homedir(), '.agents', 'skills'),
+    join(cwd, '.pi', 'skills'),
+    join(cwd, '.agents', 'skills'),
+  ]
 }
 
-/** Changes when one of the files is written, created or removed. */
+/** Changes when one of the files or folders is written, created or removed. */
 function filesMark(files: string[]) {
   return files
     .map((file) => {
@@ -194,9 +206,9 @@ type Live = {
   step: AssistantMessage | null
   /** File `(size, mtimeMs)` after the latest Desk turn or load, so external CLI edits trigger a reload. */
   fileMark: { size: number; mtime: number } | null
-  /** The `mcp.json` files the session loaded, and how they were then; a change reopens the session. */
-  mcpFiles: string[]
-  mcpMark: string
+  /** The plugin config files the session loaded, and how they were then; a change reopens the session. */
+  configFiles: string[]
+  configMark: string
   /**
    * Snapshots of replies not written to SQLite yet, by display source. Streaming changes a reply on
    * every token; it is written in batches instead (`queueSnapshot`). Only the newest snapshot of a
@@ -613,8 +625,8 @@ export function createAgent({
       const existing = await cached.catch(() => null)
       if (existing) {
         const fileChanged = hasExternalFileChange(sessionId, existing)
-        // A server added, removed or changed in mcp.json: reopen so pi reads it (and stops the old ones).
-        if (!fileChanged && filesMark(existing.mcpFiles) === existing.mcpMark) return existing
+        // An MCP server, a skill switch or a package changed: reopen so pi reads it (and stops the old servers).
+        if (!fileChanged && filesMark(existing.configFiles) === existing.configMark) return existing
         lives.delete(sessionId)
         await existing.dispose()
         if (fileChanged && attachmentStore) {
@@ -643,8 +655,8 @@ export function createAgent({
     }
 
     let live: Live | undefined
-    const mcpFiles = mcpConfigFiles(cwd)
-    const mcpMark = filesMark(mcpFiles)
+    const watched = configFiles(agentDir, cwd)
+    const watchedMark = filesMark(watched)
     const resourceLoader = new DefaultResourceLoader({
       cwd,
       agentDir,
@@ -689,8 +701,8 @@ export function createAgent({
       lastStop: null,
       step: null,
       fileMark: null,
-      mcpFiles,
-      mcpMark,
+      configFiles: watched,
+      configMark: watchedMark,
       unwritten: new Map(),
       written: new Set(),
       flushTimer: null,

@@ -17,6 +17,9 @@ import type {
   Provider,
   Session,
   SlashCommand,
+  McpServer,
+  Skill,
+  SkillIssue,
   BackgroundTask,
   Schedule,
   ToolDecision,
@@ -492,4 +495,74 @@ export async function compactSession(sessionId: string, model: string) {
 /** Server-sent events: `snapshot`, then `upsert` / `token` / `session` as the agent works. */
 export function sessionStreamUrl(sessionId: string) {
   return `${sessionPath(sessionId)}/stream`
+}
+
+// Plugins: MCP servers and skills on this terminal (docs/plan/plugins-and-models.md)
+
+/**
+ * Every MCP server configured in this terminal's `mcp.json` files. `refresh` asks pi to connect
+ * again instead of using what it reported a moment ago. Writes need the admin code off-machine.
+ */
+export async function listMcpServers(projectId: string, refresh = false) {
+  const payload = await request<{ servers: McpServer[]; errors: string[] }>(
+    node(`/api/plugins/mcp?projectId=${encodeURIComponent(projectId)}${refresh ? '&refresh=1' : ''}`),
+  )
+  return payload
+}
+
+/** Adds or replaces a server. `config` is the entry in the usual `mcpServers` shape. */
+export async function saveMcpServer(
+  projectId: string,
+  name: string,
+  scope: 'user' | 'project',
+  config: Record<string, unknown>,
+) {
+  const payload = await request<{ servers: McpServer[]; errors: string[] }>(
+    node(`/api/plugins/mcp/${encodeURIComponent(name)}`),
+    { method: 'PUT', body: json({ projectId, scope, config }) },
+  )
+  return payload
+}
+
+export async function setMcpServerEnabled(
+  projectId: string,
+  name: string,
+  scope: 'user' | 'project',
+  enabled: boolean,
+) {
+  const payload = await request<{ servers: McpServer[]; errors: string[] }>(
+    node(`/api/plugins/mcp/${encodeURIComponent(name)}`),
+    { method: 'PATCH', body: json({ projectId, scope, enabled }) },
+  )
+  return payload
+}
+
+export async function removeMcpServer(projectId: string, name: string, scope: 'user' | 'project') {
+  const payload = await request<{ servers: McpServer[]; errors: string[] }>(
+    node(`/api/plugins/mcp/${encodeURIComponent(name)}?projectId=${encodeURIComponent(projectId)}&scope=${scope}`),
+    { method: 'DELETE' },
+  )
+  return payload
+}
+
+/** Skills from the user folders, the project, and the packages installed here. */
+export function listSkills(projectId: string) {
+  return request<{ skills: Skill[]; issues: SkillIssue[]; projectSkills: boolean }>(
+    node(`/api/plugins/skills?projectId=${encodeURIComponent(projectId)}`),
+  )
+}
+
+/** One skill's `SKILL.md`. Only a skill pi already loads can be read. */
+export function readSkillFile(projectId: string, path: string) {
+  return request<{ skill: Skill; content: string }>(
+    node(`/api/plugins/skills/file?projectId=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`),
+  )
+}
+
+/** Writes the filter entry pi's `/resources` screen writes, so the CLI sees the same choice. */
+export function setSkillEnabled(projectId: string, path: string, enabled: boolean) {
+  return request<{ skills: Skill[]; issues: SkillIssue[]; projectSkills: boolean }>(node('/api/plugins/skills'), {
+    method: 'PATCH',
+    body: json({ projectId, path, enabled }),
+  })
 }

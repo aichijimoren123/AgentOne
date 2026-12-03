@@ -7,6 +7,8 @@ import type { AttachmentStore } from '../chat/attachments.ts'
 import type { SyncDeps } from '../chat/pi-session-sync.ts'
 import type { Hub } from '../events/hub.ts'
 import type { ModelService } from '../models/models.ts'
+import type { McpService } from '../plugins/mcp.ts'
+import type { SkillService } from '../plugins/skills.ts'
 import type { Pusher } from '../push/push.ts'
 import type { Scheduler } from '../schedule/scheduler.ts'
 import type { ShellManager } from '../shells/shells.ts'
@@ -27,6 +29,10 @@ export type Services = {
   tasks: TaskRunner
   pusher: Pusher
   models: ModelService
+  /** MCP servers this terminal has, and how they connect. */
+  mcp: McpService
+  /** Skills this terminal loads, and their on/off switches. */
+  skills: SkillService
   attachments: AttachmentStore
   admin: AdminGate
   /** Picks up chats the pi CLI wrote, before the desk lists or opens them. */

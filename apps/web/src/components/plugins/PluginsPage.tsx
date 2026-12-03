@@ -1,23 +1,109 @@
-import { Blocks } from 'lucide-react'
+import { useState } from 'react'
+import { Blocks, Search, Sparkles } from 'lucide-react'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
+import { navigate, type PluginTab } from '@/hooks/use-hash-route'
+import { cn } from '@/lib/utils'
+import { useChat } from '@/state/chat-context'
+import { useTerminals } from '@/state/terminal-context'
+import { McpTab } from './McpTab'
+import { SkillsTab } from './SkillsTab'
+import { Empty } from './parts'
+
+const TABS: { id: PluginTab; label: string; icon: typeof Blocks }[] = [
+  { id: 'mcps', label: 'MCPs', icon: Blocks },
+  { id: 'skills', label: 'Skills', icon: Sparkles },
+]
 
 /**
- * Plugins (pi packages) for the current terminal, shown under the shared chat header.
- * Listing, installing, and removing packages come later (docs/plan/plugins-and-models.md, P3).
+ * MCP servers and skills on the current terminal, under the shared chat header.
+ * Everything lives in this terminal's pi folders and the chosen project's `.pi/`, so the `pi`
+ * command line on that machine sees the same thing (docs/plan/plugins-and-models.md §1.3).
  */
-export function PluginsPage() {
+export function PluginsPage({ tab }: { tab: PluginTab }) {
+  const { hub, current } = useTerminals()
+  const { projects, newChatProject, activeSession } = useChat()
+  const [query, setQuery] = useState('')
+  const [projectId, setProjectId] = useState<string | null>(null)
+
+  // Project-level config belongs to one folder: default to the one the user works in now.
+  const fallback = activeSession?.projectId ?? newChatProject?.id ?? projects[0]?.id ?? null
+  const selected = projects.find((project) => project.id === projectId) ?? projects.find((p) => p.id === fallback)
+
+  const offline = hub && current !== null && !current.online
+
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-[760px] px-4 pt-8 pb-16 sm:px-6 md:pt-14">
         <h1 className="px-2 text-[16px] font-semibold tracking-[-0.01em]">Plugins</h1>
         <p className="mt-1 px-2 text-[13px] text-muted-foreground">
-          pi packages that add extensions, skills, and prompts to this terminal.
+          {hub && current ? <>Only on {current.label}. </> : null}
+          Changes here also apply to the <code className="font-mono text-[12px]">pi</code> command line on this machine.
         </p>
-        <div className="mt-5 flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-6 py-12 text-center">
-          <Blocks className="size-5 text-muted-foreground" aria-hidden="true" />
-          <p className="text-[13px] font-medium">No plugins yet</p>
-          <p className="max-w-[360px] text-[12px] text-muted-foreground">
-            Installing and managing plugins from here is coming soon.
-          </p>
+
+        <div className="mt-5 flex flex-col gap-3 px-2 sm:flex-row sm:items-center">
+          <nav role="tablist" aria-label="Plugin kinds" className="flex gap-1 rounded-lg bg-muted p-0.5">
+            {TABS.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => {
+                  setQuery('')
+                  navigate(`/plugins/${id}`)
+                }}
+                className={cn(
+                  'flex h-7 items-center gap-1.5 rounded-md px-3 text-[13px] transition-colors',
+                  tab === id ? 'bg-card font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <Icon className="size-3.5" aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          </nav>
+          <InputGroup className="h-8 sm:max-w-[240px]">
+            <InputGroupAddon>
+              <Search aria-hidden="true" />
+            </InputGroupAddon>
+            <InputGroupInput
+              aria-label={`Search ${tab === 'mcps' ? 'MCP servers' : 'skills'}`}
+              placeholder="Search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </InputGroup>
+          {projects.length > 1 ? (
+            <label className="flex items-center gap-2 text-[12px] text-muted-foreground sm:ml-auto">
+              Project
+              <select
+                className="h-8 max-w-[180px] rounded-md border border-input bg-transparent px-2 text-[13px] text-foreground"
+                value={selected?.id ?? ''}
+                onChange={(event) => setProjectId(event.target.value)}
+              >
+                {projects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </div>
+
+        <div className="mt-5">
+          {offline ? (
+            <Empty
+              title="Terminal offline"
+              detail={`${current?.label} is not connected. Its plugins show when it is back.`}
+            />
+          ) : !selected ? (
+            <Empty title="No project yet" detail="Add a project first; project plugins live in its folder." />
+          ) : tab === 'mcps' ? (
+            <McpTab key={selected.id} project={selected} query={query} />
+          ) : (
+            <SkillsTab key={selected.id} project={selected} query={query} />
+          )}
         </div>
       </div>
     </div>
