@@ -168,7 +168,6 @@ export function ChangesTab({ panelKey, project, tab }: ChangesTabProps) {
         <FileHeader
           file={file}
           open={isOpen(file.path)}
-          active={file.path === activePath}
           canOpenInFiles={file.status !== 'deleted' && insidePrefix(list, file.path)}
           absolutePath={`${repoRootOf(project.workspacePath, list)}/${file.path}`}
           onToggle={() => {
@@ -179,7 +178,7 @@ export function ChangesTab({ panelKey, project, tab }: ChangesTabProps) {
         />
       )
     },
-    [byId, isOpen, activePath, list, project.workspacePath, setFileOpen, openInFiles],
+    [byId, isOpen, list, project.workspacePath, setFileOpen, openInFiles],
   )
 
   const allOpen = files.length > 0 && files.every((file) => isOpen(file.path))
@@ -273,7 +272,6 @@ export function ChangesTab({ panelKey, project, tab }: ChangesTabProps) {
 function FileHeader({
   file,
   open,
-  active,
   canOpenInFiles,
   absolutePath,
   onToggle,
@@ -281,7 +279,6 @@ function FileHeader({
 }: {
   file: ChangedFile
   open: boolean
-  active: boolean
   canOpenInFiles: boolean
   absolutePath: string
   onToggle: () => void
@@ -290,15 +287,19 @@ function FileHeader({
   const [folder, name] = splitPath(file.path)
   const label = statusLabel(file.status)
   return (
+    // The header sticks over the diff, so it stays opaque; hover and press tint a layer under the content.
+    // Pressed only while the toggle is held down, so nothing stays lit once the file has opened or closed.
     <div
       className={cn(
-        '@container group flex w-full items-center gap-1 border-b border-border-subtle bg-background pr-2 pl-1 text-[13px]',
-        active && 'bg-surface-subtle',
+        '@container group relative isolate flex w-full items-center gap-1 border-b border-border-subtle bg-background pr-2 pl-1 text-[13px]',
+        'before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:transition-colors before:duration-100',
+        'hover:before:bg-surface-hover has-[[data-slot=file-toggle]:active]:before:bg-surface-active',
       )}
       style={{ height: HEADER_HEIGHT }}
     >
       <button
         type="button"
+        data-slot="file-toggle"
         aria-expanded={open}
         onClick={onToggle}
         title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
