@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { takeDeskEnv } from './desk-env.ts'
 
@@ -47,7 +49,9 @@ describe('desk env', () => {
     `
     const env: Record<string, string | undefined> = { ...process.env, AGENT_DESK_WEB_PORT: '3999', PORT: '3998' }
     delete env.AGENT_DESK_SERVER_PORT
-    const result = Bun.spawnSync([process.execPath, '-e', script], { env })
+    // An empty folder: Bun loads `.env` from the working directory, and the repo's own `.env` would add settings.
+    const cwd = mkdtempSync(join(tmpdir(), 'desk-env-'))
+    const result = Bun.spawnSync([process.execPath, '-e', script], { env, cwd })
     expect(result.exitCode).toBe(0)
     expect(JSON.parse(result.stdout.toString())).toEqual({ desk: '3999', port: '3998', child: '', left: [] })
   })
