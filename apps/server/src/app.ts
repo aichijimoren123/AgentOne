@@ -36,6 +36,7 @@ import { createTaskRunner, type TaskRunner } from './tasks/tasks.ts'
 import { mountWakeRoutes } from './wake/routes.ts'
 import { createWaker, type Waker } from './wake/wake.ts'
 import { VERSION, type DeviceDTO } from './types.ts'
+import { deskEnv } from './desk-env.ts'
 
 /**
  * One desk: opens the database, makes each feature's service, and mounts each feature's routes
@@ -134,7 +135,7 @@ export function createApp(options: CreateAppOptions) {
     onCode: (notice) => options.onAdminCode?.(notice),
     trusted: () => trustsPairedDevices(db),
   })
-  const pusher = createPusher({ db, subject: process.env.AGENT_DESK_PUSH_SUBJECT })
+  const pusher = createPusher({ db, subject: deskEnv().AGENT_DESK_PUSH_SUBJECT })
   const notify =
     options.notify ??
     ((message: PushMessage) => {

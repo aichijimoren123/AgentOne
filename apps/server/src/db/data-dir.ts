@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite'
 import { chmodSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { deskEnv } from '../desk-env.ts'
 
 /**
  * Where a desk keeps its SQLite, attachments and hub link: `~/.agentone`, the same folder whichever
@@ -19,7 +20,7 @@ export const MOVED_MARKER = 'MOVED-TO-AGENTONE.txt'
 const COPIED_DIRS = ['attachments', 'pi-sessions']
 const COPIED_FILES = ['link.json']
 
-export function defaultDataDir(env: Record<string, string | undefined> = process.env, home = homedir()) {
+export function defaultDataDir(env: Record<string, string | undefined> = deskEnv(), home = homedir()) {
   const override = env.AGENT_DESK_DATA?.trim()
   if (override) return resolve(override.replace(/^~(?=$|\/)/, home))
   return join(home, '.agentone')

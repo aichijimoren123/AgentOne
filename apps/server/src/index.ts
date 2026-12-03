@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { getAgentDir, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { AdminCodeNotice } from './auth/admin.ts'
 import { createApp, type Identity } from './app.ts'
+import { isolateDeskEnv } from './desk-env.ts'
 import { expandHome } from './projects/folders.ts'
 import { defaultDataDir, migrateLegacyData } from './db/data-dir.ts'
 import { acquireLease, describeHolder } from './db/lease.ts'
@@ -22,12 +23,14 @@ import { VERSION } from './types.ts'
  *   bun src/index.ts terminal                run as a terminal of that hub (no listening port)
  */
 
+// First: the desk's own settings leave process.env, so the agent, terminals and tasks never inherit them.
+const desk = isolateDeskEnv()
 const port = serverPort()
 const hostname = process.env.HOST ?? '0.0.0.0'
 const dataDir = defaultDataDir()
 const legacyDataDir = join(import.meta.dir, '../../../data')
-const webUrl = process.env.AGENT_DESK_WEB ?? `http://127.0.0.1:${webPort()}`
-const workspace = resolve(expandHome(process.env.AGENT_DESK_WORKSPACE ?? join(import.meta.dir, '../../..')))
+const webUrl = desk.AGENT_DESK_WEB ?? `http://127.0.0.1:${webPort()}`
+const workspace = resolve(expandHome(desk.AGENT_DESK_WORKSPACE ?? join(import.meta.dir, '../../..')))
 const agentDir = getAgentDir()
 const platform = `${process.platform}-${process.arch}`
 
@@ -86,8 +89,8 @@ async function runStandalone() {
 }
 
 async function runHub() {
-  const webDir = process.env.AGENT_DESK_WEB_DIR ?? join(import.meta.dir, '../../web/dist')
-  const publicUrl = process.env.AGENT_DESK_PUBLIC_URL ?? `http://127.0.0.1:${port}`
+  const webDir = desk.AGENT_DESK_WEB_DIR ?? join(import.meta.dir, '../../web/dist')
+  const publicUrl = desk.AGENT_DESK_PUBLIC_URL ?? `http://127.0.0.1:${port}`
   const gateway = createGateway({
     dataDir,
     webDir,
@@ -125,7 +128,7 @@ async function joinHub(hub: string | undefined) {
     console.error('Usage: bun src/index.ts terminal join <hub address>   e.g. https://desk.example.com')
     process.exit(2)
   }
-  const label = process.env.AGENT_DESK_NAME ?? machineName().replace(/\.local$/, '')
+  const label = desk.AGENT_DESK_NAME ?? machineName().replace(/\.local$/, '')
   try {
     const config = await requestJoin({
       hub,
@@ -161,7 +164,7 @@ async function runTerminal() {
     process.exit(2)
   }
   const { modelRuntime, extraModels, models } = await loadModels()
-  const label = process.env.AGENT_DESK_NAME ?? machineName().replace(/\.local$/, '')
+  const label = desk.AGENT_DESK_NAME ?? machineName().replace(/\.local$/, '')
   let link: HubLink | null = null
   const identity: Identity = 'link'
   const { app, shells } = createApp({
@@ -253,7 +256,7 @@ function exitOnSignals(stop: () => void = () => process.exit(0)) {
 async function loadModels() {
   // Same credentials and model catalog as the `pi` CLI (~/.pi/agent/auth.json, models.json, API key env vars).
   const modelRuntime = await ModelRuntime.create()
-  const extraModels = process.env.AGENT_DESK_DEMO === '1' ? registerDemoModel(modelRuntime) : []
+  const extraModels = desk.AGENT_DESK_DEMO === '1' ? registerDemoModel(modelRuntime) : []
   const available = await modelRuntime.getAvailable()
   return { modelRuntime, extraModels, models: available.length + extraModels.length }
 }

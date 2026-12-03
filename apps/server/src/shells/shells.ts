@@ -1,5 +1,6 @@
 import { basename } from 'node:path'
 import { createId } from '../db/ids.ts'
+import { deskEnv } from '../desk-env.ts'
 import { HttpError } from '../agent/agent.ts'
 import type { ShellDTO } from '../types.ts'
 import { killTree, killTreeNow, type KillResult } from './process-tree.ts'
@@ -306,12 +307,14 @@ function running(shell: Shell) {
 }
 
 function defaultCommand() {
-  if (process.env.AGENT_DESK_SHELL) return [process.env.AGENT_DESK_SHELL]
+  const shell = deskEnv().AGENT_DESK_SHELL
+  if (shell) return [shell]
   // A login shell, like Terminal.app and VS Code on macOS: PATH and aliases from the user's profile.
   return process.env.SHELL ? [process.env.SHELL, '-l'] : ['/bin/sh']
 }
 
 function shellEnv(cwd: string) {
+  // process.env no longer holds the desk's own settings (desk-env.ts), so the shell starts clean.
   // PWD from the desk's own folder would make the shell print a resolved path, or the wrong one.
   const env: Record<string, string | undefined> = {
     ...process.env,

@@ -39,6 +39,7 @@ import {
   type TerminalRecord,
 } from './terminal-store.ts'
 import { VERSION, type DeviceDTO } from '../types.ts'
+import { deskEnv } from '../desk-env.ts'
 
 /**
  * The hub: the one address phones and browsers use. It pairs browsers, sends Web Push, keeps the
@@ -116,7 +117,7 @@ export type TerminalDTO = TerminalRecord & { online: boolean }
 export function createGateway(options: GatewayOptions) {
   const db = openHubDatabase(options.dataDir)
   const events = createHub()
-  const pusher = createPusher({ db, subject: process.env.AGENT_DESK_PUSH_SUBJECT })
+  const pusher = createPusher({ db, subject: deskEnv().AGENT_DESK_PUSH_SUBJECT })
   const admin = createAdminGate({ onCode: (notice) => options.onAdminCode?.(notice) })
   const links = new Map<string, Link>()
   const joins = new Map<string, JoinRequest>()
