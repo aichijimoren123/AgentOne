@@ -431,6 +431,10 @@ export type McpServer = {
   tools: { name: string; exposure: McpExposure }[]
   resources: boolean
   authProvider: string | null
+  /** An HTTP server without a fixed `Authorization` header: it can sign in from the browser. */
+  oauth: boolean
+  /** Tokens for it are stored in `mcp-auth.json`. Never the tokens themselves. */
+  signedIn: boolean
   envKeys: string[]
   headerKeys: string[]
   config: Record<string, unknown>

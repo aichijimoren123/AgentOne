@@ -21,6 +21,7 @@ import { DEVICE_HEADER, readLinkedDevice } from './link/protocol.ts'
 import { createModelService, type ModelService } from './models/models.ts'
 import { mountModelRoutes } from './models/routes.ts'
 import { createMcpService, type McpService } from './plugins/mcp.ts'
+import { createMcpOAuthService, type McpOAuthService } from './plugins/mcp-oauth.ts'
 import { mountPluginRoutes } from './plugins/routes.ts'
 import { createSkillService, type SkillService } from './plugins/skills.ts'
 import { expandHome } from './projects/folders.ts'
@@ -58,6 +59,7 @@ type BuildOptions = {
   pusher: Pusher
   models: ModelService
   mcp: McpService
+  mcpOAuth: McpOAuthService
   skills: SkillService
   attachments: AttachmentStore
   admin: AdminGate
@@ -121,7 +123,12 @@ export function createApp(options: CreateAppOptions) {
     agentDir: options.agentDir,
     extraModels: options.extraModels,
   })
-  const mcp = createMcpService({ agentDir: options.agentDir })
+  // Late-bound, like the agent's other services: the hub is created above, the routes below.
+  const mcpOAuth = createMcpOAuthService({
+    agentDir: options.agentDir,
+    onChange: () => hub.broadcast({ type: 'plugins' }),
+  })
+  const mcp = createMcpService({ agentDir: options.agentDir, signedIn: (cwd, name) => mcpOAuth.signedIn(cwd, name) })
   const skills = createSkillService({ agentDir: options.agentDir })
   const admin = createAdminGate({
     onCode: (notice) => options.onAdminCode?.(notice),
@@ -162,6 +169,7 @@ export function createApp(options: CreateAppOptions) {
     pusher,
     models,
     mcp,
+    mcpOAuth,
     skills,
     attachments,
     admin,
@@ -195,8 +203,23 @@ export function createApp(options: CreateAppOptions) {
 }
 
 export function buildApp(options: BuildOptions) {
-  const { db, hub, agent, waker, scheduler, tasks, pusher, models, mcp, skills, attachments, admin, identity, shells } =
-    options
+  const {
+    db,
+    hub,
+    agent,
+    waker,
+    scheduler,
+    tasks,
+    pusher,
+    models,
+    mcp,
+    mcpOAuth,
+    skills,
+    attachments,
+    admin,
+    identity,
+    shells,
+  } = options
   const streams = createStreams()
   const origins = allowedOrigins()
 
@@ -256,6 +279,7 @@ export function buildApp(options: BuildOptions) {
     pusher,
     models,
     mcp,
+    mcpOAuth,
     skills,
     attachments,
     admin,

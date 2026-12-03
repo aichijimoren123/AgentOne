@@ -104,9 +104,11 @@ export type McpServiceOptions = {
   agentDir: string
   /** Runs a command the desk's sessions would inherit, for the probe. */
   env?: Record<string, string | undefined>
+  /** Whether tokens for a server are stored in `mcp-auth.json`; the sign-in service knows. */
+  signedIn?: (cwd: string, name: string) => boolean
 }
 
-export function createMcpService({ agentDir, env = process.env }: McpServiceOptions) {
+export function createMcpService({ agentDir, env = process.env, signedIn }: McpServiceOptions) {
   let cached: Cached | null = null
 
   const userFile = () => join(agentDir, 'mcp.json')
@@ -226,6 +228,9 @@ export function createMcpService({ agentDir, env = process.env }: McpServiceOpti
         tools,
         resources: report?.resources === true,
         authProvider: report?.authProvider ?? null,
+        // Only an OAuth server can sign in from here: HTTP, and no fixed Authorization header.
+        oauth: Boolean(url) && !keysOf(config.headers).some((header) => header.toLowerCase() === 'authorization'),
+        signedIn: signedIn?.(cwd, name) ?? false,
         envKeys: keysOf(config.env),
         headerKeys: keysOf(config.headers),
         config: maskConfig(config),

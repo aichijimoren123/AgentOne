@@ -73,12 +73,15 @@ export function McpForm({
   taken,
   onSaved,
   onCancel,
+  onBrowse,
 }: {
   project: Project
   server: McpServer | null
   taken: string[]
   onSaved: (result: Result) => void
   onCancel: () => void
+  /** Only when adding: switch to the list of servers people use most. */
+  onBrowse?: () => void
 }) {
   const config = server?.config ?? {}
   const [mode, setMode] = useState<Mode>(server?.transport ?? 'stdio')
@@ -174,7 +177,14 @@ export function McpForm({
   return (
     <form onSubmit={submit} className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>{server ? `Edit ${server.name}` : 'New MCP server'}</DialogTitle>
+        <DialogTitle className="flex items-center justify-between gap-3">
+          {server ? `Edit ${server.name}` : 'New MCP server'}
+          {onBrowse ? (
+            <Button type="button" variant="outline" size="sm" className="h-7 font-normal" onClick={onBrowse}>
+              Browse servers
+            </Button>
+          ) : null}
+        </DialogTitle>
         <DialogDescription>
           Saved to {scope === 'project' ? `${project.name}/.pi/mcp.json` : '~/.pi/agent/mcp.json'} and checked right
           away. A stdio server is a program this machine runs.

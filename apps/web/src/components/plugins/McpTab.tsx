@@ -17,7 +17,9 @@ import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { useServerEvents } from '@/state/events-context'
 import type { McpServer, McpServerState, Project } from '@/types'
+import { McpCatalog } from './McpCatalog'
 import { McpForm } from './McpForm'
+import { McpSignIn } from './McpSignIn'
 import { Empty, GroupTitle, SourceTag } from './parts'
 
 const EXPOSURE_LABEL: Record<McpServer['exposure'], string> = {
@@ -51,7 +53,8 @@ function subtitle(server: McpServer) {
       return server.resources ? `${tools}, resources` : tools
     }
     case 'needs-auth':
-      return server.authProvider ? `Needs a ${server.authProvider} login` : 'Needs sign-in'
+      if (server.authProvider) return `Needs a ${server.authProvider} login`
+      return server.oauth ? 'Needs sign-in' : 'Needs a sign-in this page cannot do'
     case 'failed':
       return server.error ?? 'Could not start'
     case 'connecting':
@@ -77,6 +80,9 @@ export function McpTab({ project, query }: { project: Project; query: string }) 
   const [busy, setBusy] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [editing, setEditing] = useState<McpServer | 'new' | null>(null)
+  // Adding starts at the list of servers people use; the blank form is one click away.
+  const [browsing, setBrowsing] = useState(false)
+  const [signingIn, setSigningIn] = useState<McpServer | null>(null)
 
   const load = useCallback(
     (refresh = false) => {
@@ -149,7 +155,12 @@ export function McpTab({ project, query }: { project: Project; query: string }) 
             {checking ? <Spinner className="size-3.5" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
             Check
           </RowButton>
-          <RowButton onClick={() => setEditing('new')}>
+          <RowButton
+            onClick={() => {
+              setBrowsing(true)
+              setEditing(null)
+            }}
+          >
             <Plus className="size-3.5" aria-hidden="true" />
             New server
           </RowButton>
@@ -245,7 +256,51 @@ export function McpTab({ project, query }: { project: Project; query: string }) 
             return result
           })
         }
+        onSignIn={(server) => {
+          setOpen(null)
+          setSigningIn(server)
+        }}
+        onSignOut={(server) => change(server.name, () => api.signOutMcpServer(project.id, server.name))}
       />
+
+      <Dialog open={signingIn !== null} onOpenChange={(next) => (next ? null : setSigningIn(null))}>
+        <DialogContent className="sm:max-w-lg">
+          {signingIn ? (
+            <McpSignIn
+              projectId={project.id}
+              name={signingIn.name}
+              onDone={() => {
+                setSigningIn(null)
+                load(true)
+              }}
+              onCancel={() => {
+                setSigningIn(null)
+                load()
+              }}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={browsing} onOpenChange={(next) => (next ? null : setBrowsing(false))}>
+        <DialogContent className="sm:max-w-xl">
+          <McpCatalog
+            projectId={project.id}
+            scope="user"
+            taken={(servers ?? []).map((server) => server.name)}
+            onAdded={(result) => {
+              setServers(result.servers as McpServer[])
+              setErrors(result.errors)
+              setBrowsing(false)
+            }}
+            onCancel={() => setBrowsing(false)}
+            onManual={() => {
+              setBrowsing(false)
+              setEditing('new')
+            }}
+          />
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={editing !== null} onOpenChange={(next) => (next ? null : setEditing(null))}>
         <DialogContent className="sm:max-w-lg">
@@ -260,6 +315,14 @@ export function McpTab({ project, query }: { project: Project; query: string }) 
                 setEditing(null)
               }}
               onCancel={() => setEditing(null)}
+              onBrowse={
+                editing === 'new'
+                  ? () => {
+                      setEditing(null)
+                      setBrowsing(true)
+                    }
+                  : undefined
+              }
             />
           ) : null}
         </DialogContent>
@@ -275,12 +338,16 @@ function McpDetail({
   onClose,
   onEdit,
   onRemove,
+  onSignIn,
+  onSignOut,
 }: {
   server: McpServer | null
   busy: boolean
   onClose: () => void
   onEdit: (server: McpServer) => void
   onRemove: (server: McpServer) => void
+  onSignIn: (server: McpServer) => void
+  onSignOut: (server: McpServer) => void
 }) {
   const [confirming, setConfirming] = useState<string | null>(null)
   const asking = confirming !== null && confirming === server?.name
@@ -324,11 +391,11 @@ function McpDetail({
                 {server.error}
               </pre>
             ) : null}
-            {server.state === 'needs-auth' && !server.authProvider ? (
+            {server.transport === 'http' && server.oauth ? (
               <p className="rounded-lg bg-muted px-3 py-2 text-[12.5px]">
-                Sign in on this machine with{' '}
-                <code className="font-mono text-[12px] select-all">pi mcp login {server.name}</code>. Signing in from
-                this page is coming next.
+                {server.signedIn
+                  ? 'Signed in on this machine. Tokens are stored in pi’s mcp-auth.json; they are never shown here.'
+                  : 'This server signs in with OAuth. Approve it in the browser; nothing is stored in mcp.json.'}
               </p>
             ) : null}
 
@@ -360,6 +427,16 @@ function McpDetail({
                 </>
               ) : (
                 <>
+                  {server.oauth && !server.authProvider ? (
+                    <Button variant="outline" onClick={() => onSignIn(server)} disabled={busy}>
+                      {server.signedIn ? 'Sign in again' : 'Sign in'}
+                    </Button>
+                  ) : null}
+                  {server.oauth && server.signedIn && !server.authProvider ? (
+                    <Button variant="ghost" onClick={() => onSignOut(server)} disabled={busy}>
+                      Sign out
+                    </Button>
+                  ) : null}
                   <Button variant="outline" onClick={() => setConfirming(server.name)} disabled={busy}>
                     Remove
                   </Button>

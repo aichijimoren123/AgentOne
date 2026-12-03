@@ -566,3 +566,53 @@ export function setSkillEnabled(projectId: string, path: string, enabled: boolea
     body: json({ projectId, path, enabled }),
   })
 }
+
+// Signing in to an OAuth-protected MCP server (docs/plan/plugins-and-models.md, D6)
+
+/** Starts a sign-in: open `authorizationUrl`, then paste the address bar back. */
+export function startMcpSignIn(projectId: string, name: string) {
+  return request<{ id: string; authorizationUrl: string; redirectUrl: string }>(
+    node(`/api/plugins/mcp/${encodeURIComponent(name)}/sign-in`),
+    { method: 'POST', body: json({ projectId }) },
+  )
+}
+
+/** The redirect URL from the browser's address bar. */
+export function pasteMcpSignIn(id: string, url: string) {
+  return request<{ ok: true }>(node(`/api/plugins/mcp/sign-in/${encodeURIComponent(id)}/paste`), {
+    method: 'POST',
+    body: json({ url }),
+  })
+}
+
+export function cancelMcpSignIn(id: string) {
+  return request<{ ok: true }>(node(`/api/plugins/mcp/sign-in/${encodeURIComponent(id)}`), { method: 'DELETE' })
+}
+
+export function mcpSignInStreamUrl(id: string) {
+  return node(`/api/plugins/mcp/sign-in/${encodeURIComponent(id)}/stream`)
+}
+
+/** Deletes the stored tokens of a server, as `pi mcp logout` does. */
+export function signOutMcpServer(projectId: string, name: string) {
+  return request<{ servers: McpServer[]; errors: string[] }>(
+    node(`/api/plugins/mcp/${encodeURIComponent(name)}/credentials?projectId=${encodeURIComponent(projectId)}`),
+    { method: 'DELETE' },
+  )
+}
+
+/** Servers many people use, offered as one click (apps/server/src/plugins/mcp-catalog.ts). */
+export async function listMcpCatalog() {
+  const payload = await request<{
+    servers: {
+      id: string
+      name: string
+      description: string
+      url: string
+      oauth: boolean
+      header?: { name: string; example: string }
+      hint?: string
+    }[]
+  }>(node('/api/plugins/mcp/catalog'))
+  return payload.servers
+}

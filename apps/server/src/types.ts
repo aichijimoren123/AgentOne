@@ -171,6 +171,10 @@ export type McpServerDTO = {
   resources: boolean
   /** Set when the server uses another provider's credentials (`auth.provider`). */
   authProvider: string | null
+  /** An HTTP server without a fixed `Authorization` header: it can sign in from the browser. */
+  oauth: boolean
+  /** Tokens for it are stored in `mcp-auth.json`. Never the tokens themselves. */
+  signedIn: boolean
   /** Names of `env` and `headers` entries; their values stay on the machine. */
   envKeys: string[]
   headerKeys: string[]

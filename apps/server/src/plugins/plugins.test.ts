@@ -293,6 +293,30 @@ test('a removed server is gone from the list and from mcp.json', async () => {
   expect(JSON.parse(readFileSync(userMcpFile(), 'utf8')).mcpServers.notes).toBeUndefined()
 })
 
+test('the catalog lists HTTP servers as ordinary entries, so one added from it is editable here', async () => {
+  const cookie = await pair()
+  const id = await projectId(cookie)
+  const catalog = await getJson('/api/plugins/mcp/catalog', cookie)
+  expect(catalog.servers.length).toBeGreaterThan(5)
+  const sentry = catalog.servers.find((entry: { id: string }) => entry.id === 'sentry')
+  expect(sentry).toMatchObject({ url: 'https://mcp.sentry.dev/mcp', oauth: true })
+  expect(catalog.servers.find((entry: { id: string }) => entry.id === 'github').header).toEqual({
+    name: 'Authorization',
+    example: 'Bearer ${GITHUB_TOKEN}',
+  })
+
+  // Adding one is the same write as typing it: an ordinary entry in mcp.json.
+  const added = await post(
+    `/api/plugins/mcp/sentry`,
+    { projectId: id, scope: 'user', config: { url: sentry.url, description: sentry.description } },
+    cookie,
+    { method: 'PUT' },
+  )
+  expect(added.status).toBe(200)
+  const stored = JSON.parse(readFileSync(userMcpFile(), 'utf8'))
+  expect(stored.mcpServers.sentry.url).toBe('https://mcp.sentry.dev/mcp')
+})
+
 // Skills
 
 test('the skills list covers user, project and package skills, and says which are off', async () => {

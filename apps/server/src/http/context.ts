@@ -8,6 +8,7 @@ import type { SyncDeps } from '../chat/pi-session-sync.ts'
 import type { Hub } from '../events/hub.ts'
 import type { ModelService } from '../models/models.ts'
 import type { McpService } from '../plugins/mcp.ts'
+import type { McpOAuthService } from '../plugins/mcp-oauth.ts'
 import type { SkillService } from '../plugins/skills.ts'
 import type { Pusher } from '../push/push.ts'
 import type { Scheduler } from '../schedule/scheduler.ts'
@@ -33,6 +34,8 @@ export type Services = {
   mcp: McpService
   /** Skills this terminal loads, and their on/off switches. */
   skills: SkillService
+  /** Signing in to OAuth-protected MCP servers, writing pi's `mcp-auth.json`. */
+  mcpOAuth: McpOAuthService
   attachments: AttachmentStore
   admin: AdminGate
   /** Picks up chats the pi CLI wrote, before the desk lists or opens them. */

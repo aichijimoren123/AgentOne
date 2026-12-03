@@ -5,6 +5,7 @@ import { getProject } from '../projects/project-store.ts'
 import { expandHome } from '../projects/folders.ts'
 import { HttpError } from '../agent/agent.ts'
 import type { McpServerInput } from '../types.ts'
+import { MCP_CATALOG } from './mcp-catalog.ts'
 
 /**
  * The Plugins tab: MCP servers and skills on this terminal.
@@ -29,7 +30,7 @@ function readSkillFile(path: string) {
   return text
 }
 
-export function mountPluginRoutes(app: App, { db, hub, admin, mcp, skills }: Services) {
+export function mountPluginRoutes(app: App, { db, hub, admin, mcp, skills, mcpOAuth, streams }: Services) {
   /** The project a request is about, or 404. Its folder is where project-level config lives. */
   function projectFolder(id: string | undefined) {
     const project = getProject(db, id ?? '')
@@ -46,6 +47,9 @@ export function mountPluginRoutes(app: App, { db, hub, admin, mcp, skills }: Ser
       throw new HttpError(400, error instanceof Error ? error.message : String(error))
     }
   }
+
+  /** Servers many people use, to add with one click instead of pasting JSON. */
+  app.get('/api/plugins/mcp/catalog', (c) => c.json({ servers: MCP_CATALOG }))
 
   // MCP servers. `refresh=1` asks pi to reconnect instead of using the answer it gave a moment ago.
   app.get('/api/plugins/mcp', async (c) => {
@@ -125,4 +129,78 @@ export function mountPluginRoutes(app: App, { db, hub, admin, mcp, skills }: Ser
     hub.broadcast({ type: 'plugins' })
     return c.json({ ...(await skills.list(cwd)), projectSkills: skills.projectSkills(cwd) })
   })
+
+  // Signing in to an OAuth-protected HTTP server (docs/plan/plugins-and-models.md, D6).
+  //
+  // Starting one listens on this machine's loopback, as `pi mcp login` does: a browser that runs here
+  // finishes without pasting anything, and any other browser pastes the address bar back. The flow
+  // spans several requests, so the pending sign-in lives in the service, keyed by its id.
+
+  // Storing tokens for an account is an admin action, like saving an API key; the paste that finishes
+  // the same sign-in is not, so a device that started it can complete it.
+  app.post(
+    '/api/plugins/mcp/:name/sign-in',
+    admin.require((c) => `Sign in to the MCP server "${c.req.param('name')}" on this machine`),
+    async (c) => {
+      const body = await readJson(c)
+      const cwd = projectFolder(typeof body?.projectId === 'string' ? body.projectId : undefined)
+      const started = await mcpOAuth.start(cwd, c.req.param('name'), () => hub.broadcast({ type: 'plugins' }))
+      if ('error' in started) return c.json({ error: started.error }, 400)
+      return c.json(started)
+    },
+  )
+
+  /** The redirect URL from the browser's address bar; the sign-in continues in the background. */
+  app.post('/api/plugins/mcp/sign-in/:id/paste', async (c) => {
+    const body = await readJson(c)
+    const url = typeof body?.url === 'string' ? body.url.trim() : ''
+    if (!url) return c.json({ error: 'Paste the address bar URL from the browser.' }, 400)
+    const result = mcpOAuth.paste(c.req.param('id'), url)
+    if ('error' in result) return c.json({ error: result.error }, 400)
+    return c.json({ ok: true })
+  })
+
+  /** The same answer as the stream below, once: `pending`, `done`, or `failed` with the reason. */
+  app.get('/api/plugins/mcp/sign-in/:id', (c) => {
+    const status = mcpOAuth.status(c.req.param('id'))
+    return 'error' in status ? c.json(status, 404) : c.json(status)
+  })
+
+  /** `pending`, `done`, or `failed` with the reason, as server-sent events. */
+  app.get('/api/plugins/mcp/sign-in/:id/stream', (c) => {
+    const id = c.req.param('id')
+    return streams.open(c, {
+      initial: () => ({ event: 'status', data: mcpOAuth.status(id) }),
+      // The service broadcasts `plugins` whenever a sign-in moves on, so nothing polls here.
+      subscribe(send) {
+        let last = JSON.stringify(mcpOAuth.status(id))
+        return hub.subscribeGlobal((event) => {
+          if (event.type !== 'plugins') return
+          const status = mcpOAuth.status(id)
+          const text = JSON.stringify(status)
+          if (text === last) return
+          last = text
+          send('status', status)
+        })
+      },
+    })
+  })
+
+  app.delete('/api/plugins/mcp/sign-in/:id', (c) => {
+    mcpOAuth.cancel(c.req.param('id'))
+    return c.json({ ok: true })
+  })
+
+  /** Deletes the stored tokens, as `pi mcp logout` does. Admin action: it changes this machine. */
+  app.delete(
+    '/api/plugins/mcp/:name/credentials',
+    admin.require((c) => `Sign out of the MCP server "${c.req.param('name')}" on this machine`),
+    async (c) => {
+      const cwd = projectFolder(c.req.query('projectId'))
+      const result = mcpOAuth.signOut(cwd, c.req.param('name'))
+      if ('error' in result) return c.json({ error: result.error }, 400)
+      hub.broadcast({ type: 'plugins' })
+      return c.json(await mcp.list(cwd, true))
+    },
+  )
 }

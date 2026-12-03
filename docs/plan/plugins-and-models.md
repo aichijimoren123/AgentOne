@@ -132,7 +132,7 @@ themes 是 TUI 用的，desk 不接。
 
 增、删、改、开关、登录都算管理操作，走现有的确认码（D2）。只读的列表和详情不用。
 
-**MCP OAuth**（D6）：pi 的回调地址是终端自己的 `127.0.0.1:<port>/callback`。终端可能没有屏幕，也可能在另一台机器上；用户在手机或别的电脑上授权时，跳回的 localhost 是自己的设备，会失败。pi 的 MCP OAuth 同时等两条路：本机回调和粘贴跳转后的地址，哪个先到用哪个。desk 做成：点 Authenticate → 新标签页打开授权链接，原页面显示粘贴框 → 用户授权后把地址栏里的 URL 粘贴回来。如果浏览器恰好就在终端本机上，回调会自动完成，粘贴框随之关闭。
+**MCP OAuth**（D6，已做）：pi 的回调地址是终端自己的 `127.0.0.1:<port>/callback`。终端可能没有屏幕，也可能在另一台机器上；用户在手机或别的电脑上授权时，跳回的 localhost 是自己的设备，会失败。所以点 **Sign in** → 新标签页打开授权链接，原页面显示粘贴框 → 用户授权后把地址栏里的 URL 粘贴回来；浏览器恰好就在终端本机上时，回调自己完成，弹窗随即关闭。服务器详情里还有 **Sign out**（删掉 `mcp-auth.json` 里的那一份）。
 
 ### 1.4 里程碑
 
@@ -141,7 +141,8 @@ themes 是 TUI 用的，desk 不接。
 | P0 ✅ | 会话装载 MCP / codemode / tool_search 扩展（`openUrl` 换成 desk 的实现，SSH 远程项目不装）；工具从白名单改为 `defaultTools`；**修审批的两处缺口**（不认识的工具默认询问、MCP 按 `readOnlyHint` 判断、wake 改白名单）；配置变化后会话重载 | 手写 `~/.pi/agent/mcp.json` 加一个 filesystem server，desk 里代理能调用它的工具；写类工具在 Ask 和 Approve for me 档都弹批准；wake 回合调不到写类 MCP 工具；都有测试 |
 | P1 | "始终允许"（D4）；扩展 UI 桥（问答卡片、toast、状态行）；`/` 菜单加扩展命令 | 装 `permission-gate` 示例扩展，确认框在浏览器里出现并生效 |
 | P2 ✅ | Plugins 页（侧栏入口、按终端、离线状态）+ MCPs 标签（增删改、开关、状态分组、工具列表与暴露方式、JSON 导入）+ Skills 标签（列表、开关、详情） | 在浏览器里加一个 MCP 并看到它的工具；开关一个 skill 之后 `/` 菜单里跟着变；切到另一台终端看不到这些 |
-| P2b | MCP OAuth 登录（授权链接推给浏览器 + 粘贴跳转地址）、按工具单独调暴露方式、常用服务器清单 | 在中心网页上给一台没有屏幕的终端加一个 HTTP MCP 并完成 OAuth，全程不碰那台终端 |
+| P2b ✅ | MCP OAuth 登录（授权链接推给浏览器 + 粘贴跳转地址 + 本机回调）、登出、常用服务器清单 | 在浏览器里给一个 OAuth 服务器（Sentry）登录：点 Sign in，授权，粘贴地址，列表里变成已登录；`pi mcp list` 用同一份凭据连得上；都有测试 |
+| P2c | 按工具单独调暴露方式（`toolExposure`）、MCP 服务器的逐个工具只读标记展示 | — |
 | P3 | Plugins 标签：packages 安装 / 更新 / 卸载 + pi.dev 画廊；Skills 从 git 导入 | 从画廊装一个包，它带的 skill 能用 `/skill:name` 调用 |
 | P4 | 项目信任流程、项目级配置（`--local` 等价）、按资源过滤；MCP 配置导出成 JSON（不含密钥）、在另一台终端导入 | 同一个包在两个项目里启用不同的资源 |
 
@@ -253,7 +254,7 @@ themes 是 TUI 用的，desk 不接。
 2. ✅ **M1**
 3. ✅ **P0**（MCP 能用，审批缺口一起修）
 4. ✅ **P2**（Plugins 页：MCPs、Skills）
-5. **P2b**（MCP OAuth、常用服务器清单）
+5. ✅ **P2b**（MCP OAuth、常用服务器清单）
 6. **P1**、**M2**
 7. **P3**、**M3**、**M4**
 8. **P4**、**M5**
@@ -300,3 +301,39 @@ themes 是 TUI 用的，desk 不接。
 **测试**：`apps/server/src/plugins/plugins.test.ts`，12 个用例，用真的 stdio 服务器（`fixtures/mcp-notes-server.ts`）和真的 `pi mcp list`：列表与掩码、新建与掩码回写、开关与删除保留其余字段、错误配置 400、跨设备要确认码（并验证码能用）、skill 列表覆盖三种来源、开关写出过滤条目且 `/` 菜单跟着变、项目级开关写项目文件、详情只读已加载的 skill、重名冲突上报、跨设备开关要确认码。
 
 **已知缺口**：MCP OAuth 的登录按钮（现在只显示 `pi mcp login <name>` 的提示）；按工具单独调暴露方式；常用服务器清单（Lody 有一批内置的 HTTP 服务器，点一下就有）。
+
+### 7.1 P2b 实施记录（2026-12-01）
+
+**怎么做的**
+
+pi 的 `signInMcpServer` 没有导出，但它是由 `@earendil-works/pi-mcp/oauth` 的公开函数拼起来的，所以 desk 用同一批函数、同一份客户端身份、同一个凭据文件重做了一遍（`apps/server/src/plugins/mcp-oauth.ts`）：
+
+1. `listenForLoopbackSignIn`：在本机开 `127.0.0.1:<port>/callback`，和 `pi mcp login` 一样，所以在本机打开的浏览器不用粘贴；
+2. `startMcpSignIn`：能刷新旧 token 就直接完成，否则返回授权链接；
+3. 链接给发起操作的浏览器；用户授权后把地址栏粘回来（`responseFromRedirectUrl` 先校验），或者本机回调先到，谁先到算谁；
+4. `completeMcpSignIn` 换 code、把 token 写进 `mcp-auth.json`。
+
+客户端身份用的是 pi 自己的（`clientName: pi` + `https://pi.dev/oauth` 的 Client ID Metadata Document），所以同一个服务器上，desk 和 `pi` 看起来是同一个客户端——在一端做到一半的登录，另一端能接着做。
+
+**文件里存了什么**：`mcp-auth.json` 的键是 `mcp__<name>|<url>`，值里是 discovery 结果、client registration、tokens。desk 没有自己解析它的语义，只是按 pi 的键格式读写，测试里用真的 `pi mcp list --json` 在同一目录上验证过：desk 登录完，命令行直接就是连上的。
+
+**接口**
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/plugins/mcp/catalog` | 常用服务器清单（`mcp-catalog.ts`，12 个 HTTP 服务器，逐个用 `initialize` 探过：谁现在要 OAuth、谁匿名可连） |
+| `POST /api/plugins/mcp/:name/sign-in` | 开始登录。管理操作（存 token 等于存账号），走确认码；返回 `{ id, authorizationUrl, redirectUrl }`。还有登录在等时返回**同一个**，刷新页面或双击都能接着完成 |
+| `POST /api/plugins/mcp/sign-in/:id/paste` | 粘贴地址栏 URL；先校验（origin、path、state、code），错了给一句人话，不算失败 |
+| `GET /api/plugins/mcp/sign-in/:id` | 一次性的状态：`pending` / `done` / `failed` + 原因 |
+| `GET /api/plugins/mcp/sign-in/:id/stream` | 同一个状态，SSE；服务里状态一变就推（`plugins` 事件），不轮询 |
+| `DELETE /api/plugins/mcp/sign-in/:id` | 取消 |
+| `DELETE /api/plugins/mcp/:name/credentials` | 登出，删 `mcp-auth.json` 的那一条。管理操作 |
+
+**前端**：`McpSignIn.tsx`（开始 → 打开授权页 → 粘贴框 → 完成/失败），服务器详情里 `Sign in` / `Sign in again` / `Sign out`；`McpCatalog.tsx`（“New server”先打开常用清单，点 Add 就写进 `mcp.json`，也能切到空白表单）。
+
+**测试**：`apps/server/src/plugins/sign-in.test.ts`，7 个用例，用一个真的 OAuth 服务器（`fixtures/oauth-mcp-server.ts`：保护资源元数据、动态注册、PKCE、token、401 的 `www-authenticate`）：粘贴地址完成并写进 `mcp-auth.json`、列表说已登录且响应里没有 token、登出删干净、取消、粘贴错的地址不算失败、stdio 和有固定 Authorization header 的服务器不能登录、重复点击返回同一个登录、desk 登录后 `pi mcp list` 连得上。
+
+**已知缺口**
+
+- 只支持 pi 的那套 OAuth：没有 `callbackUrl` 时走 loopback；要预注册 client、自定义 `authServerMetadataUrl` 的服务器读 `oauth` 配置块，但没有对应的表单字段（得手改 `mcp.json`）。
+- `mcp-auth.json` 已加进会话重开的观察名单（`agent.ts`），所以登录完、下一轮开始前对话会重开，立刻用上新 token。

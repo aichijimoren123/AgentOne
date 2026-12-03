@@ -131,6 +131,7 @@ function builtInExtensions(): InlineExtension[] {
  * The files a chat's plugins come from; a change to any of them reopens the chat before its next turn.
  * - `mcp.json`, the user's and the project's. pi's MCP extension reads the user's from `getAgentDir()`
  *   (`PI_CODING_AGENT_DIR`), not from the `agentDir` the desk was given; they are the same folder outside tests.
+ * - `mcp-auth.json`: an OAuth sign-in from the Plugins page, or `pi mcp login`.
  * - `settings.json`, the user's and the project's: skill on/off entries and packages.
  * - The skill folders: a skill added or removed changes the folder.
  */
@@ -138,6 +139,7 @@ function configFiles(agentDir: string, cwd: string) {
   return [
     join(getAgentDir(), 'mcp.json'),
     join(cwd, '.pi', 'mcp.json'),
+    join(agentDir, 'mcp-auth.json'),
     join(agentDir, 'settings.json'),
     join(cwd, '.pi', 'settings.json'),
     join(agentDir, 'skills'),
