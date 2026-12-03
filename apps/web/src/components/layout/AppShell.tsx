@@ -18,8 +18,11 @@ import { OfflineBanner } from '@/components/terminals/TerminalSwitcher'
 
 const SIDE_PANEL_KEY = 'agent-desk.side-panel'
 /** The chat column never gets narrower than this beside the side panel (unless the panel is maximized). */
-const CHAT_MIN = 360
-const PANEL_MAX_DEFAULT = 760
+const CHAT_MIN = 320
+/** The narrowest the side panel can be dragged, when there is room for it beside the chat. */
+const PANEL_MIN = 320
+/** The panel's width when it opens, and what a double-click on the handle goes back to. */
+const PANEL_DEFAULT = 760
 
 function subscribeResize(onChange: () => void) {
   window.addEventListener('resize', onChange)
@@ -27,10 +30,12 @@ function subscribeResize(onChange: () => void) {
 }
 
 /**
- * The side panel's narrowest (and default) width: `min(760px, 50vw)`, but never so wide that the
- * chat beside it drops under its own minimum in the room the two share.
+ * The pixel floors for the two columns sharing the width. The side panel opens at
+ * `min(PANEL_DEFAULT, 50vw)` and can be dragged down to `PANEL_MIN` and up until the chat is at
+ * `CHAT_MIN`. When the group is too narrow for both floors, the chat's gives way (down to nothing),
+ * so the panel stays usable and its handle can still move.
  */
-function usePanelMinWidth(group: HTMLElement | null) {
+function usePanelWidths(group: HTMLElement | null) {
   const windowWidth = useSyncExternalStore(subscribeResize, () => window.innerWidth)
   const [groupWidth, setGroupWidth] = useState(0)
   useEffect(() => {
@@ -39,8 +44,14 @@ function usePanelMinWidth(group: HTMLElement | null) {
     observer.observe(group)
     return () => observer.disconnect()
   }, [group])
-  const wanted = Math.min(PANEL_MAX_DEFAULT, Math.round(windowWidth / 2))
-  return groupWidth ? Math.max(280, Math.min(wanted, groupWidth - CHAT_MIN - 1)) : wanted
+  const wanted = Math.max(PANEL_MIN, Math.min(PANEL_DEFAULT, Math.round(windowWidth / 2)))
+  if (!groupWidth) return { panelMin: PANEL_MIN, panelDefault: wanted, chatMin: CHAT_MIN }
+  const room = groupWidth - CHAT_MIN - 1
+  if (room < PANEL_MIN) {
+    const panelMin = Math.min(PANEL_MIN, groupWidth - 1)
+    return { panelMin, panelDefault: panelMin, chatMin: 0 }
+  }
+  return { panelMin: PANEL_MIN, panelDefault: Math.min(wanted, room), chatMin: CHAT_MIN }
 }
 
 /**
@@ -61,7 +72,7 @@ export function AppShell() {
   const panelWidth = useSidePanel((state) => state.width)
   const setPanelWidth = useSidePanel((state) => state.setWidth)
   const [groupElement, setGroupElement] = useState<HTMLDivElement | null>(null)
-  const panelMin = usePanelMinWidth(groupElement)
+  const { panelMin, panelDefault, chatMin } = usePanelWidths(groupElement)
   const project =
     (activeSession ? projects.find((item) => item.id === activeSession.projectId) : null) ?? newChatProject
 
@@ -83,14 +94,14 @@ export function AppShell() {
 
   // Maximizing lets the chat shrink to nothing and gives the panel the whole width; restoring goes
   // back to the remembered width. Runs after render so the chat's minimum has changed first.
-  const panelMinRef = useRef(panelMin)
+  const panelDefaultRef = useRef(panelDefault)
   useEffect(() => {
-    panelMinRef.current = panelMin
-  }, [panelMin])
+    panelDefaultRef.current = panelDefault
+  }, [panelDefault])
   useEffect(() => {
     // A frame later, once the group has the chat's new minimum.
     const frame = requestAnimationFrame(() => {
-      sideRef.current?.resize(maximized ? '100%' : (useSidePanel.getState().width ?? panelMinRef.current))
+      sideRef.current?.resize(maximized ? '100%' : (useSidePanel.getState().width ?? panelDefaultRef.current))
     })
     return () => cancelAnimationFrame(frame)
   }, [maximized])
@@ -201,7 +212,7 @@ export function AppShell() {
           elementRef={setGroupElement}
           onLayoutChanged={onLayoutChanged}
         >
-          <ResizablePanel id="chat" minSize={maximized ? 0 : CHAT_MIN} style={{ overflow: 'hidden' }}>
+          <ResizablePanel id="chat" minSize={maximized ? 0 : chatMin} style={{ overflow: 'hidden' }}>
             {chat}
           </ResizablePanel>
           {desktopPanel ? (
@@ -210,14 +221,14 @@ export function AppShell() {
                 disabled={maximized}
                 className="bg-border transition-colors after:w-2 data-[separator=active]:bg-ring/50 data-[separator=hover]:bg-border-strong"
                 onDoubleClick={() => {
-                  sideRef.current?.resize(panelMin)
+                  sideRef.current?.resize(panelDefault)
                   setPanelWidth(null)
                 }}
               />
               <ResizablePanel
                 id="side"
                 panelRef={sideRef}
-                defaultSize={panelWidth ?? panelMin}
+                defaultSize={panelWidth ?? panelDefault}
                 minSize={panelMin}
                 groupResizeBehavior="preserve-pixel-size"
                 style={{ overflow: 'hidden' }}

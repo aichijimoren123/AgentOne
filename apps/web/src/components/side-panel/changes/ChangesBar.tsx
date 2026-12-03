@@ -31,6 +31,8 @@ type ChangesBarProps = {
   onFind: () => void
   onExpandAll: (expanded: boolean) => void
   allExpanded: boolean
+  /** Whether the tab is wide enough for the changed-files tree beside the diffs. */
+  treeFits: boolean
 }
 
 /**
@@ -47,8 +49,10 @@ export function ChangesBar({
   onFind,
   onExpandAll,
   allExpanded,
+  treeFits,
 }: ChangesBarProps) {
   const prefs = useChangesPrefs()
+  const treeShown = prefs.treeVisible && treeFits
   const git = list?.git ? list : null
   const latestTurn = turns[0]?.id
   const showingTurn = view.mode === 'turn' ? (view.turnId && view.turnId !== 'last' ? view.turnId : latestTurn) : null
@@ -195,11 +199,12 @@ export function ChangesBar({
         </DropdownMenu>
         <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
         <Toggle
-          label={prefs.treeVisible ? 'Hide files' : 'Show files'}
-          active={prefs.treeVisible}
+          label={treeShown ? 'Hide files' : 'Show files'}
+          active={treeShown}
+          disabled={!treeFits}
           onClick={() => prefs.set({ treeVisible: !prefs.treeVisible })}
         >
-          {prefs.treeVisible ? <PanelRightClose /> : <PanelRightOpen />}
+          {treeShown ? <PanelRightClose /> : <PanelRightOpen />}
         </Toggle>
       </div>
     </div>
@@ -246,11 +251,13 @@ function ToggleItem({
 function Toggle({
   label,
   active,
+  disabled,
   onClick,
   children,
 }: {
   label: string
   active: boolean
+  disabled?: boolean
   onClick: () => void
   children: ReactNode
 }) {
@@ -258,6 +265,7 @@ function Toggle({
     <IconButton
       label={label}
       aria-pressed={active}
+      disabled={disabled}
       onClick={onClick}
       className={cn(active && 'bg-surface-active text-foreground hover:bg-surface-active')}
     >

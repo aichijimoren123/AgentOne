@@ -8,13 +8,18 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { copyText } from '@/lib/clipboard'
 import { useFileTree } from '@/state/file-tree-store'
 import { currentPage, useSidePanel, type PanelTab, type ProjectPanel } from '@/state/side-panel-store'
+import { useContainerWidth } from '@/hooks/use-container-width'
 import type { Project } from '@/types'
 import { FileTree } from './FileTree'
 import { FileViewer } from './FileViewer'
 import { FilesHome } from './FilesHome'
 
 const TREE_DEFAULT = 260
-const TREE_MIN = 180
+/** Page and tree floors that still fit side by side in the narrowest side panel (320px). */
+const TREE_MIN = 140
+const PAGE_MIN = 160
+/** Below this the tab has no room for the tree beside the page, so it shows one at a time. */
+const SIDE_BY_SIDE = 460
 
 type FilesTabProps = {
   panelKey: string
@@ -33,27 +38,29 @@ export function FilesTab({ panelKey, project, panel, tab, isDesktop }: FilesTabP
   const [reloadToken, setReloadToken] = useState(0)
   const page = currentPage(tab)
   const filePath = page.kind === 'file' ? page.path : null
-  // Phones have no room for both: the tree replaces the page while it is open, and starts closed.
+  // Phones, and a panel too narrow for two columns, have no room for both: the tree replaces the
+  // page while it is open, and starts closed.
+  const [panelWidth, panelRef] = useContainerWidth<HTMLDivElement>()
+  const narrow = !isDesktop || panelWidth < SIDE_BY_SIDE
   const [phoneTree, setPhoneTree] = useState(false)
-  const showTree = isDesktop ? panel.treeVisible : phoneTree
-  const treeOnly = !isDesktop && showTree
-  const setShowTree = (visible: boolean) =>
-    isDesktop ? store.setTreeVisible(panelKey, visible) : setPhoneTree(visible)
+  const showTree = narrow ? phoneTree : panel.treeVisible
+  const treeOnly = narrow && showTree
+  const setShowTree = (visible: boolean) => (narrow ? setPhoneTree(visible) : store.setTreeVisible(panelKey, visible))
 
   function openFile(path: string, newTab: boolean) {
     store.openFile(panelKey, path, { newTab })
-    if (!isDesktop) setPhoneTree(false)
+    if (narrow) setPhoneTree(false)
   }
 
   function revealFolder(path: string) {
     store.reveal(panelKey, path, true)
-    if (!isDesktop) setPhoneTree(true)
+    if (narrow) setPhoneTree(true)
     scrollTo(panelKey, path)
   }
 
   function search() {
     store.goHome(panelKey)
-    if (!isDesktop) setPhoneTree(false)
+    if (narrow) setPhoneTree(false)
     setFocusToken((n) => n + 1)
   }
 
@@ -84,7 +91,7 @@ export function FilesTab({ panelKey, project, panel, tab, isDesktop }: FilesTabP
   )
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={panelRef} className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-0.5 border-b border-border-subtle px-2">
         <IconButton label="Back" disabled={tab.index === 0} onClick={() => store.back(panelKey)}>
           <ArrowLeft />
@@ -141,7 +148,7 @@ export function FilesTab({ panelKey, project, panel, tab, isDesktop }: FilesTabP
       <div className="flex min-h-0 flex-1">
         {treeOnly ? (
           <div className="min-w-0 flex-1">{tree}</div>
-        ) : isDesktop && showTree ? (
+        ) : !narrow && showTree ? (
           <TreeSplit main={main} tree={tree} />
         ) : (
           <div className="min-w-0 flex-1">{main}</div>
@@ -159,7 +166,7 @@ function TreeSplit({ main, tree }: { main: ReactNode; tree: ReactNode }) {
 
   return (
     <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
-      <ResizablePanel id="page" minSize={240} style={{ overflow: 'hidden' }}>
+      <ResizablePanel id="page" minSize={PAGE_MIN} style={{ overflow: 'hidden' }}>
         {main}
       </ResizablePanel>
       <ResizableHandle

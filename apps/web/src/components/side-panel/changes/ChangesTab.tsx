@@ -7,6 +7,7 @@ import { IconButton } from '@/components/common/IconButton'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useChanges } from '@/hooks/use-changes'
+import { useContainerWidth } from '@/hooks/use-container-width'
 import { useTurnChanges } from '@/hooks/use-turn-changes'
 import { formatCount, itemId, MODE_LABELS, splitPath, statusLabel, statusTone } from '@/lib/changes'
 import { copyText } from '@/lib/clipboard'
@@ -23,6 +24,8 @@ import { ChangesTree } from './ChangesTree'
 const EXPAND_UP_TO = 3
 const HEADER_HEIGHT = 40
 const TREE_WIDTH = 280
+/** Below this the tab has no room for the tree beside the diffs, so "Show files" is unavailable. */
+const TREE_SIDE_BY_SIDE = 560
 
 type ChangesTabProps = {
   panelKey: string
@@ -59,6 +62,9 @@ export function ChangesTab({ panelKey, project, tab }: ChangesTabProps) {
     [mode, chatId, view.turnId, prefs.ignoreWhitespace],
   )
   const { data, error, loading, refresh } = useChanges(project.id, query)
+  // A narrow panel (dragged small on a desktop, or the drawer on a phone) keeps the files tree hidden.
+  const [tabWidth, tabRef] = useContainerWidth<HTMLDivElement>()
+  const treeFits = tabWidth >= TREE_SIDE_BY_SIDE
   const list = data?.list ?? null
   const files = useMemo(() => (list?.git ? list.files : []), [list])
 
@@ -204,7 +210,7 @@ export function ChangesTab({ panelKey, project, tab }: ChangesTabProps) {
   const turn = list?.git ? list.turn : undefined
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+    <div ref={tabRef} className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       <ChangesBar
         view={{ ...view, mode, sessionId: chatId ?? undefined }}
         list={list}
@@ -215,6 +221,7 @@ export function ChangesTab({ panelKey, project, tab }: ChangesTabProps) {
         onFind={() => viewer.current?.openSearch()}
         onExpandAll={expandAll}
         allExpanded={allOpen}
+        treeFits={treeFits}
       />
 
       <div className="flex min-h-0 flex-1">
@@ -259,8 +266,8 @@ export function ChangesTab({ panelKey, project, tab }: ChangesTabProps) {
             </p>
           ) : null}
         </div>
-        {prefs.treeVisible && list?.git ? (
-          <div className="shrink-0 border-l border-border-subtle" style={{ width: TREE_WIDTH }}>
+        {prefs.treeVisible && treeFits && list?.git ? (
+          <div className="shrink-0 border-l border-border-subtle" style={{ width: TREE_WIDTH, maxWidth: '45%' }}>
             <ChangesTree files={files} activePath={activePath} onOpen={goTo} />
           </div>
         ) : null}
