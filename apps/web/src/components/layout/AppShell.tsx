@@ -9,6 +9,7 @@ import { Sidebar } from '@/components/sidebar/Sidebar'
 import { SidePanel } from '@/components/side-panel/SidePanel'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { readStored, writeStored } from '@/lib/storage'
+import { cn } from '@/lib/utils'
 import { navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useChat } from '@/state/chat-context'
@@ -180,19 +181,29 @@ export function AppShell() {
         panelOpen={panelOpen}
         onOpenPanel={() => setPanelOpen(true)}
       />
-      <OfflineBanner />
-      {route.name === 'review' ? (
-        <CodeReviewView />
-      ) : route.name === 'plugins' ? (
-        <PluginsPage tab={route.tab} />
-      ) : (
-        <ChatView />
-      )}
+      {/* The conversation vessel: white, resting on the tray. Its right edge gives way to the gutter when the
+          side panel is open; on phones it is full-bleed. */}
+      <div
+        className={cn(
+          'flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:mb-2 md:rounded-(--radius-surface) md:border md:border-border',
+          desktopPanel ? 'md:mr-0' : 'md:mr-2',
+          !sidebarOpen && 'md:ml-2',
+        )}
+      >
+        <OfflineBanner />
+        {route.name === 'review' ? (
+          <CodeReviewView />
+        ) : route.name === 'plugins' ? (
+          <PluginsPage tab={route.tab} />
+        ) : (
+          <ChatView />
+        )}
+      </div>
     </main>
   )
 
   return (
-    <div className="flex h-dvh overflow-hidden">
+    <div className="flex h-dvh overflow-hidden bg-shell">
       {sidebarOpen && !isDesktop ? (
         <div aria-hidden="true" className="fixed inset-0 z-30 bg-black/20" onClick={() => setMobileSidebar(false)} />
       ) : null}
@@ -217,9 +228,11 @@ export function AppShell() {
           </ResizablePanel>
           {desktopPanel ? (
             <>
+              {/* An 8px tray gutter between the two vessels is the resize handle; a hairline shows in it on
+                  hover and while dragging. */}
               <ResizableHandle
                 disabled={maximized}
-                className="bg-border transition-colors after:w-2 data-[separator=active]:bg-ring/50 data-[separator=hover]:bg-border-strong"
+                className="w-2 bg-transparent after:w-2 before:absolute before:top-12 before:bottom-2 before:left-1/2 before:w-px before:-translate-x-1/2 before:rounded-full before:transition-colors data-[separator=active]:before:bg-ring/60 data-[separator=hover]:before:bg-border-strong"
                 onDoubleClick={() => {
                   sideRef.current?.resize(panelDefault)
                   setPanelWidth(null)

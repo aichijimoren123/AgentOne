@@ -22,10 +22,10 @@ import { useProjects } from '@/state/projects-store'
 import type { Project } from '@/types'
 
 const chip =
-  'inline-flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-[13px] text-foreground/80 transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground'
+  'inline-flex h-7 min-w-0 items-center gap-1 rounded-(--radius-control) px-2.5 text-[13px] text-foreground/80 transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground'
 
 const row =
-  'flex min-h-[30px] w-full items-center gap-2 rounded-(--radius-popover-item) px-2 py-1 text-left text-[13px] transition-colors outline-none'
+  'flex min-h-8 w-full items-center gap-2 rounded-(--radius-popover-item) px-2 py-1 text-left text-sm transition-colors outline-none'
 
 /**
  * The line above a new chat's composer: which project it starts in (switchable) and that folder's

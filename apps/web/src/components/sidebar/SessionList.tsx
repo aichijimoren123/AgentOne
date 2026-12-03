@@ -60,10 +60,7 @@ export function SessionList({ query, showActive = true, onSelect, onNewChat }: S
     <div>
       {groups.map((group) => (
         <section key={group.key} aria-labelledby={`chats-${group.key}`} className="mt-5 first:mt-1">
-          <h2
-            id={`chats-${group.key}`}
-            className="px-3 pb-1 text-[11.5px] font-medium tracking-[0.01em] text-muted-foreground"
-          >
+          <h2 id={`chats-${group.key}`} className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">
             {group.label}
           </h2>
           <SessionRows sessions={group.items} now={now} activeSessionId={activeSessionId} onSelect={onSelect} />
@@ -76,7 +73,7 @@ export function SessionList({ query, showActive = true, onSelect, onNewChat }: S
 function EmptyList({ query }: { query: string }) {
   const trimmed = query.trim()
   return (
-    <p className="px-3 py-6 text-[13px] text-muted-foreground">
+    <p className="px-2.5 py-6 text-sm text-muted-foreground">
       {trimmed ? `No chats match “${trimmed}”.` : 'Your chats will show up here.'}
     </p>
   )
@@ -142,7 +139,7 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
           disabled={searching}
           title={group.location}
           onClick={() => toggleProject(group.projectId)}
-          className="flex h-full min-w-0 flex-1 items-center gap-2.5 pr-8 pl-3 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          className="flex h-full min-w-0 flex-1 items-center gap-2.5 pr-8 pl-2.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
         >
           <FolderIcon aria-hidden="true" className="size-4 shrink-0 text-foreground/70" />
           <span className="min-w-0 flex-1 truncate">{group.name}</span>
@@ -152,7 +149,7 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
           aria-label={`New chat in ${group.name}`}
           title={`New chat in ${group.name}`}
           onClick={() => onNewChat(group.projectId)}
-          className="absolute right-1.5 flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-surface-active hover:text-foreground focus-visible:opacity-100 group-focus-within/project:opacity-100 group-hover/project:opacity-100 pointer-coarse:opacity-100"
+          className="absolute right-1.5 flex size-6 items-center justify-center rounded-(--radius-control) text-muted-foreground opacity-0 transition-opacity hover:bg-surface-active hover:text-foreground focus-visible:opacity-100 group-focus-within/project:opacity-100 group-hover/project:opacity-100 pointer-coarse:opacity-100"
         >
           <SquarePen className="size-3.5" aria-hidden="true" />
         </button>
@@ -166,7 +163,7 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
         <button
           type="button"
           onClick={() => setShowAll(!showAll)}
-          className="flex h-7 w-full items-center rounded-lg pl-[38px] text-left text-[12px] text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+          className="flex h-7 w-full items-center rounded-lg pl-[36px] text-left text-xs text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
         >
           {showAll ? 'Show less' : `Show ${hidden} more`}
         </button>

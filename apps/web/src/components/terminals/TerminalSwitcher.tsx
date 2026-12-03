@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { trayVesselButton } from '@/components/common/tray'
 import { cn } from '@/lib/utils'
 import { useTerminals } from '@/state/terminal-context'
 import { AddTerminalForm } from './AddTerminalForm'
@@ -31,13 +32,13 @@ export function TerminalSwitcher() {
   if (!hub || !current) return null
 
   return (
-    <div className="px-2 pb-1">
+    <div className="px-2 pb-2">
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
             <button
               type="button"
-              className="flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] transition-colors hover:bg-surface-hover"
+              className={cn(trayVesselButton, 'flex h-[34px] w-full items-center gap-2 px-2.5 text-left text-sm')}
             />
           }
         >

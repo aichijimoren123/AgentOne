@@ -26,16 +26,16 @@ export function FilesChangedCard({ changes, onReview }: FilesChangedCardProps) {
   return (
     <section
       aria-label={`${files.length} ${files.length === 1 ? 'file' : 'files'} changed`}
-      className="overflow-hidden rounded-xl border border-border bg-card text-[13px]"
+      className="overflow-hidden rounded-(--radius-card) border border-border bg-card text-[13px] shadow-(--shadow-card)"
     >
       <div className="flex h-9 items-center justify-between pr-1.5 pl-3">
-        <span className="text-foreground/80">
+        <span className="text-sm text-foreground/85">
           {files.length} {files.length === 1 ? 'file' : 'files'} changed
         </span>
         <button
           type="button"
           onClick={() => onReview()}
-          className="rounded-md px-2 py-1 text-[12.5px] text-foreground/80 transition-colors hover:bg-surface-hover hover:text-foreground"
+          className="rounded-(--radius-control) px-2.5 py-1 text-[13px] text-foreground/80 transition-colors hover:bg-surface-hover hover:text-foreground"
         >
           Review
         </button>

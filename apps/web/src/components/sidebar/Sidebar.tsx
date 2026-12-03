@@ -47,10 +47,7 @@ export function Sidebar({
   return (
     <aside
       aria-label="Chats"
-      className={cn(
-        'flex w-[272px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground',
-        className,
-      )}
+      className={cn('flex w-[272px] shrink-0 flex-col bg-sidebar text-sidebar-foreground', className)}
     >
       <SidebarHeader
         searchOpen={searchOpen}
@@ -65,6 +62,7 @@ export function Sidebar({
           icon={<SquarePen />}
           label="New Chat"
           shortcut="⌘⇧O"
+          vessel
           active={onChat && activeSessionId === null}
           onClick={() => {
             navigate('')

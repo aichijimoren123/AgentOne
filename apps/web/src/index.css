@@ -1,3 +1,6 @@
+/* Self-hosted Google Sans Flex (wdth + wght axes) and Google Sans Code (wght), both OFL. */
+@import '@fontsource-variable/google-sans-flex/wdth.css';
+@import '@fontsource-variable/google-sans-code/wght.css';
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
@@ -27,11 +30,14 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  /* Native system UI and monospace stacks for cohesive Latin + CJK rendering. */
+  /* Google Sans Flex for Latin; Chinese falls through to PingFang SC (and its Windows/Linux peers) at the
+     same numeric weights. Google Sans Code for code, so UI and code share one family voice. */
   --font-sans:
-    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI',
-    Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+    'Google Sans Flex Variable', 'Google Sans Flex', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono:
+    'Google Sans Code Variable', 'Google Sans Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    'Liberation Mono', 'PingFang SC', monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -66,6 +72,7 @@
   --color-warning: var(--warning);
   --color-warning-subtle: var(--warning-subtle);
 
+  --color-shell: var(--shell);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
@@ -75,43 +82,57 @@
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-xl: calc(var(--radius) * 1.6); /* 16px, the card step */
+  --radius-2xl: calc(var(--radius) * 2); /* 20px, the composer/dialog step */
 }
 
 :root {
   --radius: 0.625rem;
 
-  /* Semantic radii. Use as `rounded-(--radius-input)` etc. so `cn` can still merge overrides. */
+  /* Two radius families (DESIGN.md → Shapes). Use as `rounded-(--radius-card)` etc. so `cn` can still merge overrides. */
+  --radius-control: 9999px; /* Small controls: icon buttons, panel tabs, chips, segmented tabs, composer toolbar. */
   --radius-input: var(--radius); /* 10px: Input, Textarea, InputGroup, select, inline rename. */
-  --radius-composer: 16px; /* The chat Composer box only. */
-  --radius-popover: calc(var(--radius) * 1.4); /* 14px: menus, pickers, slash menu, hover cards, dialogs. */
-  --radius-popover-item: calc(var(--radius-popover) - 6px); /* 8px: rows inside a popover; concentric with its p-1.5. */
+  --radius-surface: 12px; /* Layout vessels on the tray: conversation, side panel, settings content. */
+  --radius-block: 12px; /* Fenced code blocks and Markdown tables. */
+  --radius-card: 16px; /* In-flow conversation cards and settings cards. */
+  --radius-popover: 16px; /* Menus, pickers, slash menu, hover cards. */
+  --radius-popover-item: calc(
+    var(--radius-popover) - 6px
+  ); /* 10px: rows inside a popover; concentric with its p-1.5. */
+  --radius-composer: 20px; /* The chat Composer box only. */
+  --radius-dialog: 20px; /* Modal dialogs. */
 
-  /* Monochrome graphite ladder ("The Quiet Workbench", Cursor-calibrated surface steps) + surgical semantic signals. */
-  --background: #f9f9f9;
-  --foreground: #191919;
+  /* Lift only what floats or sits in the conversation flow (DESIGN.md → Elevation). Use as `shadow-(--shadow-card)`. */
+  --shadow-card: 0 1px 2px rgb(10 10 12 / 0.04), 0 4px 12px -6px rgb(10 10 12 / 0.08);
+  --shadow-composer: 0 1px 2px rgb(10 10 12 / 0.04), 0 8px 24px -12px rgb(10 10 12 / 0.12);
+  --shadow-float: 0 1px 2px rgb(10 10 12 / 0.06);
+
+  /* "The Quiet Workbench": a flat #fafafa tray holding white vessels. Every neutral that sits over more than one
+     surface is an alpha step of the ink rgb(10 10 12). */
+  --shell: #fafafa;
+  --background: #ffffff;
+  --foreground: #0a0a0c;
   --card: #ffffff;
-  --card-foreground: #191919;
+  --card-foreground: #0a0a0c;
   --popover: #ffffff;
-  --popover-foreground: #191919;
-  --primary: #191919;
+  --popover-foreground: #0a0a0c;
+  --primary: #0a0a0c;
   --primary-foreground: #ffffff;
-  --secondary: #ececec;
-  --secondary-foreground: #1f1f1f;
-  --muted: #efefef;
-  --muted-foreground: #686868;
-  --accent: #f2f2f2;
-  --accent-foreground: #1f1f1f;
+  --secondary: #f0f0f1;
+  --secondary-foreground: #27272a;
+  --muted: #f2f2f3;
+  --muted-foreground: #66666d;
+  --accent: #f4f4f5;
+  --accent-foreground: #0a0a0c;
 
-  --surface-subtle: #f3f3f4;
-  --surface-hover: rgb(0 0 0 / 0.045);
-  --surface-active: rgb(0 0 0 / 0.075);
+  --surface-subtle: #f5f5f6;
+  --surface-hover: rgb(10 10 12 / 0.045);
+  --surface-active: rgb(10 10 12 / 0.07);
 
-  --border-subtle: rgb(0 0 0 / 0.06);
-  --border: #e5e5e5;
-  --border-strong: rgb(0 0 0 / 0.14);
-  --input: #e0e0e0;
+  --border-subtle: rgb(10 10 12 / 0.06);
+  --border: rgb(10 10 12 / 0.085);
+  --border-strong: rgb(10 10 12 / 0.14);
+  --input: rgb(10 10 12 / 0.12);
   --ring: #2563eb;
 
   --accent-blue: #2563eb;
@@ -124,11 +145,12 @@
   --warning: #d97706;
   --warning-subtle: #fffbeb;
 
-  --sidebar: #ededed;
-  --sidebar-foreground: #262626;
-  --sidebar-accent: #dcdcdc;
-  --sidebar-border: #dcdcdc;
-  --bubble: #ececec;
+  /* The sidebar is the tray: same fill, no border of its own. */
+  --sidebar: var(--shell);
+  --sidebar-foreground: #0a0a0c;
+  --sidebar-accent: rgb(10 10 12 / 0.07);
+  --sidebar-border: rgb(10 10 12 / 0.06);
+  --bubble: #f1f1f2;
 }
 
 @layer base {
@@ -143,11 +165,15 @@
   html {
     @apply font-sans;
     color-scheme: light;
+    /* Slightly condensed Google Sans Flex, so 14px controls fit where 13px system type used to. Headings
+       return to 100% (`font-stretch-normal`). Fonts without a width axis ignore it. */
+    font-stretch: 94%;
   }
   body {
-    @apply m-0 bg-background text-foreground antialiased;
-    font-size: 13px;
-    line-height: 1.5;
+    @apply m-0 bg-shell text-foreground antialiased;
+    font-size: 14px;
+    line-height: 20px;
+    font-synthesis-weight: none;
   }
   button:not(:disabled),
   [role='button']:not(:disabled) {
@@ -166,11 +192,11 @@
   }
   *:hover,
   *:focus-within {
-    scrollbar-color: rgb(0 0 0 / 0.16) transparent;
+    scrollbar-color: rgb(10 10 12 / 0.16) transparent;
   }
   @media (pointer: coarse) {
     * {
-      scrollbar-color: rgb(0 0 0 / 0.16) transparent;
+      scrollbar-color: rgb(10 10 12 / 0.16) transparent;
     }
   }
   ::-webkit-scrollbar {
@@ -185,10 +211,10 @@
     background-color: transparent;
   }
   :hover::-webkit-scrollbar-thumb {
-    background-color: rgb(0 0 0 / 0.16);
+    background-color: rgb(10 10 12 / 0.16);
   }
   ::-webkit-scrollbar-thumb:hover {
-    background-color: rgb(0 0 0 / 0.28);
+    background-color: rgb(10 10 12 / 0.28);
   }
   ::-webkit-scrollbar-corner {
     background: transparent;
@@ -214,6 +240,7 @@
   .markdown :is(h1, h2, h3, h4) {
     margin: 1.5em 0 0.4em;
     font-weight: 600;
+    font-stretch: 100%;
     line-height: 1.35;
   }
   .markdown h1 {
@@ -278,7 +305,7 @@
     max-width: 100%;
     overflow: hidden;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-block);
     background: var(--card);
   }
   .markdown table {

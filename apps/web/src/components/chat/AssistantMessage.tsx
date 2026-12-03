@@ -87,7 +87,10 @@ function ErrorCallout({ title, summary, rawDetails }: { title: string; summary: 
   const [expanded, setExpanded] = useState(false)
 
   return (
-    <div role="alert" className="overflow-hidden rounded-lg border border-border bg-card text-[13px]">
+    <div
+      role="alert"
+      className="overflow-hidden rounded-(--radius-block) border border-border bg-card text-[13px] shadow-(--shadow-card)"
+    >
       <button
         type="button"
         aria-expanded={expanded}
@@ -110,7 +113,7 @@ function ErrorCallout({ title, summary, rawDetails }: { title: string; summary: 
         <div className="border-t border-border-subtle px-2.5 py-2 leading-relaxed">
           <p className="break-words text-foreground/85">{summary}</p>
           {rawDetails ? (
-            <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-surface-subtle p-2.5 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-foreground/80">
+            <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-surface-subtle p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground/80">
               {rawDetails}
             </pre>
           ) : null}

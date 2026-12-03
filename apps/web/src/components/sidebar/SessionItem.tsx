@@ -81,7 +81,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
           value={draftTitle}
           maxLength={120}
           aria-label="Session title"
-          className="w-full min-w-0 bg-transparent text-[13px] text-foreground outline-none"
+          className="w-full min-w-0 bg-transparent text-sm text-foreground outline-none"
           onChange={(event) => setDraftTitle(event.target.value)}
           onBlur={() => void commitRename()}
           onKeyDown={(event) => {
@@ -108,8 +108,8 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
         title={session.title}
         onClick={() => onSelect(session.id)}
         className={cn(
-          'flex h-full min-w-0 flex-1 items-center gap-2 pr-8 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
-          inset ? 'pl-6' : 'pl-3',
+          'flex h-full min-w-0 flex-1 items-center gap-2 pr-12 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+          inset ? 'pl-6' : 'pl-2.5',
         )}
       >
         {working ? (
@@ -136,7 +136,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
 
       <time
         dateTime={new Date(session.updatedAt).toISOString()}
-        className="pointer-events-none absolute right-2.5 text-[11.5px] font-normal text-muted-foreground tabular-nums transition-opacity group-focus-within/session:opacity-0 group-hover/session:opacity-0 has-[~[aria-expanded=true]]:opacity-0"
+        className="pointer-events-none absolute right-2.5 text-xs font-normal text-muted-foreground tabular-nums transition-opacity group-focus-within/session:opacity-0 group-hover/session:opacity-0 has-[~[aria-expanded=true]]:opacity-0"
       >
         {formatAge(session.updatedAt, now)}
       </time>
@@ -147,7 +147,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
             <button
               type="button"
               aria-label={`Actions for ${session.title}`}
-              className="absolute right-1.5 flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-surface-active hover:text-foreground focus-visible:opacity-100 group-focus-within/session:opacity-100 group-hover/session:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
+              className="absolute right-1.5 flex size-6 items-center justify-center rounded-(--radius-control) text-muted-foreground opacity-0 transition-opacity hover:bg-surface-active hover:text-foreground focus-visible:opacity-100 group-focus-within/session:opacity-100 group-hover/session:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
             />
           }
         >

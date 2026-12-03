@@ -29,7 +29,10 @@ export function IconButton({
             variant="ghost"
             size="icon-sm"
             aria-label={label}
-            className={cn('text-muted-foreground hover:bg-surface-hover hover:text-foreground', className)}
+            className={cn(
+              'text-muted-foreground hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground aria-pressed:bg-surface-active aria-pressed:text-foreground',
+              className,
+            )}
             {...props}
           />
         }

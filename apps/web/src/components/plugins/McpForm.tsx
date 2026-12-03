@@ -191,7 +191,7 @@ export function McpForm({
         </DialogDescription>
       </DialogHeader>
 
-      <div role="tablist" className="flex gap-1 rounded-lg bg-muted p-0.5">
+      <div role="tablist" className="flex gap-1 rounded-(--radius-control) bg-muted p-0.5">
         {modes.map((item) => (
           <button
             key={item.id}
@@ -200,7 +200,7 @@ export function McpForm({
             aria-selected={mode === item.id}
             onClick={() => setMode(item.id)}
             className={cn(
-              'h-7 flex-1 rounded-md px-2 text-[12.5px] transition-colors',
+              'h-7 flex-1 rounded-(--radius-control) px-2 text-[13px] transition-colors',
               mode === item.id ? 'bg-card font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground',
             )}
           >

@@ -439,7 +439,7 @@ export function Composer() {
             event.preventDefault()
             void addFiles(event.dataTransfer.files)
           }}
-          className="rounded-(--radius-composer) border border-border bg-card px-2.5 pt-2.5 pb-2 transition-[border-color] duration-150 focus-within:border-border-strong"
+          className="rounded-(--radius-composer) border border-border bg-card px-2.5 pt-2.5 pb-2 shadow-(--shadow-composer) transition-[border-color] duration-150 focus-within:border-border-strong"
         >
           <DraftAttachments images={images} onRemove={removeImage} />
 
@@ -596,7 +596,7 @@ export function Composer() {
                 variant="outline"
                 size="sm"
                 onClick={() => applySuggestion(prompt)}
-                className="h-7 gap-1.5 rounded-full border-border bg-transparent px-3 text-[12.5px] font-normal text-foreground/75 shadow-none hover:border-border-strong hover:bg-card hover:text-foreground"
+                className="h-7 gap-1.5 rounded-(--radius-control) border-border bg-transparent px-3 text-[13px] font-normal text-foreground/75 shadow-none hover:border-border-strong hover:bg-card hover:text-foreground"
               >
                 <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
                 {label}
@@ -605,7 +605,7 @@ export function Composer() {
           </div>
         </>
       ) : (
-        <div className="flex h-8 items-center gap-3 px-3 text-[12px] text-muted-foreground">
+        <div className="flex h-8 items-center gap-3 px-3 text-[13px] text-muted-foreground">
           {project ? (
             <span className="flex min-w-0 items-center gap-2" title={project.workspacePath}>
               <span className="flex min-w-0 items-center">
