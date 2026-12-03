@@ -30,43 +30,43 @@ typography:
   headline:
     fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
     fontSize: "20px"
-    fontWeight: 600
+    fontWeight: 650
     lineHeight: 1.4
     letterSpacing: "-0.01em"
   title:
     fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
     fontSize: "14px"
-    fontWeight: 600
+    fontWeight: 650
     lineHeight: 1.43
   prose:
     fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
     fontSize: "15px"
-    fontWeight: 400
+    fontWeight: 450
     lineHeight: 1.65
   ui:
     fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
     fontSize: "14px"
-    fontWeight: 400
+    fontWeight: 450
     lineHeight: "20px"
   compact:
     fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
     fontSize: "13px"
-    fontWeight: 400
+    fontWeight: 450
     lineHeight: "18px"
   meta:
     fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
     fontSize: "12px"
-    fontWeight: 400
+    fontWeight: 450
     lineHeight: "16px"
   label:
     fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
     fontSize: "12px"
-    fontWeight: 500
+    fontWeight: 550
     lineHeight: "16px"
   mono:
     fontFamily: "'Google Sans Code Variable', ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "13px"
-    fontWeight: 400
+    fontWeight: 450
     lineHeight: 1.55
 rounded:
   row: "10px"
@@ -166,7 +166,7 @@ Agent Desk is a browser-accessible workspace for running coding agents on your m
 
 The structure is one idea: **a flat tray, and white vessels resting on it.** The tray (`#fafafa`) is the whole window — the sidebar sits directly on it with no border and no recess. Everything you work _in_ is a crisp white vessel on the tray: the conversation, the side panel, settings content, and, inside the sidebar, the few controls that deserve a container (New Chat, the terminal switcher, the device footer). Hierarchy comes from "lifted onto the tray", never from "carved into it".
 
-The feel is **stable and ordered** rather than airy: near-black ink (`#0a0a0c`), honest `400` body weight, controls at `14px` so their boxes feel filled rather than padded out, and clear weight steps (`400 → 500 → 600`) for emphasis. Color stays earned: Signal Blue, Vermilion, Ready Green, and Approval Amber only appear when they mean something.
+The feel is **stable and ordered** rather than airy: near-black ink (`#0a0a0c`), a steady `450` body weight, controls at `14px` so their boxes feel filled rather than padded out, and clear weight steps (`450 → 550 → 650`) for emphasis. Color stays earned: Signal Blue, Vermilion, Ready Green, and Approval Amber only appear when they mean something.
 
 **Key Characteristics:**
 
@@ -218,18 +218,18 @@ Pure, slightly cool neutrals carry the structure; four semantic hues mark links,
 
 Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight never renders as smeared fake bold.
 
-**Character:** Stable, ordered, and a little condensed. The whole UI runs at `font-stretch: 94%` (set on `html`), which lets controls use `14px` without getting wider than the old `13px` system type; headings return to `100%` width (`font-stretch-normal`) so they read as a different voice, not just a bigger size. Weight is honest `400` for running text — never thinner — so long reading feels grounded.
+**Character:** Stable, ordered, and a little condensed. The whole UI runs at `font-stretch: 94%` (set on `html`), which lets controls use `14px` without getting wider than the old `13px` system type; headings return to `100%` width (`font-stretch-normal`) so they read as a different voice, not just a bigger size. Weight is a steady `450` for running text — never thinner — so long reading feels grounded.
 
 ### Hierarchy
 
-- **Headline** (`600`, `20px`, `1.4`, `-0.01em`, `100%` width): Page titles (`General`, `Plugins`); dialog titles use the same voice at `18px`.
-- **Title** (`600`, `14px`, `20px`): Group titles above settings cards, card titles, Markdown `h3`.
-- **Prose** (`400`, `15px`, `1.65`): Assistant Markdown, user bubbles, and the composer textarea.
-- **UI** (`400`, `14px`, `20px`): Every control that holds a label — sidebar rows and nav items, buttons, menu rows, tabs, inputs, settings row labels (`500` there, so each row has a clear head). This is also the `body` default.
-- **Compact** (`400`, `13px`, `18px`): Dense content only — tool-trace lines, file trees, change lists, files-changed rows, error strips — and the `24px` composer toolbar controls.
-- **Meta** (`400`, `12px`, `16px`): Hints under settings rows, timestamps, captions, footers.
-- **Label** (`500`, `12px`, `16px`, muted): Sidebar section headings (`Chats`, `Today`). Distinctly smaller than the `14px` rows below it.
-- **Mono** (`400`, `13px` / `12px` in small blocks, `1.55`): Code, shell commands, branches, paths, pairing codes.
+- **Headline** (`650`, `20px`, `1.4`, `-0.01em`, `100%` width): Page titles (`General`, `Plugins`); dialog titles use the same voice at `18px`.
+- **Title** (`650`, `14px`, `20px`): Group titles above settings cards, card titles, Markdown `h3`.
+- **Prose** (`450`, `15px`, `1.65`): Assistant Markdown, user bubbles, and the composer textarea.
+- **UI** (`450`, `14px`, `20px`): Every control that holds a label — sidebar rows and nav items, buttons, menu rows, tabs, inputs, settings row labels (`550` there, so each row has a clear head). This is also the `body` default.
+- **Compact** (`450`, `13px`, `18px`): Dense content only — tool-trace lines, file trees, change lists, files-changed rows, error strips — and the `24px` composer toolbar controls.
+- **Meta** (`450`, `12px`, `16px`): Hints under settings rows, timestamps, captions, footers.
+- **Label** (`550`, `12px`, `16px`, muted): Sidebar section headings (`Chats`, `Today`). Distinctly smaller than the `14px` rows below it.
+- **Mono** (`450`, `13px` / `12px` in small blocks, `1.55`): Code, shell commands, branches, paths, pairing codes.
 
 ### Tailwind classes
 
@@ -247,8 +247,19 @@ The roles map onto Tailwind's built-in steps so `cn` can merge them (it does not
 
 ### Weight & CJK
 
-- Weights in use: `400` (text), `500` (row heads, active rows, labels), `600` (titles, headlines, `strong`). No `700` in UI chrome.
-- Chinese renders in PingFang SC at the same numeric weights (`400` Regular, `500` Medium, `600` Semibold). Never set text to a weight PingFang lacks (e.g. `350`); it would fall to Light.
+The ladder lives in `index.css` as Tailwind's own weight tokens, each `+50` on Google's `250/350/450/550/650`, so `font-normal` / `font-medium` / `font-semibold` and `.markdown` all follow it:
+
+| Token | Value | Google Sans Flex | PingFang SC |
+|---|---|---|---|
+| `--font-weight-light` | `350` | 350 | Light |
+| `--font-weight-normal` | `450` (body default) | 450 | Medium |
+| `--font-weight-medium` | `550` | 550 | Semibold |
+| `--font-weight-semibold` | `650` | 650 | Semibold |
+| `--font-weight-bold` | `750` | 750 | Semibold |
+
+- Roles in use: `450` (text), `550` (row heads, active rows, labels), `650` (titles, headlines, `strong`).
+- PingFang only has Light, Regular, Medium and Semibold; measured in Chromium, `450` renders Medium and `550` and up render Semibold, so every step lands on a real face. Never write a raw weight number in a component — use the tokens.
+- The family name is `'Google Sans Flex Variable'` on purpose: it is fontsource's name for the variable webfont (its internal name is `Google Sans Flex 18pt`), kept apart from a locally installed static `Google Sans Flex`, which has no width axis. The static name follows it in the stack as a fallback.
 
 ### Named Rules
 
@@ -377,7 +388,7 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 
 - **Don't** recess the sidebar or give it its own fill or border; it is the tray.
 - **Don't** put shadows on layout vessels, settings cards, code blocks, or the sidebar.
-- **Don't** set text below `400` or use weights PingFang lacks.
+- **Don't** write raw weight numbers in components, or set text below the `450` body weight.
 - **Don't** mix radius families on one element (a pill tab with a `10px` close button, a rectangular icon button).
 - **Don't** use custom `text-*` size names; `cn` drops them next to color classes. Use the Tailwind steps in the table above.
 - **Don't** tint a single starter suggestion or give avatars arbitrary colors.

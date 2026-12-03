@@ -39,6 +39,15 @@
     'Google Sans Code Variable', 'Google Sans Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     'Liberation Mono', 'PingFang SC', monospace;
 
+  /* The weight ladder (DESIGN.md → Typography), each step +50 on Google's 250/350/450/550/650, so the body
+     keeps the steadier 450. PingFang SC only has Light, Regular, Medium and Semibold: 450 lands on Medium,
+     550 and up on Semibold, and nothing asks for a face the browser would have to synthesize. */
+  --font-weight-light: 350;
+  --font-weight-normal: 450;
+  --font-weight-medium: 550;
+  --font-weight-semibold: 650;
+  --font-weight-bold: 750;
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -172,6 +181,7 @@
   body {
     @apply m-0 bg-shell text-foreground antialiased;
     font-size: 14px;
+    font-weight: var(--font-weight-normal);
     line-height: 20px;
     font-synthesis-weight: none;
   }
@@ -239,7 +249,7 @@
   }
   .markdown :is(h1, h2, h3, h4) {
     margin: 1.5em 0 0.4em;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     font-stretch: 100%;
     line-height: 1.35;
   }
@@ -256,7 +266,7 @@
     font-size: 1em;
   }
   .markdown strong {
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
   .markdown :is(ul, ol) {
     padding-left: 1.35em;
@@ -329,7 +339,7 @@
   }
   .markdown th {
     background: var(--surface-subtle);
-    font-weight: 500;
+    font-weight: var(--font-weight-medium);
     color: var(--foreground);
   }
 
