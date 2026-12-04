@@ -168,6 +168,22 @@ The structure is one idea: **a flat tray, and white vessels resting on it.** The
 
 The feel is **stable and ordered** rather than airy: near-black ink (`#0a0a0c`), a steady `450` body weight, controls at `14px` so their boxes feel filled rather than padded out, and clear weight steps (`450 → 550 → 650`) for emphasis. Color stays earned: Signal Blue, Vermilion, Ready Green, and Approval Amber only appear when they mean something.
 
+**The principle this system is built on: "Every thing gets its room, and its neighbours."**
+
+A thing should sit tight where it belongs — its own rows, its own edges — and still keep a clear distance from what is next to it. When that balance tips one way, the interface stops feeling grounded:
+
+- **Too much room** and everything floats: pickers hover above boxes, chips drift under them, panels look like they were dropped on the page. Nothing belongs to anything, so nothing looks stable. This is the common failure — "airy" reads as unsure.
+- **Too little room** and things stop being objects: rows merge into a block, controls crowd their own edges, the eye can no longer count what is there. This reads as cramped and cheap, not dense.
+- **The balance** is a settled feeling: the frame around a row is exactly the frame it needs (three pixels, not twelve); the row is tight to its own text; and the space between two things is bigger than the space inside either of them. A control looks like an object with a place, not a label that happens to be near something.
+
+Practical tells, in order of how much they matter:
+
+1. **Inside a vessel, rows are tight; between vessels, gaps are generous.** The gap between two objects is always larger than the padding inside either one. If they are equal, the boundary disappears and everything floats.
+2. **Every element belongs to a container that owns it.** Context and controls live *in* the composer, not above and below it. If something has no owner, it is decoration.
+3. **Compact is smaller padding, not smaller type.** Trim the box before the text; the text is what makes the box look filled.
+4. **A single line is a line, not a block.** A row of context gets 2px, not 12px. A block's padding on a line's content is the most common way a UI starts to float.
+5. **Nothing is repeated to fill space.** No second border, no tinted box inside a box, no placeholder text standing in for structure.
+
 **Key Characteristics:**
 
 - **Tray + vessels:** `#fafafa` tray, `#ffffff` vessels with a `1px` hairline and `12px` corners; the sidebar shares the tray.
@@ -208,6 +224,8 @@ Pure, slightly cool neutrals carry the structure; four semantic hues mark links,
 ### Named Rules
 
 **The Earned Chroma Rule.** No decorative hues on peer controls. Every chromatic pixel is a link/active signal (Signal Blue), a destructive/error state (Vermilion), a ready/added state (Ready Green), or a pending human gate (Approval Amber).
+
+**The Room And Neighbour Rule.** Every element is tight inside its own container and clearly separated from its neighbours: the padding inside a vessel is small, the gap between vessels is larger, and nothing sits loose without an owner. It is the difference between "settled" and "floating"; see Overview for the reasoning.
 
 **The One Ink Rule.** Neutrals that sit over more than one surface (borders, hover, active, separators) are alpha steps of the ink `rgb(10 10 12)`, routed through `--surface-hover`, `--surface-active`, `--border-subtle`, `--border`, `--border-strong`. Never scatter ad-hoc `bg-black/[0.035]` utilities.
 
@@ -391,6 +409,7 @@ The composer is one white vessel — `20px` radius, `1px` `--border`, Composer L
 
 ### Don't:
 
+- **Don't** let an element float outside a container that owns it (a picker above the box, a hint below it), and don't give a single row a block's padding — it makes the whole surface hover.
 - **Don't** recess the sidebar or give it its own fill or border; it is the tray.
 - **Don't** put shadows on layout vessels, settings cards, code blocks, or the sidebar.
 - **Don't** write raw weight numbers in components, or set text below the `450` body weight.
