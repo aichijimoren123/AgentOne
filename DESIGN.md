@@ -339,11 +339,15 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 - **Section labels:** `12px` / `500` / Muted Stone, aligned to the rows' text edge (`18px` from the sidebar edge).
 - **Session rows:** `32px`, `10px` radius, `14px` title with tabular `12px` age on the right. Working sessions show a pulsing Signal Blue dot; hovering swaps the age for a `···` pill icon button.
 
-### Composer & Starter Chips
+### Composer (a vessel with rows)
 
-- **Composer Box:** `20px` radius white box with `1px` `--border` and Composer Lift; focus sharpens the border to `--border-strong`. Bottom bar: `+` (`24px` circle, Secondary Fill), approval mode and model trigger (`24px` pills, `13px`), Send/Stop (`24px` ink circle) — one `24px` height scale.
-- **Context row** under the composer: project picker (`28px` pill), branch label (mono), terminal chip — all `13px`.
-- **Starter Chips:** `28px` pills, `13px`, `1px` `--border`, Slate Secondary text, white on hover. Equal visual weight.
+The composer is one white vessel — `20px` radius, `1px` `--border`, Composer Lift, `8px` inner padding — and everything it needs is a row **inside** it. Nothing floats loose above or below the box; that is what keeps a cluster of pickers from looking scattered.
+
+- **Row 1, where (new chat):** the project switcher (`28px` pill, `13px`) and, once a project is chosen, its branch in mono. In a thread this row moves to the bottom as thread context (project, branch, terminal chip).
+- **Row 2, the message:** the textarea at prose size, unfilled — the vessel's white *is* the field.
+- **Row 3, controls:** `+` (`24px` circle, Secondary Fill), approval mode and model trigger (`24px` pills, `13px`), a flexible gap, then Send/Stop (`24px` ink circle) — one `24px` height scale, one row.
+- **No nested panel:** rows are separated by spacing and the border only. Do not put a tinted card inside the vessel; a box inside a box reads as two objects.
+- **Starter Chips:** outside the vessel, `28px` pills, `13px`, `1px` `--border`, Slate Secondary text, white on hover. Equal visual weight.
 
 ### Side Panel
 
@@ -379,6 +383,7 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 ### Do:
 
 - **Do** put new work surfaces on the tray as white vessels (`bg-background`, `1px` `--border`, `--radius-surface`), not as tinted panes.
+- **Do** keep the composer's context and controls inside its vessel, as rows; do not float a picker above the box.
 - **Do** make small controls pills and keep verb buttons as `10px` rectangles.
 - **Do** keep controls at the `ui` step (`14px`) and reserve `13px` for dense content and `24px` toolbar controls.
 - **Do** route neutrals through the ink alpha tokens, and keep `tabular-nums` on every counter.
