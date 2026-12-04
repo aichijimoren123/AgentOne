@@ -10,11 +10,9 @@ import {
 } from 'react'
 import {
   ArrowUp,
-  BookOpenText,
   Cpu,
   FileText,
   FoldVertical,
-  GitPullRequestDraft,
   ImagePlus,
   Plus,
   Shield,
@@ -48,21 +46,6 @@ import { SlashMenu } from './SlashMenu'
 import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type SlashItem } from './slash-commands'
 
 const MAX_IMAGES = 6
-
-/** Starters under a new chat's composer. They fill the box; nothing is sent until the user does. */
-const SUGGESTIONS = [
-  {
-    label: 'Explain this project',
-    icon: BookOpenText,
-    prompt: 'Give me a tour of this project: what it does, how the code is laid out, and how to run and test it.',
-  },
-  {
-    label: 'Review my changes',
-    icon: GitPullRequestDraft,
-    prompt:
-      'Review the uncommitted changes in this repository. Point out bugs, risky spots, and anything missing tests.',
-  },
-]
 
 /**
  * A soft gray box: attached images, then the message, then a row with "+" (attach images, commands)
@@ -398,17 +381,6 @@ export function Composer() {
     if (target === event.currentTarget || target.dataset.focusText !== undefined) textareaRef.current?.focus()
   }
 
-  function applySuggestion(prompt: string) {
-    setDraft(prompt)
-    setError(null)
-    requestAnimationFrame(() => {
-      const node = textareaRef.current
-      if (!node) return
-      node.focus()
-      node.setSelectionRange(prompt.length, prompt.length)
-    })
-  }
-
   return (
     <div>
       <div className="relative">
@@ -426,7 +398,7 @@ export function Composer() {
         <div className="relative rounded-(--radius-composer) bg-shell p-[3px] shadow-(--shadow-composer) ring-1 ring-ink/6 transition-[box-shadow] duration-200 focus-within:ring-ink/14">
           {/* Top row: where this chat starts. A vessel only has rows inside it, never loose labels above it. */}
           {isNew ? (
-            <div className="mb-1 px-1.5 pt-1">
+            <div className="px-1.5 pt-0.5 pb-0.5">
               <ProjectContext />
             </div>
           ) : null}
@@ -451,7 +423,7 @@ export function Composer() {
 
             <textarea
               ref={textareaRef}
-              rows={2}
+              rows={1}
               value={draft}
               placeholder={isNew ? 'Ask, plan, or build something' : 'Send follow-up'}
               aria-label="Message"
@@ -462,7 +434,7 @@ export function Composer() {
                 slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined
               }
               aria-autocomplete="list"
-              className="block min-h-[48px] w-full resize-none bg-transparent px-1.5 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80"
+              className="block field-sizing-content min-h-[24px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-1.5 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80"
               onChange={(event) => {
                 setDraft(event.target.value)
                 setSlashIndex(0)
@@ -599,24 +571,9 @@ export function Composer() {
       ) : null}
 
       {isNew ? (
-        <>
-          {notice ? <Notice text={notice} /> : null}
-          <div className="flex flex-wrap gap-2 px-0.5 pt-2.5">
-            {SUGGESTIONS.map(({ label, icon: Icon, prompt }) => (
-              <Button
-                key={label}
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => applySuggestion(prompt)}
-                className="h-7 gap-1.5 rounded-(--radius-control) border-border bg-transparent px-3 text-[13px] font-normal text-foreground/75 shadow-none hover:border-border-strong hover:bg-card hover:text-foreground"
-              >
-                <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                {label}
-              </Button>
-            ))}
-          </div>
-        </>
+        notice ? (
+          <Notice text={notice} />
+        ) : null
       ) : (
         <div className="flex h-8 items-center gap-3 px-2 text-[13px] text-muted-foreground">
           {project ? (
