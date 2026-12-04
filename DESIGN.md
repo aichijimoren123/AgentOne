@@ -293,8 +293,8 @@ The window is the tray (`100dvh`, `overflow-hidden`, `bg-shell`):
 
 - **Sidebar (`272px`, on the tray):** No border, no fill of its own. From top: brand header, the terminal switcher (on a hub) and **New Chat** as white tray-vessel buttons, Code review / Plugins nav rows, the recency-grouped chat list, and the device footer as a white tray-vessel button. `⌘B` collapses it; below `768px` it becomes an overlay drawer with its own tray fill.
 - **Main column:** a `48px` header row sits on the tray (conversation title, side-panel toggle); below it the **conversation vessel** — white, `1px` `--border`, `12px` corners, `8px` from the window's bottom and right edges (and from the left when the sidebar is collapsed). Code review and Plugins render inside the same vessel.
-  - **Active Thread:** reading column `max-width: 704px`, `28px` between turns, composer docked at the bottom of the vessel.
-  - **Empty New Chat:** centered composition (`max-width: 640px`), the project row inside the composer frame.
+  - **Active Thread:** reading column `768px` of content (`max-width: 800px` with `16px` side padding), `28px` between turns, composer docked at the bottom of the vessel on the same edges as the messages.
+  - **Empty New Chat:** the composer centered in the same `768px` column, so it keeps its width when the first message docks it; the project row inside the composer frame.
 - **Side panel:** its tab row sits on the tray; its content is a second vessel beside the conversation, separated by an `8px` tray gutter that doubles as the resize handle (a hairline appears in the gutter on hover; Signal Blue while dragging).
 - **Settings:** the settings nav sits on the tray like the sidebar; the content column (`max-width: 760px`) scrolls inside a vessel.
 - **Below `768px`:** vessels go full-bleed (no margin, border, or corners) so phones keep every pixel; the header row stays on the tray as an app bar.
