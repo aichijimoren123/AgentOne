@@ -78,6 +78,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
       >
         <input
           ref={inputRef}
+          name="title"
           value={draftTitle}
           maxLength={120}
           aria-label="Session title"

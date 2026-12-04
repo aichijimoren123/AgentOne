@@ -49,7 +49,7 @@ export function ProjectContext() {
   )
 
   return (
-    <div className="flex min-w-0 items-center gap-0.5 px-1 pb-2">
+    <div className="flex min-w-0 items-center gap-0.5 px-1 pb-1">
       {isPhone ? (
         <>
           <button

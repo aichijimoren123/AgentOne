@@ -210,7 +210,7 @@ function NewWebhookForm({
         </select>
       </div>
       <label className="flex items-center gap-2 text-[13px] text-foreground/80">
-        <input type="checkbox" checked={urgent} onChange={(event) => setUrgent(event.target.checked)} />
+        <input type="checkbox" name="urgent" checked={urgent} onChange={(event) => setUrgent(event.target.checked)} />
         Urgent: its events go out during quiet hours
       </label>
       <div className="flex gap-2">
