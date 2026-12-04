@@ -396,6 +396,28 @@
     visibility 0s linear var(--sidebar-duration, 260ms);
 }
 
+/* Desktop right side panel push/pull & maximize transition on react-resizable-panels flex tracks. */
+[data-panel-animating='true'] > [data-panel] {
+  transition: flex-grow var(--panel-duration, 260ms) var(--ease-continuity);
+}
+
+@media (min-width: 768px) {
+  .vessel-margins-desktop {
+    transition:
+      margin-left var(--sidebar-duration, 0ms) var(--ease-continuity),
+      margin-right var(--panel-duration, 0ms) var(--ease-continuity);
+  }
+}
+
+@keyframes panel-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* Respect the OS "Reduce motion" setting: strip displacement and scale from tw-animate-css
    overlays (menus, popovers, dialogs, tooltips, slash menu, toast) while keeping a 150ms fade. */
 @media (prefers-reduced-motion: reduce) {
@@ -409,6 +431,17 @@
     transition:
       opacity var(--duration-reduced) ease,
       visibility 0s linear var(--duration-reduced);
+  }
+  [data-panel-animating='true'] > [data-panel],
+  .vessel-margins-desktop {
+    transition: none !important;
+  }
+  .side-panel-reduced-fade {
+    animation: panel-fade-in var(--duration-reduced) ease;
+    transition: opacity var(--duration-reduced) ease;
+  }
+  .side-panel-reduced-fade[data-closing='true'] {
+    opacity: 0;
   }
   *,
   *::before,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent } from 'react'
+import { useEffect, useRef, type MouseEvent, type RefObject } from 'react'
 import { Maximize2, Minimize2, PanelRight, Plus, X } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -16,6 +16,7 @@ type PanelTabsProps = {
   /** Wide screens only: the panel can take the chat's room. */
   maximized?: boolean
   onToggleMaximize?: () => void
+  closeButtonRef?: RefObject<HTMLButtonElement | null>
   onCollapse: () => void
 }
 
@@ -28,6 +29,7 @@ export function PanelTabs({
   onOpenTool,
   maximized,
   onToggleMaximize,
+  closeButtonRef,
   onCollapse,
 }: PanelTabsProps) {
   const listRef = useRef<HTMLDivElement>(null)
@@ -117,7 +119,7 @@ export function PanelTabs({
             {maximized ? <Minimize2 /> : <Maximize2 />}
           </IconButton>
         ) : null}
-        <IconButton label="Close side panel" shortcut="⌘⌥B" onClick={onCollapse}>
+        <IconButton ref={closeButtonRef} label="Close side panel" shortcut="⌘⌥B" onClick={onCollapse}>
           <PanelRight />
         </IconButton>
       </div>

@@ -11,6 +11,8 @@ type ChatHeaderProps = {
   openSidebarRef?: RefObject<HTMLButtonElement | null>
   onOpenSidebar: () => void
   panelOpen: boolean
+  panelDuration?: string
+  openPanelRef?: RefObject<HTMLButtonElement | null>
   onOpenPanel: () => void
 }
 
@@ -20,6 +22,8 @@ export function ChatHeader({
   openSidebarRef,
   onOpenSidebar,
   panelOpen,
+  panelDuration = '0ms',
+  openPanelRef,
   onOpenPanel,
 }: ChatHeaderProps) {
   const { activeSession: session, startNewChat } = useChat()
@@ -61,11 +65,21 @@ export function ChatHeader({
           </span>
         </div>
       ) : null}
-      {panelOpen ? null : (
-        <IconButton label="Open side panel" shortcut="⌘⌥B" className="ml-auto" onClick={onOpenPanel}>
+      <div
+        aria-hidden={panelOpen || undefined}
+        inert={panelOpen || undefined}
+        style={{ '--panel-duration': panelDuration } as CSSProperties}
+        className={cn(
+          'ml-auto flex shrink-0 items-center overflow-hidden transition-[width,opacity,transform] duration-(--panel-duration) ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:duration-150',
+          panelOpen
+            ? 'pointer-events-none w-0 translate-x-2 opacity-0 motion-reduce:translate-x-0'
+            : 'w-7 translate-x-0 opacity-100',
+        )}
+      >
+        <IconButton ref={openPanelRef} label="Open side panel" shortcut="⌘⌥B" onClick={onOpenPanel}>
           <PanelRight />
         </IconButton>
-      )}
+      </div>
     </header>
   )
 }

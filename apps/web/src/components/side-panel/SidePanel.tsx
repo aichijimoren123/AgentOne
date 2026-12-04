@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type Ref, type RefObject } from 'react'
 import { FolderOpen, PanelRight } from 'lucide-react'
 import * as api from '@/api/endpoints'
 import { IconButton } from '@/components/common/IconButton'
@@ -16,12 +16,14 @@ import { TerminalTab } from './TerminalTab'
 import { TOOLS } from './tools'
 
 type SidePanelProps = {
+  ref?: Ref<HTMLElement>
   className?: string
   /** The project of the chat on screen; the panel shows its tabs. */
   project: Project | null
   isDesktop: boolean
   maximized?: boolean
   onToggleMaximize?: () => void
+  closeButtonRef?: RefObject<HTMLButtonElement | null>
   onCollapse: () => void
 }
 
@@ -34,7 +36,16 @@ const VESSEL =
  * Side Chat; each opens as a tab. With tabs, the + beside them offers the same tools as a menu. Every project keeps its own tabs, so switching chats to another
  * project switches the tabs too. Closing the last tab closes the panel.
  */
-export function SidePanel({ className, project, isDesktop, maximized, onToggleMaximize, onCollapse }: SidePanelProps) {
+export function SidePanel({
+  ref,
+  className,
+  project,
+  isDesktop,
+  maximized,
+  onToggleMaximize,
+  closeButtonRef,
+  onCollapse,
+}: SidePanelProps) {
   const { current: terminal } = useTerminals()
   const key = project ? panelKey(terminal?.id ?? null, project.id) : ''
   const panel = useSidePanel((state) => state.projects[key]) ?? emptyPanel()
@@ -92,7 +103,7 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
   }
 
   return (
-    <aside aria-label="Side panel" className={cn('flex h-full w-full min-w-0 flex-col bg-shell', className)}>
+    <aside ref={ref} aria-label="Side panel" className={cn('flex h-full w-full min-w-0 flex-col bg-shell', className)}>
       {project && activeTab ? (
         <>
           <PanelTabs
@@ -103,6 +114,7 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
             onOpenTool={(picked) => openFromMenu(project.id, picked)}
             maximized={maximized}
             onToggleMaximize={onToggleMaximize}
+            closeButtonRef={closeButtonRef}
             onCollapse={onCollapse}
           />
           <div className={VESSEL}>
@@ -138,7 +150,13 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
       ) : (
         <>
           <div className="flex h-12 shrink-0 items-center gap-1.5 px-3">
-            <IconButton label="Close side panel" shortcut="⌘⌥B" className="ml-auto" onClick={onCollapse}>
+            <IconButton
+              ref={closeButtonRef}
+              label="Close side panel"
+              shortcut="⌘⌥B"
+              className="ml-auto"
+              onClick={onCollapse}
+            >
               <PanelRight />
             </IconButton>
           </div>

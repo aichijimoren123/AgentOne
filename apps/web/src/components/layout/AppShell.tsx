@@ -13,6 +13,7 @@ import { readStored, writeStored } from '@/lib/storage'
 import { cn } from '@/lib/utils'
 import { navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { useChat } from '@/state/chat-context'
 import { useSidePanel } from '@/state/side-panel-store'
 import { Toast } from './Toast'
@@ -70,16 +71,29 @@ export function AppShell() {
   const [sidebarDuration, setSidebarDuration] = useState('0ms')
   const [searchOpen, setSearchOpen] = useState(false)
   const [desktopPanel, setDesktopPanel] = useState(() => readStored(SIDE_PANEL_KEY) === 'open')
+  const [panelMounted, setPanelMounted] = useState(() => readStored(SIDE_PANEL_KEY) === 'open')
+  const [panelAnimating, setPanelAnimating] = useState(false)
+  const [panelDuration, setPanelDuration] = useState('0ms')
+  const [frozenPanelWidth, setFrozenPanelWidth] = useState<number | null>(null)
   const [mobilePanel, setMobilePanel] = useState(false)
   const [maximized, setMaximized] = useState(false)
   const sidebarRef = useRef<HTMLElement | null>(null)
   const openSidebarRef = useRef<HTMLButtonElement | null>(null)
   const closeSidebarRef = useRef<HTMLButtonElement | null>(null)
   const sidebarFocusTargetRef = useRef<'open' | 'close' | null>(null)
+  const panelElementRef = useRef<HTMLElement | null>(null)
+  const openPanelRef = useRef<HTMLButtonElement | null>(null)
+  const closePanelRef = useRef<HTMLButtonElement | null>(null)
+  const panelFocusTargetRef = useRef<'open' | 'close' | null>(null)
   const sideRef = useRef<PanelImperativeHandle | null>(null)
+  const panelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const panelFrameRef = useRef<number | null>(null)
+  const desktopPanelRef = useRef(desktopPanel)
+  const maximizedRef = useRef(maximized)
   const panelWidth = useSidePanel((state) => state.width)
   const setPanelWidth = useSidePanel((state) => state.setWidth)
   const [groupElement, setGroupElement] = useState<HTMLDivElement | null>(null)
+  const groupElementRef = useRef<HTMLDivElement | null>(null)
   const { panelMin, panelDefault, chatMin } = usePanelWidths(groupElement)
   const project =
     (activeSession ? projects.find((item) => item.id === activeSession.projectId) : null) ?? newChatProject
@@ -88,7 +102,50 @@ export function AppShell() {
   if (prevIsDesktop !== isDesktop) {
     setPrevIsDesktop(isDesktop)
     setSidebarDuration('0ms')
+    setPanelDuration('0ms')
+    setPanelAnimating(false)
+    setFrozenPanelWidth(null)
+    setPanelMounted(desktopPanel)
   }
+
+  const clearPanelTimers = useCallback(() => {
+    if (panelTimerRef.current !== null) {
+      clearTimeout(panelTimerRef.current)
+      panelTimerRef.current = null
+    }
+    if (panelFrameRef.current !== null) {
+      cancelAnimationFrame(panelFrameRef.current)
+      panelFrameRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    desktopPanelRef.current = desktopPanel
+  }, [desktopPanel])
+
+  useEffect(() => {
+    maximizedRef.current = maximized
+  }, [maximized])
+
+  useEffect(() => {
+    groupElementRef.current = groupElement
+  }, [groupElement])
+
+  useEffect(() => clearPanelTimers, [clearPanelTimers])
+
+  const panelMetricsRef = useRef({ panelMin, panelDefault, chatMin })
+  useEffect(() => {
+    panelMetricsRef.current = { panelMin, panelDefault, chatMin }
+  }, [panelMin, panelDefault, chatMin])
+
+  const computeTargetPanelWidth = useCallback(() => {
+    const { panelMin: min, panelDefault: def, chatMin: cMin } = panelMetricsRef.current
+    const wanted = useSidePanel.getState().width ?? def
+    const groupW = groupElementRef.current?.getBoundingClientRect().width ?? 0
+    if (!groupW) return Math.max(min, wanted)
+    const room = Math.max(min, groupW - cMin - 8)
+    return Math.round(Math.max(min, Math.min(wanted, room)))
+  }, [])
 
   const setDesktopSidebarOpen = useCallback(
     (
@@ -125,8 +182,116 @@ export function AppShell() {
     return () => cancelAnimationFrame(frame)
   }, [desktopSidebar, isDesktop])
 
-  const panelOpen = isDesktop ? desktopPanel : mobilePanel
-  const setPanelOpen = isDesktop ? setDesktopPanel : setMobilePanel
+  const setDesktopPanelOpen = useCallback(
+    (next: boolean | ((open: boolean) => boolean), source: 'pointer' | 'keyboard') => {
+      const current = desktopPanelRef.current
+      const resolved = typeof next === 'function' ? next(current) : next
+      if (resolved === current) return
+
+      clearPanelTimers()
+      const durationMs = source === 'keyboard' ? 220 : 260
+      const reduced = prefersReducedMotion()
+      setPanelDuration(`${durationMs}ms`)
+      setMaximized(false)
+
+      const active = document.activeElement
+      if (!resolved && (source === 'pointer' || panelElementRef.current?.contains(active))) {
+        panelFocusTargetRef.current = 'open'
+      } else if (resolved && (source === 'pointer' || active === openPanelRef.current)) {
+        panelFocusTargetRef.current = 'close'
+      } else {
+        panelFocusTargetRef.current = null
+      }
+
+      if (resolved) {
+        const targetPx = computeTargetPanelWidth()
+        setPanelMounted(true)
+        setDesktopPanel(true)
+        if (reduced) {
+          setFrozenPanelWidth(null)
+          setPanelAnimating(false)
+          panelFrameRef.current = requestAnimationFrame(() => {
+            panelFrameRef.current = null
+            sideRef.current?.resize(targetPx)
+          })
+          return
+        }
+        setFrozenPanelWidth(targetPx)
+        setPanelAnimating(true)
+        panelFrameRef.current = requestAnimationFrame(() => {
+          panelFrameRef.current = null
+          // Commit the flex-grow transition class before changing the track size.
+          void groupElementRef.current?.offsetWidth
+          sideRef.current?.resize(targetPx)
+        })
+        panelTimerRef.current = setTimeout(() => {
+          panelTimerRef.current = null
+          setPanelAnimating(false)
+          setFrozenPanelWidth(null)
+        }, durationMs + 40)
+      } else {
+        const currentPx = Math.round(sideRef.current?.getSize().inPixels || computeTargetPanelWidth())
+        setDesktopPanel(false)
+        if (reduced) {
+          setPanelAnimating(false)
+          setFrozenPanelWidth(null)
+          panelTimerRef.current = setTimeout(() => {
+            panelTimerRef.current = null
+            sideRef.current?.collapse()
+            setPanelMounted(false)
+          }, 150)
+          return
+        }
+        setFrozenPanelWidth((prev) => prev ?? currentPx)
+        setPanelAnimating(true)
+        panelFrameRef.current = requestAnimationFrame(() => {
+          panelFrameRef.current = null
+          void groupElementRef.current?.offsetWidth
+          sideRef.current?.collapse()
+        })
+        panelTimerRef.current = setTimeout(() => {
+          panelTimerRef.current = null
+          setPanelAnimating(false)
+          setFrozenPanelWidth(null)
+          setPanelMounted(false)
+        }, durationMs + 40)
+      }
+    },
+    [clearPanelTimers, computeTargetPanelWidth],
+  )
+
+  const toggleMaximizePanel = useCallback(() => {
+    if (!desktopPanelRef.current) return
+    clearPanelTimers()
+    const nextMax = !maximizedRef.current
+    const reduced = prefersReducedMotion()
+    setPanelDuration('260ms')
+    setFrozenPanelWidth(null)
+    setPanelAnimating(!reduced)
+    setMaximized(nextMax)
+    panelFrameRef.current = requestAnimationFrame(() => {
+      panelFrameRef.current = null
+      if (!reduced) void groupElementRef.current?.offsetWidth
+      sideRef.current?.resize(nextMax ? '100%' : computeTargetPanelWidth())
+    })
+    if (!reduced) {
+      panelTimerRef.current = setTimeout(() => {
+        panelTimerRef.current = null
+        setPanelAnimating(false)
+      }, 300)
+    }
+  }, [clearPanelTimers, computeTargetPanelWidth])
+
+  useEffect(() => {
+    const target = panelFocusTargetRef.current
+    if (!target || !isDesktop) return
+    panelFocusTargetRef.current = null
+    const frame = requestAnimationFrame(() => {
+      if (target === 'open') openPanelRef.current?.focus()
+      else closePanelRef.current?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [desktopPanel, isDesktop])
 
   useEffect(() => {
     writeStored(SIDE_PANEL_KEY, desktopPanel ? 'open' : 'closed')
@@ -134,35 +299,25 @@ export function AppShell() {
 
   // Anything in the chat can ask for the panel (a terminal opened from the composer, say).
   useEffect(() => {
-    const open = () => (isDesktop ? setDesktopPanel(true) : setMobilePanel(true))
+    const open = () => (isDesktop ? setDesktopPanelOpen(true, 'pointer') : setMobilePanel(true))
     window.addEventListener('agent-desk:open-side-panel', open)
     return () => window.removeEventListener('agent-desk:open-side-panel', open)
-  }, [isDesktop])
-
-  // Maximizing lets the chat shrink to nothing and gives the panel the whole width; restoring goes
-  // back to the remembered width. Runs after render so the chat's minimum has changed first.
-  const panelDefaultRef = useRef(panelDefault)
-  useEffect(() => {
-    panelDefaultRef.current = panelDefault
-  }, [panelDefault])
-  useEffect(() => {
-    // A frame later, once the group has the chat's new minimum.
-    const frame = requestAnimationFrame(() => {
-      sideRef.current?.resize(maximized ? '100%' : (useSidePanel.getState().width ?? panelDefaultRef.current))
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [maximized])
-
-  function setDesktopPanelOpen(open: boolean | ((open: boolean) => boolean)) {
-    setDesktopPanel(open)
-    setMaximized(false)
-  }
+  }, [isDesktop, setDesktopPanelOpen])
 
   // Remember the width the user dragged the panel to; window resizes and maximizing do not count.
   function onLayoutChanged(_layout: Layout, meta: { isUserInteraction: boolean }) {
-    if (!meta.isUserInteraction || maximized) return
-    const size = sideRef.current?.getSize().inPixels
-    if (size) setPanelWidth(Math.round(size))
+    if (!meta.isUserInteraction) return
+    const size = Math.round(sideRef.current?.getSize().inPixels ?? 0)
+    if (size <= 1) {
+      clearPanelTimers()
+      setPanelAnimating(false)
+      setFrozenPanelWidth(null)
+      setDesktopPanel(false)
+      setPanelMounted(false)
+      setMaximized(false)
+      return
+    }
+    if (!maximized) setPanelWidth(size)
   }
 
   useEffect(() => {
@@ -173,7 +328,7 @@ export function AppShell() {
       // ⌘⌥B / Ctrl+Alt+B: toggle the right side panel (event.code, since ⌥ changes event.key on macOS)
       if (event.code === 'KeyB' && event.altKey && !event.shiftKey && route.name !== 'settings') {
         event.preventDefault()
-        if (isDesktop) setDesktopPanelOpen((open) => !open)
+        if (isDesktop) setDesktopPanelOpen((open) => !open, 'keyboard')
         else setMobilePanel((open) => !open)
         return
       }
@@ -208,7 +363,7 @@ export function AppShell() {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isDesktop, route.name, setDesktopSidebarOpen, startNewChat])
+  }, [isDesktop, route.name, setDesktopPanelOpen, setDesktopSidebarOpen, startNewChat])
 
   if (route.name === 'settings') {
     return (
@@ -226,15 +381,17 @@ export function AppShell() {
         sidebarDuration={isDesktop ? sidebarDuration : '0ms'}
         openSidebarRef={openSidebarRef}
         onOpenSidebar={() => (isDesktop ? setDesktopSidebarOpen(true, 'pointer') : setMobileSidebar(true))}
-        panelOpen={panelOpen}
-        onOpenPanel={() => setPanelOpen(true)}
+        panelOpen={isDesktop ? desktopPanel : false}
+        panelDuration={isDesktop ? panelDuration : '0ms'}
+        openPanelRef={openPanelRef}
+        onOpenPanel={() => (isDesktop ? setDesktopPanelOpen(true, 'pointer') : setMobilePanel(true))}
       />
       {/* The conversation vessel: white, resting on the tray. Its right edge gives way to the gutter when the
           side panel is open; on phones it is full-bleed. */}
       <div
-        style={{ '--sidebar-duration': sidebarDuration } as CSSProperties}
+        style={{ '--sidebar-duration': sidebarDuration, '--panel-duration': panelDuration } as CSSProperties}
         className={cn(
-          'flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:mb-2 md:rounded-(--radius-surface) md:border md:border-border md:transition-[margin-left] md:duration-(--sidebar-duration) md:ease-(--ease-continuity) motion-reduce:md:transition-none',
+          'vessel-margins-desktop flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:mb-2 md:rounded-(--radius-surface) md:border md:border-border',
           desktopPanel ? 'md:mr-0' : 'md:mr-2',
           !desktopSidebar && 'md:ml-2',
         )}
@@ -288,6 +445,8 @@ export function AppShell() {
       {isDesktop ? (
         <ResizablePanelGroup
           orientation="horizontal"
+          data-panel-animating={panelAnimating ? 'true' : undefined}
+          style={{ '--panel-duration': panelDuration } as CSSProperties}
           className="min-w-0 flex-1"
           elementRef={setGroupElement}
           onLayoutChanged={onLayoutChanged}
@@ -295,55 +454,91 @@ export function AppShell() {
           <ResizablePanel id="chat" minSize={maximized ? 0 : chatMin} style={{ overflow: 'hidden' }}>
             {chat}
           </ResizablePanel>
-          {desktopPanel ? (
-            <>
-              {/* An 8px tray gutter between the two vessels is the resize handle; a hairline shows in it on
-                  hover and while dragging. */}
-              <ResizableHandle
-                disabled={maximized}
-                className="w-2 bg-transparent after:w-2 before:absolute before:top-12 before:bottom-2 before:left-1/2 before:w-px before:-translate-x-1/2 before:rounded-full before:transition-colors data-[separator=active]:before:bg-ring/60 data-[separator=hover]:before:bg-border-strong"
-                onDoubleClick={() => {
-                  sideRef.current?.resize(panelDefault)
-                  setPanelWidth(null)
-                }}
-              />
-              <ResizablePanel
-                id="side"
-                panelRef={sideRef}
-                defaultSize={panelWidth ?? panelDefault}
-                minSize={panelMin}
-                groupResizeBehavior="preserve-pixel-size"
-                style={{ overflow: 'hidden' }}
+          {/* An 8px tray gutter between the two vessels is the resize handle; a hairline shows in it on
+              hover and while dragging. Collapses to 0px in sync with the chat vessel's right margin. */}
+          <ResizableHandle
+            disabled={!desktopPanel || maximized}
+            className={cn(
+              'bg-transparent transition-[width] duration-(--panel-duration) ease-(--ease-continuity) before:absolute before:top-12 before:bottom-2 before:left-1/2 before:w-px before:-translate-x-1/2 before:rounded-full before:transition-colors data-[separator=active]:before:bg-ring/60 data-[separator=hover]:before:bg-border-strong motion-reduce:transition-none',
+              desktopPanel ? 'w-2 after:w-2' : 'pointer-events-none w-0 after:w-0',
+            )}
+            onPointerDown={() => {
+              if (!panelAnimating) return
+              clearPanelTimers()
+              setPanelAnimating(false)
+              setFrozenPanelWidth(null)
+            }}
+            onDoubleClick={() => {
+              if (!desktopPanel || maximized) return
+              clearPanelTimers()
+              const reduced = prefersReducedMotion()
+              setPanelDuration('260ms')
+              setFrozenPanelWidth(null)
+              setPanelAnimating(!reduced)
+              setPanelWidth(null)
+              panelFrameRef.current = requestAnimationFrame(() => {
+                panelFrameRef.current = null
+                if (!reduced) void groupElementRef.current?.offsetWidth
+                sideRef.current?.resize(panelDefault)
+              })
+              if (!reduced) {
+                panelTimerRef.current = setTimeout(() => {
+                  panelTimerRef.current = null
+                  setPanelAnimating(false)
+                }, 300)
+              }
+            }}
+          />
+          <ResizablePanel
+            id="side"
+            panelRef={sideRef}
+            collapsible
+            collapsedSize={0}
+            defaultSize={desktopPanel ? (panelWidth ?? panelDefault) : 0}
+            minSize={panelMin}
+            groupResizeBehavior="preserve-pixel-size"
+            style={{ overflow: 'hidden' }}
+          >
+            {panelMounted ? (
+              <div
+                aria-hidden={!desktopPanel || undefined}
+                inert={!desktopPanel || undefined}
+                data-closing={!desktopPanel ? 'true' : undefined}
+                style={frozenPanelWidth !== null ? { width: frozenPanelWidth } : undefined}
+                className="side-panel-reduced-fade h-full w-full"
               >
                 <SidePanel
+                  ref={panelElementRef}
+                  closeButtonRef={closePanelRef}
                   project={project}
                   isDesktop
                   maximized={maximized}
-                  onToggleMaximize={() => setMaximized((value) => !value)}
-                  onCollapse={() => setDesktopPanelOpen(false)}
+                  onToggleMaximize={toggleMaximizePanel}
+                  onCollapse={() => setDesktopPanelOpen(false, 'pointer')}
                 />
-              </ResizablePanel>
-            </>
-          ) : null}
+              </div>
+            ) : null}
+          </ResizablePanel>
         </ResizablePanelGroup>
       ) : (
         <>
           {chat}
-          {mobilePanel ? (
-            <>
-              <div
-                aria-hidden="true"
-                className="fixed inset-0 z-30 bg-black/20"
-                onClick={() => setMobilePanel(false)}
-              />
-              <SidePanel
-                className="fixed inset-y-0 right-0 z-40 w-[min(560px,92vw)] shadow-xl"
-                project={project}
-                isDesktop={false}
-                onCollapse={() => setMobilePanel(false)}
-              />
-            </>
-          ) : null}
+          <Drawer.Root open={mobilePanel} onOpenChange={setMobilePanel} swipeDirection="right">
+            <Drawer.Portal>
+              <Drawer.Backdrop className="fixed inset-0 z-40 bg-black opacity-[calc(0.2*(1-var(--drawer-swipe-progress)))] transition-opacity duration-[380ms] ease-(--ease-continuity) data-swiping:duration-0 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*380ms)] motion-reduce:duration-150 motion-reduce:data-ending-style:duration-150" />
+              <Drawer.Viewport className="fixed inset-0 z-40 flex items-stretch justify-end">
+                {/* Bleed 3rem past the right edge so a leftward rubber-band pull never exposes a gap. */}
+                <Drawer.Popup className="-mr-12 flex h-full w-[calc(min(560px,92vw)+3rem)] touch-pan-y bg-shell pt-[env(safe-area-inset-top,0px)] pr-[calc(3rem+env(safe-area-inset-right,0px))] pb-[env(safe-area-inset-bottom,0px)] shadow-xl outline-none [transform:translateX(var(--drawer-swipe-movement-x))] transition-transform duration-[380ms] ease-(--ease-continuity) data-swiping:duration-0 data-swiping:select-none data-starting-style:[transform:translateX(calc(100%-3rem+2px))] data-ending-style:[transform:translateX(calc(100%-3rem+2px))] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*380ms)] motion-reduce:[transform:none] motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:data-starting-style:[transform:none] motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:[transform:none] motion-reduce:data-ending-style:opacity-0 motion-reduce:data-ending-style:duration-150">
+                  <SidePanel
+                    className="h-full w-full"
+                    project={project}
+                    isDesktop={false}
+                    onCollapse={() => setMobilePanel(false)}
+                  />
+                </Drawer.Popup>
+              </Drawer.Viewport>
+            </Drawer.Portal>
+          </Drawer.Root>
         </>
       )}
       <Toast />
