@@ -49,7 +49,7 @@ export function ProjectContext() {
   )
 
   return (
-    <div className="flex min-w-0 items-center gap-0.5 px-1 pb-1">
+    <div className="flex min-w-0 items-center gap-0.5 pb-1">
       {isPhone ? (
         <>
           <button
@@ -365,7 +365,7 @@ export function BranchLabel({ branch }: { branch: string }) {
   return (
     <span
       title={`Checked-out branch: ${branch}`}
-      className="inline-flex h-7 min-w-0 items-center gap-1 px-2 font-mono text-[12px] text-muted-foreground"
+      className="inline-flex h-7 min-w-0 items-center gap-1 pr-2 pl-1.5 font-mono text-[12px] text-muted-foreground"
     >
       <GitBranch className="size-3.5 shrink-0" aria-hidden="true" />
       <span className="truncate">{branch}</span>
