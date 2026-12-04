@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { Drawer } from '@base-ui/react/drawer'
 import type { Layout, PanelImperativeHandle } from 'react-resizable-panels'
 import { ChatHeader } from '@/components/chat/ChatHeader'
 import { ChatView } from '@/components/chat/ChatView'
@@ -65,10 +66,16 @@ export function AppShell() {
   const isDesktop = useMediaQuery('(min-width: 768px)')
   const [desktopSidebar, setDesktopSidebar] = useState(true)
   const [mobileSidebar, setMobileSidebar] = useState(false)
+  const [prevIsDesktop, setPrevIsDesktop] = useState(isDesktop)
+  const [sidebarDuration, setSidebarDuration] = useState('0ms')
   const [searchOpen, setSearchOpen] = useState(false)
   const [desktopPanel, setDesktopPanel] = useState(() => readStored(SIDE_PANEL_KEY) === 'open')
   const [mobilePanel, setMobilePanel] = useState(false)
   const [maximized, setMaximized] = useState(false)
+  const sidebarRef = useRef<HTMLElement | null>(null)
+  const openSidebarRef = useRef<HTMLButtonElement | null>(null)
+  const closeSidebarRef = useRef<HTMLButtonElement | null>(null)
+  const sidebarFocusTargetRef = useRef<'open' | 'close' | null>(null)
   const sideRef = useRef<PanelImperativeHandle | null>(null)
   const panelWidth = useSidePanel((state) => state.width)
   const setPanelWidth = useSidePanel((state) => state.setWidth)
@@ -77,8 +84,47 @@ export function AppShell() {
   const project =
     (activeSession ? projects.find((item) => item.id === activeSession.projectId) : null) ?? newChatProject
 
-  const sidebarOpen = isDesktop ? desktopSidebar : mobileSidebar
-  const setSidebarOpen = isDesktop ? setDesktopSidebar : setMobileSidebar
+  // Responsive breakpoint changes are not user-initiated transitions (static exemption).
+  if (prevIsDesktop !== isDesktop) {
+    setPrevIsDesktop(isDesktop)
+    setSidebarDuration('0ms')
+  }
+
+  const setDesktopSidebarOpen = useCallback(
+    (
+      next: boolean | ((open: boolean) => boolean),
+      source: 'pointer' | 'keyboard',
+      options?: { focusSearch?: boolean },
+    ) => {
+      setSidebarDuration(source === 'keyboard' ? '200ms' : '260ms')
+      setDesktopSidebar((current) => {
+        const resolved = typeof next === 'function' ? next(current) : next
+        if (resolved === current) return current
+        const active = document.activeElement
+        if (!resolved && (source === 'pointer' || sidebarRef.current?.contains(active))) {
+          sidebarFocusTargetRef.current = 'open'
+        } else if (resolved && !options?.focusSearch && (source === 'pointer' || active === openSidebarRef.current)) {
+          sidebarFocusTargetRef.current = 'close'
+        } else {
+          sidebarFocusTargetRef.current = null
+        }
+        return resolved
+      })
+    },
+    [],
+  )
+
+  useEffect(() => {
+    const target = sidebarFocusTargetRef.current
+    if (!target || !isDesktop) return
+    sidebarFocusTargetRef.current = null
+    const frame = requestAnimationFrame(() => {
+      if (target === 'open') openSidebarRef.current?.focus()
+      else closeSidebarRef.current?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [desktopSidebar, isDesktop])
+
   const panelOpen = isDesktop ? desktopPanel : mobilePanel
   const setPanelOpen = isDesktop ? setDesktopPanel : setMobilePanel
 
@@ -136,7 +182,7 @@ export function AppShell() {
       // ⌘B / Ctrl+B: toggle sidebar
       if (key === 'b' && !event.shiftKey && route.name !== 'settings') {
         event.preventDefault()
-        if (isDesktop) setDesktopSidebar((open) => !open)
+        if (isDesktop) setDesktopSidebarOpen((open) => !open, 'keyboard')
         else setMobileSidebar((open) => !open)
         return
       }
@@ -145,7 +191,7 @@ export function AppShell() {
       if (key === 'k' && !event.shiftKey) {
         event.preventDefault()
         if (route.name === 'settings') navigate('')
-        if (isDesktop) setDesktopSidebar(true)
+        if (isDesktop) setDesktopSidebarOpen(true, 'keyboard', { focusSearch: true })
         else setMobileSidebar(true)
         setSearchOpen(true)
         return
@@ -162,7 +208,7 @@ export function AppShell() {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isDesktop, route.name, startNewChat])
+  }, [isDesktop, route.name, setDesktopSidebarOpen, startNewChat])
 
   if (route.name === 'settings') {
     return (
@@ -176,18 +222,21 @@ export function AppShell() {
   const chat = (
     <main className="flex h-full min-w-0 flex-1 flex-col">
       <ChatHeader
-        sidebarOpen={sidebarOpen}
-        onOpenSidebar={() => setSidebarOpen(true)}
+        sidebarOpen={isDesktop ? desktopSidebar : false}
+        sidebarDuration={isDesktop ? sidebarDuration : '0ms'}
+        openSidebarRef={openSidebarRef}
+        onOpenSidebar={() => (isDesktop ? setDesktopSidebarOpen(true, 'pointer') : setMobileSidebar(true))}
         panelOpen={panelOpen}
         onOpenPanel={() => setPanelOpen(true)}
       />
       {/* The conversation vessel: white, resting on the tray. Its right edge gives way to the gutter when the
           side panel is open; on phones it is full-bleed. */}
       <div
+        style={{ '--sidebar-duration': sidebarDuration } as CSSProperties}
         className={cn(
-          'flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:mb-2 md:rounded-(--radius-surface) md:border md:border-border',
+          'flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:mb-2 md:rounded-(--radius-surface) md:border md:border-border md:transition-[margin-left] md:duration-(--sidebar-duration) md:ease-(--ease-continuity) motion-reduce:md:transition-none',
           desktopPanel ? 'md:mr-0' : 'md:mr-2',
-          !sidebarOpen && 'md:ml-2',
+          !desktopSidebar && 'md:ml-2',
         )}
       >
         <OfflineBanner />
@@ -204,18 +253,38 @@ export function AppShell() {
 
   return (
     <div className="flex h-dvh overflow-hidden bg-shell">
-      {sidebarOpen && !isDesktop ? (
-        <div aria-hidden="true" className="fixed inset-0 z-30 bg-black/20" onClick={() => setMobileSidebar(false)} />
-      ) : null}
-      {sidebarOpen ? (
+      {isDesktop ? (
         <Sidebar
-          className={isDesktop ? undefined : 'fixed inset-y-0 left-0 z-40 shadow-xl'}
+          ref={sidebarRef}
+          closeButtonRef={closeSidebarRef}
+          ariaHidden={!desktopSidebar}
+          inert={!desktopSidebar}
+          style={{ '--sidebar-duration': sidebarDuration } as CSSProperties}
+          className={cn('sidebar-push-desktop', !desktopSidebar && 'sidebar-push-desktop-closed')}
           searchOpen={searchOpen}
           onSearchOpenChange={setSearchOpen}
-          onCollapse={() => setSidebarOpen(false)}
-          onNavigate={() => setMobileSidebar(false)}
+          onCollapse={() => setDesktopSidebarOpen(false, 'pointer')}
+          onNavigate={() => {}}
         />
-      ) : null}
+      ) : (
+        <Drawer.Root open={mobileSidebar} onOpenChange={setMobileSidebar} swipeDirection="left">
+          <Drawer.Portal>
+            <Drawer.Backdrop className="fixed inset-0 z-40 bg-black opacity-[calc(0.2*(1-var(--drawer-swipe-progress)))] transition-opacity duration-[380ms] ease-(--ease-continuity) data-swiping:duration-0 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*380ms)] motion-reduce:duration-150 motion-reduce:data-ending-style:duration-150" />
+            <Drawer.Viewport className="fixed inset-0 z-40 flex items-stretch justify-start">
+              {/* Bleed 3rem past the left edge so a rightward rubber-band pull never exposes a gap. */}
+              <Drawer.Popup className="-ml-12 flex h-full max-w-[calc(85vw+3rem)] touch-pan-y bg-sidebar pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[calc(3rem+env(safe-area-inset-left,0px))] shadow-xl outline-none [transform:translateX(var(--drawer-swipe-movement-x))] transition-transform duration-[380ms] ease-(--ease-continuity) data-swiping:duration-0 data-swiping:select-none data-starting-style:[transform:translateX(calc(-100%+3rem-2px))] data-ending-style:[transform:translateX(calc(-100%+3rem-2px))] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*380ms)] motion-reduce:[transform:none] motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:data-starting-style:[transform:none] motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:[transform:none] motion-reduce:data-ending-style:opacity-0 motion-reduce:data-ending-style:duration-150">
+                <Sidebar
+                  className="h-full max-w-[85vw]"
+                  searchOpen={searchOpen}
+                  onSearchOpenChange={setSearchOpen}
+                  onCollapse={() => setMobileSidebar(false)}
+                  onNavigate={() => setMobileSidebar(false)}
+                />
+              </Drawer.Popup>
+            </Drawer.Viewport>
+          </Drawer.Portal>
+        </Drawer.Root>
+      )}
       {isDesktop ? (
         <ResizablePanelGroup
           orientation="horizontal"

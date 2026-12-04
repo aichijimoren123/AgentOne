@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type CSSProperties, type Ref, type RefObject } from 'react'
 import { Blocks, GitPullRequestArrow, SquarePen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { navigate, useHashRoute } from '@/hooks/use-hash-route'
@@ -12,7 +12,12 @@ import { SidebarNavItem } from './SidebarNavItem'
 import { UserMenu } from './UserMenu'
 
 type SidebarProps = {
+  ref?: Ref<HTMLElement>
+  style?: CSSProperties
   className?: string
+  inert?: boolean
+  ariaHidden?: boolean
+  closeButtonRef?: RefObject<HTMLButtonElement | null>
   searchOpen?: boolean
   onSearchOpenChange?: (open: boolean) => void
   onCollapse: () => void
@@ -21,7 +26,12 @@ type SidebarProps = {
 }
 
 export function Sidebar({
+  ref,
+  style,
   className,
+  inert,
+  ariaHidden,
+  closeButtonRef,
   searchOpen: controlledSearchOpen,
   onSearchOpenChange,
   onCollapse,
@@ -46,11 +56,16 @@ export function Sidebar({
 
   return (
     <aside
+      ref={ref}
+      style={style}
       aria-label="Chats"
+      aria-hidden={ariaHidden || undefined}
+      inert={inert || undefined}
       className={cn('flex w-[272px] shrink-0 flex-col bg-sidebar text-sidebar-foreground', className)}
     >
       <SidebarHeader
         searchOpen={searchOpen}
+        closeButtonRef={closeButtonRef}
         onCollapse={onCollapse}
         onToggleSearch={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
       />
