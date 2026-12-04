@@ -7,6 +7,7 @@
   ],
   "scripts": {
     "dev": "bun run scripts/dev.ts",
+    "dev:clean": "env -u AGENT_DESK_WEB_PORT -u AGENT_DESK_SERVER_PORT bun run scripts/dev.ts",
     "dev:web": "bun run --filter @agent-desk/web dev",
     "dev:server": "bun run --filter @agent-desk/server dev",
     "test": "bun test apps/server",

@@ -36,6 +36,8 @@ cp .env.example .env
 
 临时改用命令行变量也行，优先于 `.env`：`AGENT_DESK_WEB_PORT=4100 AGENT_DESK_SERVER_PORT=4110 bun run dev`。旧的 `PORT` 仍可用作服务端口。
 
+如果这两个变量已经在当前环境里（比如这个终端是从另一个 Agent Desk 里打开、或者从它的 agent 里执行的），`bun run dev` 会优先用环境里的值，`.env` 就不生效了。这时用 `bun run dev:clean`：它先把 `AGENT_DESK_WEB_PORT`、`AGENT_DESK_SERVER_PORT` 去掉再启动，端口、数据目录等全部只按本仓库的 `.env`。
+
 `AGENT_DESK_*`（以及用作服务端口的 `PORT`）只给 desk 自己用：服务启动时先把它们从环境变量里拿出来，agent 跑的命令、侧面板终端、后台任务和 MCP 服务器都继承不到。所以在 desk 里开发另一份 Agent Desk 时，那边的 `bun run dev` 读的是它自己的 `.env`，不会用到这边的端口和数据目录。
 
 服务启动时会在终端打印一次性配对码。在网页里输入该码，换取只存在本机的会话 cookie。码用过或过期后，终端会再打印一个新的。
