@@ -423,10 +423,10 @@ export function Composer() {
           />
         ) : null}
 
-        <div className="relative rounded-(--radius-composer) border border-border bg-card p-2 shadow-(--shadow-composer) transition-[border-color] duration-150 focus-within:border-border-strong">
+        <div className="relative rounded-(--radius-composer) bg-shell p-[3px] shadow-(--shadow-composer) ring-1 ring-ink/6 transition-[box-shadow] duration-200 focus-within:ring-ink/14">
           {/* Top row: where this chat starts. A vessel only has rows inside it, never loose labels above it. */}
           {isNew ? (
-            <div className="mb-1.5 px-0.5">
+            <div className="mb-1 px-1.5 pt-1">
               <ProjectContext />
             </div>
           ) : null}
@@ -445,7 +445,7 @@ export function Composer() {
               event.preventDefault()
               void addFiles(event.dataTransfer.files)
             }}
-            className="px-1 pt-1 pb-0"
+            className="rounded-[calc(var(--radius-composer)-4px)] bg-card px-2 pt-2 pb-1.5 shadow-(--shadow-card)"
           >
             <DraftAttachments images={images} onRemove={removeImage} />
 
@@ -472,7 +472,7 @@ export function Composer() {
               onPaste={onPaste}
             />
 
-            <div data-focus-text className="mt-1.5 flex items-center gap-1.5 px-0.5">
+            <div data-focus-text className="mt-1 flex items-center gap-1.5">
               <input
                 ref={fileRef}
                 type="file"
@@ -618,7 +618,7 @@ export function Composer() {
           </div>
         </>
       ) : (
-        <div className="flex h-8 items-center gap-3 px-1.5 text-[13px] text-muted-foreground">
+        <div className="flex h-8 items-center gap-3 px-2 text-[13px] text-muted-foreground">
           {project ? (
             <span className="flex min-w-0 items-center gap-2" title={project.workspacePath}>
               <span className="flex min-w-0 items-center">

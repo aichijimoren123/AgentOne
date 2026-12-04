@@ -81,6 +81,9 @@
   --color-warning: var(--warning);
   --color-warning-subtle: var(--warning-subtle);
 
+  /* `ring-ink/6` etc.: the ink as a ring colour, so hairlines stay in the one alpha ladder. */
+  --color-ink: var(--foreground);
+
   --color-shell: var(--shell);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);

@@ -276,7 +276,7 @@ The window is the tray (`100dvh`, `overflow-hidden`, `bg-shell`):
 - **Sidebar (`272px`, on the tray):** No border, no fill of its own. From top: brand header, the terminal switcher (on a hub) and **New Chat** as white tray-vessel buttons, Code review / Plugins nav rows, the recency-grouped chat list, and the device footer as a white tray-vessel button. `⌘B` collapses it; below `768px` it becomes an overlay drawer with its own tray fill.
 - **Main column:** a `48px` header row sits on the tray (conversation title, side-panel toggle); below it the **conversation vessel** — white, `1px` `--border`, `12px` corners, `8px` from the window's bottom and right edges (and from the left when the sidebar is collapsed). Code review and Plugins render inside the same vessel.
   - **Active Thread:** reading column `max-width: 704px`, `28px` between turns, composer docked at the bottom of the vessel.
-  - **Empty New Chat:** centered composition (`max-width: 640px`).
+  - **Empty New Chat:** centered composition (`max-width: 640px`), the project row inside the composer frame.
 - **Side panel:** its tab row sits on the tray; its content is a second vessel beside the conversation, separated by an `8px` tray gutter that doubles as the resize handle (a hairline appears in the gutter on hover; Signal Blue while dragging).
 - **Settings:** the settings nav sits on the tray like the sidebar; the content column (`max-width: 760px`) scrolls inside a vessel.
 - **Below `768px`:** vessels go full-bleed (no margin, border, or corners) so phones keep every pixel; the header row stays on the tray as an app bar.
@@ -346,7 +346,7 @@ The composer is one white vessel — `20px` radius, `1px` `--border`, Composer L
 - **Row 1, where (new chat):** the project switcher (`28px` pill, `13px`) and, once a project is chosen, its branch in mono. In a thread this row moves to the bottom as thread context (project, branch, terminal chip).
 - **Row 2, the message:** the textarea at prose size, unfilled — the vessel's white *is* the field.
 - **Row 3, controls:** `+` (`24px` circle, Secondary Fill), approval mode and model trigger (`24px` pills, `13px`), a flexible gap, then Send/Stop (`24px` ink circle) — one `24px` height scale, one row.
-- **No nested panel:** rows are separated by spacing and the border only. Do not put a tinted card inside the vessel; a box inside a box reads as two objects.
+- **Two tiers, one object:** the outer frame is the tray tint (`#fafafa`) with a `1px` ink ring (`/6`, `/14` while focused) and the floating shadow; 3px in, a crisp white card carries the message and the controls. That thin band of tint is what stops a floating box from looking pasted on, and it echoes the page's own tray-and-vessel step. The white card never gets a second border.
 - **Starter Chips:** outside the vessel, `28px` pills, `13px`, `1px` `--border`, Slate Secondary text, white on hover. Equal visual weight.
 
 ### Side Panel
