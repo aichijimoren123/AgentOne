@@ -427,6 +427,7 @@ export function Composer() {
               value={draft}
               placeholder={isNew ? 'Ask, plan, or build something' : 'Send follow-up'}
               aria-label="Message"
+              name="message"
               role="combobox"
               aria-expanded={slashOpen}
               aria-controls={slashOpen ? 'slash-menu' : undefined}
