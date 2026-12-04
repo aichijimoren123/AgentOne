@@ -36,14 +36,16 @@ export function SlashMenu({ items, activeIndex, query, loading, onHover, onChoos
       onMouseDown={(event) => event.preventDefault()}
       style={{ maxHeight: placement.maxHeight }}
       className={cn(
-        'absolute inset-x-0 z-30 overflow-y-auto overscroll-contain rounded-(--radius-popover) bg-popover p-1.5 text-popover-foreground shadow-[0_10px_30px_-6px_rgb(0_0_0/0.12),0_2px_8px_-2px_rgb(0_0_0/0.05)] ring-1 ring-border duration-100 animate-in fade-in-0',
-        placement.side === 'top' ? 'bottom-full mb-2 slide-in-from-bottom-1' : 'top-full mt-2 slide-in-from-top-1',
+        // Same width as the composer, so the same corners (--radius-composer); rows are concentric inside
+        // its 6px padding. The 12px gap is wider than either panel's padding, so they read as two objects.
+        'absolute inset-x-0 z-30 overflow-y-auto overscroll-contain rounded-(--radius-composer) bg-popover p-1.5 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-ink/6 duration-100 animate-in fade-in-0',
+        placement.side === 'top' ? 'bottom-full mb-3 slide-in-from-bottom-1' : 'top-full mt-3 slide-in-from-top-1',
       )}
     >
       {groups.map((group) => (
         <div key={group.label} role="group" aria-label={group.label} className="not-first:mt-1">
           {showHeadings ? (
-            <div className="px-2.5 pt-1.5 pb-1 text-[11.5px] font-medium text-muted-foreground select-none">
+            <div className="px-2.5 pt-1.5 pb-1 text-xs font-medium text-muted-foreground select-none">
               {group.label}
             </div>
           ) : null}
@@ -65,16 +67,16 @@ export function SlashMenu({ items, activeIndex, query, loading, onHover, onChoos
                 }}
                 onClick={() => onChoose(item)}
                 className={cn(
-                  'flex h-9 cursor-default items-center gap-2.5 rounded-(--radius-popover-item) px-2.5 text-[13.5px] select-none',
+                  'flex h-8 cursor-default items-center gap-2 rounded-[calc(var(--radius-composer)-6px)] px-2.5 text-sm select-none',
                   active ? 'bg-accent' : undefined,
                   item.disabledReason ? 'opacity-45' : undefined,
                 )}
               >
-                <Icon className="size-4 shrink-0 text-foreground/70" aria-hidden="true" />
+                <Icon className="size-[15px] shrink-0 text-foreground/70" aria-hidden="true" />
                 <span className="flex min-w-0 flex-1 items-baseline gap-2">
                   <span className="shrink-0 text-foreground">{item.label}</span>
                   {item.hint ? (
-                    <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground">{item.hint}</span>
+                    <span className="shrink-0 font-mono text-xs text-muted-foreground">{item.hint}</span>
                   ) : null}
                   <span className="min-w-0 truncate text-muted-foreground">{item.description}</span>
                 </span>
@@ -84,7 +86,7 @@ export function SlashMenu({ items, activeIndex, query, loading, onHover, onChoos
         </div>
       ))}
       {items.length === 0 ? (
-        <p className="px-3 py-3 text-[13px] text-muted-foreground">
+        <p className="px-2.5 py-2 text-[13px] text-muted-foreground">
           {loading ? 'Loading commands…' : `No commands match “/${query}”.`}
         </p>
       ) : null}

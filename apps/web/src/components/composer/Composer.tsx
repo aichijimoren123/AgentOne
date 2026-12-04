@@ -439,6 +439,9 @@ export function Composer() {
               onChange={(event) => {
                 setDraft(event.target.value)
                 setSlashIndex(0)
+                // Escape closes the menu for the draft as it was; any edit opens it again, so deleting
+                // back to an empty box and typing "/" always brings it up.
+                if (slashDismissed !== null) setSlashDismissed(null)
                 if (error) setError(null)
               }}
               onKeyDown={onKeyDown}
