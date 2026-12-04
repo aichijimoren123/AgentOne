@@ -308,7 +308,7 @@ The window is the tray (`100dvh`, `overflow-hidden`, `bg-shell`):
 Tokens in `apps/web/src/index.css`, used as `shadow-(--shadow-card)`:
 
 - **Card Lift** (`--shadow-card`: `0 1px 2px rgb(10 10 12 / 0.04), 0 4px 12px -6px rgb(10 10 12 / 0.08)`): In-flow cards in the conversation — tool confirmation, files changed, error strips. Paired with a `1px` `--border`; the shadow is tight (negative spread) so it reads as lift, never as a glow.
-- **Composer Lift** (`--shadow-composer`: `0 1px 2px rgb(10 10 12 / 0.04), 0 8px 24px -12px rgb(10 10 12 / 0.12)`): The composer box at rest; focus sharpens its border to `--border-strong`.
+- **Composer Lift** (`--shadow-composer`: `0 2px 6px -1px rgb(10 10 12 / 0.05), 0 12px 28px -10px rgb(10 10 12 / 0.12)`): The composer's outer frame, with an ink `/8` ring that sharpens to `/14` on focus. Its inner white card takes Card Lift and an ink `/7` ring.
 - **Floating Control** (`--shadow-float`: `0 1px 2px rgb(10 10 12 / 0.06)`): Tray-vessel buttons in the sidebar, scroll-to-bottom pill, switch thumb.
 - **Popover & Menu** (`0 8px 24px -4px rgb(10 10 12 / 0.08), 0 2px 6px -1px rgb(10 10 12 / 0.04)`): Menus, pickers, hover cards — always with a `1px` ring.
 - **Modal & Toast** (`0 16px 40px -8px rgb(10 10 12 / 0.14)`): Dialogs, mobile drawers, status toast.
@@ -364,7 +364,7 @@ The composer is one white vessel — `20px` radius, `1px` `--border`, Composer L
 - **Row 1, where (new chat):** the project switcher (`28px` pill, `13px`) and, once a project is chosen, its branch in mono. It shares the frame band with nothing else, so its padding is `2px` — the row is a line, not a block. In a thread this row moves to the bottom as thread context (project, branch, terminal chip).
 - **Row 2, the message:** one line at rest (`24px` of text with `8px` above and below, so `40px`), the textarea at prose size, unfilled — the vessel's white *is* the field. It grows with the text (`field-sizing: content`) up to `240px`, then scrolls; a message longer than that is a document, not a message.
 - **Row 3, controls:** `+` (`24px` circle, Secondary Fill), approval mode and model trigger (`24px` pills, `13px`), a flexible gap, then Send/Stop (`24px` ink circle) — one `24px` height scale, one row.
-- **Two tiers, one object:** the outer frame is the tray tint (`#fafafa`) with a `1px` ink ring (`/6`, `/14` while focused) and the floating shadow; 3px in, a crisp white card carries the message and the controls. That thin band of tint is what stops a floating box from looking pasted on, and it echoes the page's own tray-and-vessel step. The white card never gets a second border.
+- **Two tiers, one object:** the outer frame is the tray tint (`#fafafa`) with a `1px` ink ring (`/8`, `/14` while focused) and Composer Lift; 3px in, a crisp white card with its own `1px` ink ring (`/7`) and Card Lift carries the message and the controls. Each tier has its edge and its shadow, so the card visibly sits on the frame and the frame visibly sits on the page. That thin band of tint between the two hairlines is what stops a floating box from looking pasted on.
 - **No starters:** a new chat's composer is the whole invitation; suggestions under it were dropped. If they ever come back, they are pills below the frame (`28px`, `13px`, `1px` `--border`).
 
 ### Side Panel

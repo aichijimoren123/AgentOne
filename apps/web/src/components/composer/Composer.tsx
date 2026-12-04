@@ -395,7 +395,7 @@ export function Composer() {
           />
         ) : null}
 
-        <div className="relative rounded-(--radius-composer) bg-shell p-[3px] shadow-(--shadow-composer) ring-1 ring-ink/6 transition-[box-shadow] duration-200 focus-within:ring-ink/14">
+        <div className="relative rounded-(--radius-composer) bg-shell p-[3px] shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14">
           {/* Top row: where this chat starts. A vessel only has rows inside it, never loose labels above it. */}
           {isNew ? (
             <div className="px-1.5 pt-0.5 pb-0.5">
@@ -417,7 +417,7 @@ export function Composer() {
               event.preventDefault()
               void addFiles(event.dataTransfer.files)
             }}
-            className="rounded-[calc(var(--radius-composer)-4px)] bg-card px-2 pt-2 pb-1.5 shadow-(--shadow-card)"
+            className="rounded-[calc(var(--radius-composer)-4px)] bg-card px-2 pt-2 pb-1.5 shadow-(--shadow-card) ring-1 ring-ink/7"
           >
             <DraftAttachments images={images} onRemove={removeImage} />
 
