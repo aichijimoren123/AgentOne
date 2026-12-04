@@ -39,7 +39,7 @@ export function PanelTabs({
   }, [activeTabId, tabs.length])
 
   return (
-    <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border-subtle pr-3 pl-2">
+    <div className="flex h-12 shrink-0 items-center gap-1 pr-3 pl-2">
       <div
         ref={listRef}
         role="tablist"
@@ -54,7 +54,7 @@ export function PanelTabs({
               key={tab.id}
               data-active={active}
               className={cn(
-                'group relative flex h-8 w-[180px] min-w-[96px] shrink items-center rounded-lg text-[13px] transition-colors',
+                'group relative flex h-[30px] max-w-[200px] min-w-[72px] shrink items-center rounded-(--radius-control) text-sm transition-colors',
                 active ? 'bg-surface-active text-foreground' : 'text-muted-foreground hover:bg-surface-hover',
               )}
               onAuxClick={(event: MouseEvent) => {
@@ -70,7 +70,7 @@ export function PanelTabs({
                 aria-selected={active}
                 title={title}
                 onClick={() => onActivate(tab.id)}
-                className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pr-7 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-[15px] [&_svg]:shrink-0"
+                className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-(--radius-control) pr-7 pl-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-[15px] [&_svg]:shrink-0"
               >
                 {icon}
                 <span className="min-w-0 truncate">{title}</span>
@@ -79,7 +79,7 @@ export function PanelTabs({
                 type="button"
                 aria-label={`Close ${title}`}
                 onClick={() => onClose(tab.id)}
-                className="absolute right-1 flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-has-[:focus-visible]:opacity-100 group-hover:opacity-100 hover:bg-surface-active hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3.5"
+                className="absolute right-[5px] flex size-5 items-center justify-center rounded-(--radius-control) text-muted-foreground opacity-0 transition-opacity group-has-[:focus-visible]:opacity-100 group-hover:opacity-100 group-data-[active=true]:opacity-100 hover:bg-surface-active hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3"
               >
                 <X />
               </button>

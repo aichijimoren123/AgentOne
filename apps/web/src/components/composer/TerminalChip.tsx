@@ -29,7 +29,7 @@ export function TerminalChip({ project, onOpenPanel }: TerminalChipProps) {
           onOpenPanel()
           void openTerminal(project.id, DEFAULT_TERMINAL_SIZE)
         }}
-        className="flex h-6 items-center gap-1.5 rounded-full px-2 text-[12px] font-normal text-foreground/60 transition-colors hover:bg-surface-hover hover:text-foreground [&_svg]:size-3"
+        className="flex h-6 items-center gap-1.5 rounded-(--radius-control) px-2 text-[13px] font-normal text-foreground/60 transition-colors hover:bg-surface-hover hover:text-foreground [&_svg]:size-3"
         title="Open a terminal in this project"
       >
         <SquareTerminal />
@@ -48,7 +48,7 @@ export function TerminalChip({ project, onOpenPanel }: TerminalChipProps) {
         if (!newest) return
         useSidePanel.getState().openShell(panelKey(current?.id ?? null, project.id), newest.id)
       }}
-      className="flex h-6 items-center gap-1.5 rounded-full px-2 text-[12px] font-normal text-foreground/60 transition-colors hover:bg-surface-hover hover:text-foreground [&_svg]:size-3"
+      className="flex h-6 items-center gap-1.5 rounded-(--radius-control) px-2 text-[13px] font-normal text-foreground/60 transition-colors hover:bg-surface-hover hover:text-foreground [&_svg]:size-3"
       title={shells.map((shell) => shell.cwd).join('\n')}
     >
       <SquareTerminal />

@@ -24,8 +24,8 @@ export function SessionListHeader() {
   const current = GROUPINGS.find((option) => option.value === grouping) ?? GROUPINGS[0]
 
   return (
-    <div className="mt-4 flex h-7 shrink-0 items-center justify-between pr-2.5 pl-5">
-      <h2 className="text-[11.5px] font-medium tracking-[0.01em] text-muted-foreground">Chats</h2>
+    <div className="mt-4 flex h-7 shrink-0 items-center justify-between pr-2.5 pl-4.5">
+      <h2 className="text-xs font-medium text-muted-foreground">Chats</h2>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={

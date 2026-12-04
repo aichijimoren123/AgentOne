@@ -488,7 +488,7 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
   ) : null
 
   return (
-    <Item variant="outline" size="sm" className="my-1 rounded-xl bg-card">
+    <Item variant="outline" size="sm" className="my-1 rounded-(--radius-card) bg-card shadow-(--shadow-card)">
       <ItemMedia variant="icon" className="text-muted-foreground">
         <Icon />
       </ItemMedia>

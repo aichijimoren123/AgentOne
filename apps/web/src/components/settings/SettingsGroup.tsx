@@ -19,13 +19,11 @@ export function SettingsGroup({
 }) {
   return (
     <section className={cn('mb-9', className)}>
-      {title ? (
-        <h2 className="mb-2 px-2 text-[11.5px] font-medium tracking-[0.01em] text-muted-foreground">{title}</h2>
-      ) : null}
-      <div className="rounded-xl border border-border bg-card px-3.5">
+      {title ? <h2 className="mb-2.5 px-2 text-sm font-semibold text-foreground">{title}</h2> : null}
+      <div className="rounded-(--radius-card) border border-border bg-card px-4">
         <div className="divide-y divide-border-subtle">{children}</div>
       </div>
-      {footer ? <div className="mt-2 px-2 text-[12px] leading-relaxed text-muted-foreground">{footer}</div> : null}
+      {footer ? <div className="mt-2 px-2 text-xs leading-relaxed text-muted-foreground">{footer}</div> : null}
     </section>
   )
 }
@@ -35,8 +33,8 @@ export function SettingsRow({ label, hint, children }: { label: ReactNode; hint?
   return (
     <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-6">
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] leading-5">{label}</div>
-        {hint ? <div className="mt-0.5 text-[12px] leading-[18px] text-muted-foreground">{hint}</div> : null}
+        <div className="text-sm leading-5 font-medium text-foreground">{label}</div>
+        {hint ? <div className="mt-0.5 text-xs leading-[18px] text-muted-foreground">{hint}</div> : null}
       </div>
       {children ? <div className="min-w-0 shrink-0 sm:max-w-[55%] sm:text-right">{children}</div> : null}
     </div>
@@ -56,7 +54,7 @@ export function RowButton({ className, ...props }: ComponentProps<typeof Button>
       variant="outline"
       size="sm"
       className={cn(
-        'h-7 rounded-md border-border-strong bg-card px-2.5 text-[13px] font-normal shadow-none hover:bg-surface-hover',
+        'h-7 rounded-lg border-border-strong bg-card px-2.5 text-[13px] font-normal shadow-none hover:bg-surface-hover',
         className,
       )}
       {...props}

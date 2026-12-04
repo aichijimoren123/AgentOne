@@ -68,7 +68,7 @@ export function MessageList() {
     >
       <MessageScroller className="min-h-0 flex-1">
         <MessageScrollerViewport aria-label="Conversation">
-          <MessageScrollerContent aria-busy={isWorking} className="mx-auto w-full max-w-[704px] gap-7 px-4 pt-6 pb-6">
+          <MessageScrollerContent aria-busy={isWorking} className="mx-auto w-full max-w-[800px] gap-7 px-4 pt-6 pb-6">
             {messagesLoaded
               ? rows.map((row) =>
                   row.kind === 'wake' ? (

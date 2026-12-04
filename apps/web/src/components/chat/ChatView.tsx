@@ -15,8 +15,8 @@ export function ChatView() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {isEmpty ? null : <MessageList key={activeSessionId ?? 'new'} />}
-      {/* A new chat's composer sits in a narrower column, like a search box; in a thread it spans the reading column. */}
-      <ChatColumn className={cn('shrink-0', isEmpty ? 'my-auto max-w-[640px] pb-[10vh]' : 'pt-1 pb-1.5')}>
+      {/* Same column in both states, so the composer keeps its width when the first message docks it. */}
+      <ChatColumn className={cn('shrink-0', isEmpty ? 'my-auto pb-[10vh]' : 'pt-1 pb-1.5')}>
         <Composer />
       </ChatColumn>
     </div>

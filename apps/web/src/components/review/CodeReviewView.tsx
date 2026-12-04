@@ -140,7 +140,9 @@ export function CodeReviewView() {
         <div className="mb-6 flex size-16 items-center justify-center rounded-2xl bg-background shadow-[0_1px_3px_rgba(0,0,0,0.08),0_6px_20px_rgba(0,0,0,0.06)] ring-1 ring-border/60">
           <GitPullRequestArrow className="size-8" strokeWidth={2.25} />
         </div>
-        <h1 className="text-[28px] font-semibold tracking-tight text-foreground">Code review</h1>
+        <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-foreground font-stretch-normal">
+          Code review
+        </h1>
         <p className="mt-3 text-[15px] text-foreground/80">Review code, catch issues, and make fixes with your agent</p>
         <div className="mt-6 flex w-[220px] flex-col gap-2.5">
           <Button

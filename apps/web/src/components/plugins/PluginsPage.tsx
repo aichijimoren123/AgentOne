@@ -34,14 +34,18 @@ export function PluginsPage({ tab }: { tab: PluginTab }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-[760px] px-4 pt-8 pb-16 sm:px-6 md:pt-14">
-        <h1 className="px-2 text-[16px] font-semibold tracking-[-0.01em]">Plugins</h1>
+        <h1 className="px-2 text-xl font-semibold tracking-[-0.01em] font-stretch-normal">Plugins</h1>
         <p className="mt-1 px-2 text-[13px] text-muted-foreground">
           {hub && current ? <>Only on {current.label}. </> : null}
           Changes here also apply to the <code className="font-mono text-[12px]">pi</code> command line on this machine.
         </p>
 
         <div className="mt-5 flex flex-col gap-3 px-2 sm:flex-row sm:items-center">
-          <nav role="tablist" aria-label="Plugin kinds" className="flex gap-1 rounded-lg bg-muted p-0.5">
+          <nav
+            role="tablist"
+            aria-label="Plugin kinds"
+            className="flex gap-1 rounded-(--radius-control) bg-muted p-0.5"
+          >
             {TABS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -53,7 +57,7 @@ export function PluginsPage({ tab }: { tab: PluginTab }) {
                   navigate(`/plugins/${id}`)
                 }}
                 className={cn(
-                  'flex h-7 items-center gap-1.5 rounded-md px-3 text-[13px] transition-colors',
+                  'flex h-7 items-center gap-1.5 rounded-(--radius-control) px-3 text-sm transition-colors',
                   tab === id ? 'bg-card font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -77,7 +81,7 @@ export function PluginsPage({ tab }: { tab: PluginTab }) {
             <label className="flex items-center gap-2 text-[12px] text-muted-foreground sm:ml-auto">
               Project
               <select
-                className="h-8 max-w-[180px] rounded-md border border-input bg-transparent px-2 text-[13px] text-foreground"
+                className="h-8 max-w-[180px] rounded-(--radius-input) border border-input bg-transparent px-2.5 text-sm text-foreground"
                 value={selected?.id ?? ''}
                 onChange={(event) => setProjectId(event.target.value)}
               >

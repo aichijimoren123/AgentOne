@@ -22,7 +22,7 @@ type ModelPickerProps = {
 
 // Quiet until hovered or open, with no border; 24px tall like the send button beside it.
 const triggerClass =
-  'h-6 max-w-72 gap-1 rounded-full border-0 bg-transparent px-2 text-[12px] font-normal text-foreground/80 hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground'
+  'h-6 max-w-72 gap-1 rounded-(--radius-control) border-0 bg-transparent px-2 text-[13px] font-normal text-foreground/80 hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground'
 
 type ModelDisplay = {
   /** Base model title, rendered dark (e.g. "Claude Opus 4.7", "Grok 4.7", "GPT-5.6 Sol"). */
@@ -260,11 +260,9 @@ function ModelPopover({
         <span className="flex min-w-0 items-baseline gap-1">
           <span className="truncate">{currentDisplay.base}</span>
           {currentDisplay.descriptor ? (
-            <span className="shrink-0 text-[11.5px] text-muted-foreground">{currentDisplay.descriptor}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{currentDisplay.descriptor}</span>
           ) : null}
-          {effort ? (
-            <span className="shrink-0 text-[11.5px] text-muted-foreground">{thinkingLabel(effort)}</span>
-          ) : null}
+          {effort ? <span className="shrink-0 text-xs text-muted-foreground">{thinkingLabel(effort)}</span> : null}
         </span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </PopoverPrimitive.Trigger>
@@ -614,7 +612,7 @@ function ModelSheet({
         onClick={() => setOpen(true)}
       >
         <span className="truncate">{currentDisplay.base}</span>
-        {effort ? <span className="shrink-0 text-[11.5px] text-muted-foreground">{thinkingLabel(effort)}</span> : null}
+        {effort ? <span className="shrink-0 text-xs text-muted-foreground">{thinkingLabel(effort)}</span> : null}
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
       </Button>
 

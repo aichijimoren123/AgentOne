@@ -25,6 +25,10 @@ type SidePanelProps = {
   onCollapse: () => void
 }
 
+/** The panel's content vessel: white, resting on the tray below the tab row. Full-bleed in the mobile drawer. */
+const VESSEL =
+  'flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:mr-2 md:mb-2 md:rounded-(--radius-surface) md:border md:border-border'
+
 /**
  * Right-hand panel beside the chat. With no tabs it is a launcher for File, Terminal, Changes and
  * Side Chat; each opens as a tab. With tabs, the + beside them offers the same tools as a menu. Every project keeps its own tabs, so switching chats to another
@@ -88,7 +92,7 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
   }
 
   return (
-    <aside aria-label="Side panel" className={cn('flex h-full w-full min-w-0 flex-col bg-background', className)}>
+    <aside aria-label="Side panel" className={cn('flex h-full w-full min-w-0 flex-col bg-shell', className)}>
       {project && activeTab ? (
         <>
           <PanelTabs
@@ -101,33 +105,35 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
             onToggleMaximize={onToggleMaximize}
             onCollapse={onCollapse}
           />
-          {activeTab.tool === 'files' ? (
-            <FilesTab
-              key={activeTab.id}
-              panelKey={key}
-              project={project}
-              panel={panel}
-              tab={activeTab}
-              isDesktop={isDesktop}
-            />
-          ) : activeTab.tool === 'changes' ? (
-            <ChangesTab key={activeTab.id} panelKey={key} project={project} tab={activeTab} />
-          ) : activeTab.tool === 'terminal' && activeTab.shellId ? (
-            <TerminalTab
-              key={activeTab.id}
-              project={project}
-              shellId={activeTab.shellId}
-              visible
-              onDropped={() => {
-                if (closeTab(key, activeTab.id) === 0) onCollapse()
-              }}
-            />
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
-              <span className="[&_svg]:size-6 [&_svg]:text-foreground/50">{tool?.icon}</span>
-              <p className="text-[13px]">{tool?.label} is coming soon.</p>
-            </div>
-          )}
+          <div className={VESSEL}>
+            {activeTab.tool === 'files' ? (
+              <FilesTab
+                key={activeTab.id}
+                panelKey={key}
+                project={project}
+                panel={panel}
+                tab={activeTab}
+                isDesktop={isDesktop}
+              />
+            ) : activeTab.tool === 'changes' ? (
+              <ChangesTab key={activeTab.id} panelKey={key} project={project} tab={activeTab} />
+            ) : activeTab.tool === 'terminal' && activeTab.shellId ? (
+              <TerminalTab
+                key={activeTab.id}
+                project={project}
+                shellId={activeTab.shellId}
+                visible
+                onDropped={() => {
+                  if (closeTab(key, activeTab.id) === 0) onCollapse()
+                }}
+              />
+            ) : (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
+                <span className="[&_svg]:size-6 [&_svg]:text-foreground/50">{tool?.icon}</span>
+                <p className="text-sm">{tool?.label} is coming soon.</p>
+              </div>
+            )}
+          </div>
         </>
       ) : (
         <>
@@ -136,28 +142,30 @@ export function SidePanel({ className, project, isDesktop, maximized, onToggleMa
               <PanelRight />
             </IconButton>
           </div>
-          {project ? (
-            <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6">
-              <div className="grid w-full max-w-[320px] grid-cols-2 gap-3">
-                {TOOLS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => openFromMenu(project.id, item.id)}
-                    className="flex aspect-[4/3] flex-col items-center justify-center gap-2.5 rounded-xl border border-border bg-card text-[13px] text-foreground transition-colors hover:bg-surface-subtle focus-visible:outline-2 [&_svg]:size-[18px] [&_svg]:text-foreground/70"
-                  >
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </button>
-                ))}
+          <div className={VESSEL}>
+            {project ? (
+              <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6">
+                <div className="grid w-full max-w-[320px] grid-cols-2 gap-3">
+                  {TOOLS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => openFromMenu(project.id, item.id)}
+                      className="flex aspect-[4/3] flex-col items-center justify-center gap-2.5 rounded-(--radius-card) border border-border bg-card text-sm text-foreground transition-colors hover:bg-surface-subtle focus-visible:outline-2 [&_svg]:size-[18px] [&_svg]:text-foreground/70"
+                    >
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
-              <FolderOpen className="size-6 text-foreground/40" />
-              <p className="text-[13px]">Choose a project to browse its files.</p>
-            </div>
-          )}
+            ) : (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
+                <FolderOpen className="size-6 text-foreground/40" />
+                <p className="text-sm">Choose a project to browse its files.</p>
+              </div>
+            )}
+          </div>
         </>
       )}
       <CloseTerminalDialog

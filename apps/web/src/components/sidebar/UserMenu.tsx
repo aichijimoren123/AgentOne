@@ -7,7 +7,9 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { trayVesselButton } from '@/components/common/tray'
 import { navigate } from '@/hooks/use-hash-route'
+import { cn } from '@/lib/utils'
 import { useAuth } from '@/state/auth-context'
 
 /** The paired device at the foot of the sidebar, with a menu to unpair it. */
@@ -22,7 +24,7 @@ export function UserMenu() {
           render={
             <button
               type="button"
-              className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] transition-colors hover:bg-surface-hover aria-expanded:bg-sidebar-accent"
+              className={cn(trayVesselButton, 'flex h-10 w-full items-center gap-2.5 px-2 text-left text-sm')}
             />
           }
         >

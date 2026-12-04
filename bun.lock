@@ -31,6 +31,8 @@
       "version": "0.9.0",
       "dependencies": {
         "@base-ui/react": "^1.9.0",
+        "@fontsource-variable/google-sans-code": "^5.3.2",
+        "@fontsource-variable/google-sans-flex": "^5.3.2",
         "@pierre/diffs": "^1.7.2",
         "@shadcn/react": "0.3.1",
         "@xterm/addon-fit": "^0.11.0",
@@ -255,6 +257,10 @@
     "@floating-ui/react-dom": ["@floating-ui/react-dom@2.1.9", "https://mirrors.tencent.com/npm/@floating-ui/react-dom/-/react-dom-2.1.9.tgz", { "dependencies": { "@floating-ui/dom": "^1.8.0" }, "peerDependencies": { "react": ">=16.8.0", "react-dom": ">=16.8.0" } }, "sha512-JDjEFGCpImxDCA7JJKviA0M9+RtmJdj0m/NVU5IMgBK+AmZouAQQ7/+2GLH0GXXY0YMw9oXPB8hKdbPYg5QLYg=="],
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.12", "https://mirrors.tencent.com/npm/@floating-ui/utils/-/utils-0.2.12.tgz", {}, "sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww=="],
+
+    "@fontsource-variable/google-sans-code": ["@fontsource-variable/google-sans-code@5.3.2", "https://mirrors.tencent.com/npm/@fontsource-variable/google-sans-code/-/google-sans-code-5.3.2.tgz", {}, "sha512-kW4RcfoTTObtUWAhlh6hzs8LCDsBNLwVRPqjUIKMkEiabfR3SRGP0Y6erFKd9k1yaRppTSCLSVkxhPKpEW3QPg=="],
+
+    "@fontsource-variable/google-sans-flex": ["@fontsource-variable/google-sans-flex@5.3.2", "https://mirrors.tencent.com/npm/@fontsource-variable/google-sans-flex/-/google-sans-flex-5.3.2.tgz", {}, "sha512-y7k6vuO6ib6GdOns4Da7NungIK7W5PXblS+ObXyaHPcKNKNSmJrEFMzsMsIL2SINGjV3+knXzyGnyfcj4X44qw=="],
 
     "@google/genai": ["@google/genai@2.21.0", "https://mirrors.tencent.com/npm/@google/genai/-/genai-2.21.0.tgz", { "dependencies": { "google-auth-library": "^10.3.0", "p-retry": "^4.6.2", "protobufjs": "^7.5.4", "ws": "^8.18.0" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.25.2" }, "optionalPeers": ["@modelcontextprotocol/sdk"] }, "sha512-+PDtco2/Z0ONdzCGekCoCT+O1VJS9xJQNN4XzQpXG/t3El/SWWMkCWlFRO1KmivOHPa4Q0VjUYu1HBKCZ/v33Q=="],
 

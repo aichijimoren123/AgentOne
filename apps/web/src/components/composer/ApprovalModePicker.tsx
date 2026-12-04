@@ -41,7 +41,7 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
   const CurrentIcon = current.icon
 
   const pillClasses = cn(
-    'h-6 gap-1.5 rounded-full px-2.5 text-[12px] font-normal transition-colors',
+    'h-6 gap-1.5 rounded-(--radius-control) px-2.5 text-[13px] font-normal transition-colors',
     current.caution
       ? 'bg-warning-subtle text-destructive ring-1 ring-inset ring-destructive/20 hover:bg-destructive-subtle aria-expanded:bg-destructive-subtle'
       : 'bg-secondary/80 text-foreground/75 hover:bg-surface-active hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground',

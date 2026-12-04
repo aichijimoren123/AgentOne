@@ -1,22 +1,22 @@
 ---
 name: Agent Desk
-description: A quiet, precision monochrome coding workbench with surgical semantic accents.
+description: A quiet, ordered coding workbench — one flat tray holding crisp white vessels, set in Google Sans.
 colors:
-  graphite-ink: "#191919"
-  slate-secondary: "#525252"
-  muted-stone: "#686868"
-  paper-canvas: "#f9f9f9"
-  crisp-sheet: "#ffffff"
-  recessed-rail: "#ededed"
-  subtle-well: "#f3f3f4"
-  composer-well: "#efefef"
-  active-pill: "#dcdcdc"
-  message-bubble: "#ececec"
-  hairline-border: "#e5e5e5"
-  hairline-subtle: "rgb(0 0 0 / 0.06)"
-  scrollbar-thumb: "rgb(0 0 0 / 0.16)"
-  scrollbar-thumb-hover: "rgb(0 0 0 / 0.28)"
-  input-stroke: "#e0e0e0"
+  ink: "#0a0a0c"
+  slate-secondary: "#3f3f46"
+  muted-stone: "#66666d"
+  tray: "#fafafa"
+  vessel: "#ffffff"
+  secondary-fill: "#f0f0f1"
+  muted-fill: "#f2f2f3"
+  code-well: "#f5f5f6"
+  message-bubble: "#f1f1f2"
+  hover-wash: "rgb(10 10 12 / 0.045)"
+  active-wash: "rgb(10 10 12 / 0.07)"
+  hairline-subtle: "rgb(10 10 12 / 0.06)"
+  hairline: "rgb(10 10 12 / 0.085)"
+  hairline-strong: "rgb(10 10 12 / 0.14)"
+  input-stroke: "rgb(10 10 12 / 0.12)"
   signal-blue: "#2563eb"
   signal-blue-wash: "#eff6ff"
   selection-tint: "#dbeafe"
@@ -28,49 +28,57 @@ colors:
   approval-amber-wash: "#fffbeb"
 typography:
   headline:
-    fontFamily: "'Geist', -apple-system, BlinkMacSystemFont, sans-serif"
-    fontSize: "16px"
-    fontWeight: 600
-    lineHeight: 1.35
+    fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
+    fontSize: "20px"
+    fontWeight: 650
+    lineHeight: 1.4
     letterSpacing: "-0.01em"
   title:
-    fontFamily: "'Geist', -apple-system, BlinkMacSystemFont, sans-serif"
+    fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
     fontSize: "14px"
-    fontWeight: 500
-    lineHeight: 1.45
-  sheet-item:
-    fontFamily: "'Geist', -apple-system, BlinkMacSystemFont, sans-serif"
+    fontWeight: 650
+    lineHeight: 1.43
+  prose:
+    fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
     fontSize: "15px"
-    fontWeight: 400
-    lineHeight: 1.45
-  body:
-    fontFamily: "'Geist', -apple-system, BlinkMacSystemFont, sans-serif"
-    fontSize: "14px"
-    fontWeight: 400
+    fontWeight: 450
     lineHeight: 1.65
   ui:
-    fontFamily: "'Geist', -apple-system, BlinkMacSystemFont, sans-serif"
+    fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
+    fontSize: "14px"
+    fontWeight: 450
+    lineHeight: "20px"
+  compact:
+    fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
     fontSize: "13px"
-    fontWeight: 400
-    lineHeight: 1.5
+    fontWeight: 450
+    lineHeight: "18px"
+  meta:
+    fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
+    fontSize: "12px"
+    fontWeight: 450
+    lineHeight: "16px"
   label:
-    fontFamily: "'Geist', -apple-system, BlinkMacSystemFont, sans-serif"
-    fontSize: "11.5px"
-    fontWeight: 500
-    lineHeight: 1.4
-    letterSpacing: "0.01em"
+    fontFamily: "'Google Sans Flex Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, sans-serif"
+    fontSize: "12px"
+    fontWeight: 550
+    lineHeight: "16px"
   mono:
-    fontFamily: "'Geist Mono', Menlo, Monaco, monospace"
-    fontSize: "12.5px"
-    fontWeight: 400
+    fontFamily: "'Google Sans Code Variable', ui-monospace, SFMono-Regular, Menlo, monospace"
+    fontSize: "13px"
+    fontWeight: 450
     lineHeight: 1.55
 rounded:
-  sm: "6px"
-  md: "8px"
-  lg: "10px"
-  xl: "14px"
-  composer: "16px"
-  full: "9999px"
+  row: "10px"
+  input: "10px"
+  surface: "12px"
+  block: "12px"
+  card: "16px"
+  popover: "16px"
+  popover-item: "10px"
+  composer: "20px"
+  dialog: "20px"
+  control: "9999px"
 spacing:
   xs: "4px"
   sm: "8px"
@@ -80,44 +88,70 @@ spacing:
   2xl: "36px"
 components:
   button-primary:
-    backgroundColor: "{colors.graphite-ink}"
-    textColor: "{colors.crisp-sheet}"
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.vessel}"
     typography: "{typography.ui}"
-    rounded: "{rounded.md}"
-    padding: "0 12px"
+    rounded: "{rounded.row}"
+    padding: "0 10px"
     height: "32px"
   button-outline:
-    backgroundColor: "{colors.crisp-sheet}"
-    textColor: "{colors.graphite-ink}"
+    backgroundColor: "{colors.vessel}"
+    textColor: "{colors.ink}"
     typography: "{typography.ui}"
-    rounded: "{rounded.md}"
+    rounded: "{rounded.row}"
     padding: "0 10px"
     height: "28px"
   button-destructive:
-    backgroundColor: "{colors.crisp-sheet}"
+    backgroundColor: "{colors.vessel}"
     textColor: "{colors.vermilion-delete}"
     typography: "{typography.ui}"
-    rounded: "{rounded.md}"
+    rounded: "{rounded.row}"
     padding: "0 10px"
     height: "28px"
+  icon-button:
+    backgroundColor: "transparent"
+    textColor: "{colors.muted-stone}"
+    rounded: "{rounded.control}"
+    size: "28px"
+  panel-tab:
+    backgroundColor: "transparent"
+    textColor: "{colors.muted-stone}"
+    typography: "{typography.ui}"
+    rounded: "{rounded.control}"
+    padding: "0 12px"
+    height: "30px"
+  panel-tab-active:
+    backgroundColor: "{colors.active-wash}"
+    textColor: "{colors.ink}"
+    typography: "{typography.ui}"
+    rounded: "{rounded.control}"
+    padding: "0 12px"
+    height: "30px"
   nav-item:
     backgroundColor: "transparent"
-    textColor: "{colors.graphite-ink}"
+    textColor: "{colors.ink}"
     typography: "{typography.ui}"
-    rounded: "{rounded.md}"
-    padding: "0 12px"
+    rounded: "{rounded.row}"
+    padding: "0 10px"
     height: "32px"
   nav-item-active:
-    backgroundColor: "{colors.active-pill}"
-    textColor: "{colors.graphite-ink}"
+    backgroundColor: "{colors.active-wash}"
+    textColor: "{colors.ink}"
     typography: "{typography.ui}"
-    rounded: "{rounded.md}"
-    padding: "0 12px"
+    rounded: "{rounded.row}"
+    padding: "0 10px"
     height: "32px"
+  tray-vessel-button:
+    backgroundColor: "{colors.vessel}"
+    textColor: "{colors.ink}"
+    typography: "{typography.ui}"
+    rounded: "{rounded.row}"
+    padding: "0 10px"
+    height: "34px"
   composer-box:
-    backgroundColor: "{colors.crisp-sheet}"
-    textColor: "{colors.graphite-ink}"
-    typography: "{typography.body}"
+    backgroundColor: "{colors.vessel}"
+    textColor: "{colors.ink}"
+    typography: "{typography.prose}"
     rounded: "{rounded.composer}"
     padding: "10px 10px 8px 10px"
 ---
@@ -126,146 +160,261 @@ components:
 
 ## Overview
 
-**Creative North Star: "The Quiet Workbench"**
+**Creative North Star: "The Quiet Workbench — a tray and its vessels"**
 
-Agent Desk is a browser-accessible workspace for running coding agents on your machine. Because developers spend long sessions reading dense Markdown replies, shell outputs, file diffs, and tool execution traces, the chrome itself must stay whisper-quiet, crisp, and immediate.
+Agent Desk is a browser-accessible workspace for running coding agents on your machine. Developers spend long sessions reading Markdown replies, shell output, diffs, and tool traces, so the chrome stays quiet and the content stays steady.
 
-The visual system pairs a recessed monochrome graphite surface ladder with surgical, high-clarity chromatic signals. Over 95% of every screen consists of soft off-white canvas (`#f9f9f9`), recessed neutral rails (`#ededed`), crisp white interactive vessels (`#ffffff`), hairline borders, and graphite typography. Color never appears as random decoration on buttons or starter pills; when Signal Blue, Vermilion Delete, Ready Green, or Approval Amber appears, it communicates an unambiguous state, link, or consequence.
+The structure is one idea: **a flat tray, and white vessels resting on it.** The tray (`#fafafa`) is the whole window — the sidebar sits directly on it with no border and no recess. Everything you work _in_ is a crisp white vessel on the tray: the conversation, the side panel, settings content, and, inside the sidebar, the few controls that deserve a container (New Chat, the terminal switcher, the device footer). Hierarchy comes from "lifted onto the tray", never from "carved into it".
+
+The feel is **stable and ordered** rather than airy: near-black ink (`#0a0a0c`), a steady `450` body weight, controls at `14px` so their boxes feel filled rather than padded out, and clear weight steps (`450 → 550 → 650`) for emphasis. Color stays earned: Signal Blue, Vermilion, Ready Green, and Approval Amber only appear when they mean something.
+
+**The principle this system is built on: "Every thing gets its room, and its neighbours."**
+
+A thing should sit tight where it belongs — its own rows, its own edges — and still keep a clear distance from what is next to it. When that balance tips one way, the interface stops feeling grounded:
+
+- **Too much room** and everything floats: pickers hover above boxes, chips drift under them, panels look like they were dropped on the page. Nothing belongs to anything, so nothing looks stable. This is the common failure — "airy" reads as unsure.
+- **Too little room** and things stop being objects: rows merge into a block, controls crowd their own edges, the eye can no longer count what is there. This reads as cramped and cheap, not dense.
+- **The balance** is a settled feeling: the frame around a row is exactly the frame it needs (three pixels, not twelve); the row is tight to its own text; and the space between two things is bigger than the space inside either of them. A control looks like an object with a place, not a label that happens to be near something.
+
+Practical tells, in order of how much they matter:
+
+1. **Inside a vessel, rows are tight; between vessels, gaps are generous.** The gap between two objects is always larger than the padding inside either one. If they are equal, the boundary disappears and everything floats.
+2. **Every element belongs to a container that owns it.** Context and controls live *in* the composer, not above and below it. If something has no owner, it is decoration.
+3. **Compact is smaller padding, not smaller type.** Trim the box before the text; the text is what makes the box look filled.
+4. **A single line is a line, not a block.** A row of context gets 2px, not 12px. A block's padding on a line's content is the most common way a UI starts to float.
+5. **Nothing is repeated to fill space.** No second border, no tinted box inside a box, no placeholder text standing in for structure.
 
 **Key Characteristics:**
-- **Layered monochrome foundation:** Soft off-white main canvas (`#f9f9f9`), distinctly recessed sidebar (`#ededed` with `#dcdcdc` divider and active pill), crisp white composer and cards (`#ffffff`), and graphite ink (`#191919`).
-- **Intentional chromatic signals:** Electric Signal Blue (`#2563eb`) for links, active pulses, and identity highlights; Vermilion (`#d4402b`) for destructive actions and errors; Ready Green (`#16a34a`) and Approval Amber (`#d97706`) strictly for operational status and diffs.
-- **Tonal layering at rest:** Zero drop shadows on static layout containers; hierarchy comes from subtle surface steps and `1px` borders.
-- **Compact desktop precision, thumb-ready mobile:** `13px` UI chrome, `14px` reading measure, and adaptive bottom sheets on narrow viewports.
+
+- **Tray + vessels:** `#fafafa` tray, `#ffffff` vessels with a `1px` hairline and `12px` corners; the sidebar shares the tray.
+- **One ink, one alpha ladder:** every neutral border, hover, and active wash is `rgb(10 10 12 / α)`, so surfaces stay in tune on tray and vessel alike.
+- **Google Sans Flex + Google Sans Code:** one family voice for UI and code, slightly condensed (`94%` width) for density; Chinese falls back to PingFang SC at the same weights.
+- **Two radius families:** small controls are pills; containers step `12 → 16 → 20`.
+- **Lift only what floats in the flow:** in-flow cards (tool confirmation, files changed, error strips) and the composer carry a faint, tight shadow; layout surfaces stay flat.
 
 ## Colors
 
-Pure, neutral graphite surfaces carry the structure, while crisp semantic accents punctuate interactive links, live agent status, diffs, and destructive operations.
+Pure, slightly cool neutrals carry the structure; four semantic hues mark links, danger, success, and pending human gates.
 
 ### Primary
-- **Graphite Ink** (`#191919`): Primary foreground text, primary action buttons (Send, Approve, Save), and brand mark fill.
-- **Signal Blue** (`#2563eb`): Interactive hyperlinks in Markdown, active working-session pulse dots, focus accents, and paired-device identity tint (`#eff6ff` wash).
-- **Selection Tint** (`#dbeafe`): Crisp blue text-selection highlight across transcripts and code blocks.
+
+- **Ink** (`#0a0a0c`): Primary text, primary buttons (Send, Approve, Save), brand mark fill. Also the base of every alpha neutral below.
+- **Signal Blue** (`#2563eb`): Markdown links, working-session pulse dots, focus rings, and paired-device identity tint (`#eff6ff` wash).
+- **Selection Tint** (`#dbeafe`): Text selection across transcripts and code.
 
 ### Secondary
-- **Vermilion Delete** (`#d4402b`): Destructive actions (Unpair, Revoke, Remove key, Delete chat), error alerts, failed tool traces, and removed diff lines (`#fef2f2` wash).
-- **Ready Green** (`#16a34a`): Configured provider dots, active model toggles, and added diff lines (`#f0fdf4` wash).
-- **Approval Amber** (`#d97706`): Pending tool-approval status dots and remote admin verification badges (`#fffbeb` wash).
+
+- **Vermilion Delete** (`#d4402b`): Destructive actions (Unpair, Revoke, Remove key, Delete chat), failed tool traces, removed diff lines (`#fef2f2` wash).
+- **Ready Green** (`#16a34a`): Online/configured dots and added diff lines (`#f0fdf4` wash).
+- **Approval Amber** (`#d97706`): Pending tool-approval dots and admin verification badges (`#fffbeb` wash).
 
 ### Neutral
-- **Paper Canvas** (`#f9f9f9`): Main conversation and settings viewport background, eliminating pure-white glare while letting elevated white vessels pop cleanly.
-- **Crisp Sheet** (`#ffffff`): Elevated composer box, settings group cards, popovers, dialogs, dropdown menus, inputs, and outlined row buttons.
-- **Recessed Rail** (`#ededed`): Left navigation sidebar, stepped clearly behind the `#f9f9f9` canvas and separated by a `1px` `#dcdcdc` border.
-- **Subtle Well** (`#f3f3f4`): Fenced code blocks and tool-trace output panels recessed below `#f9f9f9` canvas.
-- **Composer Well** (`#efefef`): Inline code pills and muted callout fills.
-- **Active Pill** (`#dcdcdc`): Current session or active settings route highlight inside the `#ededed` sidebar, paired with `#ececec` secondary fills inside white vessels.
-- **Message Bubble** (`#ececec`): Right-aligned user prompt bubble.
-- **Slate Secondary** (`#525252`): Secondary control labels, icons at rest, and workspace paths.
-- **Muted Stone** (`#686868`): Timestamps, section headers, placeholders, and helper captions (calibrated to maintain ≥4.9:1 contrast across off-white and gray surfaces).
-- **Hairline Border** (`#e5e5e5`): Default `1px` structural divider, accompanied by subtle (`rgb(0 0 0 / 0.06)`) and strong (`rgb(0 0 0 / 0.14)`) alpha steps.
+
+- **Tray** (`#fafafa`): The window itself — behind the sidebar and around every vessel. Token `--shell` (`bg-shell`); `--sidebar` is the same value.
+- **Vessel** (`#ffffff`): Conversation and side-panel surfaces, settings content, cards, composer, popovers, dialogs, inputs. Tokens `--background`, `--card`, `--popover`.
+- **Secondary Fill** (`#f0f0f1`): Filled small controls inside vessels (Composer `+`, model trigger).
+- **Muted Fill** (`#f2f2f3`): Inline code pills, segmented-tab tracks, and muted callouts.
+- **Code Well** (`#f5f5f6`): Fenced code blocks and tool output panels, recessed slightly inside a white vessel. Token `--surface-subtle`.
+- **Message Bubble** (`#f1f1f2`): Right-aligned user prompt.
+- **Hover Wash / Active Wash** (`ink / 0.045`, `ink / 0.07`): Hover and selected states on both tray and vessel — sidebar active row, active panel tab, pressed icon buttons. Tokens `--surface-hover`, `--surface-active`, `--sidebar-accent`.
+- **Slate Secondary** (`#3f3f46`): Secondary control labels and icons at rest.
+- **Muted Stone** (`#66666d`): Timestamps, section labels, placeholders, hints. Holds ≥4.6:1 on white, tray, bubble, and the active-row wash.
+- **Hairlines** (`ink / 0.06`, `0.085`, `0.14`): `--border-subtle` for dividers inside a vessel and tray-vessel button edges, `--border` for vessel and card edges, `--border-strong` for outlines that must read at a glance (focused composer, outline buttons).
 
 ### Named Rules
-**The Earned Chroma Rule.** Never assign decorative hues (such as arbitrary green starter pills or unrelated purple avatars) to peer UI controls. Every chromatic pixel must denote a link/active signal (Signal Blue), a destructive/error state (Vermilion), a ready/added state (Ready Green), or a pending human gate (Approval Amber).
 
-**The Tokenized Alpha Rule.** Do not scatter ad-hoc `bg-black/[0.035]` or `border-black/[0.07]` utilities across components. All translucent hover states and hairline borders route through `--surface-hover`, `--surface-active`, `--border-subtle`, `--border`, and `--border-strong`.
+**The Earned Chroma Rule.** No decorative hues on peer controls. Every chromatic pixel is a link/active signal (Signal Blue), a destructive/error state (Vermilion), a ready/added state (Ready Green), or a pending human gate (Approval Amber).
+
+**The Room And Neighbour Rule.** Every element is tight inside its own container and clearly separated from its neighbours: the padding inside a vessel is small, the gap between vessels is larger, and nothing sits loose without an owner. It is the difference between "settled" and "floating"; see Overview for the reasoning.
+
+**The One Ink Rule.** Neutrals that sit over more than one surface (borders, hover, active, separators) are alpha steps of the ink `rgb(10 10 12)`, routed through `--surface-hover`, `--surface-active`, `--border-subtle`, `--border`, `--border-strong`. Never scatter ad-hoc `bg-black/[0.035]` utilities.
 
 ## Typography
 
-**Display / Body Font:** System UI Sans (`-apple-system, BlinkMacSystemFont, "Inter", sans-serif`)
-**Label / Mono Font:** System Monospace (`Menlo, Monaco, "SF Mono", "Courier New", monospace`)
+**UI / Body Font:** Google Sans Flex (self-hosted variable, `@fontsource-variable/google-sans-flex/wdth.css`: width + weight axes), falling back to `PingFang SC` / `Hiragino Sans GB` / `Microsoft YaHei` for Chinese.
+**Code Font:** Google Sans Code (self-hosted variable, `@fontsource-variable/google-sans-code/wght.css`).
 
-**Character:** Native, razor-sharp, and unpretentious. UI chrome stays compact at `13px` so sidebars and tool traces remain dense and scannable, while assistant prose steps up to `14px` with generous `1.65` leading for effortless long-form reading.
+Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight never renders as smeared fake bold.
+
+**Character:** Stable, ordered, and a little condensed. The whole UI runs at `font-stretch: 94%` (set on `html`), which lets controls use `14px` without getting wider than the old `13px` system type; headings return to `100%` width (`font-stretch-normal`) so they read as a different voice, not just a bigger size. Weight is a steady `450` for running text — never thinner — so long reading feels grounded.
 
 ### Hierarchy
-- **Headline** (`600` / `500`, `16px`, `1.35` line-height): Page-level titles (`General`, `Models`, `Devices`) and modal headers.
-- **Title** (`500`, `14px`, `1.45` line-height): Conversation header title, approval card prompts, and Markdown subheadings.
-- **Body** (`400`, `14px`, `1.65` line-height): Assistant Markdown prose, user message bubbles, and the composer textarea (`max-width: 704px` column).
-- **UI Chrome** (`400`, `13px`, `1.5` line-height): Sidebar items, dropdown options, settings rows, buttons, and tool-trace lines.
-- **Section Label** (`500`, `11.5px`, `1.4` line-height, `0.01em` tracking): Sidebar group headings (`Today`, `Last 30 Days`) and settings group labels—distinctly smaller than `13px` list items so hierarchy is unmistakable.
-- **Monospace** (`400`, `12px–12.5px`, `1.55` line-height): Code blocks, shell commands, git branch names, file paths, and one-time pairing codes.
+
+- **Headline** (`650`, `20px`, `1.4`, `-0.01em`, `100%` width): Page titles (`General`, `Plugins`); dialog titles use the same voice at `18px`.
+- **Title** (`650`, `14px`, `20px`): Group titles above settings cards, card titles, Markdown `h3`.
+- **Prose** (`450`, `15px`, `1.65`): Assistant Markdown, user bubbles, and the composer textarea.
+- **UI** (`450`, `14px`, `20px`): Every control that holds a label — sidebar rows and nav items, buttons, menu rows, tabs, inputs, settings row labels (`550` there, so each row has a clear head). This is also the `body` default.
+- **Compact** (`450`, `13px`, `18px`): Dense content only — tool-trace lines, file trees, change lists, files-changed rows, error strips — and the `24px` composer toolbar controls.
+- **Meta** (`450`, `12px`, `16px`): Hints under settings rows, timestamps, captions, footers.
+- **Label** (`550`, `12px`, `16px`, muted): Sidebar section headings (`Chats`, `Today`). Distinctly smaller than the `14px` rows below it.
+- **Mono** (`450`, `13px` / `12px` in small blocks, `1.55`): Code, shell commands, branches, paths, pairing codes.
+
+### Tailwind classes
+
+The roles map onto Tailwind's built-in steps so `cn` can merge them (it does not know custom `text-*` names and would drop them next to a color class):
+
+| Role | Classes |
+|---|---|
+| Headline | `text-xl font-semibold tracking-[-0.01em] font-stretch-normal` |
+| Title | `text-sm font-semibold` |
+| Prose | `text-[15px] leading-[24px]` (or the `.markdown` block) |
+| UI | `text-sm` (14 / 20) |
+| Compact | `text-[13px]` |
+| Meta | `text-xs` (12 / 16) |
+| Label | `text-xs font-medium text-muted-foreground` |
+
+### Weight & CJK
+
+The ladder lives in `index.css` as Tailwind's own weight tokens, each `+50` on Google's `250/350/450/550/650`, so `font-normal` / `font-medium` / `font-semibold` and `.markdown` all follow it:
+
+| Token | Value | Google Sans Flex | PingFang SC |
+|---|---|---|---|
+| `--font-weight-light` | `350` | 350 | Light |
+| `--font-weight-normal` | `450` (body default) | 450 | Medium |
+| `--font-weight-medium` | `550` | 550 | Semibold |
+| `--font-weight-semibold` | `650` | 650 | Semibold |
+| `--font-weight-bold` | `750` | 750 | Semibold |
+
+- Roles in use: `450` (text), `550` (row heads, active rows, labels), `650` (titles, headlines, `strong`).
+- PingFang only has Light, Regular, Medium and Semibold; measured in Chromium, `450` renders Medium and `550` and up render Semibold, so every step lands on a real face. Never write a raw weight number in a component — use the tokens.
+- The family name is `'Google Sans Flex Variable'` on purpose: it is fontsource's name for the variable webfont (its internal name is `Google Sans Flex 18pt`), kept apart from a locally installed static `Google Sans Flex`, which has no width axis. The static name follows it in the stack as a fallback.
 
 ### Named Rules
-**The Tabular Time Rule.** Every relative timestamp (`57m`), elapsed counter (`12s`), and model count (`156 models`) uses `font-variant-numeric: tabular-nums` so columns never jitter as numbers tick.
 
-**The Monospace Discipline Rule.** Monospace is reserved strictly for code, shell commands, git branches, file system paths, and verification codes—never as a stylistic gimmick for ordinary UI labels.
+**The Filled Control Rule.** A control's label should fill its box. When a control looks empty, raise its text to the `ui` step before adding padding; when a control looks crowded, trim padding before shrinking text.
+
+**The Tabular Time Rule.** Every relative timestamp (`57m`), elapsed counter (`12s`), and count (`156 models`) uses `tabular-nums`. Rows that show an age reserve room for it (session rows keep `48px` on the right) rather than letting the age overlap the title.
+
+**The Monospace Discipline Rule.** Monospace is for code, commands, branches, paths, and verification codes — never a costume for ordinary labels.
 
 ## Layout
 
-Agent Desk uses a persistent two-column desktop shell (`100dvh`, `overflow-hidden`):
-- **Left Sidebar (`272px` fixed width on `≥768px`):** Houses brand header, primary `New Chat` action, collapsible session search, recency-grouped sessions (projects are picked and created from the new-chat composer, not the sidebar), and the paired-device footer. Collapses cleanly via header toggle or keyboard shortcut (`⌘B`), and converts into an overlay drawer on viewports `<768px`.
-- **Main Stage (`flex-1`):**
-  - **Active Thread:** `48px` borderless header at top (no bottom divider; it shares the `#f9f9f9` canvas), scrollable conversation viewport (`max-width: 704px`, `28px` vertical rhythm between turns, `16px` horizontal padding), and bottom-docked composer aligned to the reading column (`672px` content width) with a default 2-row (`44px`) textarea height.
-  - **Empty New Chat:** Vertically centered focal composition (`max-width: 640px`, `608px` composer width) pairing workspace/branch context, 2-row composer box, and starter pills with balanced breathing room.
-  - **Settings View:** Mirrors the `272px` sidebar + scrollable content column (`max-width: 760px`, `36px` vertical spacing between `SettingsGroup` blocks).
+The window is the tray (`100dvh`, `overflow-hidden`, `bg-shell`):
+
+- **Sidebar (`272px`, on the tray):** No border, no fill of its own. From top: brand header, the terminal switcher (on a hub) and **New Chat** as white tray-vessel buttons, Code review / Plugins nav rows, the recency-grouped chat list, and the device footer as a white tray-vessel button. `⌘B` collapses it; below `768px` it becomes an overlay drawer with its own tray fill.
+- **Main column:** a `48px` header row sits on the tray (conversation title, side-panel toggle); below it the **conversation vessel** — white, `1px` `--border`, `12px` corners, `8px` from the window's bottom and right edges (and from the left when the sidebar is collapsed). Code review and Plugins render inside the same vessel.
+  - **Active Thread:** reading column `768px` of content (`max-width: 800px` with `16px` side padding), `28px` between turns, composer docked at the bottom of the vessel on the same edges as the messages.
+  - **Empty New Chat:** the composer centered in the same `768px` column, so it keeps its width when the first message docks it; the project row inside the composer frame.
+- **Side panel:** its tab row sits on the tray; its content is a second vessel beside the conversation, separated by an `8px` tray gutter that doubles as the resize handle (a hairline appears in the gutter on hover; Signal Blue while dragging).
+- **Settings:** the settings nav sits on the tray like the sidebar; the content column (`max-width: 760px`) scrolls inside a vessel.
+- **Below `768px`:** vessels go full-bleed (no margin, border, or corners) so phones keep every pixel; the header row stays on the tray as an app bar.
 
 ## Elevation & Depth
 
-Agent Desk is **flat at rest, lifted in motion**. Static panes—including the sidebar, settings groups, code blocks, error callouts, and composer—never carry drop shadows; they separate through intentional tonal steps (`#ededed` rail → `#f9f9f9` canvas → `#ffffff` cards/composer, with `#f3f3f4` recessed code wells) and `1px` borders. Shadows are reserved strictly for transient floating layers that overlap content.
+**Flat layout, lifted flow.** Layout surfaces — tray, sidebar, conversation vessel, side-panel vessel, settings cards, code blocks — never carry shadows; they separate by the tray/vessel step and hairlines. Things that sit _in the conversation flow_ and things that float above content get a soft lift.
 
 ### Shadow Vocabulary
-- **Floating Control** (`0 1px 2px rgb(0 0 0 / 0.05)`): Scroll-to-bottom pill button and switch thumb.
-- **Popover & Menu** (`0 8px 24px -4px rgb(0 0 0 / 0.08), 0 2px 6px -1px rgb(0 0 0 / 0.04)`): Model picker combobox, project switcher, session action menu, and tooltips, always paired with a crisp `1px` border.
-- **Modal & Toast** (`0 16px 40px -8px rgb(0 0 0 / 0.14)`): Centered dialogs (`New project`, `Admin confirm`), mobile drawer, and top status toast.
+
+Tokens in `apps/web/src/index.css`, used as `shadow-(--shadow-card)`:
+
+- **Card Lift** (`--shadow-card`: `0 1px 2px rgb(10 10 12 / 0.04), 0 4px 12px -6px rgb(10 10 12 / 0.08)`): In-flow cards in the conversation — tool confirmation, files changed, error strips. Paired with a `1px` `--border`; the shadow is tight (negative spread) so it reads as lift, never as a glow.
+- **Composer Lift** (`--shadow-composer`: `0 2px 6px -1px rgb(10 10 12 / 0.05), 0 12px 28px -10px rgb(10 10 12 / 0.12)`): The composer's outer frame, with an ink `/8` ring that sharpens to `/14` on focus. Its inner white card takes Card Lift and an ink `/7` ring.
+- **Floating Control** (`--shadow-float`: `0 1px 2px rgb(10 10 12 / 0.06)`): Tray-vessel buttons in the sidebar, scroll-to-bottom pill, switch thumb.
+- **Popover & Menu** (`0 8px 24px -4px rgb(10 10 12 / 0.08), 0 2px 6px -1px rgb(10 10 12 / 0.04)`): Menus, pickers, hover cards — always with a `1px` ring.
+- **Modal & Toast** (`0 16px 40px -8px rgb(10 10 12 / 0.14)`): Dialogs, mobile drawers, status toast.
 
 ### Named Rules
-**The Flat-At-Rest Rule.** Never combine a drop shadow with an inline document container (code block, callout, settings card). Use `--surface-subtle` and `--border-subtle` instead.
+
+**The Lift-Only-The-Flow Rule.** A shadow is allowed only on something that floats above content or sits inside the conversation flow. Never on layout vessels, settings cards, code blocks, or the sidebar.
 
 ## Shapes
 
-Corners follow a concentric scale from tight inner controls to soft outer vessels:
-- **Inner Controls & Badges (`6px`):** Compact settings `RowButton`, inline code chips (`5px`), keyboard shortcut kbd tags, and project chips.
-- **Interactive Rows & Menu Items (`8px`):** Sidebar navigation items, rows inside any popover, and icon buttons (`32px` height).
-- **Code Blocks & Callouts (`10px`):** Fenced Markdown code blocks, Markdown tables, error callouts, and tool approval cards.
-- **Grouped Panels (`14px`):** `SettingsGroup` containers.
-- **Composer Vessel (`16px`):** Softly rounded crisp-white prompt box housing compact `24px` round (`9999px`) attachment, model, and send/stop controls.
+Two families, never mixed on one element:
+
+- **Small controls → pill (`9999px`):** icon buttons (every `icon*` Button size), panel tabs and their close buttons, segmented tabs and their tracks, chips and badges, Composer toolbar controls, starter chips, switches.
+- **Text action buttons → `10px`:** Approve / Deny, Save, Check, New server, Revoke, Unpair, dialog buttons — anything whose label is a verb stays a rounded rectangle (trial decision; revisit after living with pills on small controls).
+- **Rows → `10px`:** sidebar rows, nav items, tray-vessel buttons, settings nav rows, menu rows.
+- **Containers step up by size:** `12px` layout vessels, code blocks, tables, error strips · `16px` in-flow cards, settings cards, popovers (with `6px` padding, so their `10px` rows stay concentric) · `20px` composer and dialogs.
 
 ### Radius Tokens (must use)
-Inputs and popovers never pick a radius by hand; they use these tokens from `apps/web/src/index.css`, written as `rounded-(--token)` so `cn` can still merge overrides:
-- **`--radius-input` (`10px`):** every text field — `Input`, `Textarea`, `InputGroup` (including the `40px` mobile sheet search), native `select`, inline rename. Same radius as the default `32px` button so fields and buttons line up in a row.
-- **`--radius-composer` (`16px`):** the chat Composer box only. It is the single input that is allowed to be rounder.
-- **`--radius-popover` (`14px`):** every floating surface — dropdown menus (user, session `···`, project, approval mode, Composer `+`), the model picker and its detail card, the slash menu, and modal dialogs. Popover padding is `6px` (`p-1.5`).
-- **`--radius-popover-item` (`8px`):** rows inside a popover (`14px − 6px` padding, so corners stay concentric). Do not set a different radius on menu items.
-- **Exceptions:** tooltips stay `8px` (`rounded-md`, they are labels, not panels); the mobile bottom sheet keeps its `20px` top corners.
+
+Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `apps/web/src/index.css`:
+
+- **`--radius-control` (`9999px`):** small controls.
+- **`--radius-input` (`10px`):** every text field — `Input`, `Textarea`, `InputGroup`, native `select`, inline rename.
+- **`--radius-surface` (`12px`):** layout vessels (conversation, side panel, settings content).
+- **`--radius-block` (`12px`):** fenced code blocks, Markdown tables, error strips.
+- **`--radius-card` (`16px`):** in-flow cards and settings cards.
+- **`--radius-popover` (`16px`) / `--radius-popover-item` (`10px`):** every floating surface and the rows inside it.
+- **`--radius-composer` (`20px`):** the chat Composer box only.
+- **`--radius-dialog` (`20px`):** modal dialogs.
+- Tailwind's named steps follow the same scale: `rounded-lg` `10px`, `rounded-xl` `16px`, `rounded-2xl` `20px` (`rounded-md` `8px` and `rounded-sm` `6px` remain for tiny inner chips).
+- **Exceptions:** tooltips stay `8px` (labels, not panels); the mobile bottom sheet keeps `20px` top corners.
 
 ## Components
 
 ### Buttons
-- **Primary Action:** Graphite Ink fill (`#191919`) with white text (`#ffffff`), `8px` radius (or `9999px` circle for Composer Send/Stop). Disabled state drops to `25%–40%` opacity without shifting layout.
-- **Row / Outline Button:** Crisp Sheet fill (`#ffffff`), `1px` border (`--border-strong`), `6px–8px` radius, `28px–32px` height. Hover subtly shifts background to `--surface-hover`.
-- **Destructive Action:** Retains neutral outline geometry at rest or in inline confirmation, using Vermilion Delete (`#d4402b`) label text and subtle red wash (`#fef2f2`) on hover so danger is unmistakable without shouting.
-- **Icon Button:** `28px–32px` square ghost button (`8px` radius), `--muted-foreground` icon transitioning to `--foreground` with `--surface-hover` fill on hover; always paired with a tooltip (including keyboard shortcut hint where applicable).
 
-### Composer & Starter Chips
-- **Composer Box:** `16px` radius white (`#ffffff`) container resting on the `#f9f9f9` canvas with a `1px` `--border` that sharpens to `--border-strong` on `:focus-within`. Inside its bottom action bar, the `+` attachment/command button (`24px` circle, `--secondary` `#ececec` fill, `14px` icon), the model trigger (`24px` pill, subtle `--secondary` fill), and the Send/Stop button (`24px` circle, `--primary` `#191919` fill, `14px` arrow / `10px` stop square) share a unified compact `24px` height scale.
-- **Starter Chips:** Pill-shaped (`9999px`), `28px` height, uniform neutral outline (canvas-transparent at rest with `1px` `--border` and `--slate-secondary` text, lifting to `#ffffff` on hover). All starter suggestions share equal visual weight.
+- **Primary Action:** Ink fill, white text, `10px` radius (Composer Send/Stop is a `24px` circle). Disabled drops to `25%–40%` opacity without shifting layout.
+- **Outline / Row Button:** White fill, `1px` `--border-strong`, `10px` radius, `28px–32px` tall, `13px–14px` label. Hover shifts to `--surface-hover`.
+- **Destructive Action:** Outline geometry with Vermilion label; `#fef2f2` wash on hover.
+- **Icon Button:** `28px` circle, muted icon at rest → ink with `--surface-hover` on hover; `--surface-active` when pressed or open. Always paired with a tooltip (with shortcut hint where one exists).
 
-### Model & Project Pickers
-- **Desktop Combobox:** Compact searchable menu (`280px` wide) with a flush, borderless top search bar (`Search models`) and `1px` hairline dividers between model namespaces (`Auto`, `Cursor Models`, `Codex Models`, `Proxy Models`). Rows pair the dark base model title with an inline muted descriptor (`256K`, `latest`) and a clean right-aligned checkmark on the active item. Hovering or arrow-key navigating surfaces a companion detail card beside the menu showing capabilities (`Reasoning · Vision`), context window, max output, and canonical model ID.
-- **Mobile Sheet:** Bottom sheet with drag handle and sticky search input, minimum `44px` tap rows.
+### Sidebar (on the tray)
 
-### Code Blocks, Diffs & Error Callouts
-- **Code Blocks:** `--surface-subtle` (`#f3f3f4`) fill with `1px` `--border` and `10px` radius, cleanly recessed from the `#f9f9f9` page canvas. Language header and hover/focus copy button sit flush inside.
-- **Diff Lines:** Added lines use `--success-subtle` (`#f0fdf4`) with `--success` `+` gutter marker; removed lines use `--destructive-subtle` (`#fef2f2`) with `--destructive` `−` gutter marker.
-- **Error Callouts:** Neutral, collapsed-by-default `32px` strip (white fill, `1px` `--border`, `8px` radius, muted alert icon) showing the error title and a truncated one-line summary. Clicking expands the full summary and the formatted raw provider JSON. No red tint — errors are a quiet log entry, not an alarm.
-- **Turn Trace:** Text-only lines, no icons or spinners. A live turn folds under one `Working for …` header (settles to `Worked for …`); expanded, it lists the tool lines and commentary, ending with a shimmering `Thinking` line while the agent is between steps. Running state is the title shimmer alone.
-- **Tool Confirmation:** Follows shadcn AI Elements `Confirmation`: an outline `Item` (`size="sm"`, `12px` radius, white fill, `1px` `--border`) with a muted tool icon, a one-line question title (`Run <command>?`, command in mono, truncated), a muted description of what approving does (`The command runs in this project.`) with an inline `Details ›` disclosure, and right-aligned `Deny` (outline) / `Approve` (primary) small buttons. The full command, diff, or file preview stays folded until `Details` is opened. Once answered, the card becomes a normal tool trace line.
+- **Tray-vessel buttons** (`trayVesselButton` in `components/common/tray.ts`): New Chat and the terminal switcher are `34px` white buttons with a `1px` `--border-subtle`, `10px` radius, and Floating Control shadow; `14px` label, `16px` icon. The device footer uses the same look at `40px`.
+- **Nav rows** (Code review, Plugins): `32px`, `10px` radius, transparent at rest, `--surface-hover` on hover, `--sidebar-accent` (ink `0.07`) + `500` when current.
+- **Section labels:** `12px` / `500` / Muted Stone, aligned to the rows' text edge (`18px` from the sidebar edge).
+- **Session rows:** `32px`, `10px` radius, `14px` title with tabular `12px` age on the right. Working sessions show a pulsing Signal Blue dot; hovering swaps the age for a `···` pill icon button.
 
-### Navigation & Session Rows
-- **Sidebar Groups:** `11.5px` medium `--muted-stone` headers with `20px` top margin and `6px` bottom margin.
-- **Menus:** Dropdown menus (user menu, session `···`, project picker) list items without separator lines; only the floating panel itself carries a hairline ring and shadow.
-- **Transcript Outline:** At `lg`+ with two or more questions, a quiet rail of short `1.5px` bars sits at the left edge of the conversation, one per user message; the turn being read is darker and slightly longer. Hovering or focusing a bar opens a `280px` hover card (popover tokens) beside that bar with just that exchange: the question (up to three lines, medium) and the start of its reply (up to three muted lines). Moving along the rail swaps the card; clicking a bar scrolls there smoothly.
-- **Session Items:** `32px` tall `8px`-radius rows. Idle sessions show clean title + tabular age (`57m`) without misleading unread dots; active `working` sessions show a pulsing Signal Blue (`#2563eb`) dot; hovering reveals a quiet `···` menu for inline rename and delete.
+### Composer (a vessel with rows)
+
+The composer is one white vessel — `20px` radius, `1px` `--border`, Composer Lift, `8px` inner padding — and everything it needs is a row **inside** it. Nothing floats loose above or below the box; that is what keeps a cluster of pickers from looking scattered.
+
+- **Row 1, where (new chat):** the project switcher (`28px` pill, `13px`) and, once a project is chosen, its branch in mono. It has no side padding: the pill's left edge sits on the same vertical as the card's left edge, and the frame's `6px` is the space above it and between it and the card. The branch follows `8px` after the pill. The row is a line, not a block. In a thread this row moves to the bottom as thread context (project, branch, terminal chip).
+- **Row 2, the message:** one line at rest (`24px` of text with `8px` above and below, so `40px`), the textarea at prose size, unfilled — the vessel's white *is* the field. It grows with the text (`field-sizing: content`) up to `240px`, then scrolls; a message longer than that is a document, not a message.
+- **Row 3, controls:** `+` (`24px` circle, Secondary Fill), approval mode and model trigger (`24px` pills, `13px`), a flexible gap, then Send/Stop (`24px` ink circle) — one `24px` height scale, one row.
+- **Two tiers, one object:** the outer frame is the tray tint (`#fafafa`) with a `1px` ink ring (`/8`, `/14` while focused) and Composer Lift; `6px` in, a crisp white card (`14px` corners, concentric with the frame's `20px`) with its own `1px` ink ring (`/7`) and Card Lift carries the message and the controls. Each tier has its edge and its shadow, so the card visibly sits on the frame and the frame visibly sits on the page. That thin band of tint between the two hairlines is what stops a floating box from looking pasted on.
+- **No starters:** a new chat's composer is the whole invitation; suggestions under it were dropped. If they ever come back, they are pills below the frame (`28px`, `13px`, `1px` `--border`).
+
+### Side Panel
+
+- **Tabs (on the tray):** content-width pills (`30px` tall, `72px–200px`, title truncates), `14px` label with a `15px` file icon. Active tab gets the Active Wash and ink text; inactive tabs are muted and pick up Hover Wash. Close `×` is a `20px` pill revealed on hover/focus and always shown on the active tab.
+- **Content:** the side-panel vessel; its own toolbar rows sit inside the vessel. The empty launcher's tool tiles are `16px` cards.
+
+### Conversation Flow
+
+- **User Bubble:** Message Bubble fill, `18px` radius, prose type.
+- **Tool Confirmation:** `Item` outline card — `16px` radius, white, `1px` `--border`, Card Lift. Muted tool icon, one-line `14px` question (`Run <command>?`, command in mono), muted effect line with `Details ›`, right-aligned `Deny` (outline) / `Approve` (primary). Once answered it becomes a trace line.
+- **Files Changed:** `16px` card with Card Lift; `36px` header (`14px` count, pill `Review` action), `28px` compact file rows with tabular `+/−` counts.
+- **Error Strip:** collapsed `32px` strip (`12px` radius, `1px` `--border`, Card Lift, muted alert icon), title + one-line summary; expands to the full summary and raw JSON. No red tint.
+- **Turn Trace:** text-only lines in the compact step; a live turn folds under `Working for …` → `Worked for …`, ending with a shimmering `Thinking` line between steps.
+- **Code Blocks:** Code Well fill, `1px` `--border`, `12px` radius, flat. Language header (`12px` mono) and hover copy button sit flush inside.
+- **Diff Lines:** added `--success-subtle` with `+` gutter; removed `--destructive-subtle` with `−` gutter.
+- **Transcript Outline:** at `lg`+, a rail of `1.5px` bars at the conversation's left edge; hover opens a `280px` popover-token card with that exchange.
+
+### Settings
+
+- **Page title:** Headline.
+- **Group title:** `14px` / `600` / ink above each card — structure reads first.
+- **Card:** `16px` radius, white, `1px` `--border`, flat, `16px` side padding.
+- **Row:** label `14px` / `500` / ink, hint `12px` / Muted Stone below it, control on the right.
+
+### Menus, Pickers & Dialogs
+
+- **Menus:** `16px` popover, `6px` padding, `10px` rows at `14px` (`8px` × `6px` padding); no separators between plain items.
+- **Slash Menu:** opens over (or under) the composer at the composer's full width, so it takes the composer's corners (`20px`) with `6px` padding and `14px` rows (`20 − 6`, concentric); `32px` rows at `14px` with a `15px` icon. A `12px` gap separates it from the composer — wider than either panel's padding, so they read as two objects. Popover shadow and an ink `/6` ring. Typing `/` in an empty box always opens it: Escape closes it for the draft as it is, and any edit reopens it.
+- **Model Picker:** searchable (`280px`), hairline dividers between namespaces, inline muted descriptors, right-aligned check; hover shows a detail card with capabilities, context window, and model ID. Mobile: bottom sheet with `44px` rows.
+- **Dialogs:** `20px` radius, `20px` padding, Modal shadow; `18px` / `600` title, `14px` description.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** use Signal Blue (`#2563eb`) for hyperlinks, live working indicators, and subtle identity accents, and Vermilion (`#d4402b`) for destructive actions and error states.
-- **Do** route all neutral backgrounds and borders through semantic CSS custom properties (`--surface-subtle`, `--surface-hover`, `--border-subtle`, `--border`, `--border-strong`).
-- **Do** keep UI chrome at `13px` and conversation reading prose at `14px` / `1.65` line-height with `tabular-nums` on all counters and timestamps.
-- **Do** provide search filtering whenever a picker can exceed 10 items (such as the 150+ model selector) on both desktop and mobile.
+
+- **Do** put new work surfaces on the tray as white vessels (`bg-background`, `1px` `--border`, `--radius-surface`), not as tinted panes.
+- **Do** keep the composer's context and controls inside its vessel, as rows; do not float a picker above the box.
+- **Do** make small controls pills and keep verb buttons as `10px` rectangles.
+- **Do** keep controls at the `ui` step (`14px`) and reserve `13px` for dense content and `24px` toolbar controls.
+- **Do** route neutrals through the ink alpha tokens, and keep `tabular-nums` on every counter.
+- **Do** keep the Card Lift on in-flow conversation cards only.
 
 ### Don't:
-- **Don't** tint a single starter suggestion green or assign arbitrary rainbow colors to avatars and badges without semantic meaning.
-- **Don't** dump raw JSON API payloads inline as plain assistant paragraphs; summarize the error and fold technical details.
-- **Don't** place static gray dots next to settled chat sessions (which mimic unread indicators) or match group heading font size (`11.5px`) to list item font size (`13px`).
-- **Don't** add drop shadows to static in-page cards, code blocks, or the sidebar.
+
+- **Don't** let an element float outside a container that owns it (a picker above the box, a hint below it), and don't give a single row a block's padding — it makes the whole surface hover.
+- **Don't** recess the sidebar or give it its own fill or border; it is the tray.
+- **Don't** put shadows on layout vessels, settings cards, code blocks, or the sidebar.
+- **Don't** write raw weight numbers in components, or set text below the `450` body weight.
+- **Don't** mix radius families on one element (a pill tab with a `10px` close button, a rectangular icon button).
+- **Don't** use custom `text-*` size names; `cn` drops them next to color classes. Use the Tailwind steps in the table above.
+- **Don't** tint a single starter suggestion or give avatars arbitrary colors.
+- **Don't** dump raw JSON inline; summarize and fold details.
