@@ -40,6 +40,26 @@ cp .env.example .env
 
 `AGENT_DESK_*`（以及用作服务端口的 `PORT`）只给 desk 自己用：服务启动时先把它们从环境变量里拿出来，agent 跑的命令、侧面板终端、后台任务和 MCP 服务器都继承不到。所以在 desk 里开发另一份 Agent Desk 时，那边的 `bun run dev` 读的是它自己的 `.env`，不会用到这边的端口和数据目录。
 
+### 两条本地循环
+
+`bun run dev` 是单机界面：Vite（3100）加本机服务（3110），带热更新，数据在 `~/.agentone`。它不启动中心，也不会把这台机器绑到 hub。
+
+`bun run dev:local` 在同一个终端里起一套只属于本机的中心，用来验证 hub 和 terminal，不碰生产：
+
+- 数据目录固定为 `~/.agentone-dev`（不读写 `~/.agentone`）
+- 公开地址固定为 `http://127.0.0.1:3110`。Add host 打出来的 join 命令指向这里；不设置这个地址时，中心会把绑定命令打成 `https://xbots.now`
+- Vite 仍在 `http://127.0.0.1:3100`，把 `/api` 和 `/auth` 代理到 3110。中心同时在 3110 托管已经构建的网页
+
+第一次还没有 `~/.agentone-dev/link.json` 时，命令先起中心和 Vite，然后在**这个终端**里等你粘贴一次性 `--code`，或者整行 `terminal join … --code …`。浏览器打开上面任一地址，注册第一个 owner，点 **Add host**，把命令粘回来。绑定用的是现成的 `terminal join`，成功后才会拉起 terminal。三者一直跑到 Ctrl+C。
+
+如果这份 `link.json` 指向别的 hub（包括 `https://xbots.now`），命令会直接拒绝，不会把 terminal 连过去。下次 `link.json` 已经指向 `http://127.0.0.1:3110` 时，再跑 `bun run dev:local` 会直接起 hub、terminal 和 Vite，不再询问。账号和绑定都留在 `~/.agentone-dev`。
+
+只删掉这份本地数据（要输入 `yes`；没有 TTY 时再加 `--yes`）。不会动 `~/.agentone`，删完就退出，不启动服务：
+
+```bash
+bun run dev:local -- --reset
+```
+
 **账号登录（邮箱 + 密码）：**
 
 - 第一次打开网页时没有账号，第一位注册者成为 `owner`（Hub 模式下会自动收编此前已经加入但尚未归属的宿主机），之后关闭自行注册。
@@ -164,6 +184,8 @@ Agent Desk is a web console for driving a coding agent from a phone or browser. 
 bun install
 bun run dev
 ```
+
+`bun run dev` is the standalone UI (Vite on port 3100, server on 3110, data in `~/.agentone`). `bun run dev:local` is the other loop: a loopback hub at `http://127.0.0.1:3110`, Vite with HMR, and this machine's terminal, all using `~/.agentone-dev` only. The first run asks you to paste the Add host `--code` into that same terminal. `bun run dev:local -- --reset` deletes `~/.agentone-dev` and exits. Neither command talks to `https://xbots.now`.
 
 - **Login & single-owner hub:** Open the web app (`http://127.0.0.1:3100` in dev, or `https://xbots.now` in hub mode). The first account registered becomes the `owner` (in hub mode, absorbing any pre-existing unowned terminals), after which self-registration closes. Sessions use long-lived `HttpOnly; Secure; SameSite=Lax` cookies (~30 days with sliding renewal), so signing in from a new phone or browser only needs your email and password.
 - **Adding a host (hub mode):** Click **Add host** on the host list (or Settings → Hosts) to generate a short-lived one-time `--code` bind command targeting `https://xbots.now`. Run `bun apps/server/src/index.ts terminal join https://xbots.now --code <CODE>` on the host machine to store its credential (`0600` in `~/.agentone/link.json`), then run `bun apps/server/src/index.ts terminal` to keep an outbound auto-reconnecting link open. Online hosts open the chat workspace scoped to that machine; offline hosts open with a clear unavailable notice.
