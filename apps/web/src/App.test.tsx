@@ -1,0 +1,158 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { cleanup, render, screen } from '@testing-library/react'
+import { Workspace } from './App'
+import { AuthGate } from '@/components/auth/AuthGate'
+import { AuthContext, type AuthContextValue } from '@/state/auth-context'
+import { EventsContext, type EventsContextValue } from '@/state/events-context'
+import { TerminalContext, type TerminalContextValue } from '@/state/terminal-context'
+import type { Me, Terminal } from '@/types'
+
+const me: Me = {
+  user: { id: 'user-1', email: 'owner@example.com', role: 'owner', createdAt: 1_700_000_000_000 },
+  session: {
+    id: 'session-1',
+    userId: 'user-1',
+    label: 'This browser',
+    userAgent: 'test',
+    createdAt: 1_700_000_000_000,
+    expiresAt: 1_800_000_000_000,
+    lastSeenAt: null,
+  },
+  device: { id: 'device-1', label: 'This browser', pairedAt: 1_700_000_000_000, lastSeenAt: null },
+  version: '0.9.1',
+  local: false,
+  mode: 'hub',
+}
+
+const offlineHost: Terminal = {
+  id: 'host-offline',
+  label: 'Studio Mac',
+  platform: 'darwin',
+  version: '0.9.1',
+  createdAt: 1_700_000_000_000,
+  lastSeenAt: 1_700_000_100_000,
+  online: false,
+}
+
+const onlineHost: Terminal = { ...offlineHost, id: 'host-online', label: 'Dev Box', online: true }
+
+const authValue: AuthContextValue = {
+  status: 'ready',
+  me,
+  registrationOpen: false,
+  hubMode: true,
+  login: async () => {},
+  register: async () => {},
+  retry: () => {},
+  logout: async () => {},
+}
+
+const eventsValue: EventsContextValue = { subscribe: () => () => {} }
+
+function hubTerminals(terminals: Terminal[]): TerminalContextValue {
+  return {
+    hub: true,
+    terminals,
+    current: null,
+    requestedId: null,
+    profile: null,
+    select: () => {},
+    refresh: async () => {},
+    subscribeHub: () => () => {},
+  }
+}
+
+/** The logged-in hub shell exactly as App mounts it without a host open: no ChatProvider anywhere. */
+function renderHubShell(hash: string, terminals: Terminal[]) {
+  // useHashRoute reads window.location.hash; keep pathname clean.
+  window.history.pushState(null, '', hash ? `/${hash.startsWith('#') ? hash : `#${hash}`}` : '/')
+  return render(
+    <AuthContext.Provider value={authValue}>
+      <TerminalContext.Provider value={hubTerminals(terminals)}>
+        <EventsContext.Provider value={eventsValue}>
+          <Workspace />
+        </EventsContext.Provider>
+      </TerminalContext.Provider>
+    </AuthContext.Provider>,
+  )
+}
+
+beforeEach(() => {
+  // No live server in these tests: every API read fails fast instead of reaching the network.
+  globalThis.fetch = () => Promise.reject(new Error('offline in test'))
+})
+
+afterEach(() => {
+  cleanup()
+  window.history.pushState(null, '', '/')
+})
+
+describe('hub shell without ChatProvider', () => {
+  test('host list (hub, no current host) renders HostsPage without a chat session', () => {
+    renderHubShell('', [offlineHost, onlineHost])
+
+    expect(screen.getByRole('heading', { name: 'Hosts' })).toBeTruthy()
+    expect(screen.getByText('Studio Mac')).toBeTruthy()
+    expect(screen.getByText('Dev Box')).toBeTruthy()
+    expect(screen.getByText('Offline')).toBeTruthy()
+  })
+
+  test('add-host empty state renders without a chat session', () => {
+    renderHubShell('#/hosts', [])
+
+    expect(screen.getByRole('heading', { name: 'Hosts' })).toBeTruthy()
+    expect(screen.getByText('No hosts bound yet')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add your first host' })).toBeTruthy()
+  })
+
+  test('hub settings with no host renders host/account sections without a chat session', () => {
+    renderHubShell('#/settings', [offlineHost])
+
+    expect(
+      screen.getByText(
+        'Machines bound to your account. Chats and their history live on each host; the hub only relays them.',
+      ),
+    ).toBeTruthy()
+    expect(screen.getByText('owner@example.com')).toBeTruthy()
+    // Host-scoped sections (General/Models/Background/Activity) stay filtered out with no host open.
+    expect(screen.queryByText('Background updates')).toBeNull()
+  })
+
+  test('hub account settings with no host renders without a chat session', async () => {
+    renderHubShell('#/settings/account', [offlineHost])
+
+    expect(screen.getByText('Signed-in account')).toBeTruthy()
+    expect(await screen.findByText('The local server is not responding.')).toBeTruthy()
+  })
+})
+
+describe('login without ChatProvider', () => {
+  test('unauthenticated AuthGate renders the sign-in form', () => {
+    window.history.pushState(null, '', '/')
+    render(
+      <AuthContext.Provider value={{ ...authValue, status: 'unauthenticated', me: null }}>
+        <AuthGate>
+          <div>must not render before sign-in</div>
+        </AuthGate>
+      </AuthContext.Provider>,
+    )
+
+    expect(screen.getByLabelText('Email')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy()
+    expect(screen.queryByText('must not render before sign-in')).toBeNull()
+  })
+
+  test('unauthenticated AuthGate renders the register form when registration is open', () => {
+    window.history.pushState(null, '', '/')
+    render(
+      <AuthContext.Provider value={{ ...authValue, status: 'unauthenticated', me: null, registrationOpen: true }}>
+        <AuthGate>
+          <div>must not render before sign-in</div>
+        </AuthGate>
+      </AuthContext.Provider>,
+    )
+
+    expect(screen.getByLabelText('Confirm password')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Create owner account' })).toBeTruthy()
+  })
+})

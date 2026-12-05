@@ -7,3 +7,6 @@ bun.lock
 
 # Hand-written docs: table re-padding would churn every edit
 *.md
+
+# Local design-hook cache
+.impeccable
