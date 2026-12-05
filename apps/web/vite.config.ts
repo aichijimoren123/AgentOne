@@ -27,7 +27,15 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: `http://127.0.0.1:${serverPort}`,
           changeOrigin: true,
+          ws: true,
           // The server tells this machine's browser from other devices by the forwarded client address.
+          xfwd: true,
+          timeout: 0,
+          proxyTimeout: 0,
+        },
+        '/auth': {
+          target: `http://127.0.0.1:${serverPort}`,
+          changeOrigin: true,
           xfwd: true,
           timeout: 0,
           proxyTimeout: 0,

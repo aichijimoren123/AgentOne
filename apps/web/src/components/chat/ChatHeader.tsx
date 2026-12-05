@@ -2,7 +2,7 @@ import type { CSSProperties, RefObject } from 'react'
 import { PanelLeft, PanelRight, SquarePen } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
 import { cn } from '@/lib/utils'
-import { navigate, useHashRoute } from '@/hooks/use-hash-route'
+import { chatRoutePath, navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 
 type ChatHeaderProps = {
@@ -50,7 +50,7 @@ export function ChatHeader({
           label="New chat"
           shortcut="⌘⇧O"
           onClick={() => {
-            navigate('')
+            navigate(chatRoutePath())
             startNewChat()
           }}
         >

@@ -48,7 +48,6 @@ function open() {
     modelRuntime: runtime,
     agentDir: join(dir, 'pi-agent'),
     extraModels: faux.models,
-    onPairingCode() {},
   })
 }
 
@@ -516,8 +515,19 @@ test('event data cannot close its block, and only a well-formed decide call coun
 })
 
 async function pair() {
-  const response = await post('/api/pair', { code: desk.getPairingCode(), label: 'Test browser' })
-  expect(response.status).toBe(200)
+  let response = await post('/auth/register', {
+    email: 'owner@example.com',
+    password: 'correct-horse-battery',
+    label: 'Test browser',
+  })
+  if (response.status === 403) {
+    response = await post('/auth/login', {
+      email: 'owner@example.com',
+      password: 'correct-horse-battery',
+      label: 'Test browser',
+    })
+  }
+  expect(response.ok).toBe(true)
   const raw = response.headers.getSetCookie?.()[0] ?? response.headers.get('set-cookie') ?? ''
   return raw.split(';')[0] ?? ''
 }

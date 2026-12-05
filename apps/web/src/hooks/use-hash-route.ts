@@ -1,26 +1,37 @@
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { currentTerminal } from '@/api/endpoints'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 
 /**
- * The app has four places: chats (no hash), code review (`#/review`), plugins (`#/plugins/<tab>`),
- * and settings (`#/settings/<section>`). A hash keeps the back button and reloads working without a
- * router or server-side routes.
+ * The app has five hash routes:
+ * - `` (no hash): standalone chat, or the hub host list
+ * - `#/hosts`: hub host list
+ * - `#/hosts/<id>`: chat scoped to one host on a hub
+ * - `#/review`: code review
+ * - `#/plugins/<tab>`: MCP servers & skills
+ * - `#/settings/<section>`: settings
  */
 export type PluginTab = 'mcps' | 'skills'
 
 export type Route =
-  | { name: 'chat' }
+  | { name: 'chat'; hostId?: string }
+  | { name: 'hosts' }
   | { name: 'review' }
   | { name: 'plugins'; tab: PluginTab }
   | { name: 'settings'; section: string | null }
+
+/** Returns the chat route path for the current context (standalone vs inside a hub host). */
+export function chatRoutePath(terminalId = currentTerminal()) {
+  return terminalId ? `/hosts/${encodeURIComponent(terminalId)}` : ''
+}
 
 export function useHashRoute(): Route {
   const [hash, setHash] = useState(() => window.location.hash)
   useEffect(() => {
     const onChange = () => {
       const next = parse(window.location.hash)
-      const changedPane = next.name !== currentRoute.name
+      const changedPane = paneKey(next) !== paneKey(currentRoute)
       currentRoute = next
       const update = () => flushSync(() => setHash(window.location.hash))
       // `navigate` dispatches this event itself, inside the transition it already started.
@@ -43,9 +54,10 @@ let currentRoute: Route = typeof window === 'undefined' ? { name: 'chat' } : par
 export function navigate(path: string) {
   const next = parse(path ? `#${path.replace(/^#/, '')}` : '')
   // Section and plugin-tab changes stay in the same pane; the pill handles those.
-  const samePane = next.name === currentRoute.name
+  const samePane = paneKey(next) === paneKey(currentRoute)
+  const navDirection = next.name === 'hosts' || (next.name === 'chat' && !next.hostId) ? 'back' : 'forward'
   currentRoute = next
-  document.documentElement.dataset.nav = next.name === 'chat' ? 'back' : 'forward'
+  document.documentElement.dataset.nav = next.name === 'chat' ? 'back' : navDirection
   // `pushState` plus a synchronous event. Assigning `location.hash` fires `hashchange`
   // on a later task, which would start a second transition and abort the first.
   const apply = () => writeHash(path)
@@ -61,6 +73,10 @@ export function navigate(path: string) {
       transitionDepth -= 1
     }
   })
+}
+
+function paneKey(route: Route) {
+  return route.name === 'chat' ? `chat:${route.hostId ?? ''}` : route.name
 }
 
 function writeHash(path: string) {
@@ -84,6 +100,10 @@ function runViewTransition(update: () => void) {
 
 function parse(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean)
+  if (parts[0] === 'hosts') {
+    if (parts[1]) return { name: 'chat', hostId: decodeURIComponent(parts[1]) }
+    return { name: 'hosts' }
+  }
   if (parts[0] === 'review') return { name: 'review' }
   if (parts[0] === 'settings') return { name: 'settings', section: parts[1] ?? null }
   if (parts[0] === 'plugins') return { name: 'plugins', tab: parts[1] === 'skills' ? 'skills' : 'mcps' }

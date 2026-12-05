@@ -2,9 +2,9 @@ import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/state/auth-context'
 import { GateLayout } from './GateLayout'
-import { PairingForm } from './PairingForm'
+import { LoginForm } from './LoginForm'
 
-/** Renders the app only once this browser is connected and paired. */
+/** Renders the app only once this browser is signed in. */
 export function AuthGate({ children }: { children: ReactNode }) {
   const { status, retry } = useAuth()
 
@@ -12,7 +12,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     case 'ready':
       return <>{children}</>
     case 'loading':
-      return <GateLayout title="Agent Desk" description="Connecting to the local server…" />
+      return <GateLayout title="Agent Desk" description="Connecting…" />
     case 'offline':
       return (
         <GateLayout
@@ -29,7 +29,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           </Button>
         </GateLayout>
       )
-    case 'unpaired':
-      return <PairingForm />
+    case 'unauthenticated':
+      return <LoginForm />
   }
 }

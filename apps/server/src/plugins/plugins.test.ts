@@ -32,7 +32,6 @@ beforeEach(async () => {
     defaultWorkspace: workspace,
     modelRuntime: runtime,
     agentDir: join(dir, 'pi-agent'),
-    onPairingCode() {},
     onAdminCode(notice) {
       adminCodes.push(notice)
     },
@@ -64,8 +63,11 @@ function writeUserMcp(servers: Record<string, unknown>) {
 }
 
 async function pair(label = 'Test browser') {
-  const response = await post('/api/pair', { code: desk.getPairingCode(), label })
-  expect(response.status).toBe(200)
+  let response = await post('/auth/register', { email: 'owner@example.com', password: 'correct-horse-battery', label })
+  if (response.status === 403) {
+    response = await post('/auth/login', { email: 'owner@example.com', password: 'correct-horse-battery', label })
+  }
+  expect(response.ok).toBe(true)
   return cookieHeader(response)
 }
 
@@ -102,7 +104,7 @@ function from(address: string) {
 function cookieHeader(response: Response) {
   const raw = response.headers.getSetCookie?.()[0] ?? response.headers.get('set-cookie') ?? ''
   const pair = raw.split(';')[0] ?? ''
-  if (!pair.startsWith('agent_desk_token=')) throw new Error(`expected pairing cookie, got ${raw}`)
+  if (!pair.startsWith('agent_desk_session=')) throw new Error(`expected session cookie, got ${raw}`)
   return pair
 }
 

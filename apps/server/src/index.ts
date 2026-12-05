@@ -1,26 +1,46 @@
-import { mkdirSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, unlinkSync } from 'node:fs'
 import { hostname as machineName } from 'node:os'
 import { join, resolve } from 'node:path'
 import { getAgentDir, ModelRuntime } from '@earendil-works/pi-coding-agent'
+import type { Database } from 'bun:sqlite'
 import type { AdminCodeNotice } from './auth/admin.ts'
+import type { PasswordResetNotice } from './auth/account-auth.ts'
+import {
+  getOwnerUser,
+  hashPassword,
+  issuePasswordResetCode,
+  normalizeEmail,
+  setUserPassword,
+  validatePassword,
+} from './auth/account-store.ts'
 import { createApp, type Identity } from './app.ts'
 import { isolateDeskEnv } from './desk-env.ts'
 import { expandHome } from './projects/folders.ts'
 import { defaultDataDir, migrateLegacyData } from './db/data-dir.ts'
+import { openDatabase, openHubDatabase } from './db/database.ts'
 import { acquireLease, describeHolder } from './db/lease.ts'
 import { registerDemoModel } from './agent/demo.ts'
 import { createGateway } from './link/gateway.ts'
-import { connectToHub, loadLinkConfig, requestJoin, saveLinkConfig, type HubLink } from './link/terminal-link.ts'
+import {
+  bindWithCode,
+  connectToHub,
+  loadLinkConfig,
+  requestJoin,
+  saveLinkConfig,
+  type HubLink,
+} from './link/terminal-link.ts'
 import { serverPort, webPort } from './http/ports.ts'
 import type { ShellManager } from './shells/shells.ts'
 import { VERSION } from './types.ts'
 
 /**
- * Three ways to run (docs/plan/hub-and-terminals.md):
- *   bun src/index.ts                         standalone desk (default; what `bun run dev` starts)
- *   bun src/index.ts hub                     the hub phones and browsers use
- *   bun src/index.ts terminal join <hub>     join a hub once, with a code shown here
- *   bun src/index.ts terminal                run as a terminal of that hub (no listening port)
+ * Entry points:
+ *   bun src/index.ts                                  standalone desk (default; what `bun run dev` starts)
+ *   bun src/index.ts hub                              the hub phones and browsers use
+ *   bun src/index.ts terminal join <hub> --code CODE  bind this host using a hub-generated code
+ *   bun src/index.ts terminal                         run as a terminal of that hub (no listening port)
+ *   bun src/index.ts auth reset-code <email>          mint a one-time password reset code
+ *   bun src/index.ts auth set-password <email>        set a user's password directly on the server
  */
 
 // First: the desk's own settings leave process.env, so the agent, terminals and tasks never inherit them.
@@ -37,45 +57,52 @@ const platform = `${process.platform}-${process.arch}`
 mkdirSync(dataDir, { recursive: true })
 logUncaughtErrors()
 
-const [role, action, target] = process.argv.slice(2)
+const args = process.argv.slice(2)
+const [role, action] = args
 
-// Before anything opens the database (the legacy copy included): one desk process per data folder.
+// Before anything opens the database (the legacy copy included): one long-running desk/hub process per data folder.
 if (role === undefined || role === 'hub' || (role === 'terminal' && action === undefined)) {
   await holdDataFolder(role === 'hub' ? 'hub' : 'desk', role ?? 'standalone')
 }
 reportLegacyData()
 
 if (role === 'hub') await runHub()
-else if (role === 'terminal' && action === 'join') await joinHub(target)
-else if (role === 'terminal') await runTerminal()
+else if (role === 'terminal' && action === 'join') await joinHub(args.slice(2))
+else if (role === 'terminal' && action === undefined) await runTerminal()
+else if (role === 'auth' && action === 'reset-code') await runAuthResetCode(args.slice(2))
+else if (role === 'auth' && action === 'set-password') await runAuthSetPassword(args.slice(2))
 else if (role === undefined) await runStandalone()
 else {
-  console.error(`Unknown command "${process.argv.slice(2).join(' ')}". Use: hub | terminal join <hub> | terminal`)
+  const message =
+    `Unknown command "${args.join(' ')}". ` +
+    'Use: hub | terminal join <hub> --code <CODE> | terminal | auth reset-code <email> | auth set-password <email>'
+  console.error(message)
   process.exit(2)
 }
 
 async function runStandalone() {
   const { modelRuntime, extraModels, models } = await loadModels()
-  const { app, shells } = createApp({
+  const { app, db, shells } = createApp({
     dataDir,
     defaultWorkspace: workspace,
     modelRuntime,
     agentDir,
     extraModels,
-    onPairingCode(code) {
-      printBox([
-        'Agent Desk',
-        `server   http://127.0.0.1:${port}`,
-        `web      ${webUrl}`,
-        `sqlite   ${join(dataDir, 'agent-desk.sqlite')}`,
-        `pi       ${agentDir}`,
-        modelsLine(models),
-        '',
-        ...pairingLines(code),
-      ])
-    },
+    publicUrl: desk.AGENT_DESK_PUBLIC_URL,
+    onPasswordResetCode: printPasswordResetCode,
     onAdminCode: printAdminCode,
   })
+  const owner = getOwnerUser(db)
+  printBox([
+    'Agent Desk',
+    `server   http://127.0.0.1:${port}`,
+    `web      ${webUrl}`,
+    `sqlite   ${join(dataDir, 'agent-desk.sqlite')}`,
+    `pi       ${agentDir}`,
+    modelsLine(models),
+    '',
+    owner ? `owner    ${owner.email}` : `setup    open ${webUrl} to create the owner account`,
+  ])
   endShellsOnExit(shells)
   exitOnSignals()
 
@@ -90,28 +117,28 @@ async function runStandalone() {
 
 async function runHub() {
   const webDir = desk.AGENT_DESK_WEB_DIR ?? join(import.meta.dir, '../../web/dist')
-  const publicUrl = desk.AGENT_DESK_PUBLIC_URL ?? `http://127.0.0.1:${port}`
+  const publicUrl = desk.AGENT_DESK_PUBLIC_URL
   const gateway = createGateway({
     dataDir,
     webDir,
-    onPairingCode(code) {
-      printBox([
-        'Agent Desk hub',
-        `server   http://127.0.0.1:${port}`,
-        `web      ${webUrl}`,
-        `sqlite   ${join(dataDir, 'agent-desk-hub.sqlite')}`,
-        '',
-        ...pairingLines(code),
-        '',
-        'Add a terminal: on that machine run',
-        `    bun apps/server/src/index.ts terminal join ${publicUrl}`,
-      ])
-    },
+    publicUrl,
     onAdminCode: printAdminCode,
+    onPasswordResetCode: printPasswordResetCode,
     onJoinRequest({ label, platform }) {
-      console.log(`terminal "${label}" (${platform || 'unknown'}) asked to join; enter the code its screen shows.`)
+      console.log(`terminal "${label}" (${platform || 'unknown'}) asked to join; enter the code in the hub.`)
     },
   })
+  const owner = getOwnerUser(gateway.db)
+  const displayUrl = publicUrl ?? webUrl
+  printBox([
+    'Agent Desk hub',
+    `server   http://127.0.0.1:${port}`,
+    `web      ${displayUrl}`,
+    `sqlite   ${join(dataDir, 'agent-desk-hub.sqlite')}`,
+    '',
+    owner ? `owner    ${owner.email}` : `setup    open ${displayUrl} to create the owner account`,
+    'host     sign in on the hub and click "Add host" to generate a --code command',
+  ])
   exitOnSignals()
 
   Bun.serve({
@@ -123,27 +150,64 @@ async function runHub() {
   })
 }
 
-async function joinHub(hub: string | undefined) {
+function parseJoinArgs(rest: string[]) {
+  let hub: string | undefined
+  let code: string | undefined
+  let name: string | undefined
+  for (let i = 0; i < rest.length; i += 1) {
+    const arg = rest[i]!
+    if (arg === '--code' || arg === '-c') {
+      code = rest[++i]
+    } else if (arg.startsWith('--code=')) {
+      code = arg.slice('--code='.length)
+    } else if (arg === '--name' || arg === '--label') {
+      name = rest[++i]
+    } else if (arg.startsWith('--name=')) {
+      name = arg.slice('--name='.length)
+    } else if (arg.startsWith('--label=')) {
+      name = arg.slice('--label='.length)
+    } else if (!arg.startsWith('-') && !hub) {
+      hub = arg
+    }
+  }
+  return { hub, code, name }
+}
+
+async function joinHub(rest: string[]) {
+  const { hub, code, name } = parseJoinArgs(rest)
   if (!hub) {
-    console.error('Usage: bun src/index.ts terminal join <hub address>   e.g. https://desk.example.com')
+    console.error('Usage: bun apps/server/src/index.ts terminal join <hub address> --code <CODE> [--name <label>]')
     process.exit(2)
   }
-  const label = desk.AGENT_DESK_NAME ?? machineName().replace(/\.local$/, '')
+  const label = name?.trim() || desk.AGENT_DESK_NAME || machineName().replace(/\.local$/, '')
   try {
+    if (code) {
+      const bound = await bindWithCode({
+        hub,
+        code,
+        label,
+        platform,
+        version: VERSION,
+      })
+      saveLinkConfig(dataDir, { hub: bound.hub, terminalId: bound.terminalId, token: bound.token })
+      console.log(`Bound ${bound.label} to ${bound.hub}. Start it with: bun apps/server/src/index.ts terminal`)
+      return
+    }
     const config = await requestJoin({
       hub,
       label,
       platform,
       version: VERSION,
-      onCode(code) {
+      onCode(printedCode) {
         printBox([
           'Join an Agent Desk hub',
           `hub      ${hub}`,
           `name     ${label}`,
           '',
-          'Enter this code in the hub: Settings → Devices → Add terminal',
+          'Recommended: generate a --code command in the logged-in hub ("Add host").',
+          'Or enter this fallback code in Settings -> Hosts -> Legacy code:',
           '',
-          `    ${code}`,
+          `    ${printedCode}`,
           '',
           'Expires in 10 minutes. Waiting…',
         ])
@@ -159,8 +223,11 @@ async function joinHub(hub: string | undefined) {
 
 async function runTerminal() {
   const config = loadLinkConfig(dataDir)
+  const msg =
+    'This machine has not joined a hub yet. ' +
+    'Run: bun apps/server/src/index.ts terminal join https://xbots.now --code <CODE>'
   if (!config) {
-    console.error(`This machine has not joined a hub yet. Run: bun apps/server/src/index.ts terminal join <hub>`)
+    console.error(msg)
     process.exit(2)
   }
   const { modelRuntime, extraModels, models } = await loadModels()
@@ -205,6 +272,152 @@ async function runTerminal() {
   }
   endShellsOnExit(shells)
   exitOnSignals(stop)
+}
+
+function parseAuthCliArgs(rest: string[]) {
+  let email: string | undefined
+  let target: 'auto' | 'hub' | 'desk' = 'auto'
+  let passwordStdin = false
+  for (const arg of rest) {
+    if (arg === '--hub') target = 'hub'
+    else if (arg === '--desk') target = 'desk'
+    else if (arg === '--password-stdin') passwordStdin = true
+    else if (!arg.startsWith('-') && !email) email = arg
+  }
+  return { email, target, passwordStdin }
+}
+
+function openAuthTargetDb(target: 'auto' | 'hub' | 'desk', email: string): { db: Database; label: string } {
+  const hubPath = join(dataDir, 'agent-desk-hub.sqlite')
+  const deskPath = join(dataDir, 'agent-desk.sqlite')
+  const candidates: { kind: 'hub' | 'desk'; path: string }[] =
+    target === 'hub'
+      ? [{ kind: 'hub', path: hubPath }]
+      : target === 'desk'
+        ? [{ kind: 'desk', path: deskPath }]
+        : [
+            { kind: 'hub', path: hubPath },
+            { kind: 'desk', path: deskPath },
+          ]
+
+  const opened: { kind: 'hub' | 'desk'; db: Database; path: string }[] = []
+  for (const candidate of candidates) {
+    if (!existsSync(candidate.path)) continue
+    const db = candidate.kind === 'hub' ? openHubDatabase(dataDir) : openDatabase(dataDir, workspace)
+    opened.push({ kind: candidate.kind, db, path: candidate.path })
+  }
+  if (opened.length === 0) {
+    console.error(`No database found in ${dataDir}. Start the hub or desk and register an owner account first.`)
+    process.exit(1)
+  }
+  for (const entry of opened) {
+    const found = entry.db.query<{ id: string }, [string]>('SELECT id FROM users WHERE email = ?').get(email)
+    if (found) {
+      for (const other of opened) {
+        if (other !== entry) other.db.close()
+      }
+      return { db: entry.db, label: entry.kind }
+    }
+  }
+  for (const entry of opened) entry.db.close()
+  console.error(`No account found for ${email} in ${dataDir}.`)
+  process.exit(1)
+}
+
+async function runAuthResetCode(rest: string[]) {
+  const { email: rawEmail, target } = parseAuthCliArgs(rest)
+  const email = normalizeEmail(rawEmail)
+  if (!email) {
+    console.error('Usage: bun apps/server/src/index.ts auth reset-code <email> [--hub|--desk]')
+    process.exit(2)
+  }
+  const { db } = openAuthTargetDb(target, email)
+  try {
+    const issued = issuePasswordResetCode(db, email, { replaceUnused: true })
+    if (issued.status !== 'issued') {
+      console.error(`No account found for ${email}.`)
+      process.exit(1)
+    }
+    printPasswordResetCode({ email: issued.email, code: issued.code, expiresAt: issued.expiresAt })
+  } finally {
+    db.close()
+  }
+}
+
+async function runAuthSetPassword(rest: string[]) {
+  const { email: rawEmail, target, passwordStdin } = parseAuthCliArgs(rest)
+  const email = normalizeEmail(rawEmail)
+  if (!email) {
+    console.error('Usage: bun apps/server/src/index.ts auth set-password <email> [--hub|--desk] [--password-stdin]')
+    process.exit(2)
+  }
+  const { db } = openAuthTargetDb(target, email)
+  try {
+    const rawPassword = await readSecretPassword(passwordStdin)
+    const validated = validatePassword(rawPassword)
+    if (!validated.ok) {
+      console.error(validated.error)
+      process.exit(2)
+    }
+    const passwordHash = await hashPassword(validated.password)
+    const updated = setUserPassword(db, email, passwordHash)
+    if (!updated.ok) {
+      console.error(`No account found for ${email}.`)
+      process.exit(1)
+    }
+    console.log(`Password updated for ${updated.email}. Revoked ${updated.revokedSessionIds.length} active session(s).`)
+  } finally {
+    db.close()
+  }
+}
+
+async function readSecretPassword(passwordStdin: boolean): Promise<string> {
+  if (passwordStdin || !process.stdin.isTTY) {
+    const text = await new Response(Bun.stdin.stream()).text()
+    return text.replace(/[\r\n]+$/, '')
+  }
+  const first = await promptHidden('New password (min 8 characters): ')
+  const confirm = await promptHidden('Confirm new password: ')
+  if (first !== confirm) {
+    console.error('Passwords do not match.')
+    process.exit(2)
+  }
+  return first
+}
+
+function promptHidden(prompt: string): Promise<string> {
+  return new Promise((resolvePrompt) => {
+    process.stdout.write(prompt)
+    const stdin = process.stdin
+    const wasRaw = stdin.isRaw
+    stdin.setRawMode(true)
+    stdin.resume()
+    stdin.setEncoding('utf8')
+    let value = ''
+    const onData = (chunk: string) => {
+      for (const ch of chunk) {
+        if (ch === '\r' || ch === '\n') {
+          stdin.setRawMode(Boolean(wasRaw))
+          stdin.pause()
+          stdin.removeListener('data', onData)
+          process.stdout.write('\n')
+          resolvePrompt(value)
+          return
+        }
+        if (ch === '\u0003') {
+          stdin.setRawMode(Boolean(wasRaw))
+          process.stdout.write('\n')
+          process.exit(130)
+        }
+        if (ch === '\u007f' || ch === '\b') {
+          value = value.slice(0, -1)
+        } else {
+          value += ch
+        }
+      }
+    }
+    stdin.on('data', onData)
+  })
 }
 
 /**
@@ -288,15 +501,18 @@ function reportLegacyData() {
   }
 }
 
-function pairingLines(code: string) {
-  return [
-    'One-time pairing code',
+function printPasswordResetCode({ email, code, expiresAt }: PasswordResetNotice) {
+  const minutes = Math.max(1, Math.round((expiresAt - Date.now()) / 60_000))
+  printBox([
+    'One-time password reset code',
+    '',
+    `account  ${email}`,
     '',
     `    ${code}`,
     '',
-    'Expires in 10 minutes. Works once.',
-    'A new code is printed when this one is used or expires.',
-  ]
+    `Expires in ${minutes} minutes. Single use.`,
+    'Enter this on the login page under "Forgot password?".',
+  ])
 }
 
 function printAdminCode({ code, device, operation }: AdminCodeNotice) {

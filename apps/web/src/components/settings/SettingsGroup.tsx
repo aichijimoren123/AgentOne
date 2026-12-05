@@ -46,7 +46,7 @@ export function Mono({ children }: { children: ReactNode }) {
   return <code className="font-mono text-[12.5px] break-all text-foreground/75 select-all">{children}</code>
 }
 
-/** The quiet bordered button the settings rows use ("Revoke", "Unpair"). */
+/** The quiet bordered button the settings rows use ("Revoke", "Sign out"). */
 export function RowButton({ className, ...props }: ComponentProps<typeof Button>) {
   return (
     <Button

@@ -25,9 +25,14 @@ export type AdminConfirmer = {
 }
 
 let confirmer: AdminConfirmer | null = null
+let unauthorizedHandler: (() => void) | null = null
 
 export function setAdminConfirmer(next: AdminConfirmer | null) {
   confirmer = next
+}
+
+export function setUnauthorizedHandler(next: (() => void) | null) {
+  unauthorizedHandler = next
 }
 
 const CHALLENGE_HEADER = 'x-agent-desk-admin-challenge'
@@ -47,6 +52,10 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     for (;;) {
       const { response, data } = await send(path, { ...init, headers })
       if (response.ok) return data as T
+
+      if (response.status === 401 && !path.startsWith('/auth/')) {
+        unauthorizedHandler?.()
+      }
 
       const challenge = response.status === 403 ? readChallenge(data) : null
       if (!challenge || !confirmer) throw new ApiError(messageOf(data, response.status), response.status)

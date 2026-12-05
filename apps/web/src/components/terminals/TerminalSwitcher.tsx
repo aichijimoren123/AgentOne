@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, ChevronsUpDown, Monitor, Plus } from 'lucide-react'
+import { ArrowLeft, Check, ChevronsUpDown, Monitor, Plus } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   DropdownMenu,
@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { useTerminals } from '@/state/terminal-context'
 import { AddTerminalForm } from './AddTerminalForm'
 
-/** A green or gray dot for whether the hub can reach a terminal right now. */
+/** A green or gray dot for whether the hub can reach a host right now. */
 export function OnlineDot({ online, className }: { online: boolean; className?: string }) {
   return (
     <span
@@ -25,7 +25,7 @@ export function OnlineDot({ online, className }: { online: boolean; className?: 
   )
 }
 
-/** On a hub: which terminal the chats come from. Hidden on a standalone desk. */
+/** On a hub: shows which host the workspace is scoped to, plus switching back to All hosts. */
 export function TerminalSwitcher() {
   const { hub, terminals, current, select } = useTerminals()
   const [adding, setAdding] = useState(false)
@@ -49,8 +49,13 @@ export function TerminalSwitcher() {
           <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" sideOffset={4} className="w-64">
+          <DropdownMenuItem onClick={() => select(null)}>
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            All hosts
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuLabel>Terminals</DropdownMenuLabel>
+            <DropdownMenuLabel>Hosts</DropdownMenuLabel>
             {terminals.map((terminal) => (
               <DropdownMenuItem key={terminal.id} onClick={() => select(terminal.id)} className="py-1.5">
                 <OnlineDot online={terminal.online} />
@@ -68,16 +73,18 @@ export function TerminalSwitcher() {
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => setAdding(true)}>
             <Plus className="size-4" aria-hidden="true" />
-            Add terminal…
+            Add host…
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
       <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
-            <DialogTitle>Add a terminal</DialogTitle>
-            <DialogDescription>A machine that runs chats for this hub. Its chat history stays on it.</DialogDescription>
+            <DialogTitle>Add a host</DialogTitle>
+            <DialogDescription>
+              Run this one-time command on your machine to bind it to your account. Its chat history stays on it.
+            </DialogDescription>
           </DialogHeader>
           <AddTerminalForm autoFocus onAdded={() => setAdding(false)} />
         </DialogContent>
@@ -86,13 +93,13 @@ export function TerminalSwitcher() {
   )
 }
 
-/** Shown above the chat when the selected terminal cannot be reached. */
+/** Shown above the chat when the selected host cannot be reached. */
 export function OfflineBanner() {
   const { hub, current } = useTerminals()
   if (!hub || !current || current.online) return null
   return (
     <div role="status" className="border-b border-warning/20 bg-warning-subtle px-4 py-2 text-[13px] text-warning">
-      {current.label} is offline. Its chats are stored on it, so they show again when it reconnects.
+      {current.label} is offline. Chats stay on that machine and are unavailable until it reconnects.
     </div>
   )
 }

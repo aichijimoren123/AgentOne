@@ -4,18 +4,41 @@ import * as api from '@/api/endpoints'
 import { AddTerminalForm } from '@/components/terminals/AddTerminalForm'
 import { OnlineDot } from '@/components/terminals/TerminalSwitcher'
 import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
 import { formatRelative } from '@/lib/time'
 import { useTerminals } from '@/state/terminal-context'
+import type { Terminal } from '@/types'
 import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
 
-/** On a hub: the machines that run chats. Removing one stops it until it joins again. */
+/** On a hub: the host machines bound to this account. */
 export function TerminalsGroup() {
-  const { hub, terminals, current, refresh } = useTerminals()
+  const { hub, terminals, current, select, refresh } = useTerminals()
   const [adding, setAdding] = useState(false)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameLabel, setRenameLabel] = useState('')
   const [confirming, setConfirming] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   if (!hub) return null
+
+  async function saveRename(terminal: Terminal) {
+    const trimmed = renameLabel.trim()
+    if (!trimmed) {
+      setRenamingId(null)
+      return
+    }
+    setBusy(terminal.id)
+    setError(null)
+    try {
+      await api.renameTerminal(terminal.id, trimmed)
+      setRenamingId(null)
+      await refresh()
+    } catch (reason) {
+      setError(errorMessage(reason, 'Could not rename that host.'))
+    } finally {
+      setBusy(null)
+    }
+  }
 
   async function remove(id: string) {
     setBusy(id)
@@ -25,7 +48,7 @@ export function TerminalsGroup() {
       setConfirming(null)
       await refresh()
     } catch (reason) {
-      setError(errorMessage(reason, 'Could not remove that terminal.'))
+      setError(errorMessage(reason, 'Could not remove that host.'))
     } finally {
       setBusy(null)
     }
@@ -33,22 +56,38 @@ export function TerminalsGroup() {
 
   return (
     <SettingsGroup
-      title="Terminals"
-      footer="Machines that joined this hub. Chats and their history live on each terminal; the hub only relays them."
+      title="Hosts"
+      footer="Machines bound to your account. Chats and their history live on each host; the hub only relays them."
     >
       {terminals.map((terminal) => (
         <SettingsRow
           key={terminal.id}
           label={
-            <span className="flex items-center gap-2">
-              <OnlineDot online={terminal.online} />
-              <span className="truncate">{terminal.label}</span>
-              {terminal.id === current?.id ? (
-                <Badge variant="secondary" className="font-normal text-muted-foreground">
-                  Showing
-                </Badge>
-              ) : null}
-            </span>
+            renamingId === terminal.id ? (
+              <div className="flex items-center gap-2">
+                <Input
+                  value={renameLabel}
+                  aria-label="Host name"
+                  className="h-8 max-w-xs"
+                  autoFocus
+                  onChange={(e) => setRenameLabel(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void saveRename(terminal)
+                    if (e.key === 'Escape') setRenamingId(null)
+                  }}
+                />
+              </div>
+            ) : (
+              <span className="flex items-center gap-2">
+                <OnlineDot online={terminal.online} />
+                <span className="truncate">{terminal.label}</span>
+                {terminal.id === current?.id ? (
+                  <Badge variant="secondary" className="font-normal text-muted-foreground">
+                    Showing
+                  </Badge>
+                ) : null}
+              </span>
+            )
           }
           hint={[
             terminal.online
@@ -62,7 +101,16 @@ export function TerminalsGroup() {
             .filter(Boolean)
             .join(' · ')}
         >
-          {confirming === terminal.id ? (
+          {renamingId === terminal.id ? (
+            <div className="flex gap-2 sm:justify-end">
+              <RowButton disabled={busy !== null} onClick={() => setRenamingId(null)}>
+                Cancel
+              </RowButton>
+              <RowButton disabled={busy !== null} onClick={() => void saveRename(terminal)}>
+                {busy === terminal.id ? 'Saving…' : 'Save'}
+              </RowButton>
+            </div>
+          ) : confirming === terminal.id ? (
             <div className="flex gap-2 sm:justify-end">
               <RowButton disabled={busy !== null} onClick={() => setConfirming(null)}>
                 Cancel
@@ -76,7 +124,28 @@ export function TerminalsGroup() {
               </RowButton>
             </div>
           ) : (
-            <RowButton onClick={() => setConfirming(terminal.id)}>Remove</RowButton>
+            <div className="flex flex-wrap gap-2 sm:justify-end">
+              {terminal.online && terminal.id !== current?.id ? (
+                <RowButton onClick={() => select(terminal.id)}>Open</RowButton>
+              ) : null}
+              <RowButton
+                onClick={() => {
+                  setConfirming(null)
+                  setRenamingId(terminal.id)
+                  setRenameLabel(terminal.label)
+                }}
+              >
+                Rename
+              </RowButton>
+              <RowButton
+                onClick={() => {
+                  setRenamingId(null)
+                  setConfirming(terminal.id)
+                }}
+              >
+                Remove
+              </RowButton>
+            </div>
           )}
         </SettingsRow>
       ))}
@@ -86,10 +155,10 @@ export function TerminalsGroup() {
         </div>
       ) : (
         <SettingsRow
-          label="Add a terminal"
-          hint="Your Mac, a dev box, or a server. It connects out to this hub; no port opens on it."
+          label="Add a host"
+          hint="Generate a one-time bind command for your Mac, dev box, or server. It connects out to this hub."
         >
-          <RowButton onClick={() => setAdding(true)}>Add…</RowButton>
+          <RowButton onClick={() => setAdding(true)}>Add host…</RowButton>
         </SettingsRow>
       )}
       {error ? (

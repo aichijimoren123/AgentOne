@@ -124,6 +124,25 @@ export type ProviderDTO = {
   modelCount: number
 }
 
+export type UserRole = 'owner'
+
+export type UserDTO = {
+  id: string
+  email: string
+  role: UserRole
+  createdAt: number
+}
+
+export type AuthSessionDTO = {
+  id: string
+  userId: string
+  label: string
+  userAgent: string
+  createdAt: number
+  expiresAt: number
+  lastSeenAt: number | null
+}
+
 export type DeviceDTO = {
   id: string
   label: string

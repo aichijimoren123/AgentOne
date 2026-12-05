@@ -30,10 +30,44 @@ const DEVICES_DDL = `CREATE TABLE IF NOT EXISTS devices (
 
 const SETTINGS_DDL = 'CREATE TABLE IF NOT EXISTS desk_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);'
 
-/** Web Push subscriptions, per paired device. */
+const AUTH_DDL = `
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'owner' CHECK (role IN ('owner')),
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS auth_sessions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL DEFAULT '',
+    user_agent TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    last_seen_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_auth_sessions_token ON auth_sessions(token_hash);
+  CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
+
+  CREATE TABLE IF NOT EXISTS password_reset_codes (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_codes(user_id);
+`
+
+/** Web Push subscriptions, per signed-in session. */
 const PUSH_DDL = `CREATE TABLE IF NOT EXISTS push_subscriptions (
       endpoint TEXT PRIMARY KEY,
-      device_id TEXT NOT NULL REFERENCES devices(id),
+      session_id TEXT NOT NULL REFERENCES auth_sessions(id) ON DELETE CASCADE,
       p256dh TEXT NOT NULL,
       auth TEXT NOT NULL,
       created_at INTEGER NOT NULL,
@@ -42,8 +76,8 @@ const PUSH_DDL = `CREATE TABLE IF NOT EXISTS push_subscriptions (
     );`
 
 /**
- * The hub's database: paired devices, joined terminals, push subscriptions, and settings (VAPID
- * keys). No chats: those stay on the terminals.
+ * The hub's database: accounts, sessions, joined terminals, bind codes, push subscriptions, and
+ * settings (VAPID keys). No chats: those stay on the terminals.
  */
 export function openHubDatabase(dataDir: string) {
   mkdirSync(dataDir, { recursive: true })
@@ -54,10 +88,11 @@ export function openHubDatabase(dataDir: string) {
     PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};
     ${DEVICES_DDL}
     ${SETTINGS_DDL}
-    ${PUSH_DDL}
+    ${AUTH_DDL}
     CREATE INDEX IF NOT EXISTS idx_devices_token ON devices(token_hash);
     CREATE TABLE IF NOT EXISTS terminals (
       id TEXT PRIMARY KEY,
+      user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
       label TEXT NOT NULL,
       token_hash TEXT NOT NULL UNIQUE,
       platform TEXT NOT NULL DEFAULT '',
@@ -65,7 +100,21 @@ export function openHubDatabase(dataDir: string) {
       created_at INTEGER NOT NULL,
       last_seen_at INTEGER
     );
+    CREATE TABLE IF NOT EXISTS terminal_bind_codes (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL UNIQUE,
+      label TEXT,
+      expires_at INTEGER NOT NULL,
+      used_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_terminal_bind_codes_user ON terminal_bind_codes(user_id);
   `)
+  addColumns(db, 'devices', [['user_id', 'TEXT REFERENCES users(id) ON DELETE CASCADE']])
+  addColumns(db, 'terminals', [['user_id', 'TEXT REFERENCES users(id) ON DELETE CASCADE']])
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_terminals_user ON terminals(user_id);`)
+  migratePushSubscriptions(db)
   return db
 }
 
@@ -94,6 +143,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
 
   db.exec(`
     ${DEVICES_DDL}
+    ${AUTH_DDL}
 
     CREATE TABLE IF NOT EXISTS projects (
       id TEXT PRIMARY KEY,
@@ -137,9 +187,11 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   if (!columns.some((column) => column.name === 'attachments')) {
     db.exec(`ALTER TABLE messages ADD COLUMN attachments TEXT`)
   }
+  addColumns(db, 'devices', [['user_id', 'TEXT REFERENCES users(id) ON DELETE CASCADE']])
   dropSshHosts(db)
   migrateDisplayProjection(db)
   migrateWake(db)
+  migratePushSubscriptions(db)
   settleInterruptedWork(db)
   const { n } = db.query(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }
   if (n === 0) createProject(db, basename(defaultWorkspace) || 'Workspace', defaultWorkspace)
@@ -324,8 +376,7 @@ function migrateWake(db: Database) {
       finished_at INTEGER
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_run ON tasks(schedule_id, scheduled_for);
-    CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, created_at);
-    ${PUSH_DDL}`)
+    CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, created_at);`)
     // Columns added after the wake tables first shipped.
     addColumns(db, 'wake_events', [['urgent', 'INTEGER NOT NULL DEFAULT 0']])
     addColumns(db, 'wake_schedules', [
@@ -344,6 +395,21 @@ function migrateWake(db: Database) {
       ['pi_leaf_id', 'TEXT'],
     ])
     db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_pi_file ON sessions(pi_session_file)`)
+  })()
+}
+
+function migratePushSubscriptions(db: Database) {
+  db.transaction(() => {
+    const columns = db.query<{ name: string }, []>('PRAGMA table_info(push_subscriptions)').all()
+    if (columns.length === 0) {
+      db.exec(PUSH_DDL)
+      return
+    }
+    if (!columns.some((column) => column.name === 'session_id')) {
+      // Pre-account browser pairing cookies are retired on upgrade, so old device-keyed subscriptions
+      // are replaced cleanly when the user signs in with an account session.
+      db.exec(`DROP TABLE push_subscriptions; ${PUSH_DDL}`)
+    }
   })()
 }
 

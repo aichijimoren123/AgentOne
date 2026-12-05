@@ -5,8 +5,8 @@ import type { Database } from 'bun:sqlite'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { HttpError, createAgent, type Agent } from './agent/agent.ts'
 import { createAdminGate, isLocalRequest, type AdminCodeNotice, type AdminGate } from './auth/admin.ts'
-import { mountDeviceAuth } from './auth/device-auth.ts'
-import { issuePairingCode, trustsPairedDevices } from './auth/device-store.ts'
+import { mountAccountAuth, type PasswordResetNotice } from './auth/account-auth.ts'
+import { trustsPairedDevices } from './auth/device-store.ts'
 import { mountSecurityRoutes } from './auth/routes.ts'
 import { createAttachmentStore, type AttachmentStore } from './chat/attachments.ts'
 import { mountChangeRoutes } from './changes/routes.ts'
@@ -66,7 +66,8 @@ type BuildOptions = {
   admin: AdminGate
   dataDir: string
   agentDir: string
-  rotatePairingCode: () => string
+  publicUrl?: string
+  onPasswordResetCode?: (notice: PasswordResetNotice) => void
   identity: Identity
   shells: ShellManager
 }
@@ -79,20 +80,19 @@ export type CreateAppOptions = {
   /** pi's config directory: credentials, settings, global skills and extensions. */
   agentDir: string
   extraModels?: Parameters<typeof createAgent>[0]['extraModels']
-  pairingTtlMs?: number
-  onPairingCode?: (code: string) => void
+  publicUrl?: string
+  onPasswordResetCode?: (notice: PasswordResetNotice) => void
   /** A device that is not this machine asked for an admin action; print the code for the user. */
   onAdminCode?: (notice: AdminCodeNotice) => void
-  /** `link` runs this desk as a hub's terminal: no pairing of its own. Default `cookie`. */
+  /** `link` runs this desk as a hub's terminal: no account auth of its own. Default `cookie`. */
   identity?: Identity
-  /** Where a chat's notification goes. Default: Web Push to this desk's paired devices. */
+  /** Where a chat's notification goes. Default: Web Push to this desk's signed-in sessions. */
   notify?: (message: PushMessage) => void
   /** Terminals: shell command, idle timeout, and so on. Tests use a plain `/bin/sh`. */
   shells?: Omit<ShellOptions, 'onChange'>
 }
 
 export function createApp(options: CreateAppOptions) {
-  const pairingTtlMs = options.pairingTtlMs ?? 10 * 60 * 1000
   const db = openDatabase(options.dataDir, options.defaultWorkspace)
   const hub = createHub()
   const attachments = createAttachmentStore(options.dataDir)
@@ -109,15 +109,6 @@ export function createApp(options: CreateAppOptions) {
   })
 
   const identity = options.identity ?? 'cookie'
-  let pairingCode = ''
-  const rotatePairingCode = () => {
-    // A hub's terminal pairs no browsers; the hub does.
-    if (identity === 'link') return ''
-    pairingCode = issuePairingCode(db, pairingTtlMs)
-    options.onPairingCode?.(pairingCode)
-    return pairingCode
-  }
-  rotatePairingCode()
 
   const models = createModelService({
     modelRuntime: options.modelRuntime,
@@ -176,7 +167,8 @@ export function createApp(options: CreateAppOptions) {
     admin,
     dataDir: options.dataDir,
     agentDir: options.agentDir,
-    rotatePairingCode,
+    publicUrl: options.publicUrl,
+    onPasswordResetCode: options.onPasswordResetCode,
     identity,
     shells,
   })
@@ -190,7 +182,6 @@ export function createApp(options: CreateAppOptions) {
     tasks,
     pusher,
     shells,
-    getPairingCode: () => pairingCode,
     close: async () => {
       await shells.dispose()
       scheduler.dispose()
@@ -245,27 +236,32 @@ export function buildApp(options: BuildOptions) {
   app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 
   if (identity === 'cookie') {
-    mountDeviceAuth(app, {
+    mountAccountAuth(app, {
       db,
-      admin,
       pusher,
-      rotatePairingCode: options.rotatePairingCode,
-      devicesChanged: () => hub.broadcast({ type: 'devices' }),
+      mode: 'desk',
+      publicUrl: options.publicUrl,
+      sessionsChanged: () => hub.broadcast({ type: 'devices' }),
       closeStreams: streams.closeDevice,
-      profile,
-      // Outside services sign their deliveries instead of holding a pairing cookie.
+      onPasswordResetCode: options.onPasswordResetCode,
+      profile: (c, user, session, device) => ({
+        user,
+        session,
+        ...deviceProfile(c, device),
+      }),
+      // Outside services sign their deliveries instead of holding an account cookie.
       isPublic: (path) => path.startsWith('/api/hooks/'),
     })
   } else {
-    // Requests reach a terminal only through its hub link; the hub names the device that sent them.
+    // Requests reach a terminal only through its hub link; the hub names the session that sent them.
     app.use('/api/*', async (c, next) => {
       if (c.req.path === '/api/health' || c.req.path.startsWith('/api/hooks/')) return next()
       const device = readLinkedDevice(c.req.header(DEVICE_HEADER))
-      if (!device) return c.json({ error: 'This browser is not paired.' }, 401)
+      if (!device) return c.json({ error: 'Not signed in.' }, 401)
       c.set('device', device)
       await next()
     })
-    app.get('/api/me', (c) => c.json(profile(c, c.get('device'))))
+    app.get('/api/me', (c) => c.json(deviceProfile(c, c.get('device'))))
   }
 
   app.get('/api/health', (c) => c.json({ ok: true, service: 'agent-desk', version: VERSION }))
@@ -299,7 +295,7 @@ export function buildApp(options: BuildOptions) {
   mountShellRoutes(app, services)
   mountChangeRoutes(app, services)
 
-  function profile(c: Context, device: DeviceDTO) {
+  function deviceProfile(c: Context, device: DeviceDTO) {
     return {
       device,
       dataDir: options.dataDir,
@@ -307,7 +303,7 @@ export function buildApp(options: BuildOptions) {
       version: VERSION,
       /** This browser runs on the server machine, so admin actions need no code. */
       local: isLocalRequest(c),
-      /** Paired devices are trusted for admin actions (personal mode). */
+      /** Signed-in browsers are trusted for admin actions (personal mode). */
       trustPairedDevices: trustsPairedDevices(db),
     }
   }

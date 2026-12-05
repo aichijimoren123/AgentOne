@@ -1,29 +1,47 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as api from '@/api/endpoints'
-import { TerminalOnboarding } from '@/components/terminals/TerminalOnboarding'
+import { navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { openEventStream } from '@/lib/event-stream'
-import { readStored, writeStored } from '@/lib/storage'
+import { deferOpen, listenForOpenRequests } from '@/lib/push'
 import type { Terminal, TerminalProfile } from '@/types'
 import { useAuth } from './auth-context'
 import type { StreamEvent } from './events-context'
 import { TerminalContext, type TerminalContextValue } from './terminal-context'
 
-const TERMINAL_KEY = 'agent-desk.terminal'
 const HUB_TYPES: StreamEvent['type'][] = ['hello', 'devices', 'terminals']
 
 /**
- * On a hub, picks the terminal the app talks to and keeps the terminal list fresh. Everything under
- * it is keyed by that terminal, so switching reloads chats, projects, and models from the new one.
- * On a standalone desk it does nothing.
+ * On a hub, owns the user's host list, tracks which host (if any) is open via the URL hash,
+ * and keeps the hub's SSE stream fresh. On a standalone desk it passes through cleanly.
  */
 export function TerminalProvider({ children }: { children: ReactNode }) {
   const { me } = useAuth()
+  const route = useHashRoute()
   const hub = me?.mode === 'hub'
   const [terminals, setTerminals] = useState<Terminal[]>(() => me?.terminals ?? [])
-  const [chosen, setChosen] = useState<string | null>(() => readStored(TERMINAL_KEY))
-  /** The loaded profile and the terminal it belongs to, so a switch never shows the old one. */
+  const [rememberedId, setRememberedId] = useState<string | null>(null)
+  /** The loaded profile and the host it belongs to, so a switch never shows the old one. */
   const [loaded, setLoaded] = useState<{ id: string; profile: TerminalProfile } | null>(null)
   const listeners = useRef(new Set<(event: StreamEvent) => void>())
+
+  useEffect(() => {
+    setTerminals(me?.terminals ?? [])
+  }, [me])
+
+  const requestedId = hub && route.name === 'chat' ? (route.hostId ?? null) : null
+  const activeRouteHost = !hub
+    ? null
+    : route.name === 'hosts'
+      ? null
+      : route.name === 'chat'
+        ? (route.hostId ?? null)
+        : rememberedId
+
+  useEffect(() => {
+    if (!hub) return
+    if (route.name === 'hosts') setRememberedId(null)
+    else if (route.name === 'chat') setRememberedId(route.hostId ?? null)
+  }, [hub, route])
 
   const refresh = useCallback(async () => {
     if (!hub) return
@@ -39,10 +57,7 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
     })
   }, [hub, refresh])
 
-  // The stored choice if it still exists, else the first online terminal, else the first.
-  const current = hub
-    ? (terminals.find((item) => item.id === chosen) ?? terminals.find((item) => item.online) ?? terminals[0] ?? null)
-    : null
+  const current = hub && activeRouteHost ? (terminals.find((item) => item.id === activeRouteHost) ?? null) : null
   // Set before children render, so their first requests already go to this terminal.
   api.setTerminal(current?.id ?? null)
 
@@ -63,10 +78,27 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
   }, [currentId, online])
   const profile = loaded?.id === currentId ? loaded.profile : null
 
-  const select = useCallback((id: string) => {
-    setChosen(id)
-    writeStored(TERMINAL_KEY, id)
+  const select = useCallback((id: string | null) => {
+    setRememberedId(id)
+    navigate(id ? `/hosts/${encodeURIComponent(id)}` : '')
   }, [])
+
+  useEffect(() => {
+    return listenForOpenRequests((sessionId, targetTerminalId) => {
+      if (hub && targetTerminalId) {
+        if (targetTerminalId !== api.currentTerminal()) {
+          deferOpen(sessionId)
+          select(targetTerminalId)
+          return
+        }
+        navigate(`/hosts/${encodeURIComponent(targetTerminalId)}`)
+      } else if (!hub) {
+        navigate('')
+      }
+      deferOpen(sessionId)
+      window.dispatchEvent(new CustomEvent('agent-desk:open-session', { detail: sessionId }))
+    })
+  }, [hub, select])
 
   const subscribeHub = useCallback((listener: (event: StreamEvent) => void) => {
     listeners.current.add(listener)
@@ -76,13 +108,9 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo<TerminalContextValue>(
-    () => ({ hub, terminals, current, profile, select, refresh, subscribeHub }),
-    [hub, terminals, current, profile, select, refresh, subscribeHub],
+    () => ({ hub, terminals, current, requestedId, profile, select, refresh, subscribeHub }),
+    [hub, terminals, current, requestedId, profile, select, refresh, subscribeHub],
   )
 
-  return (
-    <TerminalContext.Provider value={value}>
-      {hub && !current ? <TerminalOnboarding /> : <Fragment key={currentId ?? 'desk'}>{children}</Fragment>}
-    </TerminalContext.Provider>
-  )
+  return <TerminalContext.Provider value={value}>{children}</TerminalContext.Provider>
 }
