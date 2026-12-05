@@ -149,7 +149,6 @@ test('the session list does not project transcript bodies', async () => {
     defaultWorkspace: workspace,
     modelRuntime: runtime,
     agentDir,
-    onPairingCode() {},
   })
   try {
     const cookie = await pair(desk)
@@ -290,17 +289,29 @@ function from(address: string) {
   return { requestIP: () => ({ address, family: 'IPv4' as const, port: 0 }) }
 }
 
+/** Signs in as the owner of this fresh desk and returns the session cookie. */
 async function pair(desk: ReturnType<typeof createApp>) {
-  const response = await desk.app.request(
-    '/api/pair',
+  let response = await desk.app.request(
+    '/auth/register',
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ code: desk.getPairingCode(), label: 'Laptop' }),
+      body: JSON.stringify({ email: 'owner@example.com', password: 'correct-horse-battery', label: 'Laptop' }),
     },
     from(LOCAL),
   )
-  expect(response.status).toBe(200)
+  if (response.status === 403) {
+    response = await desk.app.request(
+      '/auth/login',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'owner@example.com', password: 'correct-horse-battery', label: 'Laptop' }),
+      },
+      from(LOCAL),
+    )
+  }
+  expect(response.ok).toBe(true)
   const raw = response.headers.getSetCookie?.()[0] ?? response.headers.get('set-cookie') ?? ''
   return raw.split(';')[0] ?? ''
 }
