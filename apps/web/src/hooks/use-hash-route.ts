@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 
 /**
  * The app has four places: chats (no hash), code review (`#/review`), plugins (`#/plugins/<tab>`),
@@ -16,23 +18,64 @@ export type Route =
 export function useHashRoute(): Route {
   const [hash, setHash] = useState(() => window.location.hash)
   useEffect(() => {
-    const onChange = () => setHash(window.location.hash)
+    const onChange = () => {
+      // Browser back/forward is not inside `navigate`, so it starts its own transition.
+      if (transitionDepth > 0) {
+        flushSync(() => setHash(window.location.hash))
+        return
+      }
+      document.documentElement.dataset.nav = 'back'
+      runViewTransition(() => flushSync(() => setHash(window.location.hash)))
+    }
     window.addEventListener('hashchange', onChange)
     return () => window.removeEventListener('hashchange', onChange)
   }, [])
   return parse(hash)
 }
 
+let transitionDepth = 0
+let currentRoute: Route = typeof window === 'undefined' ? { name: 'chat' } : parse(window.location.hash)
+
 export function navigate(path: string) {
-  if (!path) {
-    // Drop the "#" entirely so a chat URL stays clean.
-    if (window.location.hash) {
-      history.pushState(null, '', window.location.pathname + window.location.search)
-      window.dispatchEvent(new HashChangeEvent('hashchange'))
+  const next = parse(path ? `#${path.replace(/^#/, '')}` : '')
+  // Section and plugin-tab changes stay in the same pane; the pill handles those.
+  const samePane = next.name === currentRoute.name
+  currentRoute = next
+  document.documentElement.dataset.nav = next.name === 'chat' ? 'back' : 'forward'
+  const apply = () => {
+    if (!path) {
+      if (window.location.hash) {
+        history.pushState(null, '', window.location.pathname + window.location.search)
+        window.dispatchEvent(new HashChangeEvent('hashchange'))
+      }
+      return
     }
+    window.location.hash = path
+  }
+  if (samePane) {
+    apply()
     return
   }
-  window.location.hash = path
+  runViewTransition(() => {
+    transitionDepth += 1
+    try {
+      flushSync(apply)
+    } finally {
+      transitionDepth -= 1
+    }
+  })
+}
+
+function runViewTransition(update: () => void) {
+  const start = (
+    document as Document & { startViewTransition?: (callback: () => void) => unknown }
+  ).startViewTransition?.bind(document)
+  if (!start) {
+    update()
+    return
+  }
+  if (prefersReducedMotion()) document.documentElement.dataset.nav = 'reduced'
+  start(update)
 }
 
 function parse(hash: string): Route {

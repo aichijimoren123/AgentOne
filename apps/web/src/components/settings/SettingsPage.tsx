@@ -100,6 +100,7 @@ export function SettingsPage({ section }: { section: string | null }) {
     <div className="flex h-dvh flex-col overflow-hidden bg-shell md:flex-row">
       <aside
         aria-label="Settings"
+        style={{ viewTransitionName: 'sidebar' }}
         className="flex shrink-0 flex-col border-b border-sidebar-border bg-sidebar text-sidebar-foreground md:w-[272px] md:border-b-0"
       >
         <div className="px-2 pt-3">
@@ -167,7 +168,10 @@ export function SettingsPage({ section }: { section: string | null }) {
         </div>
       </aside>
 
-      <main className="min-h-0 flex-1 overflow-y-auto bg-background md:my-2 md:mr-2 md:rounded-(--radius-surface) md:border md:border-border">
+      <main
+        style={{ viewTransitionName: 'vessel' }}
+        className="min-h-0 flex-1 overflow-y-auto bg-background md:my-2 md:mr-2 md:rounded-(--radius-surface) md:border md:border-border"
+      >
         <div className="mx-auto w-full max-w-[760px] px-4 pt-8 pb-16 sm:px-6 md:pt-14">
           <h1 className="px-2 text-xl font-semibold tracking-[-0.01em] font-stretch-normal">{current.label}</h1>
           <div className="mt-5">{current.render()}</div>

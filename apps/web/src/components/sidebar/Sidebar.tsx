@@ -128,7 +128,7 @@ export function Sidebar({
   return (
     <aside
       ref={ref}
-      style={style}
+      style={{ ...style, viewTransitionName: 'sidebar' }}
       aria-label="Chats"
       aria-hidden={ariaHidden || undefined}
       inert={inert || undefined}
