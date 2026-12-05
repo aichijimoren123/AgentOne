@@ -88,8 +88,13 @@ export type SyncDeps = {
  * Discovers any `.jsonl` files under `<agentDir>/sessions/` that belong to known projects
  * (or auto-discovers workspaces from `<agentDir>/sessions/*`) and registers/updates their
  * lightweight SQLite rows. Only inspects files whose `(size, mtime)` changed since last sync.
+ *
+ * `syncBodies: false` (the session list and the project list) registers files and refreshes
+ * titles from a short read. It does not project transcripts. Opening a chat syncs that file.
  */
-export function discoverPiSessions(deps: SyncDeps): SessionDTO[] {
+export function discoverPiSessions(deps: SyncDeps, options?: { syncBodies?: boolean }): SessionDTO[] {
+  const syncBodies = options?.syncBodies !== false
+  const previews = new Map<string, string>()
   const { db, agentDir, expandHome } = deps
   const sessionsRoot = join(resolve(agentDir), 'sessions')
   if (!existsSync(sessionsRoot)) return listSessions(db)
@@ -132,7 +137,13 @@ export function discoverPiSessions(deps: SyncDeps): SessionDTO[] {
       if (existing) {
         if (deps.isBusy?.(existing.id)) continue
         const syncState = getPiSyncState(db, existing.id)
-        if (syncState && syncState.offset === stats.size && syncState.mtime === Math.trunc(stats.mtimeMs)) {
+        const mtime = Math.trunc(stats.mtimeMs)
+        if (syncState && syncState.offset === stats.size && syncState.mtime === mtime) {
+          continue
+        }
+        if (!syncBodies) {
+          const preview = applyIndexPeek(deps, existing, resolvedFile, mtime)
+          if (preview) previews.set(existing.id, preview)
           continue
         }
         syncSessionFromPiFile(deps, existing.id)
@@ -159,20 +170,138 @@ export function discoverPiSessions(deps: SyncDeps): SessionDTO[] {
 
       const headerTime = Date.parse(header.timestamp)
       const createdAt = Number.isFinite(headerTime) ? headerTime : Math.trunc(stats.mtimeMs)
+      const peeked = syncBodies ? null : peekPiIndex(resolvedFile)
       const created = createSessionWithFile(db, {
         projectId,
-        title: 'New chat',
+        title: peeked?.title ?? 'New chat',
         piSessionFile: resolvedFile,
         createdAt,
         updatedAt: Math.trunc(stats.mtimeMs),
       })
-      syncSessionFromPiFile(deps, created.id)
+      if (peeked?.preview) previews.set(created.id, peeked.preview)
+      if (syncBodies) syncSessionFromPiFile(deps, created.id)
       const refreshed = getSession(db, created.id)
       if (refreshed) deps.hub?.publish(refreshed.id, { type: 'session', session: refreshed })
     }
   }
 
-  return listSessions(db)
+  const sessions = listSessions(db)
+  if (previews.size === 0) return sessions
+  return sessions.map((session) => {
+    const preview = previews.get(session.id)
+    return preview ? { ...session, preview } : session
+  })
+}
+
+/** Title and sidebar preview from the head and tail of a session file, without reading it all. */
+const INDEX_SCAN_BYTES = 64 * 1024
+const TAIL_SCAN_BYTES = 16 * 1024
+const LINE_INSPECT_BYTES = 8_000
+
+function applyIndexPeek(deps: SyncDeps, session: SessionDTO, file: string, mtime: number): string | null {
+  const peeked = peekPiIndex(file)
+  if (peeked.namedTitle && peeked.namedTitle !== session.title) {
+    renameSession(deps.db, session.id, peeked.namedTitle)
+  } else if (session.title === 'New chat' && peeked.title && peeked.title !== session.title) {
+    renameSession(deps.db, session.id, peeked.title)
+  }
+  if (mtime > session.updatedAt) touchSessionUpdatedAt(deps.db, session.id, mtime)
+  return peeked.preview
+}
+
+function peekPiIndex(filePath: string): { title: string | null; namedTitle: string | null; preview: string | null } {
+  let size = 0
+  try {
+    size = statSync(filePath).size
+  } catch {
+    return { title: null, namedTitle: null, preview: null }
+  }
+  const head = splitLines(readSliceUtf8(filePath, 0, Math.min(size, INDEX_SCAN_BYTES)), size > INDEX_SCAN_BYTES)
+  let title: string | null = null
+  let namedTitle: string | null = null
+  let preview: string | null = null
+  for (const line of head) {
+    const found = inspectIndexLine(line)
+    if (!title && found.title) title = found.title
+    if (found.named) namedTitle = found.named
+    if (found.snippet) preview = found.snippet
+  }
+  if (size > INDEX_SCAN_BYTES) {
+    const tailStart = Math.max(0, size - TAIL_SCAN_BYTES)
+    const tail = readSliceUtf8(filePath, tailStart, size - tailStart)
+      .split('\n')
+      .slice(1)
+    let tailPreview: string | null = null
+    for (const line of tail) {
+      if (!line.trim()) continue
+      const found = inspectIndexLine(line)
+      if (found.named) namedTitle = found.named
+      if (found.snippet) tailPreview = found.snippet
+    }
+    if (tailPreview) preview = tailPreview
+  }
+  return { title: namedTitle ?? title, namedTitle, preview }
+}
+
+function splitLines(text: string, dropPartialTail: boolean): string[] {
+  const lines = text.split('\n')
+  if (dropPartialTail) lines.pop()
+  return lines
+}
+
+function inspectIndexLine(line: string): { title: string | null; named: string | null; snippet: string | null } {
+  const empty = { title: null, named: null, snippet: null }
+  if (!line.trim()) return empty
+  if (line.length <= LINE_INSPECT_BYTES) {
+    try {
+      const parsed = JSON.parse(line) as {
+        type?: string
+        name?: string
+        message?: { role?: string; content?: unknown }
+      }
+      if (parsed.type === 'session_info' && parsed.name?.trim()) {
+        return { title: null, named: shortenTitle(parsed.name), snippet: null }
+      }
+      const role = parsed.type === 'message' ? parsed.message?.role : null
+      if (role === 'user' || role === 'assistant') {
+        const text = extractUserText(parsed.message?.content).trim().replace(/\s+/g, ' ')
+        return {
+          title: role === 'user' && text ? shortenTitle(text) : null,
+          named: null,
+          snippet: clipIndexSnippet(text),
+        }
+      }
+      return empty
+    } catch {
+      return empty
+    }
+  }
+  const slice = line.slice(0, LINE_INSPECT_BYTES)
+  if (/"type"\s*:\s*"session_info"/.test(slice)) {
+    const named = jsonStringField(slice, 'name')
+    return { title: null, named: named ? shortenTitle(named) : null, snippet: null }
+  }
+  if (/"role"\s*:\s*"user"/.test(slice)) {
+    const text = jsonStringField(slice, 'text')?.trim().replace(/\s+/g, ' ')
+    return { title: text ? shortenTitle(text) : null, named: null, snippet: text ? clipIndexSnippet(text) : null }
+  }
+  return empty
+}
+
+function jsonStringField(source: string, field: string): string | null {
+  const match = new RegExp(`"${field}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"`).exec(source)
+  if (!match?.[1]) return null
+  try {
+    const value = JSON.parse(`"${match[1]}"`) as unknown
+    return typeof value === 'string' && value.trim() ? value.trim() : null
+  } catch {
+    return null
+  }
+}
+
+function clipIndexSnippet(text: string): string | null {
+  if (!text) return null
+  return text.length <= 160 ? text : `${text.slice(0, 157)}…`
 }
 
 /**

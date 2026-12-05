@@ -97,7 +97,9 @@ test('entry binding can recover after the SDK message_end-to-persistence crash w
 
 test('projection migration preserves pre-feature v2 messages, sessions and user_version', () => {
   const existing = insertMessage(db, { sessionId, role: 'assistant', content: 'old data', status: 'complete' })
-  db.exec('DROP INDEX idx_display_source_item; DROP TABLE display_sources;')
+  db.exec(
+    'DROP INDEX IF EXISTS idx_messages_session_order; DROP INDEX idx_display_source_item; DROP TABLE display_sources;',
+  )
   for (const column of ['display_order', 'item_order', 'source_id', 'source_entry_id', 'item_key'])
     db.exec(`ALTER TABLE messages DROP COLUMN ${column}`)
   db.close()

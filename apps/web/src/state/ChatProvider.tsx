@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { navigate } from '@/hooks/use-hash-route'
@@ -8,7 +8,14 @@ import { deferOpen, listenForOpenRequests, takePendingOpen } from '@/lib/push'
 import { useTerminals } from './terminal-context'
 import { readStored, writeStored } from '@/lib/storage'
 import { clampThinkingLevel, isThinkingLevel } from '@/lib/thinking'
-import { appendToken, mergeSnapshot, replaceProjection, upsertMessage, upsertSession } from '@/lib/transcript'
+import {
+  appendToken,
+  mergeSnapshot,
+  prependMessages,
+  replaceProjection,
+  upsertMessage,
+  upsertSession,
+} from '@/lib/transcript'
 import type {
   ApprovalMode,
   ImageDraft,
@@ -32,6 +39,8 @@ const NO_MESSAGES: Message[] = []
 
 /** Messages tagged with the chat they belong to, so a stale list is never shown for another chat. */
 type Transcript = { sessionId: string; messages: Message[] }
+/** Cursor for the next older page of the open chat. */
+type OlderPage = { sessionId: string; nextCursor: string | null }
 
 /** Owns the chat list, the active chat's transcript, and the selected model. */
 export function ChatProvider({ children }: { children: ReactNode }) {
@@ -45,6 +54,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(() => takePendingOpen())
   const [transcript, setTranscript] = useState<Transcript | null>(null)
+  const [older, setOlder] = useState<OlderPage | null>(null)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const loadingOlderRef = useRef(false)
   const [allModels, setAllModels] = useState<ModelOption[]>([])
   const [allEnabled, setAllEnabled] = useState(true)
   const [defaultModel, setDefaultModel] = useState<string | null>(null)
@@ -121,6 +133,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setSessions((list) => list.filter((item) => item.id !== event.sessionId))
       setActiveSessionId((current) => (current === event.sessionId ? null : current))
       setTranscript((current) => (current?.sessionId === event.sessionId ? null : current))
+      setOlder((current) => (current?.sessionId === event.sessionId ? null : current))
     }
     if (event.type === 'projects') refreshProjects()
     if (event.type === 'models') refreshModels().catch(() => {})
@@ -135,12 +148,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   })
 
   useSessionStream(activeSessionId, {
-    onSnapshot: (sessionId, session, snapshot) => {
+    onSnapshot: (sessionId, session, snapshot, page) => {
       setSessions((list) => upsertSession(list, session))
       setTranscript((current) => ({
         sessionId,
-        messages: current?.sessionId === sessionId ? mergeSnapshot(current.messages, snapshot) : snapshot,
+        messages: current?.sessionId === sessionId ? mergeSnapshot(current.messages, snapshot, page) : snapshot,
       }))
+      setOlder({ sessionId, nextCursor: page?.nextCursor ?? null })
     },
     onMessage: (sessionId, message) => updateMessages(sessionId, (list) => upsertMessage(list, message)),
     onToken: (sessionId, messageId, delta) =>
@@ -148,6 +162,48 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     onProjection: (sessionId, event) => updateMessages(sessionId, (list) => replaceProjection(list, event)),
     onSession: (session) => setSessions((list) => upsertSession(list, session)),
   })
+
+  const hasOlder = older?.sessionId === activeSessionId && older.nextCursor !== null
+  const loadOlder = useCallback(async () => {
+    const sessionId = activeSessionId
+    const cursor = older?.sessionId === sessionId ? older.nextCursor : null
+    if (!sessionId || !cursor || loadingOlderRef.current) return
+    loadingOlderRef.current = true
+    setLoadingOlder(true)
+    try {
+      const page = await api.listSessionMessages(sessionId, {
+        limit: api.HISTORY_PAGE_LIMIT,
+        cursor,
+        direction: 'before',
+        view: 'summary',
+      })
+      setTranscript((current) =>
+        current?.sessionId === sessionId
+          ? { sessionId, messages: prependMessages(current.messages, page.messages) }
+          : current,
+      )
+      setOlder({ sessionId, nextCursor: page.page?.nextCursor ?? null })
+    } catch (error) {
+      notify(errorMessage(error, 'Could not load earlier messages.'))
+    } finally {
+      loadingOlderRef.current = false
+      setLoadingOlder(false)
+    }
+  }, [activeSessionId, notify, older])
+
+  const expandMessage = useCallback(
+    async (messageId: string) => {
+      const sessionId = activeSessionId
+      if (!sessionId) return
+      try {
+        const message = await api.getSessionMessage(sessionId, messageId)
+        updateMessages(sessionId, (list) => upsertMessage(list, { ...message, body: 'full', truncated: false }))
+      } catch (error) {
+        notify(errorMessage(error, 'Could not load that message.'))
+      }
+    },
+    [activeSessionId, notify, updateMessages],
+  )
 
   const setModel = useCallback((next: string) => {
     setStoredModel(next)
@@ -218,6 +274,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setSessions((list) => list.filter((item) => item.id !== id))
     setActiveSessionId((current) => (current === id ? null : current))
     setTranscript((current) => (current?.sessionId === id ? null : current))
+    setOlder((current) => (current?.sessionId === id ? null : current))
   }, [])
 
   const sendMessage = useCallback(
@@ -334,6 +391,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       activeSession,
       messages,
       messagesLoaded,
+      hasOlder,
+      loadingOlder,
+      loadOlder,
+      expandMessage,
       pendingToolCall,
       isStreaming,
       isWorking,
@@ -373,6 +434,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       activeSession,
       messages,
       messagesLoaded,
+      hasOlder,
+      loadingOlder,
+      loadOlder,
+      expandMessage,
       pendingToolCall,
       isStreaming,
       isWorking,

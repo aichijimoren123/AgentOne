@@ -10,6 +10,7 @@ import {
 import { useNow } from '@/hooks/use-now'
 import type { Message, ToolDecision, TurnChanges } from '@/types'
 import { AssistantMessage } from './AssistantMessage'
+import { ExpandBody } from './ExpandBody'
 import { FilesChangedCard } from './FilesChangedCard'
 import { ToolTrace } from './ToolTrace'
 
@@ -71,7 +72,10 @@ export function TurnView({
           />
         ) : null}
         {turn.finalMessages.map((message) => (
-          <AssistantMessage key={message.id} content={message.content} streaming={message.status === 'streaming'} />
+          <div key={message.id}>
+            <AssistantMessage content={message.content} streaming={message.status === 'streaming'} />
+            <ExpandBody message={message} />
+          </div>
         ))}
         {changes && onReview && !turn.live && changes.files.length > 0 ? (
           <FilesChangedCard changes={changes} onReview={onReview} />
@@ -139,6 +143,7 @@ function WorkCollapsible({
           ) : (
             <div key={step.message.id} className="text-foreground/85 [&_p]:mb-2 [&_p:last-child]:mb-0">
               <AssistantMessage content={step.message.content} streaming={step.message.status === 'streaming'} />
+              <ExpandBody message={step.message} />
             </div>
           ),
         )}

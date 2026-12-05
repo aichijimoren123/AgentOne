@@ -45,6 +45,11 @@ export type SessionDTO = {
   /** When the chat last spoke up on its own. Browsers compare it with when they last opened the chat. */
   lastWakeAt: number | null
   runKind: RunKind | null
+  /**
+   * Latest user or assistant text, shortened for the sidebar. Null until that text is known.
+   * The list never includes message bodies.
+   */
+  preview: string | null
 }
 
 /** Global rules for background updates. See `wake-policy.ts`. */
@@ -70,6 +75,13 @@ export type WakeTag = {
   count: number
 }
 
+/**
+ * How much of a message a payload includes.
+ * `notLoaded` omits the body, `summary` is a short preview, `full` is the stored text.
+ * Omitted on the legacy full transcript, which is always complete.
+ */
+export type MessageBody = 'notLoaded' | 'summary' | 'full'
+
 export type MessageDTO = {
   order?: { group: number; position: number }
   wake?: WakeTag
@@ -84,6 +96,10 @@ export type MessageDTO = {
   toolStatus: ToolStatus | null
   status: MessageStatus
   createdAt: number
+  /** Set on paged reads. Absent means the legacy full body. */
+  body?: MessageBody
+  /** The stored body is longer than `content` (or `toolInput` was clipped). */
+  truncated?: boolean
 }
 
 /** A model pi can reach with the credentials on this machine. `id` is `provider/model`. */

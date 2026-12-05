@@ -1,6 +1,6 @@
 # 远程历史加载（分页 / 分层）方案
 
-状态：方案已确认，待实施（本文件入库后才开始改代码）  
+状态：已实施（列表与正文拆开、最近优先分页、摘要 / 全文分层）  
 日期：2026-12-05  
 关联：`docs/plan/hub-and-terminals.md`（中心只转发、对话留在终端）  
 参考：[Codex app-server](https://learn.chatgpt.com/docs/app-server)
@@ -122,3 +122,23 @@ Codex 感觉快，主要不是网更近，而是 [app-server](https://learn.chat
 
 - `hub-and-terminals.md`：中心转发、对话不落中心盘——本方案遵守；其 §8「中心缓存会话列表索引」仍属后续，不在本文件范围。
 - 实现时改动面主要在终端的 `apps/server/src/chat/`（如 `routes.ts`、`session-store.ts`、必要时 stream 首包）与网页的 `ChatProvider` / `useSessionStream` / `endpoints.ts`；中心转发协议本身尽量不动。
+
+## 9. 实施记录
+
+未在 `https://xbots.now` 上计时：本期不部署、不把生产路径当试验场。本地对照的是载荷形状，不是那条链路上的毫秒数。
+
+列表（`GET /api/sessions`）只注册 Pi 会话文件并读头尾，不把转录投影进 SQLite。响应带 `preview`（最近一条用户或助手文本的短摘），不带消息正文。打开某一会话才 `syncSessionFromPiFile`。
+
+正文：
+
+| 请求 | 行为 |
+| :--- | :--- |
+| `GET /api/sessions/:id/messages` | 与以前相同：同步该会话后返回整段全文。旧调用方和现有测试继续用这条。 |
+| `GET /api/sessions/:id/messages?limit&cursor&direction&view` | 一页，从旧到新。无 cursor 且 `direction=before`（默认）是最新一页。`page.nextCursor` 再配 `direction=before` 取更早；`direction=after` 取更新。`view`：`notLoaded` / `summary`（分页默认）/ `full`。 |
+| `GET /api/sessions/:id/messages/:messageId` | 单条，默认全文，供展开长工具输出。 |
+| `GET /api/sessions/:id/stream` | 首包 `snapshot` 是最新一页摘要（可用 `limit` / `view`）。`?full=1` 仍是整段全文。 |
+| 继续发消息 | `POST /api/sessions/:id/messages` 不变。浏览器不必先下完整段历史；模型上下文仍在终端的 Pi / 本地库。 |
+
+网页打开会话时订阅带 `limit=40&view=summary` 的 stream。向上滚到顶或按「Load earlier messages」再取更早页。摘要上的「Show full message」拉单条全文。重连的最近页替换尾部，已经展开的正文和已经翻到的更早页留着。
+
+流式中和等待批准的行始终带全文，避免 token 接在被截断的摘要后面。空闲卸载内存中的 Pi 会话没有做：终端仍按原来的方式为模型保留上下文，只是不再为列表和首包把整段装进响应。
