@@ -9,8 +9,8 @@ import { readStored, writeStored } from '@/lib/storage'
 import { clampThinkingLevel, isThinkingLevel } from '@/lib/thinking'
 import {
   appendToken,
-  mergeSnapshot,
   prependMessages,
+  reconcileSnapshot,
   replaceProjection,
   upsertMessage,
   upsertSession,
@@ -36,10 +36,8 @@ const APPROVAL_KEY = 'agent-desk.approval-mode'
 const SEEN_KEY = 'agent-desk.seen-wakes'
 const NO_MESSAGES: Message[] = []
 
-/** Messages tagged with the chat they belong to, so a stale list is never shown for another chat. */
-type Transcript = { sessionId: string; messages: Message[] }
-/** Cursor for the next older page of the open chat. */
-type OlderPage = { sessionId: string; nextCursor: string | null }
+/** Messages and older-page cursor tagged with their chat, kept atomic so they never drift apart. */
+type Transcript = { sessionId: string; messages: Message[]; nextCursor: string | null }
 
 /** Owns the chat list, the active chat's transcript, and the selected model. */
 export function ChatProvider({ children }: { children: ReactNode }) {
@@ -52,10 +50,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [sessions, setSessions] = useState<Session[]>([])
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(() => takePendingOpen())
+  const activeSessionIdRef = useRef<string | null>(activeSessionId)
+  useEffect(() => {
+    activeSessionIdRef.current = activeSessionId
+  }, [activeSessionId])
   const [transcript, setTranscript] = useState<Transcript | null>(null)
-  const [older, setOlder] = useState<OlderPage | null>(null)
-  const [loadingOlder, setLoadingOlder] = useState(false)
-  const loadingOlderRef = useRef(false)
+  const [loadingOlderFor, setLoadingOlderFor] = useState<string | null>(null)
+  const loadingOlderForRef = useRef<string | null>(null)
+  const skipInitialHelloRef = useRef(false)
   const [allModels, setAllModels] = useState<ModelOption[]>([])
   const [allEnabled, setAllEnabled] = useState(true)
   const [defaultModel, setDefaultModel] = useState<string | null>(null)
@@ -71,13 +73,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const { notice, notify, dismiss: dismissNotice } = useNotice()
   const { hub, current } = useTerminals()
   const hostOnline = !hub || Boolean(current?.online)
+  const currentHostId = current?.id ?? null
 
   useEffect(() => {
     if (!hostOnline) {
+      skipInitialHelloRef.current = false
       setSessionsLoaded(true)
       return
     }
     let cancelled = false
+    // Mount already fetches projects, sessions, and models; suppress the redundant wave from the first SSE `hello`.
+    skipInitialHelloRef.current = true
     setSessionsLoaded(false)
     Promise.all([api.listProjects(), api.listSessions()])
       .then(([projectList, sessionList]) => {
@@ -86,6 +92,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setSessions([...sessionList].sort((a, b) => b.updatedAt - a.updatedAt))
       })
       .catch((error: unknown) => {
+        skipInitialHelloRef.current = false
         if (!cancelled) notify(errorMessage(error, 'Could not load your chats.'))
       })
       .finally(() => {
@@ -94,7 +101,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [hostOnline, notify, setProjects])
+  }, [currentHostId, hostOnline, notify, setProjects])
 
   const applyModels = useCallback((payload: ModelList) => {
     setAllModels(payload.models)
@@ -125,7 +132,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const updateMessages = useCallback((sessionId: string, update: (messages: Message[]) => Message[]) => {
     setTranscript((current) =>
-      current?.sessionId === sessionId ? { sessionId, messages: update(current.messages) } : current,
+      current?.sessionId === sessionId ? { ...current, messages: update(current.messages) } : current,
     )
   }, [])
 
@@ -140,11 +147,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setSessions((list) => list.filter((item) => item.id !== event.sessionId))
       setActiveSessionId((current) => (current === event.sessionId ? null : current))
       setTranscript((current) => (current?.sessionId === event.sessionId ? null : current))
-      setOlder((current) => (current?.sessionId === event.sessionId ? null : current))
     }
     if (event.type === 'projects' && hostOnline) refreshProjects()
     if (event.type === 'models' && hostOnline) refreshModels().catch(() => {})
     if (event.type === 'hello' && hostOnline) {
+      if (skipInitialHelloRef.current) {
+        skipInitialHelloRef.current = false
+        return
+      }
       refreshProjects()
       refreshModels().catch(() => {})
       api
@@ -157,11 +167,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useSessionStream(activeSessionId, {
     onSnapshot: (sessionId, session, snapshot, page) => {
       setSessions((list) => upsertSession(list, session))
-      setTranscript((current) => ({
-        sessionId,
-        messages: current?.sessionId === sessionId ? mergeSnapshot(current.messages, snapshot, page) : snapshot,
-      }))
-      setOlder({ sessionId, nextCursor: page?.nextCursor ?? null })
+      setTranscript((current) =>
+        current?.sessionId === sessionId
+          ? { sessionId, ...reconcileSnapshot(current.messages, current.nextCursor, snapshot, page) }
+          : { sessionId, messages: snapshot, nextCursor: page?.nextCursor ?? null },
+      )
     },
     onMessage: (sessionId, message) => updateMessages(sessionId, (list) => upsertMessage(list, message)),
     onToken: (sessionId, messageId, delta) =>
@@ -170,13 +180,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     onSession: (session) => setSessions((list) => upsertSession(list, session)),
   })
 
-  const hasOlder = older?.sessionId === activeSessionId && older.nextCursor !== null
+  const hasOlder = transcript?.sessionId === activeSessionId && transcript.nextCursor !== null
+  const loadingOlder = activeSessionId !== null && loadingOlderFor === activeSessionId
   const loadOlder = useCallback(async () => {
     const sessionId = activeSessionId
-    const cursor = older?.sessionId === sessionId ? older.nextCursor : null
-    if (!sessionId || !cursor || loadingOlderRef.current) return
-    loadingOlderRef.current = true
-    setLoadingOlder(true)
+    const cursor = transcript?.sessionId === sessionId ? transcript.nextCursor : null
+    if (!sessionId || !cursor || loadingOlderForRef.current === sessionId) return
+    loadingOlderForRef.current = sessionId
+    setLoadingOlderFor(sessionId)
     try {
       const page = await api.listSessionMessages(sessionId, {
         limit: api.HISTORY_PAGE_LIMIT,
@@ -186,17 +197,22 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       })
       setTranscript((current) =>
         current?.sessionId === sessionId
-          ? { sessionId, messages: prependMessages(current.messages, page.messages) }
+          ? {
+              sessionId,
+              messages: prependMessages(current.messages, page.messages),
+              nextCursor: page.page?.nextCursor ?? null,
+            }
           : current,
       )
-      setOlder({ sessionId, nextCursor: page.page?.nextCursor ?? null })
     } catch (error) {
-      notify(errorMessage(error, 'Could not load earlier messages.'))
+      if (activeSessionIdRef.current === sessionId) notify(errorMessage(error, 'Could not load earlier messages.'))
     } finally {
-      loadingOlderRef.current = false
-      setLoadingOlder(false)
+      if (loadingOlderForRef.current === sessionId) {
+        loadingOlderForRef.current = null
+        setLoadingOlderFor(null)
+      }
     }
-  }, [activeSessionId, notify, older])
+  }, [activeSessionId, notify, transcript])
 
   const expandMessage = useCallback(
     async (messageId: string) => {
@@ -206,7 +222,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         const message = await api.getSessionMessage(sessionId, messageId)
         updateMessages(sessionId, (list) => upsertMessage(list, { ...message, body: 'full', truncated: false }))
       } catch (error) {
-        notify(errorMessage(error, 'Could not load that message.'))
+        if (activeSessionIdRef.current === sessionId) notify(errorMessage(error, 'Could not load that message.'))
       }
     },
     [activeSessionId, notify, updateMessages],
@@ -276,7 +292,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setSessions((list) => list.filter((item) => item.id !== id))
     setActiveSessionId((current) => (current === id ? null : current))
     setTranscript((current) => (current?.sessionId === id ? null : current))
-    setOlder((current) => (current?.sessionId === id ? null : current))
   }, [])
 
   const sendMessage = useCallback(
@@ -289,7 +304,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         const session = await api.createSession(projectId, draftApprovalMode)
         sessionId = session.id
         setSessions((list) => upsertSession(list, session))
-        setTranscript({ sessionId, messages: [] })
+        setTranscript({ sessionId, messages: [], nextCursor: null })
         setActiveSessionId(sessionId)
       }
 

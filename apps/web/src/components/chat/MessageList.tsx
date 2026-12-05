@@ -200,8 +200,7 @@ function groupRows(messages: Message[], isWorking: boolean): Row[] {
   }
 
   for (const message of messages) {
-    const visible = message.role === 'tool' || Boolean(message.content.trim()) || message.role === 'user'
-    if (!visible) continue
+    if (!hasDisplayBody(message)) continue
 
     const wakeBatch = message.wake?.batchId ?? null
     if (wakeBatch && wakeBatch !== activeWakeBatch) {
@@ -256,12 +255,12 @@ function buildTurnGroup(
       const prev = work.at(-1)
       if (prev?.kind === 'tools') prev.tools.push(item)
       else work.push({ kind: 'tools', tools: [item] })
-    } else if (item.role === 'assistant' && item.content.trim()) {
+    } else if (item.role === 'assistant' && hasAssistantBody(item)) {
       work.push({ kind: 'text', message: item })
     }
   }
 
-  const finalMessages = finalSlice.filter((m) => m.role === 'assistant' && Boolean(m.content.trim()))
+  const finalMessages = finalSlice.filter((m) => m.role === 'assistant' && hasAssistantBody(m))
   if (work.length === 0 && finalMessages.length === 0) return null
 
   const firstTime = items[0].createdAt
@@ -272,7 +271,7 @@ function buildTurnGroup(
   }
 
   return {
-    id: `turn:${items[0].id}`,
+    id: userMessageId ? `turn:${userMessageId}` : `turn:${items[0].id}`,
     userMessageId,
     work,
     finalMessages,
@@ -280,4 +279,12 @@ function buildTurnGroup(
     endedAt,
     live,
   }
+}
+
+function hasAssistantBody(message: Message): boolean {
+  return Boolean(message.content.trim()) || message.body === 'notLoaded' || message.truncated === true
+}
+
+function hasDisplayBody(message: Message): boolean {
+  return message.role === 'tool' || message.role === 'user' || hasAssistantBody(message)
 }
