@@ -397,8 +397,9 @@
 }
 
 /* Desktop right side panel push/pull & maximize transition on react-resizable-panels flex tracks. */
-[data-panel-animating='true'] > [data-panel] {
-  transition: flex-grow var(--panel-duration, 260ms) var(--ease-continuity);
+[data-panel-animating='true'] > [data-panel],
+[data-tree-animating='true'] > [data-panel] {
+  transition: flex-grow var(--panel-duration, 220ms) var(--ease-continuity);
 }
 
 @media (min-width: 768px) {
@@ -590,6 +591,7 @@ html[data-nav='back']::view-transition-new(vessel) {
       visibility 0s linear var(--duration-reduced);
   }
   [data-panel-animating='true'] > [data-panel],
+  [data-tree-animating='true'] > [data-panel],
   .vessel-margins-desktop {
     transition: none !important;
   }

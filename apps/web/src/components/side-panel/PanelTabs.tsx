@@ -1,7 +1,8 @@
-import { useEffect, useRef, type MouseEvent, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type MouseEvent, type RefObject } from 'react'
 import { Maximize2, Minimize2, PanelRight, Plus, X } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import { cn } from '@/lib/utils'
 import type { PanelTab, PanelTool } from '@/state/side-panel-store'
@@ -34,11 +35,64 @@ export function PanelTabs({
   onCollapse,
 }: PanelTabsProps) {
   const listRef = useRef<HTMLDivElement>(null)
+  const tabPositions = useRef(new Map<string, number>())
+  const tabKey = tabs.map((tab) => tab.id).join('|')
   const indicatorRef = useSlidingIndicator({
     containerRef: listRef,
     activeKey: activeTabId,
     layoutKey: tabs.map((tab) => tab.id).join('|'),
   })
+
+  // Remaining tabs slide along the row when one is added or closed. Resize only updates the record.
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const nodes = [...list.querySelectorAll<HTMLElement>('[data-tab-id]')]
+    const reduced = prefersReducedMotion()
+    const seen = tabPositions.current.size > 0
+    for (const node of nodes) {
+      const id = node.dataset.tabId
+      if (!id) continue
+      const next = node.offsetLeft
+      const prev = tabPositions.current.get(id)
+      const shift = new DOMMatrix(getComputedStyle(node).transform).m41
+      for (const animation of node.getAnimations()) animation.cancel()
+      if (seen && prev !== undefined && !reduced) {
+        const delta = prev + shift - next
+        if (Math.abs(delta) >= 1) {
+          const animation = node.animate([{ transform: `translateX(${delta}px)` }, { transform: 'translateX(0)' }], {
+            duration: 200,
+            easing: 'ease-in-out',
+            fill: 'both',
+          })
+          animation.onfinish = () => animation.cancel()
+        }
+      } else if (seen && prev === undefined) {
+        const animation = node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, fill: 'backwards' })
+        animation.onfinish = () => animation.cancel()
+      }
+    }
+    const nextPositions = new Map<string, number>()
+    for (const node of nodes) {
+      if (node.dataset.tabId) nextPositions.set(node.dataset.tabId, node.offsetLeft)
+    }
+    tabPositions.current = nextPositions
+  }, [tabKey])
+
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const remember = () => {
+      const nextPositions = new Map<string, number>()
+      for (const node of list.querySelectorAll<HTMLElement>('[data-tab-id]')) {
+        if (node.dataset.tabId) nextPositions.set(node.dataset.tabId, node.offsetLeft)
+      }
+      tabPositions.current = nextPositions
+    }
+    const observer = new ResizeObserver(remember)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [])
 
   // Keep the active tab in view when it changes (a new tab, or one opened from the tree).
   useEffect(() => {
@@ -65,6 +119,7 @@ export function PanelTabs({
           return (
             <div
               key={tab.id}
+              data-tab-id={tab.id}
               data-active={active}
               className={cn(
                 'group relative z-1 flex h-[30px] max-w-[200px] min-w-[72px] shrink items-center rounded-(--radius-control) text-sm transition-colors',
