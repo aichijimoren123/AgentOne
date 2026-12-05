@@ -18,8 +18,9 @@ export function createStreams() {
   }
 
   /**
-   * One SSE response: an initial event, then whatever `subscribe` forwards, with a ping every 15s.
-   * Writes are chained so events keep their order.
+   * One SSE response: `subscribe` runs before `initial` (in the same tick) so nothing slips between
+   * attaching and snapshotting, while buffering any early events so `initial` is always frame #1
+   * and every write (including 15s pings) is strictly serialized.
    */
   function open(c: Context<AppEnv>, source: StreamSource) {
     const deviceId = c.get('device').id
@@ -40,7 +41,7 @@ export function createStreams() {
       mine.add(close)
 
       let chain = Promise.resolve()
-      const unsubscribe = source.subscribe((event, data) => {
+      const write = (event: string, data: unknown) => {
         chain = chain
           .then(async () => {
             if (aborted) return
@@ -49,26 +50,36 @@ export function createStreams() {
           .catch(() => {
             aborted = true
           })
-      })
-
-      const sleepOrAbort = (ms: number) => {
-        const timeout = new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, ms)
-        })
-        return Promise.race([timeout, abort]).finally(() => {
-          if (timer) clearTimeout(timer)
-        })
+        return chain
       }
+
+      const buffered: Array<{ event: string; data: unknown }> = []
+      let ready = false
+      const unsubscribe = source.subscribe((event, data) => {
+        if (ready) void write(event, data)
+        else buffered.push({ event, data })
+      })
 
       try {
         const first = source.initial()
-        await stream.writeSSE({ event: first.event, data: JSON.stringify(first.data) })
+        ready = true
+        const firstWrite = write(first.event, first.data)
+        for (const item of buffered) void write(item.event, item.data)
+        buffered.length = 0
+        await firstWrite
         while (!aborted) {
-          await sleepOrAbort(15_000)
+          await Promise.race([
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, 15_000)
+            }),
+            abort,
+          ])
+          if (timer) clearTimeout(timer)
           if (aborted) break
-          await stream.writeSSE({ event: 'ping', data: '{}' })
+          await write('ping', {})
         }
       } finally {
+        if (timer) clearTimeout(timer)
         unsubscribe()
         mine.delete(close)
         if (mine.size === 0) streams.delete(deviceId)

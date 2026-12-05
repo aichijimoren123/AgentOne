@@ -16,16 +16,25 @@ import { allowedOrigins } from '../http/ports.ts'
 import { createHub } from '../events/hub.ts'
 import {
   base64Chunks,
+  BIN_BODY,
+  BIN_CHUNK,
+  CHUNK_BYTES,
   CLOSE_REMOVED,
   CLOSE_REPLACED,
+  decodeBinaryFrame,
   decodeFrame,
   DEVICE_HEADER,
+  encodeBinaryFrame,
   encodeDevice,
   encodeFrame,
   FORWARDED_REQUEST_HEADERS,
   FORWARDED_RESPONSE_HEADERS,
+  LINK_CAPS,
+  MAX_INFLIGHT,
+  MAX_REQUEST_BODY,
   pickHeaders,
   type HubFrame,
+  type LinkCap,
   type TerminalFrame,
 } from './protocol.ts'
 import { createPusher, type PushMessage } from '../push/push.ts'
@@ -56,7 +65,6 @@ const JOIN_TTL_MS = 10 * 60 * 1000
 const MAX_JOIN_REQUESTS = 10
 const MAX_JOIN_FAILURES = 10
 const MAX_BIND_FAILURES = 10
-const MAX_REQUEST_BODY = 64 * 1024 * 1024
 /** A terminal that does not answer a request's head in this long is treated as stuck. */
 const HEAD_TIMEOUT_MS = 120_000
 
@@ -106,6 +114,7 @@ type Link = {
   terminalId: string
   ws: ServerWebSocket<LinkData>
   pending: Map<string, Pending>
+  caps: Set<LinkCap>
 }
 
 type JoinRequest = {
@@ -152,8 +161,28 @@ export function createGateway(options: GatewayOptions) {
     for (const close of streams.get(sessionId) ?? []) close()
   }
 
-  function send(link: Link, frame: HubFrame) {
-    link.ws.send(encodeFrame(frame))
+  function send(link: Link, frame: HubFrame): boolean {
+    try {
+      link.ws.send(encodeFrame(frame))
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  function sendBodyChunk(link: Link, id: string, bytes: Uint8Array): boolean {
+    try {
+      if (link.caps.has('bin')) {
+        for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
+          link.ws.send(encodeBinaryFrame(BIN_BODY, id, bytes.subarray(offset, offset + CHUNK_BYTES)))
+        }
+      } else {
+        for (const data of base64Chunks(bytes)) link.ws.send(encodeFrame({ t: 'body', id, data }))
+      }
+      return true
+    } catch {
+      return false
+    }
   }
 
   /** Ends a forwarded request: closes its body, or answers with `error` if no head came yet. */
@@ -183,10 +212,9 @@ export function createGateway(options: GatewayOptions) {
     device: DeviceDTO | null,
     userId?: string,
   ) {
-    const link = links.get(terminalId)
     const terminal = getTerminal(db, terminalId, userId)
     if (!terminal) return Response.json({ error: 'Terminal not found.' }, 404)
-    if (!link) return Response.json({ error: `${terminal.label} is offline.` }, 503)
+    if (!links.has(terminalId)) return Response.json({ error: `${terminal.label} is offline.` }, 503)
 
     let body: Uint8Array | null = null
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -194,6 +222,18 @@ export function createGateway(options: GatewayOptions) {
       if (body.length > MAX_REQUEST_BODY) return Response.json({ error: 'That request is too large.' }, 413)
       if (body.length === 0) body = null
     }
+    if (request.signal.aborted) return Response.json({ error: 'The request was cancelled.' }, 499)
+
+    // Re-read after awaiting request body: the terminal may have disconnected or reconnected meanwhile.
+    const link = links.get(terminalId)
+    if (!link) return Response.json({ error: `${terminal.label} is offline.` }, 503)
+    if (link.pending.size >= MAX_INFLIGHT) {
+      return Response.json(
+        { error: `${terminal.label} is overloaded; retry later.` },
+        { status: 503, headers: { 'retry-after': '1' } },
+      )
+    }
+
     const headers = pickHeaders(request.headers, FORWARDED_REQUEST_HEADERS)
     if (path.startsWith('/api/hooks/')) {
       // Webhook deliveries: the terminal checks the signature, which may sit in any header.
@@ -237,17 +277,27 @@ export function createGateway(options: GatewayOptions) {
       untrack = trackStream(device?.id ?? null, () => pending.cancel())
       request.signal.addEventListener('abort', onAbort, { once: true })
 
-      send(link, { t: 'req', id, method: request.method, path, headers, hasBody: body !== null })
-      if (body) {
-        for (const data of base64Chunks(body)) send(link, { t: 'body', id, data })
-        send(link, { t: 'body-end', id })
-      }
+      const ok =
+        send(link, { t: 'req', id, method: request.method, path, headers, hasBody: body !== null }) &&
+        (!body || (sendBodyChunk(link, id, body) && send(link, { t: 'body-end', id })))
+      if (!ok) finish(pending, { message: `${terminal.label} went offline.`, status: 502 })
     })
+  }
+
+  function enqueueChunk(link: Link, id: string, bytes: Uint8Array) {
+    const pending = link.pending.get(id)
+    try {
+      pending?.controller?.enqueue(bytes)
+    } catch {
+      // The browser stopped reading; its cancel already told the terminal.
+    }
   }
 
   function onFrame(link: Link, frame: TerminalFrame) {
     switch (frame.t) {
       case 'hello':
+        link.caps = new Set(frame.caps ?? [])
+        send(link, { t: 'hello', caps: [...LINK_CAPS] })
         touchTerminal(db, link.terminalId, {
           platform: String(frame.platform).slice(0, 40),
           version: String(frame.version).slice(0, 40),
@@ -255,7 +305,7 @@ export function createGateway(options: GatewayOptions) {
         terminalsChanged()
         return
       case 'ping':
-        link.ws.send(encodeFrame({ t: 'pong' }))
+        send(link, { t: 'pong' })
         touchTerminal(db, link.terminalId)
         return
       case 'notify': {
@@ -291,19 +341,14 @@ export function createGateway(options: GatewayOptions) {
         }
         const status = Number.isInteger(frame.status) && frame.status >= 200 && frame.status <= 599 ? frame.status : 502
         const empty = status === 204 || status === 304
-        pending.head(new Response(empty ? null : stream, { status, headers }))
+        const body = empty ? null : frame.enc === 'gzip' ? stream.pipeThrough(new DecompressionStream('gzip')) : stream
+        pending.head(new Response(body, { status, headers }))
         if (empty) pending.settle()
         return
       }
-      case 'chunk': {
-        const pending = link.pending.get(frame.id)
-        try {
-          pending?.controller?.enqueue(new Uint8Array(Buffer.from(frame.data, 'base64')))
-        } catch {
-          // The browser stopped reading; its cancel already told the terminal.
-        }
+      case 'chunk':
+        enqueueChunk(link, frame.id, new Uint8Array(Buffer.from(frame.data, 'base64')))
         return
-      }
       case 'end': {
         const pending = link.pending.get(frame.id)
         if (pending) finish(pending, { message: frame.error || 'The terminal could not answer.', status: 502 })
@@ -322,13 +367,18 @@ export function createGateway(options: GatewayOptions) {
         failPending(previous, 'The terminal reconnected.')
         previous.ws.close(CLOSE_REPLACED, 'replaced by a newer connection')
       }
-      links.set(terminalId, { terminalId, ws, pending: new Map() })
+      links.set(terminalId, { terminalId, ws, pending: new Map(), caps: new Set() })
       touchTerminal(db, terminalId)
       terminalsChanged()
     },
     message(ws: ServerWebSocket<LinkData>, raw: string | Buffer) {
       const link = links.get(ws.data.terminalId)
       if (!link || link.ws !== ws) return
+      if (typeof raw !== 'string') {
+        const bin = decodeBinaryFrame(raw)
+        if (bin?.kind === BIN_CHUNK) enqueueChunk(link, bin.id, bin.payload.slice())
+        return
+      }
       const frame = decodeFrame<TerminalFrame>(raw)
       if (frame) onFrame(link, frame)
     },
@@ -550,8 +600,9 @@ export function createGateway(options: GatewayOptions) {
   app.all('/api/terminals/:id/*', async (c) => {
     const id = c.req.param('id')
     const url = new URL(c.req.url)
-    const rest = url.pathname.slice(`/api/terminals/${id}`.length)
-    if (!rest.startsWith('/')) return c.json({ error: 'Not found.' }, 404)
+    const match = /^\/api\/terminals\/[^/]+(\/.*)$/.exec(url.pathname)
+    if (!match) return c.json({ error: 'Not found.' }, 404)
+    const rest = match[1]!
     const path = `/api${rest}${url.search}`
     const isHook = rest.startsWith('/hooks/')
     return forward(id, c.req.raw, path, isHook ? null : c.get('device'), isHook ? undefined : c.get('user').id)
@@ -565,16 +616,23 @@ export function createGateway(options: GatewayOptions) {
       const closed = new Promise<void>((done) => stream.onAbort(() => ((open = false), done())))
       const untrack = trackStream(sessionId, () => stream.abort())
       let chain = Promise.resolve()
-      const unsubscribe = events.subscribeGlobal((event) => {
+      const write = (event: string, data: string) => {
         chain = chain
-          .then(() => (open ? stream.writeSSE({ event: event.type, data: JSON.stringify(event) }) : undefined))
-          .catch(() => {})
+          .then(() => (open ? stream.writeSSE({ event, data }) : undefined))
+          .catch(() => {
+            open = false
+          })
+        return chain
+      }
+      const firstWrite = write('hello', '{}')
+      const unsubscribe = events.subscribeGlobal((event) => {
+        void write(event.type, JSON.stringify(event))
       })
       try {
-        await stream.writeSSE({ event: 'hello', data: '{}' })
+        await firstWrite
         while (open) {
           await Promise.race([Bun.sleep(15_000), closed])
-          if (open) await stream.writeSSE({ event: 'ping', data: '{}' })
+          if (open) await write('ping', '{}')
         }
       } finally {
         unsubscribe()

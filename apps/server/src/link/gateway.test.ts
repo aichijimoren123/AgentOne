@@ -788,3 +788,43 @@ test('hub sets Secure cookies for publicUrl https://xbots.now and scopes termina
     xbots.close()
   }
 })
+
+test('large compressible JSON responses cross the hub link transparently via binary+gzip and disconnect fails inflight cleanly', async () => {
+  const cookie = await pair('Laptop')
+  const id = await joinAndConnect(cookie)
+  const base = `/api/terminals/${id}`
+  const { projects } = await json(await call(`${base}/projects`, cookie))
+  const sessionId = (await json(await call(`${base}/sessions`, cookie, { body: { projectId: projects[0].id } })))
+    .session.id as string
+
+  // Seed enough messages (> 20KB JSON) to exercise binary chunking + gzip compression over the hub link.
+  const { insertMessage } = await import('../chat/session-store.ts')
+  for (let i = 0; i < 30; i++) {
+    insertMessage(terminal.db, {
+      sessionId,
+      role: i % 2 === 0 ? 'user' : 'assistant',
+      content: `Remote history item ${i}: ` + 'payload-segment-'.repeat(40),
+      status: 'complete',
+    })
+  }
+
+  const fullRes = await call(`${base}/sessions/${sessionId}/messages`, cookie)
+  expect(fullRes.status).toBe(200)
+  expect(fullRes.headers.get('content-type')).toContain('application/json')
+  const fullData = await json(fullRes)
+  expect(fullData.messages).toHaveLength(30)
+  expect(fullData.messages[29].content).toContain('Remote history item 29:')
+
+  // Paged summary over the hub link returns compact summarized page cleanly.
+  const pagedRes = await call(`${base}/sessions/${sessionId}/messages?limit=5&view=summary`, cookie)
+  expect(pagedRes.status).toBe(200)
+  const pagedData = await json(pagedRes)
+  expect(pagedData.messages).toHaveLength(5)
+  expect(pagedData.page.nextCursor).toBeTruthy()
+  expect(pagedData.messages[0].truncated).toBe(true)
+
+  // Closing the terminal link immediately fails requests instead of hanging.
+  link!.close()
+  await until(() => !gateway.online(id), Boolean, 'terminal offline after close')
+  expect((await call(`${base}/sessions`, cookie)).status).toBe(503)
+})
