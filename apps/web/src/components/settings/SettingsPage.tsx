@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import {
   Activity,
   ArrowLeft,
@@ -15,6 +15,8 @@ import { UserMenu } from '@/components/sidebar/UserMenu'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { navigate } from '@/hooks/use-hash-route'
+import { useMediaQuery } from '@/hooks/use-media-query'
+import { useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import { cn } from '@/lib/utils'
 import { ActivitySection } from './ActivitySection'
 import { BackgroundSection } from './BackgroundSection'
@@ -84,6 +86,15 @@ export function SettingsPage({ section }: { section: string | null }) {
   const matches = needle
     ? SECTIONS.filter((item) => `${item.label} ${item.keywords}`.toLowerCase().includes(needle))
     : SECTIONS
+  const navRef = useRef<HTMLElement>(null)
+  const desktopNav = useMediaQuery('(min-width: 768px)')
+  const shown = matches.some((item) => item.id === current.id)
+  const indicatorRef = useSlidingIndicator({
+    containerRef: navRef,
+    activeKey: shown ? current.id : null,
+    layoutKey: matches.map((item) => item.id).join('|'),
+    axis: desktopNav ? 'vertical' : 'horizontal',
+  })
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-shell md:flex-row">
@@ -125,9 +136,15 @@ export function SettingsPage({ section }: { section: string | null }) {
         </div>
 
         <nav
+          ref={navRef}
           aria-label="Settings sections"
-          className="flex scroll-fade-x scrollbar-none gap-0.5 overflow-x-auto px-2 py-3 md:scroll-fade-none md:flex-col md:overflow-visible"
+          className="relative flex scroll-fade-x scrollbar-none gap-0.5 overflow-x-auto px-2 py-3 md:scroll-fade-none md:flex-col md:overflow-visible"
         >
+          <div
+            ref={indicatorRef}
+            aria-hidden
+            className="pointer-events-none absolute top-0 left-0 z-0 rounded-lg bg-sidebar-accent opacity-0"
+          />
           {matches.map(({ id, label, icon: Icon }) => (
             <NavLink key={id} href={`#/settings/${id}`} icon={Icon} active={id === current.id}>
               {label}
@@ -180,8 +197,8 @@ function NavLink({
       target={external ? '_blank' : undefined}
       rel={external ? 'noreferrer' : undefined}
       className={cn(
-        'flex h-8 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors',
-        active ? 'bg-sidebar-accent font-medium text-foreground' : 'text-foreground/80 hover:bg-surface-hover',
+        'relative z-1 flex h-8 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors',
+        active ? 'font-medium text-foreground' : 'text-foreground/80 hover:bg-surface-hover',
       )}
     >
       <Icon className="size-4 shrink-0 text-foreground/70" aria-hidden="true" />

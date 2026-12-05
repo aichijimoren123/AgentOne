@@ -2,6 +2,7 @@ import { useEffect, useRef, type MouseEvent, type RefObject } from 'react'
 import { Maximize2, Minimize2, PanelRight, Plus, X } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import { cn } from '@/lib/utils'
 import type { PanelTab, PanelTool } from '@/state/side-panel-store'
 import { tabLabel, TOOLS } from './tools'
@@ -33,6 +34,11 @@ export function PanelTabs({
   onCollapse,
 }: PanelTabsProps) {
   const listRef = useRef<HTMLDivElement>(null)
+  const indicatorRef = useSlidingIndicator({
+    containerRef: listRef,
+    activeKey: activeTabId,
+    layoutKey: tabs.map((tab) => tab.id).join('|'),
+  })
 
   // Keep the active tab in view when it changes (a new tab, or one opened from the tree).
   useEffect(() => {
@@ -46,8 +52,13 @@ export function PanelTabs({
         ref={listRef}
         role="tablist"
         aria-label="Side panel tabs"
-        className="scrollbar-none flex min-w-0 items-center gap-1 overflow-x-auto"
+        className="scrollbar-none relative flex min-w-0 items-center gap-1 overflow-x-auto"
       >
+        <div
+          ref={indicatorRef}
+          aria-hidden
+          className="pointer-events-none absolute top-0 left-0 z-0 rounded-(--radius-control) bg-surface-active opacity-0"
+        />
         {tabs.map((tab) => {
           const { title, icon } = tabLabel(tab)
           const active = tab.id === activeTabId
@@ -56,8 +67,8 @@ export function PanelTabs({
               key={tab.id}
               data-active={active}
               className={cn(
-                'group relative flex h-[30px] max-w-[200px] min-w-[72px] shrink items-center rounded-(--radius-control) text-sm transition-colors',
-                active ? 'bg-surface-active text-foreground' : 'text-muted-foreground hover:bg-surface-hover',
+                'group relative z-1 flex h-[30px] max-w-[200px] min-w-[72px] shrink items-center rounded-(--radius-control) text-sm transition-colors',
+                active ? 'text-foreground' : 'text-muted-foreground hover:bg-surface-hover',
               )}
               onAuxClick={(event: MouseEvent) => {
                 if (event.button === 1) {
