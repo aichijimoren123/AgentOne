@@ -1,6 +1,6 @@
 # UI 连续性动画改造计划与进度记录
 
-状态：第一阶段（3 个基础与侧边栏核心条目）已在分支 `feat/ui-continuity-animations` 完成并提交；其余条目按优先级沉淀于本文档，后续按单条独立 commit 逐步推进。
+状态：#1–#5 已完成并提交（#1–#3 在 `feat/ui-continuity-animations`，#4–#5 叠在其上）。#6–#10 仍留在本文档，后续按单条独立 commit 推进。
 
 ---
 
@@ -24,7 +24,7 @@
 
 ---
 
-## 1. 已完成条目（分支 `feat/ui-continuity-animations`）
+## 1. 已完成条目
 
 ### Commit 1（#3）：全局「减弱动态效果」基础层
 - **Commit**：`6000c17` — `feat(web): add reduced-motion tokens and fallback baseline`
@@ -63,62 +63,41 @@
   - 移动端：接入 `@base-ui/react/drawer`（`swipeDirection="right"`，`380ms`），含右侧 `3rem` bleed 与安全区域边距。
   - 减弱动态效果下关闭轨道推拉，使用 `150ms` 淡入淡出。
 
----
-
-## 2. 下一批待办（已核对方案，待逐条实现）
-
-### #4 空对话发送首条消息时 Composer 居中沉底（Docking）过渡
-- **所在位置与触发端**：`apps/web/src/components/chat/ChatView.tsx`、`apps/web/src/components/composer/Composer.tsx`；空对话发出首条消息，或从已有对话点 `New Chat` / `⌘⇧O` 回到空对话。
-- **当前表现**：`ChatView` 切换 `isEmpty ? 'my-auto pb-[10vh]' : 'pt-1 pb-1.5'`，Composer 瞬间在屏幕中部与底部之间跳变。
-- **对应模式与延续元素**：模式 h（布局重排）；延续元素为复用同一 React 节点的 `Composer` 外框容器。
-- **实现方案**：
-  1. 在 `ChatView.tsx` 给承载 `<Composer />` 的外层容器挂 ref，并记录上一次布局的 `top` 与 `isEmpty` 状态。
-  2. 仅在 `isEmpty` 翻转（`true ↔ false`）时于 `useLayoutEffect` 执行 FLIP：测量 `prevTop`（若存在正在运行的 WAAPI 动画，读取其当前渲染中的实时 `getBoundingClientRect().top` 再 `cancel()`，保证中途切换无缝接管）与新落位 `nextTop`，计算 `deltaY = prevTop - nextTop`。
-  3. 使用 Web Animations API 对容器播放 `transform: translateY(${deltaY}px) → translateY(0)`，桌面端 `260ms` / 移动端 `380ms`，`cubic-bezier(0.32, 0.72, 0, 1)`。
-  4. 从空态切入非空态时，新挂载的 `<MessageList>` 在位移过半（约 45%，即延迟 `~110ms`）后淡入，避免首条消息在 Composer 尚未落位前硬闪出现。
-  5. 过滤普通历史会话间切换（`isEmpty` 始终为 `false`）与窗口 resize（`isEmpty` 未变），避免误播动画；`prefersReducedMotion()` 为真时跳过 `translateY`，仅保留 `150ms` 淡入。
-- **待修改文件**：
+### Commit 4（#4）：空对话 Composer 居中与沉底的 FLIP
+- **Commit**：`583d822` — `feat(web): animate composer docking between center and bottom`
+- **改动文件**：
   - `apps/web/src/components/chat/ChatView.tsx`
-  - `apps/web/src/index.css`（如需消息列表淡入 keyframe）
-- **自检重点**：
-  - 新对话发送首条消息沉底、发送后立即点 `New Chat` 中途折返回居中；
-  - 切换两个已有历史会话时 Composer 静止不乱跳；
-  - 减弱动态效果下无纵向位移。
+  - `apps/web/src/components/chat/ChatColumn.tsx`
+  - `apps/web/src/components/composer/Composer.tsx`
+- **要点**：
+  - 仅在 `isEmpty` 翻转时对承载 Composer 的 `ChatColumn` 做 FLIP：`translateY(deltaY) → translateY(0)`，桌面 `260ms` / 移动 `380ms`，`--ease-continuity`。测量的是 `data-slot="composer-frame"` 的顶边，避免项目行与底栏在卡片两侧挂载时把卡片顶偏。
+  - 动画进行中再次翻转时，先读当前帧的 `getBoundingClientRect().top` 再 `cancel()`，从该位置接管。历史会话互切（`isEmpty` 一直为 `false`）不播。窗口 resize 与 `768px` 断点取消进行中的位移并记下新的静止顶边（静态豁免）；输入框长高只更新静止顶边，不打断别的动画。
+  - 从空态进入有消息时，`MessageList` 在位移约 `45%` 后以 `160ms` 淡入（减弱动态效果下立刻 `150ms` 淡入、无纵向位移）。未给 `index.css` 加 keyframe，淡入同样走 WAAPI。
 
-### #5 标签栏与分段控件的共享选中胶囊滑动
-- **所在位置与触发端**：
-  - `apps/web/src/components/side-panel/PanelTabs.tsx`（右侧面板标签栏）
-  - `apps/web/src/components/plugins/PluginsPage.tsx`（`MCPs` / `Skills` 分段控件）
-  - `apps/web/src/components/plugins/McpForm.tsx`（`stdio` / `HTTP` / `JSON` 分段控件）
-  - `apps/web/src/components/settings/SettingsPage.tsx`（移动端横向 / 桌面端纵向设置分节导航）
-- **当前表现**：仅做 `transition-colors`，选中底块在旧项瞬间消失并在新项瞬间重现。
-- **对应模式与延续元素**：模式 g（标签栏切换）；延续元素为单个共享的 `aria-hidden` 选中胶囊滑块。
-- **实现方案**：
-  1. 新增通用 hook `apps/web/src/hooks/use-sliding-indicator.ts`（零依赖）：
-     - 接收 `containerRef`、`activeKey`、`selector`（默认匹配 `[data-active="true"], [aria-selected="true"], [aria-current="page"]`）与方向配置。
-     - 基于 `offsetLeft` / `offsetTop` / `offsetWidth` / `offsetHeight` 定位单一绝对定位胶囊（天然兼容 `PanelTabs` 横向滚动容器，不受 `scrollLeft` 干扰）。
-     - 切换时读取胶囊当前渲染位置，用 WAAPI 纯 `transform` 关键帧（`translate3d + scale`）从旧项滑向新项；水平切换时中段轻微伸展并将高度压缩约 `15%`（`scaleY(0.85)`），到达落位后复原。
-     - 桌面端 `260–280ms` / 移动端 `400ms`，曲线 `cubic-bezier(0.32, 0.72, 0, 1)`；快速连点从实时渲染坐标中途接管。
-     - 监听 `ResizeObserver`（及 `PanelTabs` 标签增删），容器尺寸变化时静默同步位置不播动画（静态豁免）。
-     - `prefersReducedMotion()` 为真时关闭位移与压缩，仅做 `150ms` 淡入淡出。
-  2. `PluginsPage` 与 `McpForm` 切换后的面板内容从新选中标签同侧轻位移（`±12px → 0`）并淡入（减弱动态效果下仅淡入）。
-- **待修改/新增文件**：
+### Commit 5（#5）：标签栏与分段控件的共享选中胶囊
+- **Commit**：`16c3794` — `feat(web): slide a shared selected pill across tab bars`
+- **改动文件**：
   - `apps/web/src/hooks/use-sliding-indicator.ts`（新增）
   - `apps/web/src/components/side-panel/PanelTabs.tsx`
   - `apps/web/src/components/plugins/PluginsPage.tsx`
   - `apps/web/src/components/plugins/McpForm.tsx`
   - `apps/web/src/components/settings/SettingsPage.tsx`
-- **自检重点**：
-  - 快速连续点击多个标签验证中途接管无残影；
-  - `PanelTabs` 打开 5+ 个标签产生横向滚动后点击首/尾标签验证坐标精准；
-  - 拖拽改变右侧面板宽度或缩放窗口时不触发胶囊误滑；
-  - 减弱动态效果下无缩放与位移。
+- **要点**：
+  - `useSlidingIndicator` 用 `offsetLeft` / `offsetTop` / `offsetWidth` / `offsetHeight` 把一枚 `aria-hidden` 胶囊放到当前项上（横向滚动不看 `scrollLeft`）。选中变化时用 WAAPI 的 `translate3d` + `scale` 滑过去：沿行进方向中段伸展，交叉轴压到约 `85%`，落位后复原。桌面 `270ms` / 移动 `400ms`，`--ease-continuity`。连点从当前渲染框接管。
+  - `ResizeObserver`、`layoutKey`（标签增删、设置搜索过滤）以及设置页 `768px` 横/纵轴切换都静默对齐，不滑。`prefersReducedMotion()` 时不位移、不缩放，只做 `150ms` 淡入淡出。
+  - `PluginsPage` 与 `McpForm` 的面板内容从新标签同侧 `±12px → 0` 并淡入（桌面 `240ms` / 移动 `320ms`；减弱动态效果下只淡入）。设置页只移动胶囊，内容不滑。
+
+---
+
+## 2. 本批已完成
+
+#4 与 #5 已按上面两条 commit 落地。下一批从第 3 节的 #6 起，仍一次只做一条。
 
 ---
 
 ## 3. 后续候选改造清单（#6–#10）
 
-以下 5 项已在首轮诊断中完成排查，可在完成 #4、#5 后按需排期：
+以下 5 项已在首轮诊断中完成排查，可在 #4、#5 之后按需排期：
 
 ### #6 侧边栏会话搜索框展开与实时筛选重排
 - **位置**：`apps/web/src/components/sidebar/Sidebar.tsx`、`SessionSearch.tsx`、`SessionList.tsx`。
