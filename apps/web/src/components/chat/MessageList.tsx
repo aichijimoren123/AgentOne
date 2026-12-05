@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -6,6 +6,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScrollerScrollable,
 } from '@/components/ui/message-scroller'
 import { plainText } from '@/lib/plain-text'
 import { orderMessages } from '@/lib/transcript'
@@ -69,6 +70,7 @@ export function MessageList() {
       <MessageScroller className="min-h-0 flex-1">
         <MessageScrollerViewport aria-label="Conversation">
           <MessageScrollerContent aria-busy={isWorking} className="mx-auto w-full max-w-[800px] gap-7 px-4 pt-6 pb-6">
+            {messagesLoaded ? <EarlierHistory /> : null}
             {messagesLoaded
               ? rows.map((row) =>
                   row.kind === 'wake' ? (
@@ -137,6 +139,40 @@ function buildOutline(rows: Row[]): { entries: OutlineEntry[]; ownerOf: Map<stri
     }
   }
   return { entries, ownerOf }
+}
+
+/**
+ * Sits at the top of the transcript. Reaching it, or pressing it, loads the next older page.
+ * The scroller keeps the reader's place when those rows are prepended.
+ */
+function EarlierHistory() {
+  const { hasOlder, loadingOlder, loadOlder } = useChat()
+  const scrollable = useMessageScrollerScrollable()
+  const primed = useRef(false)
+
+  useEffect(() => {
+    if (scrollable.start || scrollable.end) primed.current = true
+  }, [scrollable.end, scrollable.start])
+
+  useEffect(() => {
+    if (!hasOlder || loadingOlder || !primed.current || scrollable.start) return
+    primed.current = false
+    void loadOlder()
+  }, [hasOlder, loadOlder, loadingOlder, scrollable.start])
+
+  if (!hasOlder && !loadingOlder) return null
+  return (
+    <div className="flex justify-center">
+      <button
+        type="button"
+        disabled={loadingOlder || !hasOlder}
+        onClick={() => void loadOlder()}
+        className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-60"
+      >
+        {loadingOlder ? 'Loading earlier messages…' : 'Load earlier messages'}
+      </button>
+    </div>
+  )
 }
 
 type Row = { kind: 'user'; message: Message } | { kind: 'wake'; tag: WakeTag } | { kind: 'turn'; turn: TurnGroup }

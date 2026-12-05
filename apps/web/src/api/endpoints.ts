@@ -13,8 +13,10 @@ import type {
   TurnChanges,
   Shell,
   FolderListing,
+  HistoryPageInfo,
   Me,
   Message,
+  MessageBody,
   ModelList,
   Project,
   Provider,
@@ -318,6 +320,37 @@ export async function listSessions() {
   return payload.sessions
 }
 
+/** Newest page size for opening a chat. Matches the server's default recent page. */
+export const HISTORY_PAGE_LIMIT = 40
+
+export type HistoryQuery = {
+  limit?: number
+  cursor?: string
+  direction?: 'before' | 'after'
+  view?: MessageBody
+}
+
+/** One page of a chat. The first page is the newest messages; `cursor` walks older. */
+export function listSessionMessages(id: string, query: HistoryQuery = {}) {
+  const params = new URLSearchParams()
+  if (query.limit) params.set('limit', String(query.limit))
+  if (query.cursor) params.set('cursor', query.cursor)
+  if (query.direction) params.set('direction', query.direction)
+  if (query.view) params.set('view', query.view)
+  const search = params.toString()
+  return request<{ session: Session; messages: Message[]; page?: HistoryPageInfo }>(
+    `${sessionPath(id)}/messages${search ? `?${search}` : ''}`,
+  )
+}
+
+/** The stored body of one message, for expanding a summary. */
+export async function getSessionMessage(sessionId: string, messageId: string) {
+  const payload = await request<{ message: Message }>(
+    `${sessionPath(sessionId)}/messages/${encodeURIComponent(messageId)}`,
+  )
+  return payload.message
+}
+
 export async function createSession(projectId: string, approvalMode?: ApprovalMode) {
   const payload = await request<{ session: Session }>(node('/api/sessions'), {
     method: 'POST',
@@ -531,9 +564,10 @@ export async function compactSession(sessionId: string, model: string) {
   return payload.session
 }
 
-/** Server-sent events: `snapshot`, then `upsert` / `token` / `session` as the agent works. */
+/** Server-sent events: a recent summary page, then `upsert` / `token` / `session` as the agent works. */
 export function sessionStreamUrl(sessionId: string) {
-  return `${sessionPath(sessionId)}/stream`
+  const query = new URLSearchParams({ limit: String(HISTORY_PAGE_LIMIT), view: 'summary' })
+  return `${sessionPath(sessionId)}/stream?${query}`
 }
 
 // Plugins: MCP servers and skills on this terminal (docs/plan/plugins-and-models.md)

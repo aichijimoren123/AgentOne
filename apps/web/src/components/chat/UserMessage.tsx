@@ -1,6 +1,7 @@
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import { cn } from '@/lib/utils'
 import type { Message } from '@/types'
+import { ExpandBody } from './ExpandBody'
 import { SentAttachments } from './ImageAttachments'
 
 /**
@@ -28,6 +29,7 @@ export function UserMessage({ message }: { message: Message }) {
           Sends when the background update finishes
         </p>
       ) : null}
+      <ExpandBody message={message} />
     </>
   )
 }
