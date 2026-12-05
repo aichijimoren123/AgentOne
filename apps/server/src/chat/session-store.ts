@@ -1,4 +1,4 @@
-import type { Database } from 'bun:sqlite'
+import type { Database, SQLQueryBindings } from 'bun:sqlite'
 import { isApprovalMode } from '../agent/permissions.ts'
 import { createId } from '../db/ids.ts'
 import type {
@@ -8,11 +8,11 @@ import type {
   MessageRole,
   MessageStatus,
   RunKind,
-  WakeTag,
   SessionDTO,
   SessionStatus,
   ToolInput,
   ToolStatus,
+  WakeTag,
 } from '../types.ts'
 
 /** Chats (sessions), their transcript rows, and where each stands with its pi session file. */
@@ -53,47 +53,84 @@ export type MessageRow = {
   wake: string | null
 }
 
-const SESSION_SELECT = `
-  SELECT
-    s.id,
-    s.project_id,
-    s.title,
-    s.status,
-    s.created_at,
-    s.updated_at,
-    p.name AS project_name,
-    p.slug AS project_slug,
-    p.workspace_path,
-    s.wake_enabled,
-    s.approval_mode,
-    s.last_wake_at,
-    s.run_kind,
-    (
-      SELECT substr(m.content, 1, 240)
-      FROM messages m
-      WHERE m.session_id = s.id
-        AND m.role IN ('user', 'assistant')
-        AND m.content != ''
-      ORDER BY m.display_order DESC, m.item_order DESC, m.rowid DESC
-      LIMIT 1
-    ) AS preview
-  FROM sessions s
-  JOIN projects p ON p.id = s.project_id
-`
-
-export function listSessions(db: Database): SessionDTO[] {
-  const rows = db.query(`${SESSION_SELECT} ORDER BY s.updated_at DESC, s.rowid DESC`).all() as SessionRow[]
-  return rows.map(toSessionDTO)
+export type PiIndexedSession = {
+  id: string
+  pi_session_file: string
+  title: string
+  updated_at: number
+  preview: string | null
+  pi_sync_offset: number
+  pi_sync_mtime: number
+  pi_index_size: number
+  pi_index_mtime: number
 }
 
-export function getSession(db: Database, id: string) {
+const SESSION_SELECT = `SELECT s.id, s.project_id, s.title, s.status, s.created_at, s.updated_at,
+  p.name AS project_name, p.slug AS project_slug, p.workspace_path,
+  s.wake_enabled, s.approval_mode, s.last_wake_at, s.run_kind, s.preview
+  FROM sessions s JOIN projects p ON p.id = s.project_id`
+
+export class SessionCursorError extends Error {
+  constructor() {
+    super('Unknown session cursor.')
+    this.name = 'SessionCursorError'
+  }
+}
+
+export function listSessions(db: Database): SessionDTO[] {
+  return (db.query(`${SESSION_SELECT} ORDER BY s.updated_at DESC, s.rowid DESC`).all() as SessionRow[]).map(
+    toSessionDTO,
+  )
+}
+
+/** Keyset-paginated session listing with pre-pagination filters (projectId, search query). */
+export function listSessionPage(
+  db: Database,
+  opts: { limit: number; cursor?: string | null; projectId?: string | null; q?: string | null },
+): { sessions: SessionDTO[]; nextCursor: string | null } {
+  const where: string[] = []
+  const params: SQLQueryBindings[] = []
+  if (opts.projectId) {
+    where.push('s.project_id = ?')
+    params.push(opts.projectId)
+  }
+  if (opts.q) {
+    const pat = `%${opts.q.replace(/[%_\\]/g, '\\$&')}%`
+    where.push("(s.title LIKE ? ESCAPE '\\' OR COALESCE(s.preview, '') LIKE ? ESCAPE '\\')")
+    params.push(pat, pat)
+  }
+  if (opts.cursor) {
+    const anchor = db
+      .query<{ updated_at: number; rowid: number }, [string]>('SELECT updated_at, rowid FROM sessions WHERE id = ?')
+      .get(opts.cursor)
+    if (!anchor) throw new SessionCursorError()
+    where.push('(s.updated_at, s.rowid) < (?, ?)')
+    params.push(anchor.updated_at, anchor.rowid)
+  }
+  const rows = db
+    .query(
+      `${SESSION_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY s.updated_at DESC, s.rowid DESC LIMIT ?`,
+    )
+    .all(...params, opts.limit + 1) as SessionRow[]
+  const hasMore = rows.length > opts.limit
+  const page = hasMore ? rows.slice(0, opts.limit) : rows
+  return { sessions: page.map(toSessionDTO), nextCursor: hasMore ? page[page.length - 1]!.id : null }
+}
+
+export function getSession(db: Database, id: string): SessionDTO | null {
   const row = db.query(`${SESSION_SELECT} WHERE s.id = ?`).get(id) as SessionRow | null
   return row ? toSessionDTO(row) : null
 }
 
-export function getSessionByPiFile(db: Database, file: string) {
-  const row = db.query(`${SESSION_SELECT} WHERE s.pi_session_file = ?`).get(file) as SessionRow | null
-  return row ? toSessionDTO(row) : null
+/** Bulk-loads Pi file index watermarks in one query for fast directory discovery. */
+export function listPiIndexedSessions(db: Database): PiIndexedSession[] {
+  return db
+    .query<PiIndexedSession, []>(
+      `SELECT id, pi_session_file, title, updated_at, preview,
+              pi_sync_offset, pi_sync_mtime, pi_index_size, pi_index_mtime
+       FROM sessions WHERE pi_session_file IS NOT NULL`,
+    )
+    .all()
 }
 
 export function createSession(
@@ -105,8 +142,7 @@ export function createSession(
   const now = Date.now()
   const id = createId('sess')
   db.query(
-    `INSERT INTO sessions (id, project_id, title, status, approval_mode, created_at, updated_at)
-     VALUES (?, ?, ?, 'settled', ?, ?, ?)`,
+    `INSERT INTO sessions (id, project_id, title, status, approval_mode, created_at, updated_at) VALUES (?, ?, ?, 'settled', ?, ?, ?)`,
   ).run(id, projectId, title, approvalMode, now, now)
   const session = getSession(db, id)
   if (!session) throw new Error('Session insert did not persist.')
@@ -115,37 +151,88 @@ export function createSession(
 
 export function createSessionWithFile(
   db: Database,
-  input: { projectId: string; title: string; piSessionFile: string; createdAt: number; updatedAt: number },
+  input: {
+    projectId: string
+    title: string
+    piSessionFile: string
+    createdAt: number
+    updatedAt: number
+    preview?: string | null
+    indexSize?: number
+    indexMtime?: number
+  },
 ): SessionDTO {
   const id = createId('sess')
   db.query(
-    `INSERT INTO sessions (id, project_id, title, status, pi_session_file, created_at, updated_at)
-     VALUES (?, ?, ?, 'settled', ?, ?, ?)`,
-  ).run(id, input.projectId, input.title, input.piSessionFile, input.createdAt, input.updatedAt)
+    `INSERT INTO sessions (id, project_id, title, status, pi_session_file, created_at, updated_at, preview, pi_index_size, pi_index_mtime)
+     VALUES (?, ?, ?, 'settled', ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.projectId,
+    input.title,
+    input.piSessionFile,
+    input.createdAt,
+    input.updatedAt,
+    clipPreview(input.preview ?? null),
+    input.indexSize ?? 0,
+    input.indexMtime ?? 0,
+  )
   const session = getSession(db, id)
   if (!session) throw new Error('Session insert did not persist.')
   return session
 }
 
-export function touchSessionUpdatedAt(db: Database, id: string, updatedAt: number) {
-  db.query(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(updatedAt, id)
-}
-
-export function renameSession(db: Database, id: string, title: string) {
-  const now = Date.now()
-  db.query(`UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?`).run(title, now, id)
+export function renameSession(db: Database, id: string, title: string): SessionDTO | null {
+  db.query('UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?').run(title, Date.now(), id)
   return getSession(db, id)
 }
 
-/** Whether background events may make this chat speak up. Does not touch `updated_at` (list order). */
+/** Updates metadata discovered from a Pi file without clobbering recency with `Date.now()`. */
+export function setPiIndexState(
+  db: Database,
+  id: string,
+  state: { size: number; mtime: number; title?: string; updatedAt?: number; preview?: string | null },
+) {
+  const sets = ['pi_index_size = ?', 'pi_index_mtime = ?']
+  const params: SQLQueryBindings[] = [state.size, state.mtime]
+  if (state.title !== undefined) {
+    sets.push('title = ?')
+    params.push(state.title)
+  }
+  if (state.updatedAt !== undefined) {
+    sets.push('updated_at = ?')
+    params.push(state.updatedAt)
+  }
+  if (state.preview !== undefined) {
+    sets.push('preview = ?')
+    params.push(clipPreview(state.preview))
+  }
+  db.query(`UPDATE sessions SET ${sets.join(', ')} WHERE id = ?`).run(...params, id)
+}
+
+export function setSessionPreview(db: Database, id: string, text: string | null) {
+  const clipped = clipPreview(text)
+  if (clipped !== null) db.query('UPDATE sessions SET preview = ? WHERE id = ?').run(clipped, id)
+}
+
+export function refreshSessionPreview(db: Database, id: string) {
+  const row = db
+    .query<{ content: string }, [string]>(
+      `SELECT substr(content, 1, 240) AS content FROM messages
+       WHERE session_id = ? AND role IN ('user', 'assistant') AND content != ''
+       ORDER BY display_order DESC, item_order DESC, rowid DESC LIMIT 1`,
+    )
+    .get(id)
+  db.query('UPDATE sessions SET preview = ? WHERE id = ?').run(clipPreview(row?.content ?? null), id)
+}
+
 export function setSessionWake(db: Database, id: string, enabled: boolean) {
-  db.query(`UPDATE sessions SET wake_enabled = ? WHERE id = ?`).run(enabled ? 1 : 0, id)
+  db.query('UPDATE sessions SET wake_enabled = ? WHERE id = ?').run(enabled ? 1 : 0, id)
   return getSession(db, id)
 }
 
-/** How file edits and shell commands are approved during user turns in this chat. Does not touch `updated_at`. */
 export function setSessionApprovalMode(db: Database, id: string, mode: ApprovalMode) {
-  db.query(`UPDATE sessions SET approval_mode = ? WHERE id = ?`).run(mode, id)
+  db.query('UPDATE sessions SET approval_mode = ? WHERE id = ?').run(mode, id)
   return getSession(db, id)
 }
 
@@ -153,23 +240,25 @@ export function deleteSession(
   db: Database,
   id: string,
 ): { piSessionFile: string | null; attachments: AttachmentDTO[] } | null {
-  const existing = getSession(db, id)
-  if (!existing) return null
-  const piSessionFile = getPiSessionFile(db, id)
-  const attachments = listMessages(db, id).flatMap((message) => message.attachments)
+  const row = db
+    .query<{ pi_session_file: string | null }, [string]>('SELECT pi_session_file FROM sessions WHERE id = ?')
+    .get(id)
+  if (!row) return null
+  const attachments = db
+    .query<{ attachments: string }, [string]>(
+      'SELECT attachments FROM messages WHERE session_id = ? AND attachments IS NOT NULL',
+    )
+    .all(id)
+    .flatMap((r) => parseAttachments(r.attachments))
   db.transaction(() => {
-    db.query(`DELETE FROM display_sources WHERE session_id = ?`).run(id)
-    db.query(`DELETE FROM wake_events WHERE session_id = ?`).run(id)
-    db.query(`DELETE FROM wake_schedules WHERE session_id = ?`).run(id)
-    db.query(`DELETE FROM webhooks WHERE session_id = ?`).run(id)
-    db.query(`DELETE FROM tasks WHERE session_id = ?`).run(id)
-    db.query(`DELETE FROM messages WHERE session_id = ?`).run(id)
-    db.query(`DELETE FROM sessions WHERE id = ?`).run(id)
+    for (const table of ['display_sources', 'wake_events', 'wake_schedules', 'webhooks', 'tasks', 'messages']) {
+      db.query(`DELETE FROM ${table} WHERE session_id = ?`).run(id)
+    }
+    db.query('DELETE FROM sessions WHERE id = ?').run(id)
   })()
-  return { piSessionFile, attachments }
+  return { piSessionFile: row.pi_session_file, attachments }
 }
 
-/** `kind` says what the chat is busy with while `working`; it is cleared when it settles. */
 export function setSessionStatus(
   db: Database,
   id: string,
@@ -179,31 +268,31 @@ export function setSessionStatus(
 ) {
   const now = Date.now()
   const runKind = status === 'working' ? kind : null
-  if (title) {
-    db.query(`UPDATE sessions SET status = ?, run_kind = ?, title = ?, updated_at = ? WHERE id = ?`).run(
+  if (title)
+    db.query('UPDATE sessions SET status = ?, run_kind = ?, title = ?, updated_at = ? WHERE id = ?').run(
       status,
       runKind,
       title,
       now,
       id,
     )
-  } else {
-    db.query(`UPDATE sessions SET status = ?, run_kind = ?, updated_at = ? WHERE id = ?`).run(status, runKind, now, id)
-  }
+  else
+    db.query('UPDATE sessions SET status = ?, run_kind = ?, updated_at = ? WHERE id = ?').run(status, runKind, now, id)
   return getSession(db, id)
 }
 
-/** The chat spoke up on its own; browsers show it as unread until someone opens it. */
 export function markSessionWoke(db: Database, id: string, at: number) {
-  db.query(`UPDATE sessions SET last_wake_at = ? WHERE id = ?`).run(at, id)
+  db.query('UPDATE sessions SET last_wake_at = ? WHERE id = ?').run(at, id)
   return getSession(db, id)
 }
 
 export function listMessages(db: Database, sessionId: string): MessageDTO[] {
-  const rows = db
-    .query(`SELECT * FROM messages WHERE session_id = ? ORDER BY display_order ASC, item_order ASC, rowid ASC`)
-    .all(sessionId) as MessageRow[]
-  return rows.map(toMessageDTO)
+  return db
+    .query<MessageRow, [string]>(
+      'SELECT * FROM messages WHERE session_id = ? ORDER BY display_order ASC, item_order ASC, rowid ASC',
+    )
+    .all(sessionId)
+    .map(toMessageDTO)
 }
 
 export function listSourceMessages(db: Database, sourceId: string): MessageDTO[] {
@@ -213,78 +302,150 @@ export function listSourceMessages(db: Database, sourceId: string): MessageDTO[]
     .map(toMessageDTO)
 }
 
-export function getMessage(db: Database, id: string) {
-  const row = db.query(`SELECT * FROM messages WHERE id = ?`).get(id) as MessageRow | null
+export function getMessage(db: Database, id: string): MessageDTO | null {
+  const row = db.query<MessageRow, [string]>('SELECT * FROM messages WHERE id = ?').get(id)
   return row ? toMessageDTO(row) : null
 }
 
-export function insertMessage(
-  db: Database,
-  input: {
-    id?: string
-    sessionId: string
-    role: MessageRole
-    content?: string
-    toolName?: string | null
-    toolInput?: ToolInput | null
-    toolStatus?: ToolStatus | null
-    attachments?: AttachmentDTO[]
-    status: MessageStatus
-    createdAt?: number
-    order?: { group: number; position: number }
-    projection?: { sourceId: string; sourceEntryId: string | null; key: string }
-    /** Set on rows a background event made the chat write. */
-    wake?: WakeTag | null
-  },
-): MessageDTO {
+/** Targeted read for Changes tab: exits in O(log N) via covering partial index when no edits exist. */
+export function listTurnChangeMessages(db: Database, sessionId: string): MessageDTO[] {
+  const hasWrite = db
+    .query<{ n: number }, [string]>(
+      `SELECT 1 AS n FROM messages WHERE session_id = ? AND role = 'tool' AND tool_name IN ('edit', 'write') AND tool_status = 'done' LIMIT 1`,
+    )
+    .get(sessionId)
+  if (!hasWrite) return []
+  return db
+    .query<MessageRow, [string]>(
+      `SELECT id, session_id, role, CASE WHEN role = 'user' THEN substr(content, 1, 200) ELSE '' END AS content,
+              tool_name, tool_input, tool_status, NULL AS attachments, status, created_at,
+              display_order, item_order, NULL AS source_id, NULL AS source_entry_id, NULL AS item_key, NULL AS wake
+       FROM messages WHERE session_id = ? AND (role = 'user' OR (role = 'tool' AND tool_name IN ('edit', 'write') AND tool_status = 'done'))
+       ORDER BY display_order ASC, item_order ASC, rowid ASC`,
+    )
+    .all(sessionId)
+    .map(toMessageDTO)
+}
+
+export function findWakeReply(db: Database, sessionId: string, batchId: string): MessageDTO | null {
+  for (const row of db
+    .query<MessageRow, [string]>(
+      "SELECT * FROM messages WHERE session_id = ? AND role = 'assistant' AND wake IS NOT NULL AND content != '' ORDER BY display_order ASC, item_order ASC, rowid ASC",
+    )
+    .all(sessionId)) {
+    const dto = toMessageDTO(row)
+    if (dto.wake?.batchId === batchId && dto.content.trim()) return dto
+  }
+  return null
+}
+
+export function listRecentTranscript(db: Database, sessionId: string, limit: number, maxChars: number) {
+  return db
+    .query<{ role: MessageRole; content: string }, [number, string, number]>(
+      `SELECT role, substr(content, 1, ?) AS content FROM messages
+       WHERE session_id = ? AND role != 'tool' AND trim(content) != ''
+       ORDER BY display_order DESC, item_order DESC, rowid DESC LIMIT ?`,
+    )
+    .all(maxChars, sessionId, limit)
+    .reverse()
+}
+
+export function listToolRowIdsByCallKeys(db: Database, sessionId: string, callIds: string[]): Map<string, string> {
+  const map = new Map<string, string>()
+  if (callIds.length === 0) return map
+  const keys = callIds.map((id) => `call:${id}`)
+  const rows = db
+    .query<{ id: string; item_key: string }, SQLQueryBindings[]>(
+      `SELECT id, item_key FROM messages WHERE session_id = ? AND role = 'tool' AND item_key IN (${keys.map(() => '?').join(',')})`,
+    )
+    .all(sessionId, ...keys)
+  for (const row of rows) map.set(row.item_key.slice(5), row.id)
+  return map
+}
+
+export function getMaxDisplayOrder(db: Database, sessionId: string, excludeId?: string): number {
+  const sql = excludeId
+    ? 'SELECT COALESCE(MAX(display_order), 0) AS n FROM messages WHERE session_id = ? AND id != ?'
+    : 'SELECT COALESCE(MAX(display_order), 0) AS n FROM messages WHERE session_id = ?'
+  return (
+    (excludeId
+      ? db.query<{ n: number }, [string, string]>(sql).get(sessionId, excludeId)
+      : db.query<{ n: number }, [string]>(sql).get(sessionId)
+    )?.n ?? 0
+  )
+}
+
+export type InsertMessageInput = {
+  id?: string
+  sessionId: string
+  role: MessageRole
+  content?: string
+  toolName?: string | null
+  toolInput?: ToolInput | null
+  toolStatus?: ToolStatus | null
+  attachments?: AttachmentDTO[]
+  status: MessageStatus
+  createdAt?: number
+  order?: { group: number; position: number }
+  projection?: { sourceId: string; sourceEntryId: string | null; key: string }
+  wake?: WakeTag | null
+  skipPreview?: boolean
+}
+
+export function insertMessage(db: Database, input: InsertMessageInput): MessageDTO {
   const id = input.id ?? createId('msg')
   const createdAt = input.createdAt ?? nextMessageTime()
+  const content = input.content ?? ''
+  const group = input.order?.group ?? nextDisplayOrder(db, input.sessionId)
+  const position = input.order?.position ?? 0
+  const attachments = input.attachments ?? []
+  const toolInput = input.toolInput ?? null
   db.query(
-    `INSERT INTO messages (
-      id, session_id, role, content, tool_name, tool_input, tool_status, attachments, status, created_at,
-      display_order, item_order, source_id, source_entry_id, item_key, wake
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO messages (id, session_id, role, content, tool_name, tool_input, tool_status, attachments, status, created_at,
+      display_order, item_order, source_id, source_entry_id, item_key, wake) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.sessionId,
     input.role,
-    input.content ?? '',
+    content,
     input.toolName ?? null,
-    input.toolInput ? JSON.stringify(input.toolInput) : null,
+    toolInput ? JSON.stringify(toolInput) : null,
     input.toolStatus ?? null,
-    input.attachments?.length ? JSON.stringify(input.attachments) : null,
+    attachments.length ? JSON.stringify(attachments) : null,
     input.status,
     createdAt,
-    input.order?.group ?? nextDisplayOrder(db, input.sessionId),
-    input.order?.position ?? 0,
+    group,
+    position,
     input.projection?.sourceId ?? null,
     input.projection?.sourceEntryId ?? null,
     input.projection?.key ?? null,
     input.wake ? JSON.stringify(input.wake) : null,
   )
-  const message = getMessage(db, id)
-  if (!message) throw new Error('Message insert did not persist.')
-  return message
+  if (!input.skipPreview && (input.role === 'user' || input.role === 'assistant'))
+    setSessionPreview(db, input.sessionId, content)
+  return {
+    id,
+    sessionId: input.sessionId,
+    role: input.role,
+    content,
+    attachments,
+    toolName: input.toolName ?? null,
+    toolInput,
+    toolStatus: input.toolStatus ?? null,
+    status: input.status,
+    createdAt,
+    order: { group, position },
+    ...(input.wake ? { wake: input.wake } : {}),
+    ...(input.projection ? { projection: input.projection } : {}),
+  }
 }
 
 let lastMessageTime = 0
-
-/** Strictly increasing, so a fast agent's tool call and the reply after it never tie on `createdAt`. */
 function nextMessageTime() {
   lastMessageTime = Math.max(Date.now(), lastMessageTime + 1)
   return lastMessageTime
 }
 
-export function appendMessageContent(db: Database, id: string, delta: string) {
-  db.query(`UPDATE messages SET content = content || ? WHERE id = ?`).run(delta, id)
-}
-
-export function completeMessage(db: Database, id: string) {
-  db.query(`UPDATE messages SET status = 'complete' WHERE id = ?`).run(id)
-  return getMessage(db, id)
-}
-
-/** Moves a tool call to a new state. `content` (the tool's output) is left alone when omitted. */
 export function updateToolMessage(
   db: Database,
   id: string,
@@ -293,65 +454,48 @@ export function updateToolMessage(
 ): MessageDTO | null {
   const status: MessageStatus =
     toolStatus === 'pending' ? 'pending' : toolStatus === 'running' ? 'streaming' : 'complete'
-  if (content === undefined) {
-    db.query(`UPDATE messages SET tool_status = ?, status = ? WHERE id = ?`).run(toolStatus, status, id)
-  } else {
-    db.query(`UPDATE messages SET tool_status = ?, status = ?, content = ? WHERE id = ?`).run(
+  if (content === undefined)
+    db.query('UPDATE messages SET tool_status = ?, status = ? WHERE id = ?').run(toolStatus, status, id)
+  else
+    db.query('UPDATE messages SET tool_status = ?, status = ?, content = ? WHERE id = ?').run(
       toolStatus,
       status,
       content,
       id,
     )
-  }
   return getMessage(db, id)
 }
 
-export function setPiSessionFile(db: Database, sessionId: string, file: string) {
-  db.query(`UPDATE sessions SET pi_session_file = ? WHERE id = ?`).run(file, sessionId)
+export const setPiSessionFile = (db: Database, id: string, file: string) => {
+  db.query('UPDATE sessions SET pi_session_file = ? WHERE id = ?').run(file, id)
 }
+export const setSessionModel = (db: Database, id: string, model: string) => {
+  db.query('UPDATE sessions SET last_model = ? WHERE id = ?').run(model, id)
+}
+export const getSessionModel = (db: Database, id: string) =>
+  db.query<{ last_model: string | null }, [string]>('SELECT last_model FROM sessions WHERE id = ?').get(id)
+    ?.last_model ?? null
+export const getPiSessionFile = (db: Database, id: string) =>
+  db.query<{ pi_session_file: string | null }, [string]>('SELECT pi_session_file FROM sessions WHERE id = ?').get(id)
+    ?.pi_session_file ?? null
 
-/** The model the user last picked in this chat, so a background wake can answer with the same one. */
-export function setSessionModel(db: Database, sessionId: string, model: string) {
-  db.query(`UPDATE sessions SET last_model = ? WHERE id = ?`).run(model, sessionId)
-}
-
-export function getSessionModel(db: Database, sessionId: string) {
-  const row = db.query(`SELECT last_model FROM sessions WHERE id = ?`).get(sessionId) as {
-    last_model: string | null
-  } | null
-  return row?.last_model ?? null
-}
-
-export function getPiSessionFile(db: Database, sessionId: string) {
-  const row = db.query(`SELECT pi_session_file FROM sessions WHERE id = ?`).get(sessionId) as {
-    pi_session_file: string | null
-  } | null
-  return row?.pi_session_file ?? null
-}
-
-export type PiSyncState = {
-  file: string | null
-  offset: number
-  mtime: number
-  leafId: string | null
-}
+export type PiSyncState = { file: string | null; offset: number; mtime: number; leafId: string | null }
 
 export function getPiSyncState(db: Database, sessionId: string): PiSyncState | null {
   const row = db
-    .query(`SELECT pi_session_file, pi_sync_offset, pi_sync_mtime, pi_leaf_id FROM sessions WHERE id = ?`)
-    .get(sessionId) as {
-    pi_session_file: string | null
-    pi_sync_offset: number
-    pi_sync_mtime: number
-    pi_leaf_id: string | null
-  } | null
-  if (!row) return null
-  return {
-    file: row.pi_session_file,
-    offset: row.pi_sync_offset ?? 0,
-    mtime: row.pi_sync_mtime ?? 0,
-    leafId: row.pi_leaf_id ?? null,
-  }
+    .query<
+      { pi_session_file: string | null; pi_sync_offset: number; pi_sync_mtime: number; pi_leaf_id: string | null },
+      [string]
+    >('SELECT pi_session_file, pi_sync_offset, pi_sync_mtime, pi_leaf_id FROM sessions WHERE id = ?')
+    .get(sessionId)
+  return row
+    ? {
+        file: row.pi_session_file,
+        offset: row.pi_sync_offset ?? 0,
+        mtime: row.pi_sync_mtime ?? 0,
+        leafId: row.pi_leaf_id ?? null,
+      }
+    : null
 }
 
 export function setPiSyncState(
@@ -359,12 +503,38 @@ export function setPiSyncState(
   sessionId: string,
   state: { offset: number; mtime: number; leafId: string | null },
 ) {
-  db.query(`UPDATE sessions SET pi_sync_offset = ?, pi_sync_mtime = ?, pi_leaf_id = ? WHERE id = ?`).run(
-    state.offset,
-    state.mtime,
-    state.leafId,
-    sessionId,
+  db.query(
+    'UPDATE sessions SET pi_sync_offset = ?, pi_sync_mtime = ?, pi_leaf_id = ?, pi_index_size = ?, pi_index_mtime = ? WHERE id = ?',
+  ).run(state.offset, state.mtime, state.leafId, state.offset, state.mtime, sessionId)
+}
+
+export function moveMessageToEnd(db: Database, id: string, status: MessageStatus) {
+  const message = getMessage(db, id)
+  if (!message) return null
+  db.query('UPDATE messages SET display_order = ?, status = ? WHERE id = ?').run(
+    nextDisplayOrder(db, message.sessionId),
+    status,
+    id,
   )
+  if (message.role === 'user' || message.role === 'assistant') setSessionPreview(db, message.sessionId, message.content)
+  return getMessage(db, id)
+}
+
+export function nextDisplayOrder(db: Database, sessionId: string): number {
+  const row = db
+    .query<{ n: number }, [string, string]>(
+      `SELECT MAX(COALESCE((SELECT MAX(display_order) FROM messages WHERE session_id = ?), 0),
+                  COALESCE((SELECT MAX(display_order) FROM display_sources WHERE session_id = ?), 0)) + 1 AS n`,
+    )
+    .get(sessionId, sessionId)
+  if (!row) throw new Error('Could not allocate display order')
+  return row.n
+}
+
+export function clipPreview(value: string | null): string | null {
+  if (!value) return null
+  const flat = value.replace(/\s+/g, ' ').trim()
+  return !flat ? null : flat.length <= 160 ? flat : `${flat.slice(0, 157)}…`
 }
 
 function toSessionDTO(row: SessionRow): SessionDTO {
@@ -386,89 +556,45 @@ function toSessionDTO(row: SessionRow): SessionDTO {
   }
 }
 
-/** One line for the sidebar. The query only reads the start of the text. */
-function clipPreview(value: string | null): string | null {
-  if (!value) return null
-  const flat = value.replace(/\s+/g, ' ').trim()
-  if (!flat) return null
-  return flat.length <= 160 ? flat : `${flat.slice(0, 157)}…`
-}
-
 export function toMessageDTO(row: MessageRow): MessageDTO {
-  let toolInput: ToolInput | null = null
-  if (row.tool_input) {
-    try {
-      const parsed: unknown = JSON.parse(row.tool_input)
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) toolInput = parsed as ToolInput
-    } catch {
-      toolInput = null
-    }
-  }
-  let attachments: AttachmentDTO[] = []
-  if (row.attachments) {
-    try {
-      const parsed: unknown = JSON.parse(row.attachments)
-      if (Array.isArray(parsed)) {
-        attachments = (parsed as Partial<AttachmentDTO>[]).map((item) => ({
-          id: String(item.id),
-          mimeType: String(item.mimeType),
-          name: item.name ?? null,
-          size: item.size ?? 0,
-        }))
-      }
-    } catch {
-      attachments = []
-    }
-  }
+  const parsedInput = row.tool_input ? parseJson<unknown>(row.tool_input) : null
+  const toolInput =
+    parsedInput && typeof parsedInput === 'object' && !Array.isArray(parsedInput) ? (parsedInput as ToolInput) : null
+  const wake = row.wake ? parseJson<WakeTag>(row.wake) : null
   return {
     id: row.id,
     sessionId: row.session_id,
     role: row.role,
     content: row.content,
-    attachments,
+    attachments: row.attachments ? parseAttachments(row.attachments) : [],
     toolName: row.tool_name,
     toolInput,
     toolStatus: row.tool_status,
     status: row.status,
     createdAt: row.created_at,
     order: { group: row.display_order, position: row.item_order },
-    ...(row.wake ? { wake: parseWakeTag(row.wake) } : {}),
+    ...(wake && typeof wake.batchId === 'string' && typeof wake.summary === 'string' ? { wake } : {}),
     ...(row.source_id && row.item_key
       ? { projection: { sourceId: row.source_id, sourceEntryId: row.source_entry_id, key: row.item_key } }
       : {}),
   }
 }
 
-function parseWakeTag(raw: string): WakeTag | undefined {
+function parseAttachments(raw: string): AttachmentDTO[] {
+  const parsed = parseJson<unknown>(raw)
+  if (!Array.isArray(parsed)) return []
+  return (parsed as Partial<AttachmentDTO>[]).map((i) => ({
+    id: String(i.id),
+    mimeType: String(i.mimeType),
+    name: i.name ?? null,
+    size: i.size ?? 0,
+  }))
+}
+
+function parseJson<T>(raw: string): T | null {
   try {
-    const tag = JSON.parse(raw) as WakeTag
-    return typeof tag.batchId === 'string' && typeof tag.summary === 'string' ? tag : undefined
+    return JSON.parse(raw) as T
   } catch {
-    return undefined
+    return null
   }
-}
-
-/** Moves a row to the end of the transcript (a message that waited for a background turn to finish). */
-export function moveMessageToEnd(db: Database, id: string, status: MessageStatus) {
-  const message = getMessage(db, id)
-  if (!message) return null
-  db.query(`UPDATE messages SET display_order = ?, status = ? WHERE id = ?`).run(
-    nextDisplayOrder(db, message.sessionId),
-    status,
-    id,
-  )
-  return getMessage(db, id)
-}
-
-export function nextDisplayOrder(db: Database, sessionId: string): number {
-  const row = db
-    .query<{ n: number }, [string, string]>(
-      `SELECT COALESCE(MAX(n), 0) + 1 AS n FROM (
-    SELECT display_order AS n FROM messages WHERE session_id = ?
-    UNION ALL SELECT display_order AS n FROM display_sources WHERE session_id = ?
-  )`,
-    )
-    .get(sessionId, sessionId)
-  if (!row) throw new Error('Could not allocate display order')
-  return row.n
 }

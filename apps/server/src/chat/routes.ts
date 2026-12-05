@@ -5,14 +5,24 @@ import type { App, Services } from '../http/context.ts'
 import { isThinkingLevel } from '../models/models.ts'
 import { getProject } from '../projects/project-store.ts'
 import type { ApprovalMode } from '../types.ts'
-import { HistoryCursorError, listMessagePage, parseHistoryQuery, presentMessage } from './history.ts'
-import { discoverPiSessions, syncSessionFromPiFile } from './pi-session-sync.ts'
 import {
+  HistoryCursorError,
+  MAX_PAGE_LIMIT,
+  hasHistoryAnchor,
+  listMessagePage,
+  parseHistoryQuery,
+  presentMessage,
+} from './history.ts'
+import { discoverPiSessions, indexPiSessions, syncSessionFromPiFile } from './pi-session-sync.ts'
+import {
+  SessionCursorError,
   createSession,
   deleteSession,
   getMessage,
   getSession,
   listMessages,
+  listSessionPage,
+  listSessions,
   renameSession,
   setSessionApprovalMode,
   setSessionWake,
@@ -23,8 +33,37 @@ export function mountChatRoutes(
   app: App,
   { db, hub, agent, waker, tasks, attachments, admin, piSync, streams }: Services,
 ) {
-  // Index only: titles and previews, not transcript bodies. Opening a chat syncs that one file.
-  app.get('/api/sessions', (c) => c.json({ sessions: discoverPiSessions(piSync, { syncBodies: false }) }))
+  // Index only: titles and previews, not transcript bodies. `fast=1` skips fs scan (SQLite state DB only).
+  // Optional `limit` / `cursor` / `projectId` / `q` enable Codex-style keyset-paginated listing.
+  app.get('/api/sessions', (c) => {
+    const fast = c.req.query('fast') === '1'
+    const rawLimit = c.req.query('limit')
+    const rawCursor = c.req.query('cursor')
+    const projectId = c.req.query('projectId')?.trim() || null
+    const q = c.req.query('q')?.trim() || null
+    const paged = rawLimit !== undefined || rawCursor !== undefined || projectId !== null || q !== null
+    if (!paged) {
+      return c.json({ sessions: fast ? listSessions(db) : discoverPiSessions(piSync, { syncBodies: false }) })
+    }
+    let limit = 50
+    if (rawLimit !== undefined) {
+      if (!/^\d+$/.test(rawLimit)) return c.json({ error: 'limit must be a positive number.' }, 400)
+      limit = Number(rawLimit)
+      if (limit < 1 || limit > MAX_PAGE_LIMIT) {
+        return c.json({ error: `limit must be between 1 and ${MAX_PAGE_LIMIT}.` }, 400)
+      }
+    }
+    const cursor = rawCursor?.trim() || null
+    if (rawCursor !== undefined && !cursor) return c.json({ error: 'cursor must be a session id.' }, 400)
+    if (!fast) indexPiSessions(piSync, { syncBodies: false })
+    try {
+      const page = listSessionPage(db, { limit, cursor, projectId, q })
+      return c.json({ sessions: page.sessions, page: { limit, nextCursor: page.nextCursor } })
+    } catch (error) {
+      if (error instanceof SessionCursorError) return c.json({ error: error.message }, 400)
+      throw error
+    }
+  })
 
   app.post('/api/sessions', async (c) => {
     const body = await readJson(c)
@@ -126,7 +165,13 @@ export function mountChatRoutes(
   app.get('/api/sessions/:id/messages/:messageId', (c) => {
     const session = getSession(db, c.req.param('id'))
     if (!session) return c.json({ error: 'Session not found.' }, 404)
-    const message = getMessage(db, c.req.param('messageId'))
+    const messageId = c.req.param('messageId')
+    let message = getMessage(db, messageId)
+    if (!message) {
+      // Fallback sync once in case a client asks for a message before the chat was opened.
+      syncSessionFromPiFile(piSync, session.id)
+      message = getMessage(db, messageId)
+    }
     if (!message || message.sessionId !== session.id) return c.json({ error: 'Message not found.' }, 404)
     const view = c.req.query('view')
     if (view !== undefined && view !== 'notLoaded' && view !== 'summary' && view !== 'full') {
@@ -198,10 +243,15 @@ export function mountChatRoutes(
     const parsed = full ? null : parseHistoryQuery(historyParams(c), 'page')
     if (parsed && 'error' in parsed) return c.json({ error: parsed.error }, 400)
     const query = parsed && 'query' in parsed ? parsed.query : null
+    // Sync and validate any cursor BEFORE opening SSE headers so invalid cursors cleanly return 400.
+    syncSessionFromPiFile(piSync, session.id)
+    if (query?.cursor && !hasHistoryAnchor(db, session.id, query.cursor)) {
+      return c.json({ error: 'Unknown history cursor.' }, 400)
+    }
     return streams.open(c, {
       initial: () => {
         syncSessionFromPiFile(piSync, session.id)
-        const current = getSession(db, session.id)
+        const current = getSession(db, session.id) ?? session
         if (!query) {
           return { event: 'snapshot', data: { session: current, messages: listMessages(db, session.id) } }
         }

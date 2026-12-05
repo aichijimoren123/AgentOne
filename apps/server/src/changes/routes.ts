@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
-import { getSession, listMessages } from '../chat/session-store.ts'
+import { syncSessionFromPiFile } from '../chat/pi-session-sync.ts'
+import { getSession, listTurnChangeMessages } from '../chat/session-store.ts'
 import type { App, AppEnv, Services } from '../http/context.ts'
 import { expandHome } from '../projects/folders.ts'
 import { getProject } from '../projects/project-store.ts'
@@ -19,7 +20,7 @@ import { turnChanges, turnFiles, type TurnFiles } from './turns.ts'
  * The Changes tab: a project's uncommitted git changes in several cuts, and what each turn of a chat
  * wrote. Read-only. See docs/plan/changes.md.
  */
-export function mountChangeRoutes(app: App, { db }: Services) {
+export function mountChangeRoutes(app: App, { db, piSync }: Services) {
   function modeOf(value: string | undefined): ChangeMode | 'turn' | null {
     if (!value) return 'uncommitted'
     if (value === 'turn') return 'turn'
@@ -28,8 +29,9 @@ export function mountChangeRoutes(app: App, { db }: Services) {
 
   /** The turns of a chat that wrote files, oldest first. */
   function turnsOf(sessionId: string, workspacePath: string): TurnFiles[] {
+    syncSessionFromPiFile(piSync, sessionId)
     const root = repoRoot(workspacePath)
-    return turnFiles(listMessages(db, sessionId), root, expandHome(workspacePath))
+    return turnFiles(listTurnChangeMessages(db, sessionId), root, expandHome(workspacePath))
   }
 
   /** The chat turn a `turn`-mode request names (`turn=last` by default), or a 404 response. */
