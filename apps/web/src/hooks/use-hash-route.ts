@@ -19,13 +19,17 @@ export function useHashRoute(): Route {
   const [hash, setHash] = useState(() => window.location.hash)
   useEffect(() => {
     const onChange = () => {
-      // Browser back/forward is not inside `navigate`, so it starts its own transition.
-      if (transitionDepth > 0) {
-        flushSync(() => setHash(window.location.hash))
+      const next = parse(window.location.hash)
+      const changedPane = next.name !== currentRoute.name
+      currentRoute = next
+      const update = () => flushSync(() => setHash(window.location.hash))
+      // `navigate` dispatches this event itself, inside the transition it already started.
+      if (transitionDepth > 0 || !changedPane) {
+        update()
         return
       }
       document.documentElement.dataset.nav = 'back'
-      runViewTransition(() => flushSync(() => setHash(window.location.hash)))
+      runViewTransition(update)
     }
     window.addEventListener('hashchange', onChange)
     return () => window.removeEventListener('hashchange', onChange)
@@ -42,16 +46,9 @@ export function navigate(path: string) {
   const samePane = next.name === currentRoute.name
   currentRoute = next
   document.documentElement.dataset.nav = next.name === 'chat' ? 'back' : 'forward'
-  const apply = () => {
-    if (!path) {
-      if (window.location.hash) {
-        history.pushState(null, '', window.location.pathname + window.location.search)
-        window.dispatchEvent(new HashChangeEvent('hashchange'))
-      }
-      return
-    }
-    window.location.hash = path
-  }
+  // `pushState` plus a synchronous event. Assigning `location.hash` fires `hashchange`
+  // on a later task, which would start a second transition and abort the first.
+  const apply = () => writeHash(path)
   if (samePane) {
     apply()
     return
@@ -64,6 +61,13 @@ export function navigate(path: string) {
       transitionDepth -= 1
     }
   })
+}
+
+function writeHash(path: string) {
+  const nextHash = path ? `#${path.replace(/^#\/?/, '')}` : ''
+  if ((window.location.hash || '') === nextHash) return
+  history.pushState(null, '', window.location.pathname + window.location.search + nextHash)
+  window.dispatchEvent(new HashChangeEvent('hashchange'))
 }
 
 function runViewTransition(update: () => void) {
