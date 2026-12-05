@@ -389,7 +389,13 @@ export function AppShell() {
       {/* The conversation vessel: white, resting on the tray. Its right edge gives way to the gutter when the
           side panel is open; on phones it is full-bleed. */}
       <div
-        style={{ '--sidebar-duration': sidebarDuration, '--panel-duration': panelDuration } as CSSProperties}
+        style={
+          {
+            '--sidebar-duration': sidebarDuration,
+            '--panel-duration': panelDuration,
+            viewTransitionName: 'vessel',
+          } as CSSProperties
+        }
         className={cn(
           'vessel-margins-desktop flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:mb-2 md:rounded-(--radius-surface) md:border md:border-border',
           desktopPanel ? 'md:mr-0' : 'md:mr-2',

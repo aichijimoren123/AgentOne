@@ -1,12 +1,20 @@
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Folder, FolderOpen, SquarePen } from 'lucide-react'
+import { useExpandFlip } from '@/hooks/use-expand-flip'
 import { useNow } from '@/hooks/use-now'
+import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { groupByProject, type ProjectGroup } from '@/lib/session-groups'
 import { groupByRecency } from '@/lib/time'
 import { useChat } from '@/state/chat-context'
 import { useSidebarPrefs } from '@/state/sidebar-prefs'
 import type { Session } from '@/types'
 import { SessionItem } from './SessionItem'
+
+/** Filter slides are short same-screen moves. */
+const FILTER_MS = 180
+const FILTER_EASE = 'ease-in-out'
+/** Past this many rows, only the viewport is measured. */
+const MEASURE_CAP = 100
 
 type SessionListProps = {
   query: string
@@ -31,14 +39,16 @@ export function SessionList({ query, showActive = true, onSelect, onNewChat }: S
   const visible = needle
     ? sessions.filter((session) => `${session.title} ${session.projectName}`.toLowerCase().includes(needle))
     : sessions
+  const rootRef = useRef<HTMLDivElement>(null)
+  const ghosts = useSessionFilterMotion(rootRef, query, visible, grouping === 'project')
 
   if (!sessionsLoaded) return null
 
   if (grouping === 'project') {
     const groups = groupByProject(visible, projects, !needle)
-    if (groups.length === 0) return <EmptyList query={query} />
     return (
-      <div className="mt-1 flex flex-col gap-px">
+      <div ref={rootRef} className="relative mt-1 flex flex-col gap-px">
+        {groups.length === 0 ? <EmptyList query={query} /> : null}
         {groups.map((group) => (
           <ProjectSection
             key={group.projectId}
@@ -50,14 +60,15 @@ export function SessionList({ query, showActive = true, onSelect, onNewChat }: S
             onNewChat={onNewChat}
           />
         ))}
+        <FilterGhosts ghosts={ghosts} now={now} activeSessionId={activeSessionId} onSelect={onSelect} />
       </div>
     )
   }
 
   const groups = groupByRecency(visible, now)
-  if (groups.length === 0) return <EmptyList query={query} />
   return (
-    <div>
+    <div ref={rootRef} className="relative">
+      {groups.length === 0 ? <EmptyList query={query} /> : null}
       {groups.map((group) => (
         <section key={group.key} aria-labelledby={`chats-${group.key}`} className="mt-5 first:mt-1">
           <h2 id={`chats-${group.key}`} className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">
@@ -66,6 +77,7 @@ export function SessionList({ query, showActive = true, onSelect, onNewChat }: S
           <SessionRows sessions={group.items} now={now} activeSessionId={activeSessionId} onSelect={onSelect} />
         </section>
       ))}
+      <FilterGhosts ghosts={ghosts} now={now} activeSessionId={activeSessionId} onSelect={onSelect} />
     </div>
   )
 }
@@ -91,7 +103,7 @@ function SessionRows({ sessions, now, activeSessionId, inset, onSelect }: Sessio
   return (
     <ul className="flex flex-col gap-px">
       {sessions.map((session) => (
-        <li key={session.id}>
+        <li key={session.id} data-session-id={session.id} data-inset={inset ? '' : undefined}>
           <SessionItem
             session={session}
             now={now}
@@ -119,8 +131,8 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
   const collapsed = useSidebarPrefs((state) => state.collapsedProjects.has(group.projectId))
   const toggleProject = useSidebarPrefs((state) => state.toggleProject)
   const [showAll, setShowAll] = useState(false)
-
   const open = searching || !collapsed
+  const bodyRef = useExpandFlip(open)
   const limit = searching || showAll ? group.sessions.length : PROJECT_PREVIEW
   // Keep the open chat visible even when it is past the preview cut.
   const activeIndex = group.sessions.findIndex((session) => session.id === activeSessionId)
@@ -155,19 +167,194 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
         </button>
       </div>
 
-      {open && shown.length > 0 ? (
-        <SessionRows sessions={shown} now={now} activeSessionId={activeSessionId} inset onSelect={onSelect} />
-      ) : null}
-
-      {open && (hidden > 0 || (showAll && group.sessions.length > PROJECT_PREVIEW)) ? (
-        <button
-          type="button"
-          onClick={() => setShowAll(!showAll)}
-          className="flex h-7 w-full items-center rounded-lg pl-[36px] text-left text-xs text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
-        >
-          {showAll ? 'Show less' : `Show ${hidden} more`}
-        </button>
-      ) : null}
+      <div ref={bodyRef}>
+        {open && shown.length > 0 ? (
+          <SessionRows sessions={shown} now={now} activeSessionId={activeSessionId} inset onSelect={onSelect} />
+        ) : null}
+        {open && (hidden > 0 || (showAll && group.sessions.length > PROJECT_PREVIEW)) ? (
+          <button
+            type="button"
+            onClick={() => setShowAll(!showAll)}
+            className="flex h-7 w-full items-center rounded-lg pl-[36px] text-left text-xs text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+          >
+            {showAll ? 'Show less' : `Show ${hidden} more`}
+          </button>
+        ) : null}
+      </div>
     </section>
   )
+}
+
+type Ghost = { id: string; session: Session; top: number; inset: boolean }
+type Placed = { top: number; inset: boolean; session: Session }
+
+/**
+ * Keeps the chats that remain on screen sliding into their new rows, and fades the ones that
+ * no longer match during the first 30% of that move. Off-screen rows, and lists past
+ * MEASURE_CAP, are not measured.
+ */
+function useSessionFilterMotion(
+  rootRef: RefObject<HTMLDivElement | null>,
+  query: string,
+  visible: Session[],
+  inset: boolean,
+) {
+  const positions = useRef(new Map<string, Placed>())
+  const appliedGeneration = useRef(0)
+  const [trackedQuery, setTrackedQuery] = useState(query)
+  const [previous, setPrevious] = useState(visible)
+  const [ghosts, setGhosts] = useState<Ghost[]>([])
+  const [generation, setGeneration] = useState(0)
+  const visibleKey = visible.map((session) => session.id).join('\n')
+
+  // The query prop changed: remember who just disappeared. Their last tops are applied before paint.
+  if (trackedQuery !== query) {
+    const nextIds = new Set(visible.map((session) => session.id))
+    const leaving = previous
+      .filter((session) => !nextIds.has(session.id))
+      .map((session) => ({ id: session.id, session, top: 0, inset }))
+    setTrackedQuery(query)
+    setPrevious(visible)
+    setGhosts(leaving)
+    setGeneration((current) => current + 1)
+  }
+
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    const reduced = prefersReducedMotion()
+    const scroller = root.closest('.overflow-y-auto')
+    const nodes = [...root.querySelectorAll<HTMLElement>('[data-session-id]')]
+    const viewportOnly = nodes.length > MEASURE_CAP
+    const animate = generation !== appliedGeneration.current
+    appliedGeneration.current = generation
+    const byId = new Map(visible.map((session) => [session.id, session]))
+    const view = scroller instanceof HTMLElement ? scroller.getBoundingClientRect() : null
+    const next = new Map<string, Placed>()
+
+    for (const node of nodes) {
+      const id = node.dataset.sessionId
+      if (!id) continue
+      if (viewportOnly && view && node.getBoundingClientRect().top > view.bottom + 24) break
+      const onScreen = !(scroller instanceof HTMLElement) || inView(node, scroller)
+      const transformY = new DOMMatrix(getComputedStyle(node).transform).m42
+      for (const animation of node.getAnimations()) animation.cancel()
+      const layoutTop = topInRoot(node, root)
+      const session = byId.get(id)
+      if (onScreen && session) next.set(id, { top: layoutTop, inset: node.dataset.inset !== undefined, session })
+      if (!animate || (viewportOnly && !onScreen)) continue
+      const placed = positions.current.get(id)
+      if (reduced) {
+        if (onScreen && !placed) fade(node, 150, 0)
+        continue
+      }
+      if (placed && onScreen) {
+        const delta = placed.top + transformY - layoutTop
+        if (Math.abs(delta) >= 1) {
+          const animation = node.animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], {
+            duration: FILTER_MS,
+            easing: FILTER_EASE,
+            fill: 'both',
+          })
+          animation.onfinish = () => animation.cancel()
+        }
+      } else if (!placed && onScreen) {
+        fade(node, Math.round(FILTER_MS * 0.5), Math.round(FILTER_MS * 0.45))
+      }
+    }
+
+    if (animate) {
+      const duration = reduced ? 150 : Math.round(FILTER_MS * 0.3)
+      for (const node of root.querySelectorAll<HTMLElement>('[data-session-ghost]')) {
+        const placed = node.dataset.sessionGhost ? positions.current.get(node.dataset.sessionGhost) : undefined
+        // Off-screen rows were never measured; don't fly them in from the top of the list.
+        if (!placed) {
+          node.style.visibility = 'hidden'
+          continue
+        }
+        node.style.top = `${placed.top}px`
+        const animation = node.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration,
+          easing: 'ease-out',
+          fill: 'both',
+        })
+        animation.onfinish = () => animation.cancel()
+      }
+    }
+
+    positions.current = next
+    // `visible` is the session objects for `visibleKey`; depending on the array would remeasure on every token.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [generation, rootRef, visibleKey])
+
+  useEffect(() => {
+    if (ghosts.length === 0) return
+    const duration = prefersReducedMotion() ? 150 : Math.round(FILTER_MS * 0.3)
+    const timer = window.setTimeout(() => setGhosts([]), duration + 40)
+    return () => window.clearTimeout(timer)
+  }, [ghosts])
+
+  return ghosts
+}
+
+function FilterGhosts({
+  ghosts,
+  now,
+  activeSessionId,
+  onSelect,
+}: {
+  ghosts: Ghost[]
+  now: number
+  activeSessionId: string | null
+  onSelect: (id: string) => void
+}) {
+  if (ghosts.length === 0) return null
+  return (
+    <>
+      {ghosts.map((ghost) => (
+        <div
+          key={ghost.id}
+          data-session-ghost={ghost.id}
+          className="pointer-events-none absolute right-0 left-0 z-10"
+          style={{ top: ghost.top }}
+        >
+          <SessionItem
+            session={ghost.session}
+            now={now}
+            active={ghost.session.id === activeSessionId}
+            inset={ghost.inset}
+            onSelect={onSelect}
+          />
+        </div>
+      ))}
+    </>
+  )
+}
+
+/** Layout y inside `root`. `offsetTop` ignores transforms, so a running FLIP does not pollute the next measurement. */
+function topInRoot(node: HTMLElement, root: HTMLElement) {
+  let top = 0
+  let current: HTMLElement | null = node
+  while (current && current !== root) {
+    top += current.offsetTop
+    const parent: Element | null = current.offsetParent
+    current = parent instanceof HTMLElement ? parent : null
+  }
+  return top
+}
+
+function inView(node: HTMLElement, scroller: HTMLElement) {
+  const row = node.getBoundingClientRect()
+  const view = scroller.getBoundingClientRect()
+  return row.bottom > view.top - 24 && row.top < view.bottom + 24
+}
+
+function fade(node: HTMLElement, duration: number, delay: number) {
+  const animation = node.animate([{ opacity: 0 }, { opacity: 1 }], {
+    duration,
+    delay,
+    easing: 'ease-out',
+    fill: 'backwards',
+  })
+  animation.onfinish = () => animation.cancel()
 }

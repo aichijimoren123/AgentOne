@@ -1,6 +1,6 @@
 # UI 连续性动画改造计划与进度记录
 
-状态：#1–#5 已完成并提交（#1–#3 在 `feat/ui-continuity-animations`，#4–#5 叠在其上）。#6–#10 仍留在本文档，后续按单条独立 commit 推进。
+状态：#1–#10 已完成并提交。#1–#3 在 `feat/ui-continuity-animations`，#4–#10 在 PR 分支 `cursor/composer-dock-sliding-pill-2701`。
 
 ---
 
@@ -89,47 +89,71 @@
 
 ---
 
-## 2. 本批已完成
+### Commit 6（#6）：侧边栏搜索展开与筛选重排
+- **Commit**：`e5e4b67` — `feat(web): slide the session list when search opens and filters`
+- **改动文件**：
+  - `apps/web/src/components/sidebar/Sidebar.tsx`
+  - `apps/web/src/components/sidebar/SidebarHeader.tsx`
+  - `apps/web/src/components/sidebar/SessionSearch.tsx`
+  - `apps/web/src/components/sidebar/SessionList.tsx`
+- **要点**：
+  - 搜索图标或 `⌘K` 打开搜索时，搜索框淡入，其下方整块列表用 FLIP `translateY` 下移让位（桌面 `220ms` / 移动 `320ms`，`--ease-continuity`）。关闭时原路收回。窗口 resize 取消进行中的位移。
+  - 筛选时，视口内仍保留的会话行按上次布局纵坐标 FLIP（`180ms ease-in-out`）。不再匹配的行在前 `30%`（约 `54ms`）淡出。新出现在视口里的行在位移过半后淡入。超过 `100` 行时只测量视口内的行，并在滚出视口后停止继续测量。
 
-#4 与 #5 已按上面两条 commit 落地。下一批从第 3 节的 #6 起，仍一次只做一条。
+### Commit 7（#7）：菜单、选择器与命令面板
+- **Commit**：`c221004` — `feat(web): open menus from their anchor and follow the highlight`
+- **改动文件**：
+  - `apps/web/src/index.css`
+  - `apps/web/src/components/ui/dropdown-menu.tsx`
+  - `apps/web/src/components/ui/highlight-follower.tsx`（新增）
+  - `apps/web/src/components/composer/SlashMenu.tsx`
+  - `apps/web/src/components/composer/Composer.tsx`
+  - `apps/web/src/components/composer/ModelPicker.tsx`
+  - `apps/web/src/components/composer/ProjectPicker.tsx`
+- **要点**：
+  - 下拉菜单、ModelPicker 与 ProjectPicker 从 `origin-(--transform-origin)` 以 `240ms`、`--ease-continuity` 缩放展开（不再叠一层滑入）。前 8 项间隔 `25ms` 淡入。
+  - `HighlightFollower` 只用 `translateY` 跟着高亮行走，`pointer-events: none`，点击热区留在原行。`/` 打开的 SlashMenu 为 `180ms`，并补了退场；关掉后再卸载。
+  - ModelPicker 的 Effort / Model 侧栏进场 `220ms`、退场 `180ms`。减弱动态效果下这些位移与缩放关掉，只留淡入淡出。
+
+### Commit 8（#8）：折叠卡片不再逐帧改 height
+- **Commit**：`415ce43` — `feat(web): expand traces and cards without animating height`
+- **改动文件**：
+  - `apps/web/src/hooks/use-expand-flip.ts`（新增）
+  - `apps/web/src/components/ui/trace.tsx`
+  - `apps/web/src/components/chat/AssistantMessage.tsx`
+  - `apps/web/src/components/chat/FilesChangedCard.tsx`
+  - `apps/web/src/components/sidebar/SessionList.tsx`
+- **要点**：
+  - 去掉 `TraceCollapsibleContent` 的 `transition-[height]`。高度只在一帧里落到新值，随后用 `clip-path` 露出内容，后面最多 12 个兄弟节点用 `translateY` 补上这段位移（`220ms`，`--ease-continuity`）。
+  - 同一套 `useExpandFlip` 用在 `ErrorCallout`、`FilesChangedCard` 的 Show more，以及侧栏 `ProjectSection`。从 0 高度展开时，子项在过半后按 `25ms` 交错淡入。减弱动态效果下只淡入。未改 `MessageScroller` 的 `content-visibility` 或吸底逻辑。
+
+### Commit 9（#9）：路由级视图切换
+- **Commit**：`d1fb6b0` — `feat(web): transition the vessel between chat, review, plugins, and settings`
+- **改动文件**：
+  - `apps/web/src/hooks/use-hash-route.ts`
+  - `apps/web/src/components/layout/AppShell.tsx`
+  - `apps/web/src/components/settings/SettingsPage.tsx`
+  - `apps/web/src/components/sidebar/Sidebar.tsx`
+  - `apps/web/src/components/sidebar/UserMenu.tsx`
+  - `apps/web/src/index.css`
+- **要点**：
+  - 仍是 hash 路由。`navigate` 在 `document.startViewTransition` 里用 `flushSync` 提交；没有该 API 时直接更新。浏览器后退自己再开一次过渡。同一页面里的插件分段或设置分节不播（胶囊已经在滑）。
+  - 左侧栏、`UserMenu`、主白色 vessel 共用 `view-transition-name`。栏和账户卡保持不动，只有 vessel 轻位移并淡入（桌面 `240ms` / 移动 `360ms`，`--ease-continuity`）。回到聊天时方向反过来。减弱动态效果下去掉位移，时长收到 `150ms`。
+
+### Commit 10（#10）：右侧面板标签腾位与内部子栏
+- **Commit**：`e2b69e0` — `feat(web): slide side-panel tabs and ease the inner trees`
+- **改动文件**：
+  - `apps/web/src/components/side-panel/PanelTabs.tsx`
+  - `apps/web/src/components/side-panel/FilesTab.tsx`
+  - `apps/web/src/components/side-panel/changes/ChangesTab.tsx`
+  - `apps/web/src/index.css`
+- **要点**：
+  - 标签增删时，还在的标签按 `offsetLeft` FLIP 沿 X 轴腾位（`200ms ease-in-out`）。新标签淡入。拖宽面板只更新坐标，不滑。
+  - 宽屏文件树沿用「轨道 `flex-grow` 过渡 + 内部定宽」：显示/隐藏 `220ms`，拖拽分隔线时关掉过渡。Changes 的文件树同样只在开关时过渡宽度，窗口变窄把它收起时不播。
+  - 窄屏点开文件，内容从右侧 `translateX(28px)` 推入；Back 从左侧退回。减弱动态效果下只淡入。
 
 ---
 
-## 3. 后续候选改造清单（#6–#10）
+## 2. 本批之后
 
-以下 5 项已在首轮诊断中完成排查，可在 #4、#5 之后按需排期：
-
-### #6 侧边栏会话搜索框展开与实时筛选重排
-- **位置**：`apps/web/src/components/sidebar/Sidebar.tsx`、`SessionSearch.tsx`、`SessionList.tsx`。
-- **模式**：模式 d（搜索与筛选）+ 模式 h（列表重排）。
-- **方案要点**：
-  - 点击搜索图标或 `⌘K` 时，搜索框展开且下方会话区用 `transform` 平滑下移让位（桌面 `220ms` / 移动 `320ms`，`--ease-continuity`），避免整栏瞬间下跳。
-  - 输入关键词筛选时，对视口可见范围内的保留 `SessionItem` 做 FLIP 纵向滑入（`180ms ease-in-out`），未匹配项在前 `30%` 淡出；避免全量 >100 条目测量开销。
-
-### #7 弹出菜单、选择器与命令面板的连续展开与高亮跟随
-- **位置**：`apps/web/src/components/ui/dropdown-menu.tsx`、`composer/ModelPicker.tsx`、`composer/ProjectPicker.tsx`、`composer/SlashMenu.tsx`。
-- **模式**：模式 f（控件打开面板）+ 模式 d（桌面命令面板）。
-- **方案要点**：
-  - 面板自 `origin-(--transform-origin)` 边角以 `--ease-continuity` 展开（桌面 `220–260ms`，键盘 `/` 触发 `180ms`），前 6–8 项间隔 `25ms` 依次淡入。
-  - `ModelPicker` 二级子面板（Effort / Model）增加平滑进退场；`SlashMenu` 补齐退场过渡，并为其与菜单增加单元素 `translateY` 高亮跟随块，确保快速滑过或键盘连按即时跟随且点击热区留在原位。
-
-### #8 对话内折叠卡片与列表展开（并移除 `height` 重排动画）
-- **位置**：`apps/web/src/components/ui/trace.tsx`、`chat/AssistantMessage.tsx`（`ErrorCallout`）、`chat/FilesChangedCard.tsx`（Show N more）、`sidebar/SessionList.tsx`（`ProjectSection` 折叠/展开）。
-- **模式**：模式 b（卡片展开）+ 模式 h（列表展开/插入）。
-- **方案要点**：
-  - 将 `TraceCollapsibleContent` 现有的 `transition-[height]` 改为基于 `transform` + 裁切/FLIP 的无重排方案，并统一覆盖 `ErrorCallout`、`FilesChangedCard` 与 `ProjectSection`。
-  - 展开过半后新增条目以 `25ms` 交错淡入；收起时先淡出内部内容再闭合。需重点回归验证 `MessageScroller` 的 `content-visibility: auto` 与自动吸底滚动不受影响。
-
-### #9 路由级视图切换与设置页进出（Chat ↔ Code Review / Plugins / Settings）
-- **位置**：`apps/web/src/hooks/use-hash-route.ts`、`layout/AppShell.tsx`、`settings/SettingsPage.tsx`、`index.css`。
-- **模式**：模式 a（页面导航）。
-- **方案要点**：
-  - 保留现有 hash 路由架构，优先接入原生 View Transitions API（`document.startViewTransition`，不支持的环境自动降级直接更新）。
-  - 为共享的左侧栏区域、`UserMenu` 底部卡片与主白色 vessel 设置 `view-transition-name`，仅在变化分栏内部执行轻量位移与淡入（桌面 `240ms` / 移动 `360ms`，`--ease-continuity`），返回时原路退回；注意与 React 同步提交及滚动位置衔接。
-
-### #10 右侧面板内部子栏与标签增删重排
-- **位置**：`apps/web/src/components/side-panel/FilesTab.tsx`、`side-panel/changes/ChangesTab.tsx`、`side-panel/PanelTabs.tsx`。
-- **模式**：模式 a（面板内层级推进与返回）+ 模式 h（分栏与标签行重排）。
-- **方案要点**：
-  - `PanelTabs` 新增/关闭标签时，其余标签以 FLIP 沿 X 轴平移腾位（`200ms ease-in-out`）。
-  - `FilesTab` 宽屏文件树与 `ChangesTab` 右侧 `ChangesTree` 沿用 #2 的「轨道过渡 + 内部定宽防抖」策略同侧推拉（`220ms --ease-continuity`）；窄屏下点开文件向左推入、点 Back 向右退回。
+#4–#10 都已落在上面的 commit 里。计划里列出的连续性条目到此做完。

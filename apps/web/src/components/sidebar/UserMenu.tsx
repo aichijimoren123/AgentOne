@@ -18,7 +18,7 @@ export function UserMenu() {
   const label = me?.device.label ?? 'This browser'
 
   return (
-    <div className="shrink-0 p-2">
+    <div className="shrink-0 p-2" style={{ viewTransitionName: 'user-menu' }}>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={

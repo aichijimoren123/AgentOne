@@ -1,15 +1,17 @@
+import type { Ref } from 'react'
 import { Search, X } from 'lucide-react'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 
 type SessionSearchProps = {
+  ref?: Ref<HTMLDivElement>
   value: string
   onChange: (value: string) => void
   onClose: () => void
 }
 
-export function SessionSearch({ value, onChange, onClose }: SessionSearchProps) {
+export function SessionSearch({ ref, value, onChange, onClose }: SessionSearchProps) {
   return (
-    <div className="px-2 pt-2">
+    <div ref={ref} className="px-2 pt-2">
       <InputGroup className="h-8 bg-card">
         <InputGroupAddon>
           <Search />

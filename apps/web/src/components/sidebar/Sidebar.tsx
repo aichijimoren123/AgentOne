@@ -1,7 +1,8 @@
-import { useState, type CSSProperties, type Ref, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref, type RefObject } from 'react'
 import { Blocks, GitPullRequestArrow, SquarePen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { navigate, useHashRoute } from '@/hooks/use-hash-route'
+import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { useChat } from '@/state/chat-context'
 import { TerminalSwitcher } from '@/components/terminals/TerminalSwitcher'
 import { SessionList } from './SessionList'
@@ -48,16 +49,86 @@ export function Sidebar({
     setInternalSearchOpen(next)
     onSearchOpenChange?.(next)
   }
+  const searchButtonRef = useRef<HTMLButtonElement>(null)
+  const searchRef = useRef<HTMLDivElement>(null)
+  const shiftRef = useRef<HTMLDivElement>(null)
+  const shiftAnim = useRef<Animation | null>(null)
+  const shiftState = useRef<{ open: boolean; top: number } | null>(null)
 
   function closeSearch() {
     setSearchOpen(false)
     setQuery('')
+    searchButtonRef.current?.focus()
   }
+
+  useLayoutEffect(() => {
+    const block = shiftRef.current
+    if (!block) return
+
+    let visualTop: number | null = null
+    if (shiftAnim.current?.playState === 'running') {
+      visualTop = block.getBoundingClientRect().top
+      shiftAnim.current.cancel()
+      shiftAnim.current = null
+    }
+    const layoutTop = block.getBoundingClientRect().top
+    const prev = shiftState.current
+    shiftState.current = { open: searchOpen, top: layoutTop }
+    if (!prev || prev.open === searchOpen) return
+
+    const fromTop = visualTop ?? prev.top
+    const delta = fromTop - layoutTop
+    const reduced = prefersReducedMotion()
+    if (!reduced && Math.abs(delta) >= 1) {
+      const animation = block.animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], {
+        duration: window.matchMedia('(max-width: 767px)').matches ? 320 : 220,
+        easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
+        fill: 'both',
+      })
+      shiftAnim.current = animation
+      animation.onfinish = () => {
+        animation.cancel()
+        if (shiftAnim.current === animation) shiftAnim.current = null
+      }
+    }
+    if (searchOpen && searchRef.current) {
+      const fade = searchRef.current.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: reduced ? 150 : 160,
+        easing: reduced ? 'ease' : 'cubic-bezier(0.32, 0.72, 0, 1)',
+        fill: 'backwards',
+      })
+      fade.onfinish = () => fade.cancel()
+    }
+  }, [searchOpen])
+
+  useEffect(() => {
+    const block = shiftRef.current
+    if (!block) return
+    const remember = () => {
+      if (!shiftRef.current || !shiftState.current) return
+      if (shiftAnim.current?.playState === 'running') return
+      shiftState.current.top = shiftRef.current.getBoundingClientRect().top
+    }
+    const onResize = () => {
+      if (shiftAnim.current?.playState === 'running') {
+        shiftAnim.current.cancel()
+        shiftAnim.current = null
+      }
+      remember()
+    }
+    const observer = new ResizeObserver(remember)
+    observer.observe(block)
+    window.addEventListener('resize', onResize)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', onResize)
+    }
+  }, [])
 
   return (
     <aside
       ref={ref}
-      style={style}
+      style={{ ...style, viewTransitionName: 'sidebar' }}
       aria-label="Chats"
       aria-hidden={ariaHidden || undefined}
       inert={inert || undefined}
@@ -67,6 +138,7 @@ export function Sidebar({
         searchOpen={searchOpen}
         closeButtonRef={closeButtonRef}
         onCollapse={onCollapse}
+        searchButtonRef={searchButtonRef}
         onToggleSearch={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
       />
 
@@ -105,25 +177,28 @@ export function Sidebar({
         />
       </nav>
 
-      {searchOpen ? <SessionSearch value={query} onChange={setQuery} onClose={closeSearch} /> : null}
+      {searchOpen ? <SessionSearch ref={searchRef} value={query} onChange={setQuery} onClose={closeSearch} /> : null}
 
-      <SessionListHeader />
+      {/* The list slides down when search opens, instead of the column jumping. */}
+      <div ref={shiftRef} className="flex min-h-0 flex-1 flex-col">
+        <SessionListHeader />
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        <SessionList
-          query={query}
-          showActive={onChat}
-          onSelect={(id) => {
-            navigate('')
-            openSession(id)
-            onNavigate()
-          }}
-          onNewChat={(projectId) => {
-            navigate('')
-            startNewChat(projectId)
-            onNavigate()
-          }}
-        />
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+          <SessionList
+            query={query}
+            showActive={onChat}
+            onSelect={(id) => {
+              navigate('')
+              openSession(id)
+              onNavigate()
+            }}
+            onNewChat={(projectId) => {
+              navigate('')
+              startNewChat(projectId)
+              onNavigate()
+            }}
+          />
+        </div>
       </div>
 
       <UserMenu />

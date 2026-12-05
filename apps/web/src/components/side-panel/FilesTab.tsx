@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { PanelImperativeHandle } from 'react-resizable-panels'
 import { ArrowLeft, ArrowRight, ChevronRight, Ellipsis, PanelRightClose, PanelRightOpen, Search } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
@@ -9,6 +9,7 @@ import { copyText } from '@/lib/clipboard'
 import { useFileTree } from '@/state/file-tree-store'
 import { currentPage, useSidePanel, type PanelTab, type ProjectPanel } from '@/state/side-panel-store'
 import { useContainerWidth } from '@/hooks/use-container-width'
+import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import type { Project } from '@/types'
 import { FileTree } from './FileTree'
 import { FileViewer } from './FileViewer'
@@ -146,26 +147,84 @@ export function FilesTab({ panelKey, project, panel, tab, isDesktop }: FilesTabP
       </div>
 
       <div className="flex min-h-0 flex-1">
-        {treeOnly ? (
-          <div className="min-w-0 flex-1">{tree}</div>
-        ) : !narrow && showTree ? (
-          <TreeSplit main={main} tree={tree} />
+        {narrow ? (
+          <NarrowPane showTree={showTree} tree={tree} main={main} />
         ) : (
-          <div className="min-w-0 flex-1">{main}</div>
+          <TreeSplit main={main} tree={tree} visible={showTree} />
         )}
       </div>
     </div>
   )
 }
 
+/** Narrow layout: the file pushes in from the right; Back sends it back out to the right. */
+function NarrowPane({ showTree, tree, main }: { showTree: boolean; tree: ReactNode; main: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const prev = useRef(showTree)
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node) return
+    if (prev.current === showTree) return
+    const openingFile = prev.current && !showTree
+    prev.current = showTree
+    const reduced = prefersReducedMotion()
+    const animation = node.animate(
+      reduced
+        ? [{ opacity: 0 }, { opacity: 1 }]
+        : [
+            { opacity: 0.65, transform: openingFile ? 'translateX(28px)' : 'translateX(-28px)' },
+            { opacity: 1, transform: 'none' },
+          ],
+      { duration: reduced ? 150 : 220, easing: reduced ? 'ease' : 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'both' },
+    )
+    animation.onfinish = () => animation.cancel()
+  }, [showTree])
+  return (
+    <div ref={ref} className="min-w-0 flex-1">
+      {showTree ? tree : main}
+    </div>
+  )
+}
+
 /** The page and the tree side by side, the tree's width dragged and remembered. */
-function TreeSplit({ main, tree }: { main: ReactNode; tree: ReactNode }) {
+function TreeSplit({ main, tree, visible }: { main: ReactNode; tree: ReactNode; visible: boolean }) {
   const treeRef = useRef<PanelImperativeHandle | null>(null)
   const treeWidth = useSidePanel((state) => state.treeWidth)
   const setTreeWidth = useSidePanel((state) => state.setTreeWidth)
+  const [animating, setAnimating] = useState(false)
+  const seen = useRef(false)
+  const widthRef = useRef(treeWidth)
+  useLayoutEffect(() => {
+    widthRef.current = treeWidth
+  }, [treeWidth])
+
+  useLayoutEffect(() => {
+    if (!seen.current) {
+      seen.current = true
+      if (!visible) treeRef.current?.collapse()
+      return
+    }
+    const reduced = prefersReducedMotion()
+    if (!reduced) setAnimating(true)
+    const px = widthRef.current ?? TREE_DEFAULT
+    const frame = requestAnimationFrame(() => {
+      if (visible) treeRef.current?.resize(px)
+      else treeRef.current?.collapse()
+    })
+    if (reduced) return () => cancelAnimationFrame(frame)
+    const timer = window.setTimeout(() => setAnimating(false), 240)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
+  }, [visible])
 
   return (
-    <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
+    <ResizablePanelGroup
+      orientation="horizontal"
+      data-tree-animating={animating ? 'true' : undefined}
+      className="min-w-0 flex-1"
+    >
       <ResizablePanel id="page" minSize={PAGE_MIN} style={{ overflow: 'hidden' }}>
         {main}
       </ResizablePanel>
@@ -178,19 +237,24 @@ function TreeSplit({ main, tree }: { main: ReactNode; tree: ReactNode }) {
       />
       <ResizablePanel
         id="tree"
+        collapsible
+        collapsedSize={0}
         panelRef={treeRef}
-        defaultSize={treeWidth ?? TREE_DEFAULT}
+        defaultSize={visible ? (treeWidth ?? TREE_DEFAULT) : 0}
         minSize={TREE_MIN}
         maxSize="50%"
         groupResizeBehavior="preserve-pixel-size"
         style={{ overflow: 'hidden' }}
         className="bg-background"
         onResize={(size, _id, previous) => {
+          if (animating) return
           // Remember widths the user dragged to, not the first layout.
-          if (previous) setTreeWidth(Math.round(size.inPixels))
+          if (previous && size.inPixels > 0) setTreeWidth(Math.round(size.inPixels))
         }}
       >
-        {tree}
+        <div className="h-full" style={{ width: treeWidth ?? TREE_DEFAULT }}>
+          {tree}
+        </div>
       </ResizablePanel>
     </ResizablePanelGroup>
   )

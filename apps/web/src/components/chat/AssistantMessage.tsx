@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useExpandFlip } from '@/hooks/use-expand-flip'
 import { AlertCircle, ChevronRight } from 'lucide-react'
 import { Markdown } from './Markdown'
 
@@ -85,6 +86,7 @@ export function AssistantMessage({ content, streaming }: AssistantMessageProps) 
 
 function ErrorCallout({ title, summary, rawDetails }: { title: string; summary: string; rawDetails: string | null }) {
   const [expanded, setExpanded] = useState(false)
+  const detailsRef = useExpandFlip(expanded)
 
   return (
     <div
@@ -105,20 +107,18 @@ function ErrorCallout({ title, summary, rawDetails }: { title: string; summary: 
           <span className="flex-1" />
         )}
         <ChevronRight
-          className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${expanded ? 'rotate-90' : ''}`}
+          className={`size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`}
           aria-hidden="true"
         />
       </button>
-      {expanded ? (
-        <div className="border-t border-border-subtle px-2.5 py-2 leading-relaxed">
-          <p className="break-words text-foreground/85">{summary}</p>
-          {rawDetails ? (
-            <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-surface-subtle p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground/80">
-              {rawDetails}
-            </pre>
-          ) : null}
-        </div>
-      ) : null}
+      <div ref={detailsRef} hidden={!expanded} className="border-t border-border-subtle px-2.5 py-2 leading-relaxed">
+        <p className="break-words text-foreground/85">{summary}</p>
+        {rawDetails ? (
+          <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-surface-subtle p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground/80">
+            {rawDetails}
+          </pre>
+        ) : null}
+      </div>
     </div>
   )
 }

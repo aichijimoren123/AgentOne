@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
 import { Check, ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { thinkingLabel, thinkingLevelsOf } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
 import type { ModelOption, ThinkingLevel } from '@/types'
@@ -179,7 +180,45 @@ function ModelPopover({
 }: PickerInnerProps) {
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<Panel>(null)
+  const [shownPanel, setShownPanel] = useState<Panel>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const panelExit = useRef<Animation | null>(null)
+  if (panel && shownPanel !== panel) setShownPanel(panel)
+
+  useLayoutEffect(() => {
+    panelExit.current?.cancel()
+    panelExit.current = null
+    const node = panelRef.current
+    if (!node) return
+    const reduced = prefersReducedMotion()
+    if (panel) {
+      const animation = node.animate(
+        reduced
+          ? [{ opacity: 0 }, { opacity: 1 }]
+          : [
+              { opacity: 0, transform: 'translateX(10px)' },
+              { opacity: 1, transform: 'none' },
+            ],
+        { duration: reduced ? 150 : 220, easing: reduced ? 'ease' : 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'both' },
+      )
+      animation.onfinish = () => animation.cancel()
+      return
+    }
+    const animation = node.animate(
+      reduced
+        ? [{ opacity: 1 }, { opacity: 0 }]
+        : [
+            { opacity: 1, transform: 'none' },
+            { opacity: 0, transform: 'translateX(10px)' },
+          ],
+      { duration: reduced ? 150 : 180, easing: reduced ? 'ease' : 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'both' },
+    )
+    panelExit.current = animation
+    animation.onfinish = () => {
+      if (panelExit.current === animation) setShownPanel(null)
+    }
+  }, [panel])
 
   const multipleProviders = useMemo(() => new Set(models.map((m) => m.provider)).size > 1, [models])
   const currentDisplay = parseModelDisplay(current, multipleProviders)
@@ -272,7 +311,7 @@ function ModelPopover({
           <PopoverPrimitive.Popup
             aria-label={listOnly ? 'Choose a model' : 'Model and effort'}
             className={cn(
-              'relative flex max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+              'relative flex max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col duration-240 ease-(--ease-continuity) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
               popupSurface,
               listOnly ? 'w-60' : 'w-56',
             )}
@@ -300,15 +339,16 @@ function ModelPopover({
                 </div>
 
                 {/* Side panel: to the left of the menu, bottom-aligned since the menu opens upward. */}
-                {panel ? (
+                {shownPanel ? (
                   <div
+                    ref={panelRef}
                     className={cn(
                       'absolute right-[calc(100%+6px)] bottom-0 flex flex-col',
                       popupSurface,
-                      panel === 'model' ? 'w-60' : 'w-44',
+                      shownPanel === 'model' ? 'w-60' : 'w-44',
                     )}
                   >
-                    {panel === 'model' ? (
+                    {shownPanel === 'model' ? (
                       modelList
                     ) : (
                       <EffortPanel

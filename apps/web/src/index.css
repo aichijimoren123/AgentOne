@@ -397,8 +397,9 @@
 }
 
 /* Desktop right side panel push/pull & maximize transition on react-resizable-panels flex tracks. */
-[data-panel-animating='true'] > [data-panel] {
-  transition: flex-grow var(--panel-duration, 260ms) var(--ease-continuity);
+[data-panel-animating='true'] > [data-panel],
+[data-tree-animating='true'] > [data-panel] {
+  transition: flex-grow var(--panel-duration, 220ms) var(--ease-continuity);
 }
 
 @media (min-width: 768px) {
@@ -418,6 +419,163 @@
   }
 }
 
+@keyframes menu-item-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* First eight rows of a menu stagger in; the panel itself grows from its anchor corner. */
+[data-slot='dropdown-menu-content']
+  :is(
+    [data-slot='dropdown-menu-item'],
+    [data-slot='dropdown-menu-checkbox-item'],
+    [data-slot='dropdown-menu-radio-item'],
+    [data-slot='dropdown-menu-sub-trigger']
+  ) {
+  animation: menu-item-in 180ms var(--ease-continuity) both;
+}
+[data-slot='dropdown-menu-content']
+  :is(
+    [data-slot='dropdown-menu-item'],
+    [data-slot='dropdown-menu-checkbox-item'],
+    [data-slot='dropdown-menu-radio-item'],
+    [data-slot='dropdown-menu-sub-trigger']
+  ):nth-child(2) {
+  animation-delay: 25ms;
+}
+[data-slot='dropdown-menu-content']
+  :is(
+    [data-slot='dropdown-menu-item'],
+    [data-slot='dropdown-menu-checkbox-item'],
+    [data-slot='dropdown-menu-radio-item'],
+    [data-slot='dropdown-menu-sub-trigger']
+  ):nth-child(3) {
+  animation-delay: 50ms;
+}
+[data-slot='dropdown-menu-content']
+  :is(
+    [data-slot='dropdown-menu-item'],
+    [data-slot='dropdown-menu-checkbox-item'],
+    [data-slot='dropdown-menu-radio-item'],
+    [data-slot='dropdown-menu-sub-trigger']
+  ):nth-child(4) {
+  animation-delay: 75ms;
+}
+[data-slot='dropdown-menu-content']
+  :is(
+    [data-slot='dropdown-menu-item'],
+    [data-slot='dropdown-menu-checkbox-item'],
+    [data-slot='dropdown-menu-radio-item'],
+    [data-slot='dropdown-menu-sub-trigger']
+  ):nth-child(5) {
+  animation-delay: 100ms;
+}
+[data-slot='dropdown-menu-content']
+  :is(
+    [data-slot='dropdown-menu-item'],
+    [data-slot='dropdown-menu-checkbox-item'],
+    [data-slot='dropdown-menu-radio-item'],
+    [data-slot='dropdown-menu-sub-trigger']
+  ):nth-child(6) {
+  animation-delay: 125ms;
+}
+[data-slot='dropdown-menu-content']
+  :is(
+    [data-slot='dropdown-menu-item'],
+    [data-slot='dropdown-menu-checkbox-item'],
+    [data-slot='dropdown-menu-radio-item'],
+    [data-slot='dropdown-menu-sub-trigger']
+  ):nth-child(7) {
+  animation-delay: 150ms;
+}
+[data-slot='dropdown-menu-content']
+  :is(
+    [data-slot='dropdown-menu-item'],
+    [data-slot='dropdown-menu-checkbox-item'],
+    [data-slot='dropdown-menu-radio-item'],
+    [data-slot='dropdown-menu-sub-trigger']
+  ):nth-child(8) {
+  animation-delay: 175ms;
+}
+[data-slot='dropdown-menu-content']
+  :is(
+    [data-slot='dropdown-menu-item'],
+    [data-slot='dropdown-menu-checkbox-item'],
+    [data-slot='dropdown-menu-radio-item'],
+    [data-slot='dropdown-menu-sub-trigger']
+  ):nth-child(n + 9) {
+  animation: none;
+}
+
+.menu-item-in {
+  animation: menu-item-in 180ms var(--ease-continuity) both;
+}
+
+/* Route changes: the shared sidebar and account card hold still. Only the vessel shifts. */
+::view-transition-old(root),
+::view-transition-new(root),
+::view-transition-old(sidebar),
+::view-transition-new(sidebar),
+::view-transition-old(user-menu),
+::view-transition-new(user-menu) {
+  animation: none;
+}
+
+::view-transition-old(vessel) {
+  animation: vessel-out 240ms var(--ease-continuity) both;
+}
+
+::view-transition-new(vessel) {
+  animation: vessel-in 240ms var(--ease-continuity) both;
+}
+
+html[data-nav='back']::view-transition-old(vessel) {
+  animation-name: vessel-out-back;
+}
+
+html[data-nav='back']::view-transition-new(vessel) {
+  animation-name: vessel-in-back;
+}
+
+@keyframes vessel-out {
+  to {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+@keyframes vessel-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+@keyframes vessel-out-back {
+  to {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+@keyframes vessel-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+@media (max-width: 767px) {
+  ::view-transition-old(vessel),
+  ::view-transition-new(vessel) {
+    animation-duration: 360ms;
+  }
+}
+
 /* Respect the OS "Reduce motion" setting: strip displacement and scale from tw-animate-css
    overlays (menus, popovers, dialogs, tooltips, slash menu, toast) while keeping a 150ms fade. */
 @media (prefers-reduced-motion: reduce) {
@@ -433,6 +591,7 @@
       visibility 0s linear var(--duration-reduced);
   }
   [data-panel-animating='true'] > [data-panel],
+  [data-tree-animating='true'] > [data-panel],
   .vessel-margins-desktop {
     transition: none !important;
   }
@@ -442,6 +601,22 @@
   }
   .side-panel-reduced-fade[data-closing='true'] {
     opacity: 0;
+  }
+  [data-slot='dropdown-menu-content']
+    :is(
+      [data-slot='dropdown-menu-item'],
+      [data-slot='dropdown-menu-checkbox-item'],
+      [data-slot='dropdown-menu-radio-item'],
+      [data-slot='dropdown-menu-sub-trigger']
+    ),
+  .menu-item-in {
+    animation-duration: var(--duration-reduced);
+    animation-delay: 0s !important;
+  }
+  ::view-transition-old(vessel),
+  ::view-transition-new(vessel) {
+    animation-duration: var(--duration-reduced) !important;
+    transform: none !important;
   }
   *,
   *::before,
