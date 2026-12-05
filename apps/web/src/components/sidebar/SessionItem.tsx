@@ -106,7 +106,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
       <button
         type="button"
         aria-current={active ? 'page' : undefined}
-        title={session.title}
+        title={session.preview ? `${session.title}\n${session.preview}` : session.title}
         onClick={() => onSelect(session.id)}
         className={cn(
           'flex h-full min-w-0 flex-1 items-center gap-2 pr-12 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40',

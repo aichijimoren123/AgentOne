@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { sessionStreamUrl } from '@/api/endpoints'
 import { openEventStream } from '@/lib/event-stream'
-import type { Message, Session } from '@/types'
+import type { HistoryPageInfo, Message, Session } from '@/types'
 
 export type SessionStreamHandlers = {
-  onSnapshot: (sessionId: string, session: Session, messages: Message[]) => void
+  onSnapshot: (sessionId: string, session: Session, messages: Message[], page?: HistoryPageInfo) => void
   onMessage: (sessionId: string, message: Message) => void
   onToken: (sessionId: string, messageId: string, delta: string) => void
   onProjection: (sessionId: string, event: { sourceId: string; messages: Message[]; retractedIds: string[] }) => void
@@ -32,8 +32,8 @@ export function useSessionStream(sessionId: string | null, handlers: SessionStre
         const handlers = handlersRef.current
         switch (type) {
           case 'snapshot': {
-            const snapshot = data as { session: Session; messages: Message[] }
-            if (snapshot.session.id === id) handlers.onSnapshot(id, snapshot.session, snapshot.messages)
+            const snapshot = data as { session: Session; messages: Message[]; page?: HistoryPageInfo }
+            if (snapshot.session.id === id) handlers.onSnapshot(id, snapshot.session, snapshot.messages, snapshot.page)
             return
           }
           case 'upsert':

@@ -31,9 +31,10 @@ type SessionRow = {
   approval_mode: string | null
   last_wake_at: number | null
   run_kind: RunKind | null
+  preview: string | null
 }
 
-type MessageRow = {
+export type MessageRow = {
   id: string
   session_id: string
   role: MessageRole
@@ -66,7 +67,16 @@ const SESSION_SELECT = `
     s.wake_enabled,
     s.approval_mode,
     s.last_wake_at,
-    s.run_kind
+    s.run_kind,
+    (
+      SELECT substr(m.content, 1, 240)
+      FROM messages m
+      WHERE m.session_id = s.id
+        AND m.role IN ('user', 'assistant')
+        AND m.content != ''
+      ORDER BY m.display_order DESC, m.item_order DESC, m.rowid DESC
+      LIMIT 1
+    ) AS preview
   FROM sessions s
   JOIN projects p ON p.id = s.project_id
 `
@@ -372,10 +382,19 @@ function toSessionDTO(row: SessionRow): SessionDTO {
     approvalMode: isApprovalMode(row.approval_mode) ? row.approval_mode : 'ask',
     lastWakeAt: row.last_wake_at,
     runKind: row.run_kind,
+    preview: clipPreview(row.preview),
   }
 }
 
-function toMessageDTO(row: MessageRow): MessageDTO {
+/** One line for the sidebar. The query only reads the start of the text. */
+function clipPreview(value: string | null): string | null {
+  if (!value) return null
+  const flat = value.replace(/\s+/g, ' ').trim()
+  if (!flat) return null
+  return flat.length <= 160 ? flat : `${flat.slice(0, 157)}…`
+}
+
+export function toMessageDTO(row: MessageRow): MessageDTO {
   let toolInput: ToolInput | null = null
   if (row.tool_input) {
     try {

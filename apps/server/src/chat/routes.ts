@@ -5,10 +5,12 @@ import type { App, Services } from '../http/context.ts'
 import { isThinkingLevel } from '../models/models.ts'
 import { getProject } from '../projects/project-store.ts'
 import type { ApprovalMode } from '../types.ts'
+import { HistoryCursorError, listMessagePage, parseHistoryQuery, presentMessage } from './history.ts'
 import { discoverPiSessions, syncSessionFromPiFile } from './pi-session-sync.ts'
 import {
   createSession,
   deleteSession,
+  getMessage,
   getSession,
   listMessages,
   renameSession,
@@ -21,7 +23,8 @@ export function mountChatRoutes(
   app: App,
   { db, hub, agent, waker, tasks, attachments, admin, piSync, streams }: Services,
 ) {
-  app.get('/api/sessions', (c) => c.json({ sessions: discoverPiSessions(piSync) }))
+  // Index only: titles and previews, not transcript bodies. Opening a chat syncs that one file.
+  app.get('/api/sessions', (c) => c.json({ sessions: discoverPiSessions(piSync, { syncBodies: false }) }))
 
   app.post('/api/sessions', async (c) => {
     const body = await readJson(c)
@@ -106,7 +109,30 @@ export function mountChatRoutes(
     if (!existing) return c.json({ error: 'Session not found.' }, 404)
     syncSessionFromPiFile(piSync, existing.id)
     const session = getSession(db, existing.id) ?? existing
-    return c.json({ session, messages: listMessages(db, session.id) })
+    const parsed = parseHistoryQuery(historyParams(c), 'legacy')
+    if ('error' in parsed) return c.json({ error: parsed.error }, 400)
+    // No paging params: the whole transcript, for callers that already depend on it.
+    if ('legacy' in parsed) return c.json({ session, messages: listMessages(db, session.id) })
+    try {
+      const page = listMessagePage(db, session.id, parsed.query)
+      return c.json({ session, messages: page.messages, page: page.page })
+    } catch (error) {
+      if (error instanceof HistoryCursorError) return c.json({ error: error.message }, 400)
+      throw error
+    }
+  })
+
+  /** One message at full depth. The open page is a summary; expanding a long tool result uses this. */
+  app.get('/api/sessions/:id/messages/:messageId', (c) => {
+    const session = getSession(db, c.req.param('id'))
+    if (!session) return c.json({ error: 'Session not found.' }, 404)
+    const message = getMessage(db, c.req.param('messageId'))
+    if (!message || message.sessionId !== session.id) return c.json({ error: 'Message not found.' }, 404)
+    const view = c.req.query('view')
+    if (view !== undefined && view !== 'notLoaded' && view !== 'summary' && view !== 'full') {
+      return c.json({ error: 'view must be notLoaded, summary, or full.' }, 400)
+    }
+    return c.json({ message: presentMessage(message, view ?? 'full') })
   })
 
   app.post('/api/sessions/:id/messages', async (c) => {
@@ -167,13 +193,20 @@ export function mountChatRoutes(
   app.get('/api/sessions/:id/stream', (c) => {
     const session = getSession(db, c.req.param('id'))
     if (!session) return c.json({ error: 'Session not found.' }, 404)
+    // `full=1` is the old snapshot. Otherwise the first event is the newest page, summarized.
+    const full = c.req.query('full') === '1'
+    const parsed = full ? null : parseHistoryQuery(historyParams(c), 'page')
+    if (parsed && 'error' in parsed) return c.json({ error: parsed.error }, 400)
+    const query = parsed && 'query' in parsed ? parsed.query : null
     return streams.open(c, {
       initial: () => {
         syncSessionFromPiFile(piSync, session.id)
-        return {
-          event: 'snapshot',
-          data: { session: getSession(db, session.id), messages: listMessages(db, session.id) },
+        const current = getSession(db, session.id)
+        if (!query) {
+          return { event: 'snapshot', data: { session: current, messages: listMessages(db, session.id) } }
         }
+        const page = listMessagePage(db, session.id, query)
+        return { event: 'snapshot', data: { session: current, messages: page.messages, page: page.page } }
       },
       subscribe: (send) =>
         hub.subscribe(session.id, (event) =>
@@ -190,6 +223,15 @@ export function mountChatRoutes(
       subscribe: (send) => hub.subscribeGlobal((event) => send(event.type, event)),
     }),
   )
+}
+
+function historyParams(c: { req: { query: (name: string) => string | undefined } }) {
+  return {
+    limit: c.req.query('limit'),
+    cursor: c.req.query('cursor'),
+    direction: c.req.query('direction'),
+    view: c.req.query('view'),
+  }
 }
 
 function describeApprovalAction(mode: ApprovalMode, title?: string) {

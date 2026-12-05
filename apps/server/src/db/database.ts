@@ -198,7 +198,8 @@ function migrateDisplayProjection(db: Database) {
       snapshot TEXT NOT NULL
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_display_source_item ON messages(source_id, item_key);
-    CREATE INDEX IF NOT EXISTS idx_display_sources_session ON display_sources(session_id);`)
+    CREATE INDEX IF NOT EXISTS idx_display_sources_session ON display_sources(session_id);
+    CREATE INDEX IF NOT EXISTS idx_messages_session_order ON messages(session_id, display_order, item_order);`)
   })()
 }
 
