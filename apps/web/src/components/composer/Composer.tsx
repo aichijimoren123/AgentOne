@@ -395,7 +395,10 @@ export function Composer() {
           />
         ) : null}
 
-        <div className="relative rounded-(--radius-composer) bg-shell p-1.5 shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14">
+        <div
+          data-slot="composer-frame"
+          className="relative rounded-(--radius-composer) bg-shell p-1.5 shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
+        >
           {/* Top row: where this chat starts. A vessel only has rows inside it, never loose labels above it. */}
           {isNew ? (
             <div className="pb-0.5">

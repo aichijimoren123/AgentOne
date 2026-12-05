@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Blocks, Search, Sparkles } from 'lucide-react'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { navigate, type PluginTab } from '@/hooks/use-hash-route'
+import { playContentEnter, useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { useTerminals } from '@/state/terminal-context'
@@ -24,6 +25,18 @@ export function PluginsPage({ tab }: { tab: PluginTab }) {
   const { projects, newChatProject, activeSession } = useChat()
   const [query, setQuery] = useState('')
   const [projectId, setProjectId] = useState<string | null>(null)
+  const tabsRef = useRef<HTMLElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const indicatorRef = useSlidingIndicator({ containerRef: tabsRef, activeKey: tab })
+  const prevTab = useRef(tab)
+  useLayoutEffect(() => {
+    const prev = prevTab.current
+    prevTab.current = tab
+    if (prev === tab) return
+    const prevIndex = TABS.findIndex((item) => item.id === prev)
+    const nextIndex = TABS.findIndex((item) => item.id === tab)
+    playContentEnter(panelRef.current, nextIndex >= prevIndex ? 1 : -1)
+  }, [tab])
 
   // Project-level config belongs to one folder: default to the one the user works in now.
   const fallback = activeSession?.projectId ?? newChatProject?.id ?? projects[0]?.id ?? null
@@ -42,10 +55,16 @@ export function PluginsPage({ tab }: { tab: PluginTab }) {
 
         <div className="mt-5 flex flex-col gap-3 px-2 sm:flex-row sm:items-center">
           <nav
+            ref={tabsRef}
             role="tablist"
             aria-label="Plugin kinds"
-            className="flex gap-1 rounded-(--radius-control) bg-muted p-0.5"
+            className="relative flex gap-1 rounded-(--radius-control) bg-muted p-0.5"
           >
+            <div
+              ref={indicatorRef}
+              aria-hidden
+              className="pointer-events-none absolute top-0 left-0 z-0 rounded-(--radius-control) bg-card opacity-0 shadow-xs"
+            />
             {TABS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -57,8 +76,8 @@ export function PluginsPage({ tab }: { tab: PluginTab }) {
                   navigate(`/plugins/${id}`)
                 }}
                 className={cn(
-                  'flex h-7 items-center gap-1.5 rounded-(--radius-control) px-3 text-sm transition-colors',
-                  tab === id ? 'bg-card font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground',
+                  'relative z-1 flex h-7 items-center gap-1.5 rounded-(--radius-control) px-3 text-sm transition-colors',
+                  tab === id ? 'font-medium' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 <Icon className="size-3.5" aria-hidden="true" />
@@ -95,19 +114,21 @@ export function PluginsPage({ tab }: { tab: PluginTab }) {
           ) : null}
         </div>
 
-        <div className="mt-5">
-          {offline ? (
-            <Empty
-              title="Terminal offline"
-              detail={`${current?.label} is not connected. Its plugins show when it is back.`}
-            />
-          ) : !selected ? (
-            <Empty title="No project yet" detail="Add a project first; project plugins live in its folder." />
-          ) : tab === 'mcps' ? (
-            <McpTab key={selected.id} project={selected} query={query} />
-          ) : (
-            <SkillsTab key={selected.id} project={selected} query={query} />
-          )}
+        <div className="mt-5 overflow-x-clip">
+          <div ref={panelRef}>
+            {offline ? (
+              <Empty
+                title="Terminal offline"
+                detail={`${current?.label} is not connected. Its plugins show when it is back.`}
+              />
+            ) : !selected ? (
+              <Empty title="No project yet" detail="Add a project first; project plugins live in its folder." />
+            ) : tab === 'mcps' ? (
+              <McpTab key={selected.id} project={selected} query={query} />
+            ) : (
+              <SkillsTab key={selected.id} project={selected} query={query} />
+            )}
+          </div>
         </div>
       </div>
     </div>
