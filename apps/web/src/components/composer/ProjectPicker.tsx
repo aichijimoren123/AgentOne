@@ -86,7 +86,7 @@ export function ProjectContext() {
             >
               <PopoverPrimitive.Popup
                 aria-label="Start in"
-                className="relative flex w-[340px] max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col rounded-(--radius-popover) bg-popover text-popover-foreground shadow-[0_10px_30px_-6px_rgb(0_0_0/0.12),0_2px_8px_-2px_rgb(0_0_0/0.05)] ring-1 ring-border duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+                className="relative flex w-[340px] max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col rounded-(--radius-popover) bg-popover text-popover-foreground shadow-[0_10px_30px_-6px_rgb(0_0_0/0.12),0_2px_8px_-2px_rgb(0_0_0/0.05)] ring-1 ring-border duration-240 ease-(--ease-continuity) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
               >
                 <ProjectPanel
                   variant="popover"
