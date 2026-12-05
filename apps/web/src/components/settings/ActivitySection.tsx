@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
-import { navigate } from '@/hooks/use-hash-route'
+import { chatRoutePath, navigate } from '@/hooks/use-hash-route'
 import { useNow } from '@/hooks/use-now'
 import { formatRelative } from '@/lib/time'
 import { useChat } from '@/state/chat-context'
@@ -30,7 +30,7 @@ function useOpenChat() {
   const { openSession } = useChat()
   return (sessionId: string) => {
     openSession(sessionId)
-    navigate('')
+    navigate(chatRoutePath())
   }
 }
 

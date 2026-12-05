@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CS
 import { Drawer } from '@base-ui/react/drawer'
 import type { Layout, PanelImperativeHandle } from 'react-resizable-panels'
 import { ChatHeader } from '@/components/chat/ChatHeader'
-import { ChatView } from '@/components/chat/ChatView'
+import { ChatView, HostOfflineNotice } from '@/components/chat/ChatView'
 import { PluginsPage } from '@/components/plugins/PluginsPage'
 import { SettingsPage } from '@/components/settings/SettingsPage'
 import { CodeReviewView } from '@/components/review/CodeReviewView'
@@ -11,11 +11,12 @@ import { SidePanel } from '@/components/side-panel/SidePanel'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { readStored, writeStored } from '@/lib/storage'
 import { cn } from '@/lib/utils'
-import { navigate, useHashRoute } from '@/hooks/use-hash-route'
+import { chatRoutePath, navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { useChat } from '@/state/chat-context'
 import { useSidePanel } from '@/state/side-panel-store'
+import { useTerminals } from '@/state/terminal-context'
 import { Toast } from './Toast'
 import { OfflineBanner } from '@/components/terminals/TerminalSwitcher'
 
@@ -64,6 +65,8 @@ function usePanelWidths(group: HTMLElement | null) {
 export function AppShell() {
   const route = useHashRoute()
   const { startNewChat, projects, activeSession, newChatProject } = useChat()
+  const { hub, current } = useTerminals()
+  const hostOffline = hub && current !== null && !current.online
   const isDesktop = useMediaQuery('(min-width: 768px)')
   const [desktopSidebar, setDesktopSidebar] = useState(true)
   const [mobileSidebar, setMobileSidebar] = useState(false)
@@ -345,7 +348,7 @@ export function AppShell() {
       // ⌘K / Ctrl+K: open sidebar and focus chat search
       if (key === 'k' && !event.shiftKey) {
         event.preventDefault()
-        if (route.name === 'settings') navigate('')
+        if (route.name === 'settings') navigate(chatRoutePath())
         if (isDesktop) setDesktopSidebarOpen(true, 'keyboard', { focusSearch: true })
         else setMobileSidebar(true)
         setSearchOpen(true)
@@ -355,7 +358,7 @@ export function AppShell() {
       // ⌘⇧O / Ctrl+Shift+O: start a new chat
       if (key === 'o' && event.shiftKey) {
         event.preventDefault()
-        if (route.name !== 'chat') navigate('')
+        if (route.name !== 'chat') navigate(chatRoutePath())
         startNewChat()
         setMobileSidebar(false)
       }
@@ -404,9 +407,17 @@ export function AppShell() {
       >
         <OfflineBanner />
         {route.name === 'review' ? (
-          <CodeReviewView />
+          hostOffline ? (
+            <HostOfflineNotice />
+          ) : (
+            <CodeReviewView />
+          )
         ) : route.name === 'plugins' ? (
-          <PluginsPage tab={route.tab} />
+          hostOffline ? (
+            <HostOfflineNotice />
+          ) : (
+            <PluginsPage tab={route.tab} />
+          )
         ) : (
           <ChatView />
         )}

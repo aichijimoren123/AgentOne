@@ -1,43 +1,64 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ApiError, errorMessage } from '@/api/client'
+import { ApiError, setUnauthorizedHandler } from '@/api/client'
 import * as api from '@/api/endpoints'
+import { navigate } from '@/hooks/use-hash-route'
 import type { Me } from '@/types'
 import { AuthContext, type AuthContextValue, type ConnectionStatus } from './auth-context'
 
-/** Owns the connection to the local server and this browser's pairing. */
+/** Owns the connection to the hub/desk and this browser's account session. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [attempt, setAttempt] = useState(0)
   const [status, setStatus] = useState<ConnectionStatus>('loading')
   const [me, setMe] = useState<Me | null>(null)
-  const [pairingBusy, setPairingBusy] = useState(false)
-  const [pairingError, setPairingError] = useState<string | null>(null)
+  const [registrationOpen, setRegistrationOpen] = useState(false)
+  const [hubMode, setHubMode] = useState(false)
+  const [publicUrl, setPublicUrl] = useState<string | undefined>(undefined)
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setMe(null)
+      setStatus('unauthenticated')
+      void api
+        .authStatus()
+        .then((next) => {
+          setRegistrationOpen(next.registrationOpen)
+          setHubMode(next.mode === 'hub')
+          setPublicUrl(next.publicUrl)
+        })
+        .catch(() => {})
+    })
+    return () => setUnauthorizedHandler(null)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
     setStatus('loading')
 
     api
-      .whoami()
-      .then((who) => {
+      .authStatus()
+      .then(async (auth) => {
         if (cancelled) return
-        if (!who.paired) {
-          setStatus('unpaired')
+        setRegistrationOpen(auth.registrationOpen)
+        setHubMode(auth.mode === 'hub')
+        setPublicUrl(auth.publicUrl)
+        if (!auth.authenticated) {
+          setMe(null)
+          setStatus('unauthenticated')
           return
         }
-        setMe({
-          device: who.device,
-          dataDir: who.dataDir,
-          agentDir: who.agentDir,
-          version: who.version,
-          local: who.local,
-          mode: who.mode,
-          terminals: who.terminals,
-        })
+        const profile = await api.authMe()
+        if (cancelled) return
+        setMe(profile)
         setStatus('ready')
       })
       .catch((error: unknown) => {
         if (cancelled) return
-        setStatus(error instanceof ApiError && error.status === 401 ? 'unpaired' : 'offline')
+        if (error instanceof ApiError && error.status === 401) {
+          setMe(null)
+          setStatus('unauthenticated')
+          return
+        }
+        setStatus('offline')
       })
 
     return () => {
@@ -47,39 +68,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const retry = useCallback(() => setAttempt((value) => value + 1), [])
 
-  const pair = useCallback(async (code: string) => {
-    setPairingBusy(true)
-    setPairingError(null)
-    try {
-      await api.pair(code)
-      setAttempt((value) => value + 1)
-    } catch (error) {
-      setPairingError(errorMessage(error, 'Could not pair this browser.'))
-    } finally {
-      setPairingBusy(false)
-    }
+  const login = useCallback(async (email: string, password: string) => {
+    const profile = await api.login(email, password)
+    setMe(profile)
+    setRegistrationOpen(false)
+    setHubMode(profile.mode === 'hub')
+    setPublicUrl(profile.publicUrl)
+    setStatus('ready')
+    if (profile.mode === 'hub') navigate('')
+  }, [])
+
+  const register = useCallback(async (email: string, password: string) => {
+    const profile = await api.registerOwner(email, password)
+    setMe(profile)
+    setRegistrationOpen(false)
+    setHubMode(profile.mode === 'hub')
+    setPublicUrl(profile.publicUrl)
+    setStatus('ready')
+    if (profile.mode === 'hub') navigate('')
   }, [])
 
   const logout = useCallback(async () => {
     try {
       await api.logout()
     } catch {
-      // The server may already be gone; this browser forgets the pairing either way.
+      // The server may already be gone; clear local auth state either way.
     }
     setMe(null)
-    setStatus('unpaired')
+    api.setTerminal(null)
+    navigate('')
+    setStatus('unauthenticated')
+    void api
+      .authStatus()
+      .then((next) => {
+        setRegistrationOpen(next.registrationOpen)
+        setHubMode(next.mode === 'hub')
+        setPublicUrl(next.publicUrl)
+      })
+      .catch(() => {})
   }, [])
 
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
       me,
-      pairing: { busy: pairingBusy, error: pairingError },
-      pair,
+      registrationOpen,
+      hubMode,
+      publicUrl,
+      login,
+      register,
       retry,
       logout,
     }),
-    [status, me, pairingBusy, pairingError, pair, retry, logout],
+    [status, me, registrationOpen, hubMode, publicUrl, login, register, retry, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

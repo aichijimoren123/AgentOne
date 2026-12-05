@@ -46,7 +46,8 @@ export function SidePanel({
   closeButtonRef,
   onCollapse,
 }: SidePanelProps) {
-  const { current: terminal } = useTerminals()
+  const { hub, current: terminal } = useTerminals()
+  const hostOffline = hub && terminal !== null && !terminal.online
   const key = project ? panelKey(terminal?.id ?? null, project.id) : ''
   const panel = useSidePanel((state) => state.projects[key]) ?? emptyPanel()
   const openTool = useSidePanel((state) => state.openTool)
@@ -104,7 +105,27 @@ export function SidePanel({
 
   return (
     <aside ref={ref} aria-label="Side panel" className={cn('flex h-full w-full min-w-0 flex-col bg-shell', className)}>
-      {project && activeTab ? (
+      {hostOffline ? (
+        <>
+          <div className="flex h-12 shrink-0 items-center gap-1.5 px-3">
+            <IconButton
+              ref={closeButtonRef}
+              label="Close side panel"
+              shortcut="⌘⌥B"
+              className="ml-auto"
+              onClick={onCollapse}
+            >
+              <PanelRight />
+            </IconButton>
+          </div>
+          <div className={VESSEL}>
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
+              <FolderOpen className="size-6 text-foreground/40" />
+              <p className="text-sm">{terminal?.label} is offline.</p>
+            </div>
+          </div>
+        </>
+      ) : project && activeTab ? (
         <>
           <PanelTabs
             tabs={panel.tabs}

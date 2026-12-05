@@ -5,11 +5,12 @@ import type { Server, ServerWebSocket } from 'bun'
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
-import { createAdminGate, isLocalRequest, type AdminCodeNotice } from '../auth/admin.ts'
-import { formatPairingCode, generatePairingCode, issuePairingCode, normalizePairingCode } from '../auth/device-store.ts'
+import { isLocalRequest, type AdminCodeNotice } from '../auth/admin.ts'
+import { mountAccountAuth, type AuthEnv, type PasswordResetNotice } from '../auth/account-auth.ts'
+import { countUsers } from '../auth/account-store.ts'
+import { formatPairingCode, generatePairingCode, normalizePairingCode } from '../auth/device-store.ts'
 import { hashesEqual, sha256 } from '../db/ids.ts'
 import { openHubDatabase } from '../db/database.ts'
-import { mountDeviceAuth, type DeviceEnv } from '../auth/device-auth.ts'
 import { readJsonBody } from '../http/body.ts'
 import { allowedOrigins } from '../http/ports.ts'
 import { createHub } from '../events/hub.ts'
@@ -29,27 +30,32 @@ import {
 } from './protocol.ts'
 import { createPusher, type PushMessage } from '../push/push.ts'
 import {
+  clearPendingBindCodes,
+  consumeBindCodeAndCreateTerminal,
   createTerminal,
   deleteTerminal,
   findTerminalByToken,
   getTerminal,
+  issueBindCode,
   listTerminals,
   renameTerminal,
   touchTerminal,
   type TerminalRecord,
 } from './terminal-store.ts'
-import { VERSION, type DeviceDTO } from '../types.ts'
+import { VERSION, type AuthSessionDTO, type DeviceDTO, type UserDTO } from '../types.ts'
 import { deskEnv } from '../desk-env.ts'
 
 /**
- * The hub: the one address phones and browsers use. It pairs browsers, sends Web Push, keeps the
- * list of joined terminals, and forwards `/api/terminals/:id/*` to a terminal's `/api/*` over the
- * WebSocket that terminal keeps open. Chats live on the terminals; nothing of them is stored here.
+ * The hub: the one address phones and browsers use. It authenticates accounts, sends Web Push,
+ * keeps the list of bound hosts per user, and forwards `/api/terminals/:id/*` to a terminal's
+ * `/api/*` over the WebSocket that terminal keeps open. Chats live on the terminals; nothing of
+ * them is stored here.
  */
 
 const JOIN_TTL_MS = 10 * 60 * 1000
 const MAX_JOIN_REQUESTS = 10
 const MAX_JOIN_FAILURES = 10
+const MAX_BIND_FAILURES = 10
 const MAX_REQUEST_BODY = 64 * 1024 * 1024
 /** A terminal that does not answer a request's head in this long is treated as stuck. */
 const HEAD_TIMEOUT_MS = 120_000
@@ -70,10 +76,11 @@ export type JoinNotice = { label: string; platform: string }
 
 export type GatewayOptions = {
   dataDir: string
-  pairingTtlMs?: number
-  onPairingCode?: (code: string) => void
+  publicUrl?: string
+  bindTtlMs?: number
   onAdminCode?: (notice: AdminCodeNotice) => void
-  /** A terminal asked to join (its code is shown only on that terminal). */
+  onPasswordResetCode?: (notice: PasswordResetNotice) => void
+  /** A terminal asked to join via legacy `terminal join` without `--code`. */
   onJoinRequest?: (notice: JoinNotice) => void
   /** Built web app to serve (`apps/web/dist`), so the hub works without the Vite dev server. */
   webDir?: string
@@ -118,39 +125,31 @@ export function createGateway(options: GatewayOptions) {
   const db = openHubDatabase(options.dataDir)
   const events = createHub()
   const pusher = createPusher({ db, subject: deskEnv().AGENT_DESK_PUSH_SUBJECT })
-  const admin = createAdminGate({ onCode: (notice) => options.onAdminCode?.(notice) })
   const links = new Map<string, Link>()
   const joins = new Map<string, JoinRequest>()
   let joinFailures: number[] = []
-  /** Open responses per device (SSE and proxied streams), so revoking a device cuts them. */
+  let bindFailures: number[] = []
+  /** Open responses per browser session (SSE and proxied streams), so revoking a session cuts them. */
   const streams = new Map<string, Set<() => void>>()
 
-  let pairingCode = ''
-  const rotatePairingCode = () => {
-    pairingCode = issuePairingCode(db, options.pairingTtlMs ?? 10 * 60 * 1000)
-    options.onPairingCode?.(pairingCode)
-    return pairingCode
-  }
-  rotatePairingCode()
-
   const terminalsChanged = () => events.broadcast({ type: 'terminals' })
-  const terminals = (): TerminalDTO[] =>
-    listTerminals(db).map((terminal) => ({ ...terminal, online: links.has(terminal.id) }))
+  const terminals = (userId: string): TerminalDTO[] =>
+    listTerminals(db, userId).map((terminal) => ({ ...terminal, online: links.has(terminal.id) }))
 
-  function trackStream(deviceId: string | null, close: () => void) {
-    if (!deviceId) return () => {}
-    let mine = streams.get(deviceId)
-    if (!mine) streams.set(deviceId, (mine = new Set()))
+  function trackStream(sessionId: string | null, close: () => void) {
+    if (!sessionId) return () => {}
+    let mine = streams.get(sessionId)
+    if (!mine) streams.set(sessionId, (mine = new Set()))
     mine.add(close)
     return () => {
       mine.delete(close)
-      if (mine.size === 0) streams.delete(deviceId)
+      if (mine.size === 0) streams.delete(sessionId)
     }
   }
 
-  function closeStreams(deviceId: string) {
+  function closeStreams(sessionId: string) {
     // Each close removes itself from the set; Set iteration allows that.
-    for (const close of streams.get(deviceId) ?? []) close()
+    for (const close of streams.get(sessionId) ?? []) close()
   }
 
   function send(link: Link, frame: HubFrame) {
@@ -177,9 +176,15 @@ export function createGateway(options: GatewayOptions) {
   }
 
   /** Sends one HTTP request to a terminal and resolves with its (possibly streaming) response. */
-  async function forward(terminalId: string, request: Request, path: string, device: DeviceDTO | null) {
+  async function forward(
+    terminalId: string,
+    request: Request,
+    path: string,
+    device: DeviceDTO | null,
+    userId?: string,
+  ) {
     const link = links.get(terminalId)
-    const terminal = getTerminal(db, terminalId)
+    const terminal = getTerminal(db, terminalId, userId)
     if (!terminal) return Response.json({ error: 'Terminal not found.' }, 404)
     if (!link) return Response.json({ error: `${terminal.label} is offline.` }, 503)
 
@@ -262,7 +267,10 @@ export function createGateway(options: GatewayOptions) {
           terminalId: link.terminalId,
         }
         options.onNotify?.(message)
-        void pusher.notify(message).catch((error: unknown) => console.error('push failed', error))
+        const ownerId = getTerminal(db, link.terminalId)?.userId
+        if (ownerId) {
+          void pusher.notify(message, undefined, ownerId).catch((error: unknown) => console.error('push failed', error))
+        }
         return
       }
       case 'res': {
@@ -333,7 +341,7 @@ export function createGateway(options: GatewayOptions) {
     },
   }
 
-  const app = new Hono<DeviceEnv>()
+  const app = new Hono<AuthEnv>()
   const origins = allowedOrigins()
   app.use('*', cors({ origin: origins, credentials: true }))
   app.onError((error, c) => {
@@ -341,29 +349,104 @@ export function createGateway(options: GatewayOptions) {
     return c.json({ error: 'Something went wrong on the hub.' }, 500)
   })
 
-  const profile = (c: Context, device: DeviceDTO) => ({
+  const profile = (c: Context, user: UserDTO, session: AuthSessionDTO, device: DeviceDTO) => ({
+    user,
+    session,
     device,
     version: VERSION,
     mode: 'hub' as const,
     local: isLocalRequest(c),
-    terminals: terminals(),
+    ...(options.publicUrl ? { publicUrl: options.publicUrl } : {}),
+    terminals: terminals(user.id),
   })
 
-  mountDeviceAuth(app, {
+  mountAccountAuth(app, {
     db,
-    admin,
     pusher,
-    rotatePairingCode,
-    devicesChanged: () => events.broadcast({ type: 'devices' }),
+    mode: 'hub',
+    publicUrl: options.publicUrl,
+    sessionsChanged: () => events.broadcast({ type: 'devices' }),
+    onTerminalsAbsorbed: () => terminalsChanged(),
     closeStreams,
+    onPasswordResetCode: options.onPasswordResetCode,
     profile,
     isPublic: (path) => path.startsWith('/api/link/') || /^\/api\/terminals\/[^/]+\/hooks\//.test(path),
   })
 
   app.get('/api/health', (c) => c.json({ ok: true, service: 'agent-desk', mode: 'hub', version: VERSION }))
 
-  // Joining. The code goes back only to the terminal that asked, so typing it here proves the
-  // person at this browser can see that terminal's screen.
+  /**
+   * Primary host-bind flow (hub-initiated): logged-in user generates a short-lived one-time code
+   * and copies the CLI command (`--code`) to run on the target machine.
+   */
+  app.post('/api/terminals/bind-code', async (c) => {
+    const body = await readJsonBody(c)
+    const label = cleanText(body?.label, 60)
+    const issued = issueBindCode(db, {
+      userId: c.get('user').id,
+      label,
+      ttlMs: options.bindTtlMs,
+    })
+    const hubUrl = resolveBindHubUrl(c, options.publicUrl)
+    return c.json(
+      {
+        id: issued.id,
+        code: issued.code,
+        expiresAt: issued.expiresAt,
+        hubUrl,
+        command: `bun apps/server/src/index.ts terminal join ${hubUrl} --code ${issued.code}`,
+      },
+      201,
+    )
+  })
+
+  /** Machine exchanges a one-time bind code for a long-lived terminal credential owned by the code's user. */
+  app.post('/api/link/bind', async (c) => {
+    if (c.req.header('origin')) return c.json({ error: 'Terminals bind from the command line.' }, 403)
+    const body = await readJsonBody(c)
+    const code = typeof body?.code === 'string' ? body.code : ''
+    if (!code.trim()) return c.json({ error: 'Send a bind code.' }, 400)
+
+    const now = Date.now()
+    const windowMs = options.bindTtlMs ?? JOIN_TTL_MS
+    bindFailures = bindFailures.filter((at) => at > now - windowMs)
+    if (bindFailures.length >= MAX_BIND_FAILURES) {
+      clearPendingBindCodes(db)
+      bindFailures = []
+      return c.json({ error: 'Too many wrong codes. Generate a new bind code on the hub.' }, 429)
+    }
+
+    const token = randomBytes(32).toString('base64url')
+    const bound = consumeBindCodeAndCreateTerminal(db, {
+      code,
+      label: cleanText(body?.label, 60) ?? 'Terminal',
+      platform: cleanText(body?.platform, 40) ?? '',
+      version: cleanText(body?.version, 40) ?? '',
+      token,
+      now,
+    })
+    if (!bound) {
+      bindFailures.push(now)
+      if (bindFailures.length >= MAX_BIND_FAILURES) {
+        clearPendingBindCodes(db)
+        bindFailures = []
+        return c.json({ error: 'Too many wrong codes. Generate a new bind code on the hub.' }, 429)
+      }
+      return c.json({ error: 'Invalid or expired bind code.' }, 401)
+    }
+
+    terminalsChanged()
+    return c.json(
+      {
+        terminalId: bound.terminal.id,
+        token,
+        label: bound.terminal.label,
+      },
+      201,
+    )
+  })
+
+  // Legacy fallback: terminal prints a code, logged-in owner enters it in the hub.
   app.post('/api/link/requests', async (c) => {
     if (c.req.header('origin')) return c.json({ error: 'Terminals join from the command line.' }, 403)
     const body = await readJsonBody(c)
@@ -405,9 +488,9 @@ export function createGateway(options: GatewayOptions) {
     return c.json({ status: 'pending', expiresAt: request.expiresAt }, 202)
   })
 
-  app.get('/api/terminals', (c) => c.json({ terminals: terminals() }))
+  app.get('/api/terminals', (c) => c.json({ terminals: terminals(c.get('user').id) }))
 
-  /** Approves a waiting terminal by the code its screen shows. */
+  /** Legacy fallback: approves a waiting terminal by the code its screen shows, owned by the signed-in user. */
   app.post('/api/terminals', async (c) => {
     const body = await readJsonBody(c)
     const code = typeof body?.code === 'string' ? normalizePairingCode(body.code) : ''
@@ -420,7 +503,6 @@ export function createGateway(options: GatewayOptions) {
     if (!request) {
       joinFailures.push(now)
       if (joinFailures.length >= MAX_JOIN_FAILURES) {
-        // Someone is guessing: every waiting terminal has to ask again.
         joins.clear()
         joinFailures = []
         return c.json({ error: 'Too many wrong codes. Run join again on the terminal.' }, 400)
@@ -429,7 +511,13 @@ export function createGateway(options: GatewayOptions) {
     }
     const token = randomBytes(32).toString('base64url')
     const label = cleanText(body?.label, 60) ?? request.label
-    const terminal = createTerminal(db, { label, platform: request.platform, version: request.version, token })
+    const terminal = createTerminal(db, {
+      userId: c.get('user').id,
+      label,
+      platform: request.platform,
+      version: request.version,
+      token,
+    })
     request.approved = { terminalId: terminal.id, token }
     terminalsChanged()
     return c.json({ terminal: { ...terminal, online: false } }, 201)
@@ -439,30 +527,24 @@ export function createGateway(options: GatewayOptions) {
     const body = await readJsonBody(c)
     const label = cleanText(body?.label, 60)
     if (!label) return c.json({ error: 'Give the terminal a name.' }, 400)
-    const terminal = renameTerminal(db, c.req.param('id'), label)
+    const terminal = renameTerminal(db, c.req.param('id'), label, c.get('user').id)
     if (!terminal) return c.json({ error: 'Terminal not found.' }, 404)
     terminalsChanged()
     return c.json({ terminal: { ...terminal, online: links.has(terminal.id) } })
   })
 
-  app.delete(
-    '/api/terminals/:id',
-    admin.require(
-      (c) => `Remove the terminal "${getTerminal(db, c.req.param('id') ?? '')?.label ?? 'unknown'}" from this hub`,
-    ),
-    (c) => {
-      const id = c.req.param('id') ?? ''
-      if (!deleteTerminal(db, id)) return c.json({ error: 'Terminal not found.' }, 404)
-      const link = links.get(id)
-      if (link) {
-        links.delete(id)
-        failPending(link, 'The terminal was removed.')
-        link.ws.close(CLOSE_REMOVED, 'removed from the hub')
-      }
-      terminalsChanged()
-      return c.json({ ok: true })
-    },
-  )
+  app.delete('/api/terminals/:id', (c) => {
+    const id = c.req.param('id') ?? ''
+    if (!deleteTerminal(db, id, c.get('user').id)) return c.json({ error: 'Terminal not found.' }, 404)
+    const link = links.get(id)
+    if (link) {
+      links.delete(id)
+      failPending(link, 'The terminal was removed.')
+      link.ws.close(CLOSE_REMOVED, 'removed from the hub')
+    }
+    terminalsChanged()
+    return c.json({ ok: true })
+  })
 
   /** Everything a terminal serves, under its id. */
   app.all('/api/terminals/:id/*', async (c) => {
@@ -472,16 +554,16 @@ export function createGateway(options: GatewayOptions) {
     if (!rest.startsWith('/')) return c.json({ error: 'Not found.' }, 404)
     const path = `/api${rest}${url.search}`
     const isHook = rest.startsWith('/hooks/')
-    return forward(id, c.req.raw, path, isHook ? null : c.get('device'))
+    return forward(id, c.req.raw, path, isHook ? null : c.get('device'), isHook ? undefined : c.get('user').id)
   })
 
-  /** Devices and terminals changing; chats come from each terminal's own stream. */
+  /** Sessions and hosts changing; chats come from each terminal's own stream. */
   app.get('/api/events', (c) => {
-    const deviceId = c.get('device').id
+    const sessionId = c.get('session').id
     return streamSSE(c, async (stream) => {
       let open = true
       const closed = new Promise<void>((done) => stream.onAbort(() => ((open = false), done())))
-      const untrack = trackStream(deviceId, () => stream.abort())
+      const untrack = trackStream(sessionId, () => stream.abort())
       let chain = Promise.resolve()
       const unsubscribe = events.subscribeGlobal((event) => {
         chain = chain
@@ -501,7 +583,11 @@ export function createGateway(options: GatewayOptions) {
     })
   })
 
-  app.notFound((c) => (c.req.path.startsWith('/api/') ? c.json({ error: 'Not found.' }, 404) : serveWeb(c.req.path)))
+  app.notFound((c) =>
+    c.req.path.startsWith('/api/') || c.req.path.startsWith('/auth/')
+      ? c.json({ error: 'Not found.' }, 404)
+      : serveWeb(c.req.path),
+  )
 
   function serveWeb(path: string) {
     const root = options.webDir ? resolve(options.webDir) : null
@@ -540,6 +626,7 @@ export function createGateway(options: GatewayOptions) {
       const token = /^Bearer\s+(.+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]?.trim()
       const terminal = token ? findTerminalByToken(db, token) : null
       if (!terminal) return new Response('Unknown terminal', { status: 401 })
+      if (!terminal.userId && countUsers(db) > 0) return new Response('Terminal has no owner', { status: 401 })
       if (server.upgrade(request, { data: { terminalId: terminal.id } satisfies LinkData })) return undefined
       return new Response('Expected a WebSocket upgrade', { status: 426 })
     }
@@ -552,7 +639,6 @@ export function createGateway(options: GatewayOptions) {
     pusher,
     fetch,
     websocket,
-    getPairingCode: () => pairingCode,
     online: (terminalId: string) => links.has(terminalId),
     close() {
       for (const link of links.values()) {
@@ -566,6 +652,45 @@ export function createGateway(options: GatewayOptions) {
 }
 
 export type Gateway = ReturnType<typeof createGateway>
+
+function isLoopbackHost(host: string) {
+  const bare = host
+    .replace(/^\[|\]$/g, '')
+    .split(':')[0]
+    ?.toLowerCase()
+  return bare === 'localhost' || bare === '127.0.0.1' || bare === '::1'
+}
+
+function resolveBindHubUrl(c: Context, configuredPublicUrl?: string) {
+  if (configuredPublicUrl) {
+    try {
+      return new URL(configuredPublicUrl).origin
+    } catch {
+      // Fall through to request-derived URL.
+    }
+  }
+  const forwardedHost = c.req.header('x-forwarded-host')?.split(',')[0]?.trim()
+  const forwardedProto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim()
+  if (forwardedHost && !isLoopbackHost(forwardedHost)) {
+    const proto = forwardedProto || (c.req.url.startsWith('https://') ? 'https' : 'http')
+    return `${proto}://${forwardedHost}`
+  }
+  const origin = c.req.header('origin')?.trim()
+  if (origin) {
+    try {
+      const parsed = new URL(origin)
+      if (!isLoopbackHost(parsed.hostname)) return parsed.origin
+    } catch {
+      // Ignore invalid Origin.
+    }
+  }
+  const host = c.req.header('host')?.trim()
+  if (host && !isLoopbackHost(host)) {
+    const proto = forwardedProto || (c.req.url.startsWith('https://') ? 'https' : 'http')
+    return `${proto}://${host}`
+  }
+  return 'https://xbots.now'
+}
 
 function cleanText(value: unknown, max: number) {
   if (typeof value !== 'string') return null

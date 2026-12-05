@@ -2,7 +2,7 @@ import type { Hono } from 'hono'
 import type { Database } from 'bun:sqlite'
 import type { Agent } from '../agent/agent.ts'
 import type { AdminGate } from '../auth/admin.ts'
-import type { DeviceEnv } from '../auth/device-auth.ts'
+import type { AuthEnv } from '../auth/account-auth.ts'
 import type { AttachmentStore } from '../chat/attachments.ts'
 import type { SyncDeps } from '../chat/pi-session-sync.ts'
 import type { Hub } from '../events/hub.ts'
@@ -17,7 +17,7 @@ import type { TaskRunner } from '../tasks/tasks.ts'
 import type { Waker } from '../wake/wake.ts'
 import type { Streams } from './streams.ts'
 
-export type AppEnv = DeviceEnv
+export type AppEnv = AuthEnv
 export type App = Hono<AppEnv>
 
 /** What each feature's routes can use. Made once per desk in `buildApp`. */

@@ -1,7 +1,9 @@
 import type {
   ApprovalMode,
+  AuthSessionListItem,
+  AuthStatus,
+  BindCode,
   ContextUsage,
-  DeviceListItem,
   FileContent,
   FileListing,
   FileSearchResult,
@@ -11,6 +13,7 @@ import type {
   TurnChanges,
   Shell,
   FolderListing,
+  Me,
   Message,
   ModelList,
   Project,
@@ -30,7 +33,6 @@ import type {
   Terminal,
   TerminalProfile,
   ThinkingLevel,
-  Whoami,
 } from '@/types'
 import { deviceLabel } from '@/lib/device-label'
 import { request } from './client'
@@ -39,7 +41,7 @@ const json = (body: unknown) => JSON.stringify(body)
 
 /**
  * On a hub, everything about chats belongs to one terminal and goes to `/api/terminals/<id>/...`.
- * Pairing, devices, push, and terminals themselves stay at the hub. A standalone desk has no terminal.
+ * Accounts, sessions, push, and terminals themselves stay at the hub. A standalone desk has no terminal.
  */
 let terminalId: string | null = null
 
@@ -56,36 +58,65 @@ function node(path: string) {
 }
 const sessionPath = (id: string) => node(`/api/sessions/${encodeURIComponent(id)}`)
 
-// Device pairing
+// Account auth & sessions
 
-export function whoami() {
-  return request<Whoami>('/api/whoami')
+export function authStatus() {
+  return request<AuthStatus>('/auth/status')
 }
 
-export function pair(code: string) {
-  return request<unknown>('/api/pair', {
+export function authMe() {
+  return request<Me>('/auth/me')
+}
+
+export function registerOwner(email: string, password: string) {
+  return request<Me & { absorbedTerminals: number }>('/auth/register', {
     method: 'POST',
-    body: json({ code, label: deviceLabel() }),
+    body: json({ email, password, label: deviceLabel() }),
+  })
+}
+
+export function login(email: string, password: string) {
+  return request<Me>('/auth/login', {
+    method: 'POST',
+    body: json({ email, password, label: deviceLabel() }),
   })
 }
 
 export function logout() {
-  return request<unknown>('/api/logout', { method: 'POST' })
+  return request<{ ok: true }>('/auth/logout', { method: 'POST' })
 }
 
-// Devices
-
-export async function listDevices() {
-  const payload = await request<{ devices: DeviceListItem[] }>('/api/devices')
-  return payload.devices
+export function changePassword(currentPassword: string, newPassword: string) {
+  return request<{ ok: true }>('/auth/password', {
+    method: 'POST',
+    body: json({ currentPassword, newPassword }),
+  })
 }
 
-/** Admin action: from another device it asks for a code from the server terminal. */
-export function revokeDevice(id: string) {
-  return request<unknown>(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export function requestPasswordReset(email: string) {
+  return request<{ ok: true; message: string }>('/auth/password-reset/request', {
+    method: 'POST',
+    body: json({ email }),
+  })
 }
 
-/** Personal mode: whether paired devices may run admin actions without a terminal code. */
+export function resetPassword(email: string, code: string, newPassword: string) {
+  return request<{ ok: true }>('/auth/password-reset', {
+    method: 'POST',
+    body: json({ email, code, newPassword }),
+  })
+}
+
+export async function listAuthSessions() {
+  const payload = await request<{ sessions: AuthSessionListItem[] }>('/auth/sessions')
+  return payload.sessions
+}
+
+export function revokeAuthSession(id: string) {
+  return request<{ ok: true }>(`/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+/** Personal mode: whether signed-in browsers may run admin actions without a terminal code. */
 export function getSecurity() {
   return request<{ trustPairedDevices: boolean }>(node('/api/security'))
 }
@@ -98,22 +129,30 @@ export function setTrustPairedDevices(on: boolean) {
   })
 }
 
-/** Server-sent events every paired browser gets from the desk (or, on a hub, the current terminal). */
+/** Server-sent events every signed-in browser gets from the desk (or, on a hub, the current terminal). */
 export function globalEventsUrl() {
   return node('/api/events')
 }
 
-/** On a hub: devices and terminals changing. */
+/** On a hub: sessions and terminals changing. */
 export const HUB_EVENTS_URL = '/api/events'
 
-// Hub terminals
+// Hub hosts / terminals
 
 export async function listTerminals() {
   const payload = await request<{ terminals: Terminal[] }>('/api/terminals')
   return payload.terminals
 }
 
-/** Approves a terminal waiting to join, by the code its own screen shows. */
+/** Generates a short-lived one-time bind code and CLI command targeting this hub (`--code`). */
+export function createBindCode(label?: string) {
+  return request<BindCode>('/api/terminals/bind-code', {
+    method: 'POST',
+    body: json(label?.trim() ? { label: label.trim() } : {}),
+  })
+}
+
+/** Fallback: approves a terminal waiting to join via legacy `terminal join` without `--code`. */
 export async function addTerminal(code: string, label?: string) {
   const payload = await request<{ terminal: Terminal }>('/api/terminals', {
     method: 'POST',
@@ -130,7 +169,7 @@ export async function renameTerminal(id: string, label: string) {
   return payload.terminal
 }
 
-/** Admin action on the hub. The terminal stops and has to join again. */
+/** Removes a host from this account. The terminal stops and has to bind again. */
 export function removeTerminal(id: string) {
   return request<unknown>(`/api/terminals/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }

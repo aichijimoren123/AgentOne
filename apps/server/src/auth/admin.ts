@@ -43,7 +43,7 @@ export type AdminChallengeBody = {
   challenge: { id: string; operation: string; expiresAt: number }
 }
 
-type Env = { Variables: { device: DeviceDTO } }
+type DeviceEnv = { Variables: { device: DeviceDTO } }
 
 export function createAdminGate(options: {
   onCode: (notice: AdminCodeNotice) => void
@@ -84,7 +84,7 @@ export function createAdminGate(options: {
    * Verifies an admin action inside a route handler (for conditional gates such as raising approval
    * permissions). Returns `null` when allowed, or a 403 challenge Response to return right away.
    */
-  async function verify(c: Context<Env>, operation: string): Promise<Response | null> {
+  async function verify<E extends DeviceEnv>(c: Context<E>, operation: string): Promise<Response | null> {
     if (isLocalRequest(c) || options.trusted?.()) return null
 
     const device = c.get('device')
@@ -132,7 +132,7 @@ export function createAdminGate(options: {
   }
 
   /** Route middleware. `describe` names the action in the terminal and the dialog. */
-  function require(describe: string | ((c: Context<Env>) => string)): MiddlewareHandler<Env> {
+  function require<E extends DeviceEnv>(describe: string | ((c: Context<E>) => string)): MiddlewareHandler<E> {
     return async (c, next) => {
       const operation = typeof describe === 'string' ? describe : describe(c)
       const denied = await verify(c, operation)

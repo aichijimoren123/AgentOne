@@ -21,8 +21,8 @@ type Prompt = {
 }
 
 /**
- * Answers the server's admin challenges for every request in the app. On another device an admin
- * action (revoke a device, later: install a plugin, add a model source) opens this dialog; the
+ * Answers the server's admin challenges for every request in the app. On another browser an admin
+ * action (for example: install a plugin, add a model source) opens this dialog; the
  * code comes from the server terminal and approves only that one request.
  */
 export function AdminConfirmProvider({ children }: { children: ReactNode }) {

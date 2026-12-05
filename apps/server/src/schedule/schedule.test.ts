@@ -248,7 +248,6 @@ function open() {
     modelRuntime: runtime,
     agentDir: join(dir, 'pi-agent'),
     extraModels: faux.models,
-    onPairingCode() {},
   })
 }
 
@@ -434,7 +433,19 @@ test('a run missed while the server was off fires once at startup', async () => 
 })
 
 async function pair() {
-  const response = await post('/api/pair', { code: desk.getPairingCode(), label: 'Test browser' })
+  let response = await post('/auth/register', {
+    email: 'owner@example.com',
+    password: 'correct-horse-battery',
+    label: 'Test browser',
+  })
+  if (response.status === 403) {
+    response = await post('/auth/login', {
+      email: 'owner@example.com',
+      password: 'correct-horse-battery',
+      label: 'Test browser',
+    })
+  }
+  expect(response.ok).toBe(true)
   const raw = response.headers.getSetCookie?.()[0] ?? response.headers.get('set-cookie') ?? ''
   return raw.split(';')[0] ?? ''
 }

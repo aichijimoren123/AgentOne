@@ -54,7 +54,6 @@ function open() {
     modelRuntime: runtime,
     agentDir,
     extraModels: faux.models,
-    onPairingCode() {},
   })
 }
 
@@ -293,8 +292,19 @@ function from(address: string) {
 }
 
 async function pair() {
-  const response = await post('/api/pair', { code: desk.getPairingCode(), label: 'Laptop' })
-  expect(response.status).toBe(200)
+  let response = await post('/auth/register', {
+    email: 'owner@example.com',
+    password: 'correct-horse-battery',
+    label: 'Laptop',
+  })
+  if (response.status === 403) {
+    response = await post('/auth/login', {
+      email: 'owner@example.com',
+      password: 'correct-horse-battery',
+      label: 'Laptop',
+    })
+  }
+  expect(response.ok).toBe(true)
   const raw = response.headers.getSetCookie?.()[0] ?? response.headers.get('set-cookie') ?? ''
   return raw.split(';')[0] ?? ''
 }

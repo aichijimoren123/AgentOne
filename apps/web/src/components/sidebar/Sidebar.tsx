@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref, type RefObject } from 'react'
 import { Blocks, GitPullRequestArrow, SquarePen } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { navigate, useHashRoute } from '@/hooks/use-hash-route'
+import { chatRoutePath, navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { useChat } from '@/state/chat-context'
 import { TerminalSwitcher } from '@/components/terminals/TerminalSwitcher'
@@ -152,7 +152,7 @@ export function Sidebar({
           vessel
           active={onChat && activeSessionId === null}
           onClick={() => {
-            navigate('')
+            navigate(chatRoutePath())
             startNewChat()
             onNavigate()
           }}
@@ -188,12 +188,12 @@ export function Sidebar({
             query={query}
             showActive={onChat}
             onSelect={(id) => {
-              navigate('')
+              navigate(chatRoutePath())
               openSession(id)
               onNavigate()
             }}
             onNewChat={(projectId) => {
-              navigate('')
+              navigate(chatRoutePath())
               startNewChat(projectId)
               onNavigate()
             }}

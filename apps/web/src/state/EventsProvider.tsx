@@ -23,20 +23,22 @@ const TYPES: StreamEvent['type'][] = [
 ]
 
 /**
- * One connection to the global stream for the whole app; components subscribe to it. On a hub that
- * is the current terminal's stream, joined by the hub's own (devices, terminals).
+ * One connection to the global stream for the whole app; components subscribe to it. On a hub with
+ * an open host that is that host's stream joined by the hub's own stream (`devices`, `terminals`).
+ * On the host list (`!current`) it reuses the hub's stream without opening a duplicate connection.
  */
 export function EventsProvider({ children }: { children: ReactNode }) {
   const listeners = useRef(new Set<(event: StreamEvent) => void>())
-  const { subscribeHub, current } = useTerminals()
-  // A terminal coming back online gets a fresh stream at once; its `hello` reloads what went stale.
-  const online = current?.online ?? true
+  const { subscribeHub, hub, current } = useTerminals()
+  const currentId = current?.id ?? null
+  // A host coming back online gets a fresh stream at once; its `hello` reloads what went stale.
+  const shouldOpenTerminalStream = !hub ? true : current !== null && current.online
 
   useEffect(() => {
     const fanOut = (event: StreamEvent) => {
       for (const listener of listeners.current) listener(event)
     }
-    const close = online
+    const close = shouldOpenTerminalStream
       ? openEventStream(globalEventsUrl(), TYPES, (type, data) =>
           fanOut((type === 'hello' ? { type } : data) as StreamEvent),
         )
@@ -46,7 +48,7 @@ export function EventsProvider({ children }: { children: ReactNode }) {
       close()
       unsubscribe()
     }
-  }, [subscribeHub, online])
+  }, [subscribeHub, shouldOpenTerminalStream, currentId])
 
   const value = useMemo<EventsContextValue>(
     () => ({

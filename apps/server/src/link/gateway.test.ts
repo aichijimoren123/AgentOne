@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Server } from 'bun'
@@ -13,12 +13,15 @@ import {
 } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { AdminCodeNotice } from '../auth/admin.ts'
+import type { PasswordResetNotice } from '../auth/account-auth.ts'
 import { createApp } from '../app.ts'
 import { isAlive, listDescendants } from '../shells/process-tree.ts'
 import { createGateway, type Gateway } from './gateway.ts'
+import { createTerminal } from './terminal-store.ts'
 import { DEVICE_HEADER, encodeDevice } from './protocol.ts'
 import type { PushMessage } from '../push/push.ts'
 import {
+  bindWithCode,
   connectToHub,
   loadLinkConfig,
   requestJoin,
@@ -41,6 +44,7 @@ let link: HubLink | null
 let statuses: LinkStatus[]
 let notified: PushMessage[]
 let adminCodes: AdminCodeNotice[]
+let resetCodes: PasswordResetNotice[]
 /** Admin codes the terminal printed on its own console. */
 let terminalCodes: AdminCodeNotice[]
 
@@ -51,6 +55,7 @@ beforeEach(async () => {
   writeFileSync(join(workspace, 'notes.txt'), 'first line\nsecond line\n')
   notified = []
   adminCodes = []
+  resetCodes = []
   terminalCodes = []
   statuses = []
   link = null
@@ -58,6 +63,7 @@ beforeEach(async () => {
     dataDir: join(dir, 'hub'),
     onNotify: (message) => notified.push(message),
     onAdminCode: (notice) => adminCodes.push(notice),
+    onPasswordResetCode: (notice) => resetCodes.push(notice),
   })
   server = serve()
   hubUrl = `http://127.0.0.1:${server.port}`
@@ -94,12 +100,19 @@ function serve(port = 0) {
 }
 
 async function pair(label = 'Phone') {
-  const response = await fetch(`${hubUrl}/api/pair`, {
+  let response = await fetch(`${hubUrl}/auth/register`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ code: gateway.getPairingCode(), label }),
+    body: JSON.stringify({ email: 'owner@example.com', password: 'correct-horse-battery', label }),
   })
-  expect(response.status).toBe(200)
+  if (response.status === 403) {
+    response = await fetch(`${hubUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'owner@example.com', password: 'correct-horse-battery', label }),
+    })
+  }
+  expect(response.ok).toBe(true)
   return (response.headers.get('set-cookie') ?? '').split(';')[0]!
 }
 
@@ -463,7 +476,7 @@ test('a notification from a terminal goes out from the hub with the terminal id'
   expect(message).toEqual({ title: 'Build', body: 'It passed.', sessionId: 'sess_1', tag: 'sess_1', terminalId: id })
 })
 
-test('revoking a device cuts the streams it had open through the hub', async () => {
+test('revoking a session cuts the streams it had open through the hub', async () => {
   const laptop = await pair('Laptop')
   const phone = await pair('Phone')
   const id = await joinAndConnect(laptop)
@@ -471,9 +484,9 @@ test('revoking a device cuts the streams it had open through the hub', async () 
   await Bun.sleep(100)
   expect(stream.text()).toContain('event: hello')
 
-  const { devices } = await json(await call('/api/devices', laptop))
-  const phoneId = devices.find((device: { label: string }) => device.label === 'Phone').id
-  expect((await call(`/api/devices/${phoneId}`, laptop, { method: 'DELETE' })).status).toBe(200)
+  const { sessions } = await json(await call('/auth/sessions', laptop))
+  const phoneId = sessions.find((item: { label: string }) => item.label === 'Phone').id
+  expect((await call(`/auth/sessions/${phoneId}`, laptop, { method: 'DELETE' })).status).toBe(200)
   expect((await stream.finished).ended).toBe(true)
   expect((await call(`/api/terminals/${id}/sessions`, phone)).status).toBe(401)
 })
@@ -532,11 +545,246 @@ test('the hub serves the built web app with the right types and never outside it
     for (const path of ['/../secret.txt', '/%2e%2e/secret.txt', '/assets/../../secret.txt']) {
       expect(await (await get(path)).text()).not.toContain('not for the web')
     }
-    // API paths never fall back to the page.
+    // API and auth paths never fall back to the page.
     const api = await get('/api/nothing')
     expect(api.status).toBe(401)
     expect(api.headers.get('content-type')).toContain('application/json')
   } finally {
     withWeb.close()
+  }
+})
+
+test('first owner registration absorbs already-joined unowned terminals and closes further registration', async () => {
+  const existingToken = randomBytes(32).toString('base64url')
+  const existing = createTerminal(gateway.db, {
+    userId: null,
+    label: 'ALBERTMO-MC1',
+    platform: 'darwin-arm64',
+    version: '0.9.1',
+    token: existingToken,
+  })
+
+  // Pre-migration connected terminal stays online and becomes owned by the first registrant.
+  link = connectToHub({
+    hub: hubUrl,
+    token: existingToken,
+    fetch: (request) => terminal.app.fetch(request),
+    label: 'ALBERTMO-MC1',
+    platform: 'darwin-arm64',
+    version: '0.9.1',
+    minDelayMs: 30,
+    maxDelayMs: 120,
+  })
+  await until(() => gateway.online(existing.id), Boolean, 'pre-existing terminal to connect')
+
+  const registered = await call('/auth/register', null, {
+    body: { email: 'albert@example.com', password: 'correct-horse-battery', label: 'Safari on Mac' },
+  })
+  expect(registered.status).toBe(201)
+  const payload = await json(registered)
+  expect(payload.absorbedTerminals).toBe(1)
+  expect(payload.terminals).toHaveLength(1)
+  expect(payload.terminals[0]).toMatchObject({ id: existing.id, label: 'ALBERTMO-MC1', online: true })
+
+  const cookie = (registered.headers.get('set-cookie') ?? '').split(';')[0]!
+  const res = await call('/auth/register', null, {
+    body: { email: 'other@example.com', password: 'password123' },
+  })
+  expect(res.status).toBe(403)
+  expect((await call(`/api/terminals/${existing.id}/projects`, cookie)).status).toBe(200)
+
+  // Once an owner exists, an unowned terminal record cannot open a WS link.
+  const orphanToken = randomBytes(32).toString('base64url')
+  createTerminal(gateway.db, {
+    userId: null,
+    label: 'Orphan',
+    platform: 'linux',
+    version: '0.9.1',
+    token: orphanToken,
+  })
+  const upgrade = await fetch(`${hubUrl}/api/link`, {
+    headers: {
+      connection: 'Upgrade',
+      upgrade: 'websocket',
+      'sec-websocket-version': '13',
+      'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+      authorization: `Bearer ${orphanToken}`,
+    },
+  })
+  expect(upgrade.status).toBe(401)
+})
+
+test('hub-initiated --code bind flow issues one-time codes, saves 0600 config, and updates online status', async () => {
+  const cookie = await pair('Laptop')
+
+  expect((await call('/api/terminals/bind-code', null, { body: {} })).status).toBe(401)
+  const created = await call('/api/terminals/bind-code', cookie, { body: { label: 'Studio Mac' } })
+  expect(created.status).toBe(201)
+  const bind = await json(created)
+  expect(bind.code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
+  expect(bind.hubUrl).toBe('https://xbots.now')
+  expect(bind.command).toBe(`bun apps/server/src/index.ts terminal join https://xbots.now --code ${bind.code}`)
+
+  // Browser origins cannot exchange bind codes directly.
+  expect(
+    (
+      await call('/api/link/bind', null, {
+        body: { code: bind.code, label: 'Evil' },
+        headers: { origin: 'https://evil.example' },
+      })
+    ).status,
+  ).toBe(403)
+
+  const bound = await bindWithCode({
+    hub: hubUrl,
+    code: bind.code.toLowerCase().replace('-', ''),
+    label: 'Ignored fallback name',
+    platform: 'darwin-arm64',
+    version: '0.9.1',
+  })
+  expect(bound.label).toBe('Studio Mac')
+
+  const configDir = join(dir, 'saved-0600')
+  saveLinkConfig(configDir, { hub: bound.hub, terminalId: bound.terminalId, token: bound.token })
+  expect(statSync(join(configDir, 'link.json')).mode & 0o777).toBe(0o600)
+  expect(loadLinkConfig(configDir)).toEqual({ hub: hubUrl, terminalId: bound.terminalId, token: bound.token })
+
+  // Bind codes are strictly single-use.
+  await expect(
+    bindWithCode({ hub: hubUrl, code: bind.code, label: 'Replay', platform: 'darwin', version: '0.9.1' }),
+  ).rejects.toThrow()
+
+  // Host appears immediately as offline until outbound WS opens, then transitions to online.
+  let listed = await json(await call('/api/terminals', cookie))
+  expect(listed.terminals).toHaveLength(1)
+  expect(listed.terminals[0]).toMatchObject({ id: bound.terminalId, label: 'Studio Mac', online: false })
+
+  link = connectToHub({
+    hub: hubUrl,
+    token: bound.token,
+    fetch: (request) => terminal.app.fetch(request),
+    label: 'Studio Mac',
+    platform: 'darwin-arm64',
+    version: '0.9.1',
+    minDelayMs: 30,
+    maxDelayMs: 120,
+  })
+  await until(() => gateway.online(bound.terminalId), Boolean, 'bound host to come online')
+
+  listed = await json(await call('/api/terminals', cookie))
+  expect(listed.terminals[0]).toMatchObject({ id: bound.terminalId, label: 'Studio Mac', online: true })
+
+  // Host can be renamed and reflects immediately in list.
+  const renamed = await call(`/api/terminals/${bound.terminalId}`, cookie, {
+    method: 'PATCH',
+    body: { label: 'Mac Studio' },
+  })
+  expect(renamed.status).toBe(200)
+  expect((await json(renamed)).terminal).toMatchObject({ id: bound.terminalId, label: 'Mac Studio', online: true })
+})
+
+test('expired bind codes and repeated wrong bind attempts are rejected', async () => {
+  const cookie = await pair()
+  const created = await json(await call('/api/terminals/bind-code', cookie, { body: {} }))
+  gateway.db.query('UPDATE terminal_bind_codes SET expires_at = ? WHERE id = ?').run(Date.now() - 1_000, created.id)
+  // Expired codes also count toward the brute-force window.
+  expect((await call('/api/link/bind', null, { body: { code: created.code, label: 'Late' } })).status).toBe(401)
+
+  const valid = await json(await call('/api/terminals/bind-code', cookie, { body: {} }))
+  for (let i = 0; i < 8; i += 1) {
+    expect((await call('/api/link/bind', null, { body: { code: 'AAAA-AAAA', label: 'Guess' } })).status).toBe(401)
+  }
+  const locked = await call('/api/link/bind', null, { body: { code: 'AAAA-AAAA', label: 'Guess' } })
+  expect(locked.status).toBe(429)
+  // Valid pending codes were cleared by brute-force protection.
+  expect((await call('/api/link/bind', null, { body: { code: valid.code, label: 'After lock' } })).status).toBe(401)
+})
+
+test('hub sets Secure cookies for publicUrl https://xbots.now and scopes terminal access by owner', async () => {
+  const xbots = createGateway({
+    dataDir: join(dir, 'hub-xbots'),
+    publicUrl: 'https://xbots.now',
+    onPasswordResetCode: (notice) => resetCodes.push(notice),
+  })
+  try {
+    expect((await xbots.app.request('/api/terminals')).status).toBe(401)
+    expect(
+      (await xbots.app.request('/api/terminals', { headers: { cookie: 'agent_desk_token=old-pair' } })).status,
+    ).toBe(401)
+
+    const registered = await xbots.app.request('/auth/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'owner@xbots.now', password: 'correct-horse-battery' }),
+    })
+    expect(registered.status).toBe(201)
+    const setCookie = registered.headers.getSetCookie?.()[0] ?? registered.headers.get('set-cookie') ?? ''
+    expect(setCookie).toContain('HttpOnly')
+    expect(setCookie).toContain('Secure')
+    expect(setCookie).toContain('SameSite=Lax')
+    const cookie = setCookie.split(';')[0]!
+
+    const bindRes = await xbots.app.request('/api/terminals/bind-code', {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    expect(bindRes.status).toBe(201)
+    const bindData = await json(bindRes)
+    expect(bindData.hubUrl).toBe('https://xbots.now')
+    expect(bindData.command).toContain('https://xbots.now --code ')
+
+    // Terminals owned by another user are invisible and unreachable to the current user.
+    xbots.db
+      .query(`INSERT INTO users (id, email, password_hash, role, created_at) VALUES (?, ?, ?, 'owner', ?)`)
+      .run('usr_other', 'other@xbots.now', 'hash', Date.now())
+    const foreign = createTerminal(xbots.db, {
+      userId: 'usr_other',
+      label: 'Foreign Mac',
+      platform: 'darwin',
+      version: '0.9.1',
+      token: randomBytes(32).toString('base64url'),
+    })
+    expect((await json(await xbots.app.request('/api/terminals', { headers: { cookie } }))).terminals).toEqual([])
+    expect(
+      (
+        await xbots.app.request(`/api/terminals/${foreign.id}`, {
+          method: 'PATCH',
+          headers: { cookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ label: 'Stolen' }),
+        })
+      ).status,
+    ).toBe(404)
+    expect(
+      (
+        await xbots.app.request(`/api/terminals/${foreign.id}`, {
+          method: 'DELETE',
+          headers: { cookie },
+        })
+      ).status,
+    ).toBe(404)
+    expect((await xbots.app.request(`/api/terminals/${foreign.id}/projects`, { headers: { cookie } })).status).toBe(404)
+
+    // Password reset request emits code via callback, never HTTP, and resets once.
+    const reqReset = await xbots.app.request('/auth/password-reset/request', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'owner@xbots.now' }),
+    })
+    expect(reqReset.status).toBe(202)
+    expect(resetCodes).toHaveLength(1)
+    const resetRes = await xbots.app.request('/auth/password-reset', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: 'owner@xbots.now',
+        code: resetCodes[0]!.code,
+        newPassword: 'reset-strong-password',
+      }),
+    })
+    expect(resetRes.status).toBe(200)
+    expect((await xbots.app.request('/auth/me', { headers: { cookie } })).status).toBe(401)
+  } finally {
+    xbots.close()
   }
 })

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { Switch } from '@/components/ui/switch'
-import { navigate } from '@/hooks/use-hash-route'
+import { chatRoutePath, navigate } from '@/hooks/use-hash-route'
 import { useNow } from '@/hooks/use-now'
 import { useChat } from '@/state/chat-context'
 import { useServerEvents } from '@/state/events-context'
@@ -59,7 +59,7 @@ export function SchedulesList() {
 
   function openChat(sessionId: string) {
     openSession(sessionId)
-    navigate('')
+    navigate(chatRoutePath())
   }
 
   return (
