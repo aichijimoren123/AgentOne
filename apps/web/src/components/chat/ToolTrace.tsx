@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/trace'
 import { useHighlightedCode } from '@/hooks/use-highlighted-code'
 import type { Message, ToolDecision, ToolInput } from '@/types'
+import { ExpandBody } from './ExpandBody'
 
 type Decide = (toolId: string, decision: ToolDecision) => Promise<void>
 
@@ -452,6 +453,7 @@ function buildToolDetails(tool: Message): ReactNode {
       />,
     )
   }
+  if (tool.truncated || tool.body === 'notLoaded') parts.push(<ExpandBody key="expand" message={tool} />)
   return parts.length ? <div className="flex flex-col gap-2">{parts}</div> : null
 }
 

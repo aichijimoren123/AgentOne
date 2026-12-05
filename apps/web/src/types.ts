@@ -151,6 +151,8 @@ export type Session = {
   /** When the chat last spoke up on its own; unread until this browser opens it. */
   lastWakeAt: number | null
   runKind: RunKind | null
+  /** Latest user or assistant text for the sidebar. Missing on older servers. */
+  preview?: string | null
 }
 
 export type WakeSource = 'manual' | 'schedule' | 'webhook' | 'task'
@@ -290,6 +292,9 @@ export type ImageDraft = {
   error: string | null
 }
 
+/** How much of a message a payload includes. Missing means the whole stored body. */
+export type MessageBody = 'notLoaded' | 'summary' | 'full'
+
 export type Message = {
   order?: { group: number; position: number }
   projection?: { sourceId: string; sourceEntryId: string | null; key: string }
@@ -305,6 +310,19 @@ export type Message = {
   toolStatus: ToolStatus | null
   status: MessageStatus
   createdAt: number
+  /** Set on paged reads. Absent means the body is complete. */
+  body?: MessageBody
+  /** The stored body is longer than `content`. */
+  truncated?: boolean
+}
+
+export type HistoryPageInfo = {
+  view: MessageBody
+  limit: number
+  /** Older messages exist. Pass back as `cursor` to load them. */
+  nextCursor: string | null
+  /** Newer messages exist beyond this page. */
+  prevCursor: string | null
 }
 
 /** A model pi can reach with the credentials on the server's machine. `id` is `provider/model`. */

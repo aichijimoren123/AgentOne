@@ -14,7 +14,7 @@ export function mountProjectRoutes(app: App, { db, hub, agent, admin, piSync }: 
   const branchOf = (project: { workspacePath: string }) => gitBranch(project.workspacePath)
 
   app.get('/api/projects', (c) => {
-    discoverPiSessions(piSync)
+    discoverPiSessions(piSync, { syncBodies: false })
     return c.json({ projects: listProjects(db).map((project) => ({ ...project, branch: branchOf(project) })) })
   })
 
@@ -42,7 +42,7 @@ export function mountProjectRoutes(app: App, { db, hub, agent, admin, piSync }: 
       return c.json({ error: `There is no folder at ${workspacePath} on the server machine.` }, 400)
     }
     const project = createProject(db, name, workspacePath)
-    discoverPiSessions(piSync)
+    discoverPiSessions(piSync, { syncBodies: false })
     hub.broadcast({ type: 'projects' })
     return c.json({ project: { ...project, branch: branchOf(project) } }, 201)
   })

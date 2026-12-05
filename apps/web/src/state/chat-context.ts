@@ -25,10 +25,17 @@ export type ChatContextValue = {
   /** `null` means a new, unsaved chat: it is created on the first send. */
   activeSessionId: string | null
   activeSession: Session | null
-  /** Messages of the active chat, unordered. */
+  /** Messages of the active chat, unordered. Older pages are included once the reader scrolls up. */
   messages: Message[]
-  /** False while switching to a chat whose transcript has not arrived yet. */
+  /** False while switching to a chat whose first page has not arrived yet. */
   messagesLoaded: boolean
+  /** Older messages exist above the ones loaded so far. */
+  hasOlder: boolean
+  loadingOlder: boolean
+  /** Loads the next older page. Sending a message does not wait for this. */
+  loadOlder: () => Promise<void>
+  /** Replaces a summary or omitted body with the stored message. */
+  expandMessage: (messageId: string) => Promise<void>
   pendingToolCall: Message | null
   isStreaming: boolean
   /** The agent is busy in the active chat: streaming, running a tool, or waiting on approval. */
