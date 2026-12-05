@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { Button } from '@/components/ui/button'
@@ -6,6 +6,7 @@ import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/co
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { playContentEnter, useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import { cn } from '@/lib/utils'
 import type { McpExposure, McpServer, Project } from '@/types'
 
@@ -173,6 +174,18 @@ export function McpForm({
         { id: 'http', label: 'URL (HTTP)' },
         { id: 'json', label: 'Paste JSON' },
       ]
+  const modeOrder = modes.map((item) => item.id).join('|')
+  const tabsRef = useRef<HTMLDivElement>(null)
+  const modeBodyRef = useRef<HTMLDivElement>(null)
+  const indicatorRef = useSlidingIndicator({ containerRef: tabsRef, activeKey: mode, layoutKey: modeOrder })
+  const prevMode = useRef(mode)
+  useLayoutEffect(() => {
+    const prev = prevMode.current
+    prevMode.current = mode
+    if (prev === mode) return
+    const order = modeOrder.split('|')
+    playContentEnter(modeBodyRef.current, order.indexOf(mode) >= order.indexOf(prev) ? 1 : -1)
+  }, [mode, modeOrder])
 
   return (
     <form onSubmit={submit} className="grid gap-4">
@@ -191,7 +204,12 @@ export function McpForm({
         </DialogDescription>
       </DialogHeader>
 
-      <div role="tablist" className="flex gap-1 rounded-(--radius-control) bg-muted p-0.5">
+      <div ref={tabsRef} role="tablist" className="relative flex gap-1 rounded-(--radius-control) bg-muted p-0.5">
+        <div
+          ref={indicatorRef}
+          aria-hidden
+          className="pointer-events-none absolute top-0 left-0 z-0 rounded-(--radius-control) bg-card opacity-0 shadow-xs"
+        />
         {modes.map((item) => (
           <button
             key={item.id}
@@ -200,8 +218,8 @@ export function McpForm({
             aria-selected={mode === item.id}
             onClick={() => setMode(item.id)}
             className={cn(
-              'h-7 flex-1 rounded-(--radius-control) px-2 text-[13px] transition-colors',
-              mode === item.id ? 'bg-card font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground',
+              'relative z-1 h-7 flex-1 rounded-(--radius-control) px-2 text-[13px] transition-colors',
+              mode === item.id ? 'font-medium' : 'text-muted-foreground hover:text-foreground',
             )}
           >
             {item.label}
@@ -237,116 +255,120 @@ export function McpForm({
         </div>
       </div>
 
-      {mode === 'stdio' ? (
-        <>
-          <div className="grid gap-1.5">
-            <Label htmlFor="mcp-command">Command</Label>
-            <Input
-              id="mcp-command"
-              value={command}
-              placeholder="npx"
-              className="font-mono"
-              spellCheck={false}
-              onChange={(event) => setCommand(event.target.value)}
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="mcp-args">Arguments, one per line</Label>
-            <Textarea
-              id="mcp-args"
-              value={args}
-              rows={3}
-              placeholder={'-y\n@modelcontextprotocol/server-filesystem\n.'}
-              className="font-mono"
-              spellCheck={false}
-              onChange={(event) => setArgs(event.target.value)}
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="mcp-env">Environment, KEY=value per line</Label>
-            <Textarea
-              id="mcp-env"
-              value={env}
-              rows={2}
-              placeholder="API_KEY=${MY_API_KEY}"
-              className="font-mono"
-              spellCheck={false}
-              onChange={(event) => setEnv(event.target.value)}
-            />
-          </div>
-        </>
-      ) : mode === 'http' ? (
-        <>
-          <div className="grid gap-1.5">
-            <Label htmlFor="mcp-url">URL</Label>
-            <Input
-              id="mcp-url"
-              value={url}
-              placeholder="https://mcp.example.com/mcp"
-              className="font-mono"
-              spellCheck={false}
-              onChange={(event) => setUrl(event.target.value)}
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="mcp-headers">Headers, Name: value per line</Label>
-            <Textarea
-              id="mcp-headers"
-              value={headers}
-              rows={2}
-              placeholder="Authorization: Bearer ${DOCS_TOKEN}"
-              className="font-mono"
-              spellCheck={false}
-              onChange={(event) => setHeaders(event.target.value)}
-            />
-            <p className="text-[12px] text-muted-foreground">Leave it empty for servers that sign in with OAuth.</p>
-          </div>
-        </>
-      ) : (
-        <div className="grid gap-1.5">
-          <Label htmlFor="mcp-json">JSON from Claude Desktop, Cursor or VS Code</Label>
-          <Textarea
-            id="mcp-json"
-            value={json}
-            rows={8}
-            placeholder={
-              '{\n  "mcpServers": {\n    "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."] }\n  }\n}'
-            }
-            className="font-mono text-[12px]"
-            spellCheck={false}
-            onChange={(event) => setJson(event.target.value)}
-          />
-        </div>
-      )}
+      <div className="overflow-x-clip">
+        <div ref={modeBodyRef} className="grid gap-4">
+          {mode === 'stdio' ? (
+            <>
+              <div className="grid gap-1.5">
+                <Label htmlFor="mcp-command">Command</Label>
+                <Input
+                  id="mcp-command"
+                  value={command}
+                  placeholder="npx"
+                  className="font-mono"
+                  spellCheck={false}
+                  onChange={(event) => setCommand(event.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="mcp-args">Arguments, one per line</Label>
+                <Textarea
+                  id="mcp-args"
+                  value={args}
+                  rows={3}
+                  placeholder={'-y\n@modelcontextprotocol/server-filesystem\n.'}
+                  className="font-mono"
+                  spellCheck={false}
+                  onChange={(event) => setArgs(event.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="mcp-env">Environment, KEY=value per line</Label>
+                <Textarea
+                  id="mcp-env"
+                  value={env}
+                  rows={2}
+                  placeholder="API_KEY=${MY_API_KEY}"
+                  className="font-mono"
+                  spellCheck={false}
+                  onChange={(event) => setEnv(event.target.value)}
+                />
+              </div>
+            </>
+          ) : mode === 'http' ? (
+            <>
+              <div className="grid gap-1.5">
+                <Label htmlFor="mcp-url">URL</Label>
+                <Input
+                  id="mcp-url"
+                  value={url}
+                  placeholder="https://mcp.example.com/mcp"
+                  className="font-mono"
+                  spellCheck={false}
+                  onChange={(event) => setUrl(event.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="mcp-headers">Headers, Name: value per line</Label>
+                <Textarea
+                  id="mcp-headers"
+                  value={headers}
+                  rows={2}
+                  placeholder="Authorization: Bearer ${DOCS_TOKEN}"
+                  className="font-mono"
+                  spellCheck={false}
+                  onChange={(event) => setHeaders(event.target.value)}
+                />
+                <p className="text-[12px] text-muted-foreground">Leave it empty for servers that sign in with OAuth.</p>
+              </div>
+            </>
+          ) : (
+            <div className="grid gap-1.5">
+              <Label htmlFor="mcp-json">JSON from Claude Desktop, Cursor or VS Code</Label>
+              <Textarea
+                id="mcp-json"
+                value={json}
+                rows={8}
+                placeholder={
+                  '{\n  "mcpServers": {\n    "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."] }\n  }\n}'
+                }
+                className="font-mono text-[12px]"
+                spellCheck={false}
+                onChange={(event) => setJson(event.target.value)}
+              />
+            </div>
+          )}
 
-      {mode !== 'json' ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="grid gap-1.5">
-            <Label htmlFor="mcp-description">Description (optional)</Label>
-            <Input
-              id="mcp-description"
-              value={description}
-              placeholder="What it is for, in a sentence"
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="mcp-exposure">Tools reach the model</Label>
-            <select
-              id="mcp-exposure"
-              value={exposure}
-              onChange={(event) => setExposure(event.target.value as McpExposure)}
-              className="h-8 rounded-md border border-input bg-transparent px-2 text-[13px]"
-            >
-              {EXPOSURES.map((item) => (
-                <option key={item.id} value={item.id} title={item.hint}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          {mode !== 'json' ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <Label htmlFor="mcp-description">Description (optional)</Label>
+                <Input
+                  id="mcp-description"
+                  value={description}
+                  placeholder="What it is for, in a sentence"
+                  onChange={(event) => setDescription(event.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="mcp-exposure">Tools reach the model</Label>
+                <select
+                  id="mcp-exposure"
+                  value={exposure}
+                  onChange={(event) => setExposure(event.target.value as McpExposure)}
+                  className="h-8 rounded-md border border-input bg-transparent px-2 text-[13px]"
+                >
+                  {EXPOSURES.map((item) => (
+                    <option key={item.id} value={item.id} title={item.hint}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      </div>
 
       {error ? (
         <p role="alert" className="text-[13px] text-destructive">

@@ -1,13 +1,16 @@
 import { createContext, useContext } from 'react'
 import type { Me } from '@/types'
 
-export type ConnectionStatus = 'loading' | 'offline' | 'unpaired' | 'ready'
+export type ConnectionStatus = 'loading' | 'offline' | 'unauthenticated' | 'ready'
 
 export type AuthContextValue = {
   status: ConnectionStatus
   me: Me | null
-  pairing: { busy: boolean; error: string | null }
-  pair: (code: string) => Promise<void>
+  registrationOpen: boolean
+  hubMode: boolean
+  publicUrl?: string
+  login: (email: string, password: string) => Promise<void>
+  register: (email: string, password: string) => Promise<void>
   retry: () => void
   logout: () => Promise<void>
 }

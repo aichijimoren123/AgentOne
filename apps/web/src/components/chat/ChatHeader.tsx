@@ -1,39 +1,62 @@
+import type { CSSProperties, RefObject } from 'react'
 import { PanelLeft, PanelRight, SquarePen } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
-import { navigate, useHashRoute } from '@/hooks/use-hash-route'
+import { cn } from '@/lib/utils'
+import { chatRoutePath, navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 
 type ChatHeaderProps = {
   sidebarOpen: boolean
+  sidebarDuration?: string
+  openSidebarRef?: RefObject<HTMLButtonElement | null>
   onOpenSidebar: () => void
   panelOpen: boolean
+  panelDuration?: string
+  openPanelRef?: RefObject<HTMLButtonElement | null>
   onOpenPanel: () => void
 }
 
-export function ChatHeader({ sidebarOpen, onOpenSidebar, panelOpen, onOpenPanel }: ChatHeaderProps) {
+export function ChatHeader({
+  sidebarOpen,
+  sidebarDuration = '0ms',
+  openSidebarRef,
+  onOpenSidebar,
+  panelOpen,
+  panelDuration = '0ms',
+  openPanelRef,
+  onOpenPanel,
+}: ChatHeaderProps) {
   const { activeSession: session, startNewChat } = useChat()
   // Off the chat route (e.g. code review) the header carries no chat title.
   const activeSession = useHashRoute().name === 'chat' ? session : null
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-1.5 px-3">
-      {sidebarOpen ? null : (
-        <div className="flex items-center gap-0.5">
-          <IconButton label="Open sidebar" shortcut="⌘B" onClick={onOpenSidebar}>
-            <PanelLeft />
-          </IconButton>
-          <IconButton
-            label="New chat"
-            shortcut="⌘⇧O"
-            onClick={() => {
-              navigate('')
-              startNewChat()
-            }}
-          >
-            <SquarePen />
-          </IconButton>
-        </div>
-      )}
+      <div
+        aria-hidden={sidebarOpen || undefined}
+        inert={sidebarOpen || undefined}
+        style={{ '--sidebar-duration': sidebarDuration } as CSSProperties}
+        className={cn(
+          'flex shrink-0 items-center gap-0.5 overflow-hidden transition-[width,margin-right,opacity,transform] duration-(--sidebar-duration) ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:duration-150',
+          sidebarOpen
+            ? 'pointer-events-none -mr-1.5 w-0 -translate-x-2 opacity-0 motion-reduce:translate-x-0'
+            : 'w-[58px] translate-x-0 opacity-100',
+        )}
+      >
+        <IconButton ref={openSidebarRef} label="Open sidebar" shortcut="⌘B" onClick={onOpenSidebar}>
+          <PanelLeft />
+        </IconButton>
+        <IconButton
+          label="New chat"
+          shortcut="⌘⇧O"
+          onClick={() => {
+            navigate(chatRoutePath())
+            startNewChat()
+          }}
+        >
+          <SquarePen />
+        </IconButton>
+      </div>
       {activeSession ? (
         <div className="flex min-w-0 items-baseline gap-2 px-1.5">
           <h1 className="min-w-0 truncate text-sm font-medium text-foreground">{activeSession.title}</h1>
@@ -42,11 +65,21 @@ export function ChatHeader({ sidebarOpen, onOpenSidebar, panelOpen, onOpenPanel 
           </span>
         </div>
       ) : null}
-      {panelOpen ? null : (
-        <IconButton label="Open side panel" shortcut="⌘⌥B" className="ml-auto" onClick={onOpenPanel}>
+      <div
+        aria-hidden={panelOpen || undefined}
+        inert={panelOpen || undefined}
+        style={{ '--panel-duration': panelDuration } as CSSProperties}
+        className={cn(
+          'ml-auto flex shrink-0 items-center overflow-hidden transition-[width,opacity,transform] duration-(--panel-duration) ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:duration-150',
+          panelOpen
+            ? 'pointer-events-none w-0 translate-x-2 opacity-0 motion-reduce:translate-x-0'
+            : 'w-7 translate-x-0 opacity-100',
+        )}
+      >
+        <IconButton ref={openPanelRef} label="Open side panel" shortcut="⌘⌥B" onClick={onOpenPanel}>
           <PanelRight />
         </IconButton>
-      )}
+      </div>
     </header>
   )
 }

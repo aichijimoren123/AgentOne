@@ -1,22 +1,32 @@
+import type { RefObject } from 'react'
 import { PanelLeft, Search } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
 import { IconButton } from '@/components/common/IconButton'
 
 type SidebarHeaderProps = {
   searchOpen: boolean
+  closeButtonRef?: RefObject<HTMLButtonElement | null>
+  searchButtonRef?: RefObject<HTMLButtonElement | null>
   onCollapse: () => void
   onToggleSearch: () => void
 }
 
-export function SidebarHeader({ searchOpen, onCollapse, onToggleSearch }: SidebarHeaderProps) {
+export function SidebarHeader({
+  searchOpen,
+  closeButtonRef,
+  searchButtonRef,
+  onCollapse,
+  onToggleSearch,
+}: SidebarHeaderProps) {
   return (
     <div className="flex h-12 shrink-0 items-center justify-between pr-2.5 pl-4">
       <Logo className="size-[22px]" />
       <div className="flex items-center gap-0.5">
-        <IconButton label="Close sidebar" shortcut="⌘B" onClick={onCollapse}>
+        <IconButton ref={closeButtonRef} label="Close sidebar" shortcut="⌘B" onClick={onCollapse}>
           <PanelLeft />
         </IconButton>
         <IconButton
+          ref={searchButtonRef}
           label="Search chats"
           shortcut="⌘K"
           aria-pressed={searchOpen}

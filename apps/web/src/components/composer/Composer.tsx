@@ -119,6 +119,8 @@ export function Composer() {
 
   const query = slashQuery(draft)
   const slashOpen = query !== null && draft !== slashDismissed
+  const [slashShown, setSlashShown] = useState(false)
+  if (slashOpen && !slashShown) setSlashShown(true)
   const catalogOpen = slashOpen || sheetOpen
   const projectId = activeSession?.projectId ?? newChatProject?.id ?? null
   const { commands: piCommands, loading: commandsLoading } = usePiCommands(projectId, catalogOpen)
@@ -384,18 +386,23 @@ export function Composer() {
   return (
     <div>
       <div className="relative">
-        {slashOpen ? (
+        {slashShown ? (
           <SlashMenu
+            open={slashOpen}
             items={visibleSlash}
             activeIndex={activeSlash}
             query={query ?? ''}
             loading={commandsLoading}
             onHover={setSlashIndex}
             onChoose={(item) => void chooseCommand(item)}
+            onExited={() => setSlashShown(false)}
           />
         ) : null}
 
-        <div className="relative rounded-(--radius-composer) bg-shell p-1.5 shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14">
+        <div
+          data-slot="composer-frame"
+          className="relative rounded-(--radius-composer) bg-shell p-1.5 shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
+        >
           {/* Top row: where this chat starts. A vessel only has rows inside it, never loose labels above it. */}
           {isNew ? (
             <div className="pb-0.5">

@@ -1,24 +1,27 @@
-import { LogOut, Settings } from 'lucide-react'
+import { LogOut, Monitor, Settings } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { trayVesselButton } from '@/components/common/tray'
 import { navigate } from '@/hooks/use-hash-route'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/state/auth-context'
+import { useTerminals } from '@/state/terminal-context'
 
-/** The paired device at the foot of the sidebar, with a menu to unpair it. */
+/** The signed-in user at the foot of the sidebar, with navigation to Hosts, Settings, and Sign out. */
 export function UserMenu() {
   const { me, logout } = useAuth()
-  const label = me?.device.label ?? 'This browser'
+  const { hub, current, select } = useTerminals()
+  const email = me?.user.email ?? 'Account'
 
   return (
-    <div className="shrink-0 p-2">
+    <div className="shrink-0 p-2" style={{ viewTransitionName: 'user-menu' }}>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
@@ -32,21 +35,30 @@ export function UserMenu() {
             aria-hidden="true"
             className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent-blue-subtle text-xs font-semibold text-accent-blue ring-1 ring-inset ring-accent-blue/15"
           >
-            {initial(label)}
+            {initial(email)}
           </span>
-          <span className="min-w-0 flex-1 truncate">{label}</span>
+          <span className="min-w-0 flex-1 truncate">{email}</span>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="start" sideOffset={6}>
+        <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-56">
           <DropdownMenuGroup>
-            <DropdownMenuLabel>Agent Desk {me?.version ? `v${me.version}` : ''}</DropdownMenuLabel>
+            <DropdownMenuLabel className="truncate font-normal text-muted-foreground">
+              {email} · v{me?.version ?? ''}
+            </DropdownMenuLabel>
           </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          {hub && current ? (
+            <DropdownMenuItem onClick={() => select(null)}>
+              <Monitor />
+              All hosts
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem onClick={() => navigate('/settings')}>
             <Settings />
             Settings
           </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onClick={() => void logout()}>
             <LogOut />
-            Unpair this browser
+            Sign out
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

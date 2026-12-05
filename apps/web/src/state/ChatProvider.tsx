@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
-import { navigate } from '@/hooks/use-hash-route'
 import { useNotice } from '@/hooks/use-notice'
 import { useSessionStream } from '@/hooks/use-session-stream'
-import { deferOpen, listenForOpenRequests, takePendingOpen } from '@/lib/push'
+import { takePendingOpen } from '@/lib/push'
 import { useTerminals } from './terminal-context'
 import { readStored, writeStored } from '@/lib/storage'
 import { clampThinkingLevel, isThinkingLevel } from '@/lib/thinking'
@@ -58,9 +57,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [draftApprovalMode, setDraftApprovalMode] = useState<ApprovalMode>(() => readApprovalMode())
   const [seen, setSeen] = useState<Record<string, number>>(() => readSeen())
   const { notice, notify, dismiss: dismissNotice } = useNotice()
+  const { hub, current } = useTerminals()
+  const hostOnline = !hub || Boolean(current?.online)
 
   useEffect(() => {
+    if (!hostOnline) {
+      setSessionsLoaded(true)
+      return
+    }
     let cancelled = false
+    setSessionsLoaded(false)
     Promise.all([api.listProjects(), api.listSessions()])
       .then(([projectList, sessionList]) => {
         if (cancelled) return
@@ -76,7 +82,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [notify, setProjects])
+  }, [hostOnline, notify, setProjects])
 
   const applyModels = useCallback((payload: ModelList) => {
     setAllModels(payload.models)
@@ -94,8 +100,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [applyModels])
 
   useEffect(() => {
+    if (!hostOnline) return
     refreshModels().catch((error: unknown) => notify(errorMessage(error, 'Could not load the model list.')))
-  }, [notify, refreshModels])
+  }, [hostOnline, notify, refreshModels])
 
   const models = useMemo(() => allModels.filter((item) => item.enabled), [allModels])
   // A remembered model that is no longer offered falls back to pi's default.
@@ -122,9 +129,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setActiveSessionId((current) => (current === event.sessionId ? null : current))
       setTranscript((current) => (current?.sessionId === event.sessionId ? null : current))
     }
-    if (event.type === 'projects') refreshProjects()
-    if (event.type === 'models') refreshModels().catch(() => {})
-    if (event.type === 'hello') {
+    if (event.type === 'projects' && hostOnline) refreshProjects()
+    if (event.type === 'models' && hostOnline) refreshModels().catch(() => {})
+    if (event.type === 'hello' && hostOnline) {
       refreshProjects()
       refreshModels().catch(() => {})
       api
@@ -168,20 +175,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   )
   const openSession = useCallback((id: string) => setActiveSessionId(id), [])
 
-  // A clicked notification names the chat that spoke up. On a hub it may be on another terminal:
-  // switch there first; this provider remounts for it and opens the chat then.
-  const { select: selectTerminal } = useTerminals()
+  // Notification clicks on the already-active host arrive via custom event from TerminalProvider.
   useEffect(() => {
-    return listenForOpenRequests((id, terminalId) => {
-      navigate('')
-      if (terminalId && terminalId !== api.currentTerminal()) {
-        deferOpen(id)
-        selectTerminal(terminalId)
-        return
-      }
-      setActiveSessionId(id)
-    })
-  }, [selectTerminal])
+    const onOpen = (event: Event) => {
+      const sessionId = (event as CustomEvent<string>).detail
+      if (sessionId) setActiveSessionId(sessionId)
+    }
+    window.addEventListener('agent-desk:open-session', onOpen)
+    return () => window.removeEventListener('agent-desk:open-session', onOpen)
+  }, [])
 
   const renameSession = useCallback(async (id: string, title: string) => {
     const trimmed = title.trim()

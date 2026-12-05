@@ -13,6 +13,8 @@ import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createApp } from './app.ts'
 import { resultText, titleFromPrompt } from './agent/agent.ts'
 import { mergeSnapshot, orderMessages, replaceProjection, upsertMessage } from '../../web/src/lib/transcript'
+import type { PasswordResetNotice } from './auth/account-auth.ts'
+import { findAuthSessionByToken, issuePasswordResetCode, SESSION_TTL_MS } from './auth/account-store.ts'
 import type { AdminCodeNotice } from './auth/admin.ts'
 import { insertMessage } from './chat/session-store.ts'
 import { countWrites, failWrites } from './fixtures/busy-db.ts'
@@ -31,11 +33,13 @@ let workspace: string
 let faux: FauxProviderHandle
 let runtime: ModelRuntime
 let adminCodes: AdminCodeNotice[]
+let resetCodes: PasswordResetNotice[]
 /** pi's folder as `getAgentDir()` sees it, set by test-preload.ts. */
 const preloadAgentDir = process.env.PI_CODING_AGENT_DIR
 
 beforeEach(async () => {
   adminCodes = []
+  resetCodes = []
   dir = mkdtempSync(join(tmpdir(), 'agent-desk-'))
   // pi's MCP extension reads mcp.json from `getAgentDir()`: make that the desk's pi folder below.
   process.env.PI_CODING_AGENT_DIR = join(dir, 'pi-agent')
@@ -65,7 +69,9 @@ function open() {
     modelRuntime: runtime,
     agentDir: join(dir, 'pi-agent'),
     extraModels: faux.models,
-    onPairingCode() {},
+    onPasswordResetCode(notice) {
+      resetCodes.push(notice)
+    },
     onAdminCode(notice) {
       adminCodes.push(notice)
     },
@@ -84,38 +90,113 @@ test('helpers trim titles and flatten tool results', () => {
 test('health is public and sessions are not', async () => {
   const health = await desk.app.request('/api/health')
   expect(health.status).toBe(200)
-  const who = await desk.app.request('/api/whoami')
-  expect(await readJson(who)).toEqual({ paired: false })
+  const status = await desk.app.request('/auth/status')
+  expect(await readJson(status)).toEqual({ authenticated: false, registrationOpen: true, mode: 'desk' })
+  expect((await desk.app.request('/auth/me')).status).toBe(401)
   const sessions = await desk.app.request('/api/sessions')
   expect(sessions.status).toBe(401)
+  // Legacy pairing cookies from before account login are ignored.
+  const legacy = await desk.app.request('/api/sessions', { headers: { cookie: 'agent_desk_token=legacy-pair-token' } })
+  expect(legacy.status).toBe(401)
 })
 
-test('pairing code works once and then is rejected', async () => {
-  const code = desk.getPairingCode()
-  const wrong = await post('/api/pair', { code: 'XXXX-XX' })
+test('first owner registers once, second registration is rejected, and login/logout/cookie attributes work', async () => {
+  const registered = await post(
+    '/auth/register',
+    { email: '  Owner@Example.COM  ', password: 'correct-horse-battery', label: 'Test phone' },
+    undefined,
+    { headers: { 'x-forwarded-proto': 'https' } },
+  )
+  expect(registered.status).toBe(201)
+  const rawSetCookie = registered.headers.getSetCookie?.()[0] ?? registered.headers.get('set-cookie') ?? ''
+  expect(rawSetCookie).toContain('agent_desk_session=')
+  expect(rawSetCookie).toContain('HttpOnly')
+  expect(rawSetCookie).toContain('SameSite=Lax')
+  expect(rawSetCookie).toContain('Secure')
+  expect(rawSetCookie).toContain('Path=/')
+  expect(rawSetCookie).toContain('Max-Age=2592000')
+  const cookie = cookieHeader(registered)
+  const body = await readJson(registered)
+  expect(body.user).toMatchObject({ email: 'owner@example.com', role: 'owner' })
+  expect(body.device.label).toBe('Test phone')
+
+  expect(await readJson(await desk.app.request('/auth/status'))).toMatchObject({
+    authenticated: false,
+    registrationOpen: false,
+  })
+  const second = await post('/auth/register', { email: 'intruder@example.com', password: 'another-long-password' })
+  expect(second.status).toBe(403)
+
+  const me = await getJson('/auth/me', cookie)
+  expect(me.user.email).toBe('owner@example.com')
+  expect(me.device.label).toBe('Test phone')
+
+  expect((await post('/auth/login', { email: 'owner@example.com', password: 'wrong-password' })).status).toBe(401)
+  const loggedIn = await post('/auth/login', { email: 'owner@example.com', password: 'correct-horse-battery' })
+  expect(loggedIn.status).toBe(200)
+  const loginCookie = cookieHeader(loggedIn)
+  expect((await desk.app.request('/auth/me', { headers: { cookie: loginCookie } }, from(LOCAL))).status).toBe(200)
+
+  const loggedOut = await post('/auth/logout', {}, loginCookie)
+  expect(loggedOut.status).toBe(200)
+  expect((await desk.app.request('/auth/me', { headers: { cookie: loginCookie } }, from(LOCAL))).status).toBe(401)
+})
+
+test('password reset code is single-use, respects expiry, and revokes existing sessions', async () => {
+  const cookie = await pair('Laptop')
+  const secondCookie = await pair('Phone')
+
+  const requested = await post('/auth/password-reset/request', { email: 'owner@example.com' })
+  expect(requested.status).toBe(202)
+  const requestBody = await readJson(requested)
+  expect(JSON.stringify(requestBody)).not.toContain(resetCodes[0]!.code)
+  expect(resetCodes).toHaveLength(1)
+
+  const wrong = await post('/auth/password-reset', {
+    email: 'owner@example.com',
+    code: 'AAAA-AAAA',
+    newPassword: 'new-strong-password',
+  })
   expect(wrong.status).toBe(401)
 
-  const paired = await post('/api/pair', { code, label: 'Test phone' })
-  expect(paired.status).toBe(200)
-  const cookie = cookieHeader(paired)
-  expect((await readJson(paired)).device.label).toBe('Test phone')
-
-  const reused = await post('/api/pair', { code })
-  expect(reused.status).toBe(401)
-
-  const me = await getJson('/api/me', cookie)
-  expect(me.device.label).toBe('Test phone')
-})
-
-test('an expired code is replaced and the new one pairs', async () => {
-  const stale = desk.getPairingCode()
-  desk.db.query(`UPDATE devices SET pairing_expires_at = ? WHERE paired_at IS NULL`).run(Date.now() - 5_000)
-  const expired = await post('/api/pair', { code: stale })
+  // Expired codes are rejected, then a fresh CLI-issued code works once.
+  desk.db.query('UPDATE password_reset_codes SET expires_at = ?').run(Date.now() - 5_000)
+  const expired = await post('/auth/password-reset', {
+    email: 'owner@example.com',
+    code: resetCodes[0]!.code,
+    newPassword: 'new-strong-password',
+  })
   expect(expired.status).toBe(401)
-  const fresh = desk.getPairingCode()
-  expect(fresh).not.toBe(stale)
-  const paired = await post('/api/pair', { code: fresh, label: 'After expiry' })
-  expect(paired.status).toBe(200)
+
+  const issued = issuePasswordResetCode(desk.db, 'owner@example.com', { replaceUnused: true })
+  expect(issued.status).toBe('issued')
+  if (issued.status !== 'issued') throw new Error('expected code')
+
+  const reset = await post('/auth/password-reset', {
+    email: 'owner@example.com',
+    code: issued.code.toLowerCase().replace('-', ' '),
+    newPassword: 'new-strong-password',
+  })
+  expect(reset.status).toBe(200)
+
+  // Both pre-reset sessions are invalidated, and the reset code cannot be reused.
+  expect((await desk.app.request('/auth/me', { headers: { cookie } }, from(LOCAL))).status).toBe(401)
+  expect((await desk.app.request('/auth/me', { headers: { cookie: secondCookie } }, from(LOCAL))).status).toBe(401)
+  expect(
+    (
+      await post('/auth/password-reset', {
+        email: 'owner@example.com',
+        code: issued.code,
+        newPassword: 'another-password-123',
+      })
+    ).status,
+  ).toBe(401)
+
+  expect((await post('/auth/login', { email: 'owner@example.com', password: 'correct-horse-battery' })).status).toBe(
+    401,
+  )
+  const freshLogin = await post('/auth/login', { email: 'owner@example.com', password: 'new-strong-password' })
+  expect(freshLogin.status).toBe(200)
 })
 
 test('a new desk starts with one project on the default workspace and lists models', async () => {
@@ -990,16 +1071,16 @@ test('trusting paired devices survives a restart and never admits an unpaired br
   expect(peek.status).toBe(401)
 })
 
-test('devices are listed and revoking one cuts its streams', async () => {
+test('sessions are listed and revoking one cuts its streams', async () => {
   const laptop = await pair('Laptop')
   const phone = await pair('Phone')
-  const { devices } = await getJson('/api/devices', laptop)
-  expect(devices.map((device: { label: string }) => device.label).sort()).toEqual(['Laptop', 'Phone'])
-  const phoneId = devices.find((device: { label: string }) => device.label === 'Phone').id
-  expect(devices.find((device: { current: boolean }) => device.current).label).toBe('Laptop')
+  const { sessions } = await getJson('/auth/sessions', laptop)
+  expect(sessions.map((item: { label: string }) => item.label).sort()).toEqual(['Laptop', 'Phone'])
+  const phoneId = sessions.find((item: { label: string }) => item.label === 'Phone').id
+  expect(sessions.find((item: { current: boolean }) => item.current).label).toBe('Laptop')
 
-  const self = devices.find((device: { label: string }) => device.label === 'Laptop').id
-  expect((await post(`/api/devices/${self}`, {}, laptop, { method: 'DELETE' })).status).toBe(400)
+  const self = sessions.find((item: { label: string }) => item.label === 'Laptop').id
+  expect((await post(`/auth/sessions/${self}`, {}, laptop, { method: 'DELETE' })).status).toBe(400)
 
   const watching = await readEvents('/api/events', phone, (text) => text.includes('event: hello'))
   await watching.done
@@ -1009,7 +1090,7 @@ test('devices are listed and revoking one cuts its streams', async () => {
   })()
   await new Promise((resolve) => setTimeout(resolve, 20))
 
-  const revoked = await post(`/api/devices/${phoneId}`, {}, laptop, { method: 'DELETE' })
+  const revoked = await post(`/auth/sessions/${phoneId}`, {}, laptop, { method: 'DELETE' })
   expect(revoked.status).toBe(200)
   expect((await ended).ended).toBe(true)
   await watching.close()
@@ -1492,9 +1573,59 @@ test('raising approval mode from another device requires an admin code, while lo
   expect(adminCodes).toHaveLength(1)
 })
 
-async function pair(label = 'Test browser') {
-  const response = await post('/api/pair', { code: desk.getPairingCode(), label })
+test('changing password requires current password and revokes other browser sessions', async () => {
+  const laptop = await pair('Laptop')
+  const phone = await pair('Phone')
+
+  expect(
+    (await post('/auth/password', { currentPassword: 'wrong-password', newPassword: 'updated-password-123' }, laptop))
+      .status,
+  ).toBe(401)
+
+  const changed = await post(
+    '/auth/password',
+    { currentPassword: 'correct-horse-battery', newPassword: 'updated-password-123' },
+    laptop,
+  )
+  expect(changed.status).toBe(200)
+
+  // Current session stays valid while other browser sessions are signed out.
+  expect((await desk.app.request('/auth/me', { headers: { cookie: laptop } }, from(LOCAL))).status).toBe(200)
+  expect((await desk.app.request('/auth/me', { headers: { cookie: phone } }, from(LOCAL))).status).toBe(401)
+})
+
+test('session cookies renew via sliding expiration when past the sliding window', async () => {
+  const cookie = await pair('Laptop')
+  const token = cookie.slice('agent_desk_session='.length)
+  const initial = findAuthSessionByToken(desk.db, token)!
+  expect(initial.session.expiresAt - initial.session.createdAt).toBe(SESSION_TTL_MS)
+
+  // Age the expiry by 2 days so the next request triggers sliding renewal.
+  desk.db
+    .query('UPDATE auth_sessions SET expires_at = ? WHERE id = ?')
+    .run(Date.now() + SESSION_TTL_MS - 172_800_000, initial.session.id)
+  const response = await desk.app.request('/auth/me', { headers: { cookie } }, from(LOCAL))
   expect(response.status).toBe(200)
+  const renewedCookie = response.headers.getSetCookie?.()[0] ?? response.headers.get('set-cookie') ?? ''
+  expect(renewedCookie).toContain('agent_desk_session=')
+  const after = findAuthSessionByToken(desk.db, token)!
+  expect(after.session.expiresAt).toBeGreaterThan(Date.now() + SESSION_TTL_MS - 10_000)
+})
+
+async function pair(label = 'Test browser') {
+  let response = await post('/auth/register', {
+    email: 'owner@example.com',
+    password: 'correct-horse-battery',
+    label,
+  })
+  if (response.status === 403) {
+    response = await post('/auth/login', {
+      email: 'owner@example.com',
+      password: 'correct-horse-battery',
+      label,
+    })
+  }
+  expect(response.ok).toBe(true)
   return cookieHeader(response)
 }
 
@@ -1568,7 +1699,7 @@ function readJson(response: Response): Promise<any> {
 function cookieHeader(response: Response) {
   const raw = response.headers.getSetCookie?.()[0] ?? response.headers.get('set-cookie') ?? ''
   const pair = raw.split(';')[0] ?? ''
-  if (!pair.startsWith('agent_desk_token=')) throw new Error(`expected pairing cookie, got ${raw}`)
+  if (!pair.startsWith('agent_desk_session=')) throw new Error(`expected session cookie, got ${raw}`)
   return pair
 }
 

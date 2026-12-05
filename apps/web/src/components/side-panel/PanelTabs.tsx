@@ -1,7 +1,9 @@
-import { useEffect, useRef, type MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, type MouseEvent, type RefObject } from 'react'
 import { Maximize2, Minimize2, PanelRight, Plus, X } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
+import { useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import { cn } from '@/lib/utils'
 import type { PanelTab, PanelTool } from '@/state/side-panel-store'
 import { tabLabel, TOOLS } from './tools'
@@ -16,6 +18,7 @@ type PanelTabsProps = {
   /** Wide screens only: the panel can take the chat's room. */
   maximized?: boolean
   onToggleMaximize?: () => void
+  closeButtonRef?: RefObject<HTMLButtonElement | null>
   onCollapse: () => void
 }
 
@@ -28,9 +31,68 @@ export function PanelTabs({
   onOpenTool,
   maximized,
   onToggleMaximize,
+  closeButtonRef,
   onCollapse,
 }: PanelTabsProps) {
   const listRef = useRef<HTMLDivElement>(null)
+  const tabPositions = useRef(new Map<string, number>())
+  const tabKey = tabs.map((tab) => tab.id).join('|')
+  const indicatorRef = useSlidingIndicator({
+    containerRef: listRef,
+    activeKey: activeTabId,
+    layoutKey: tabs.map((tab) => tab.id).join('|'),
+  })
+
+  // Remaining tabs slide along the row when one is added or closed. Resize only updates the record.
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const nodes = [...list.querySelectorAll<HTMLElement>('[data-tab-id]')]
+    const reduced = prefersReducedMotion()
+    const seen = tabPositions.current.size > 0
+    for (const node of nodes) {
+      const id = node.dataset.tabId
+      if (!id) continue
+      const next = node.offsetLeft
+      const prev = tabPositions.current.get(id)
+      const shift = new DOMMatrix(getComputedStyle(node).transform).m41
+      for (const animation of node.getAnimations()) animation.cancel()
+      if (seen && prev !== undefined && !reduced) {
+        const delta = prev + shift - next
+        if (Math.abs(delta) >= 1) {
+          const animation = node.animate([{ transform: `translateX(${delta}px)` }, { transform: 'translateX(0)' }], {
+            duration: 200,
+            easing: 'ease-in-out',
+            fill: 'both',
+          })
+          animation.onfinish = () => animation.cancel()
+        }
+      } else if (seen && prev === undefined) {
+        const animation = node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, fill: 'backwards' })
+        animation.onfinish = () => animation.cancel()
+      }
+    }
+    const nextPositions = new Map<string, number>()
+    for (const node of nodes) {
+      if (node.dataset.tabId) nextPositions.set(node.dataset.tabId, node.offsetLeft)
+    }
+    tabPositions.current = nextPositions
+  }, [tabKey])
+
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const remember = () => {
+      const nextPositions = new Map<string, number>()
+      for (const node of list.querySelectorAll<HTMLElement>('[data-tab-id]')) {
+        if (node.dataset.tabId) nextPositions.set(node.dataset.tabId, node.offsetLeft)
+      }
+      tabPositions.current = nextPositions
+    }
+    const observer = new ResizeObserver(remember)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [])
 
   // Keep the active tab in view when it changes (a new tab, or one opened from the tree).
   useEffect(() => {
@@ -44,18 +106,24 @@ export function PanelTabs({
         ref={listRef}
         role="tablist"
         aria-label="Side panel tabs"
-        className="scrollbar-none flex min-w-0 items-center gap-1 overflow-x-auto"
+        className="scrollbar-none relative flex min-w-0 items-center gap-1 overflow-x-auto"
       >
+        <div
+          ref={indicatorRef}
+          aria-hidden
+          className="pointer-events-none absolute top-0 left-0 z-0 rounded-(--radius-control) bg-surface-active opacity-0"
+        />
         {tabs.map((tab) => {
           const { title, icon } = tabLabel(tab)
           const active = tab.id === activeTabId
           return (
             <div
               key={tab.id}
+              data-tab-id={tab.id}
               data-active={active}
               className={cn(
-                'group relative flex h-[30px] max-w-[200px] min-w-[72px] shrink items-center rounded-(--radius-control) text-sm transition-colors',
-                active ? 'bg-surface-active text-foreground' : 'text-muted-foreground hover:bg-surface-hover',
+                'group relative z-1 flex h-[30px] max-w-[200px] min-w-[72px] shrink items-center rounded-(--radius-control) text-sm transition-colors',
+                active ? 'text-foreground' : 'text-muted-foreground hover:bg-surface-hover',
               )}
               onAuxClick={(event: MouseEvent) => {
                 if (event.button === 1) {
@@ -117,7 +185,7 @@ export function PanelTabs({
             {maximized ? <Minimize2 /> : <Maximize2 />}
           </IconButton>
         ) : null}
-        <IconButton label="Close side panel" shortcut="⌘⌥B" onClick={onCollapse}>
+        <IconButton ref={closeButtonRef} label="Close side panel" shortcut="⌘⌥B" onClick={onCollapse}>
           <PanelRight />
         </IconButton>
       </div>

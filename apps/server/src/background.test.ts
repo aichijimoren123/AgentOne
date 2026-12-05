@@ -45,7 +45,6 @@ function open() {
     modelRuntime: runtime,
     agentDir: join(dir, 'pi-agent'),
     extraModels: faux.models,
-    onPairingCode() {},
     onAdminCode() {},
   })
 }
@@ -644,13 +643,12 @@ test('a device subscribes, gets an encrypted, signed notification when a chat sp
     expect((await post('/api/push/test', {}, cookie)).status).toBe(409)
     expect((await getJson('/api/push', cookie)).endpoints).toEqual([])
 
-    // Revoking a device drops its subscriptions.
+    // Revoking a session drops its subscriptions.
     status = 201
     await post('/api/push/subscription', subscription, cookie)
-    const me = (await getJson('/api/me', cookie)).device.id
-    desk.db.query('UPDATE devices SET token_hash = token_hash WHERE id = ?').run(me)
-    const { revokeDevice } = await import('./auth/device-store.ts')
-    revokeDevice(desk.db, me)
+    const me = (await getJson('/api/me', cookie)).session.id
+    const { revokeAuthSession } = await import('./auth/account-store.ts')
+    revokeAuthSession(desk.db, me)
     expect(desk.db.query('SELECT COUNT(*) AS n FROM push_subscriptions').get()).toEqual({ n: 0 })
   } finally {
     service.stop(true)
@@ -710,7 +708,19 @@ function checkVapid(header: string, publicKey: string, audience: string) {
 }
 
 async function pair() {
-  const response = await post('/api/pair', { code: desk.getPairingCode(), label: 'Test browser' })
+  let response = await post('/auth/register', {
+    email: 'owner@example.com',
+    password: 'correct-horse-battery',
+    label: 'Test browser',
+  })
+  if (response.status === 403) {
+    response = await post('/auth/login', {
+      email: 'owner@example.com',
+      password: 'correct-horse-battery',
+      label: 'Test browser',
+    })
+  }
+  expect(response.ok).toBe(true)
   const raw = response.headers.getSetCookie?.()[0] ?? response.headers.get('set-cookie') ?? ''
   return raw.split(';')[0] ?? ''
 }

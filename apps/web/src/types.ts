@@ -352,6 +352,41 @@ export type Provider = {
   modelCount: number
 }
 
+export type User = {
+  id: string
+  email: string
+  role: 'owner'
+  createdAt: number
+}
+
+export type AuthSession = {
+  id: string
+  userId: string
+  label: string
+  userAgent: string
+  createdAt: number
+  expiresAt: number
+  lastSeenAt: number | null
+}
+
+/** A signed-in browser session as the sessions list shows it. */
+export type AuthSessionListItem = AuthSession & { current: boolean }
+
+export type AuthStatus = {
+  authenticated: boolean
+  registrationOpen: boolean
+  mode: 'hub' | 'desk'
+  publicUrl?: string
+}
+
+export type BindCode = {
+  id: string
+  code: string
+  expiresAt: number
+  hubUrl: string
+  command: string
+}
+
 export type Device = {
   id: string
   label: string
@@ -363,6 +398,8 @@ export type Device = {
 export type DeviceListItem = Device & { current: boolean }
 
 export type Me = {
+  user: User
+  session: AuthSession
   device: Device
   /** Standalone desk only; on a hub each terminal has its own (see `TerminalProfile`). */
   dataDir?: string
@@ -373,6 +410,7 @@ export type Me = {
   local: boolean
   /** `hub`: this server only relays; chats live on its terminals. */
   mode?: 'hub'
+  publicUrl?: string
   terminals?: Terminal[]
 }
 
@@ -487,5 +525,3 @@ export type GlobalEvent =
   | { type: 'terminals' }
   /** A terminal (shell) in a project opened, exited, or closed. */
   | { type: 'shells' }
-
-export type Whoami = { paired: false } | ({ paired: true } & Me)

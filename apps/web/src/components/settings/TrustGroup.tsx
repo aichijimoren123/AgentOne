@@ -8,8 +8,8 @@ import { Switch } from '@/components/ui/switch'
 import { SettingsGroup, SettingsRow } from './SettingsGroup'
 
 /**
- * Personal mode. Pairing already proved the owner can reach the server terminal, so this lets
- * every paired device run admin actions without a fresh code. Only the server machine turns it on.
+ * Personal mode on standalone desk. Lets signed-in browsers run admin actions without a fresh
+ * terminal code. Only the server machine turns it on.
  */
 export function TrustGroup() {
   const { me } = useAuth()
@@ -54,9 +54,9 @@ export function TrustGroup() {
       {error}
     </span>
   ) : on ? (
-    'Paired devices add projects, change API keys, raise permissions, and revoke devices without a terminal code.'
+    'Signed-in browsers can add projects, change API keys, raise permissions, and revoke sessions without a terminal code.'
   ) : local ? (
-    'Other devices need a code from the server terminal for admin changes. Turn this on if only you use them.'
+    'Remote browsers need a code from the server terminal for admin changes. Turn this on if only you use them.'
   ) : (
     'Admin changes here need a code from the server terminal. Turn this on from the server machine.'
   )
@@ -64,13 +64,13 @@ export function TrustGroup() {
   return (
     <SettingsGroup
       title="Trust"
-      footer="A lost or unlocked phone gets full control while this is on. Revoke it below right away if that happens."
+      footer="An unlocked remote browser gets full control while this is on. Revoke its session below right away if that happens."
     >
-      <SettingsRow label="Trust paired devices" hint={hint}>
+      <SettingsRow label="Trust signed-in browsers" hint={hint}>
         <Switch
-          aria-label="Trust paired devices"
+          aria-label="Trust signed-in browsers"
           checked={on === true}
-          // Turning it on is a server-machine decision; any device may turn it off.
+          // Turning it on is a server-machine decision; any signed-in browser may turn it off.
           disabled={busy || on === null || (!on && !local)}
           onCheckedChange={(checked) => void toggle(checked)}
         />

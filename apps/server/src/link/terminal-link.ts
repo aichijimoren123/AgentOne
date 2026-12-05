@@ -49,6 +49,46 @@ export function normalizeHubUrl(input: string) {
   return url.origin
 }
 
+export type BindOptions = {
+  hub: string
+  code: string
+  label: string
+  platform: string
+  version: string
+  signal?: AbortSignal
+}
+
+/** Exchanges a hub-generated one-time bind code for a long-lived terminal credential. */
+export async function bindWithCode(options: BindOptions): Promise<LinkConfig & { label: string }> {
+  const hub = normalizeHubUrl(options.hub)
+  const response = await fetch(`${hub}/api/link/bind`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      code: options.code,
+      label: options.label,
+      platform: options.platform,
+      version: options.version,
+    }),
+    signal: options.signal,
+  })
+  const result = (await response.json().catch(() => null)) as {
+    terminalId?: string
+    token?: string
+    label?: string
+    error?: string
+  } | null
+  if (!response.ok || !result?.terminalId || !result.token) {
+    throw new Error(result?.error ?? `The hub at ${hub} rejected the bind code (${response.status}).`)
+  }
+  return {
+    hub,
+    terminalId: result.terminalId,
+    token: result.token,
+    label: result.label ?? options.label,
+  }
+}
+
 export type JoinOptions = {
   hub: string
   label: string

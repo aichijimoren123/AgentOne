@@ -29,7 +29,7 @@ export type PushSubscriptionInput = { endpoint: string; keys: { p256dh: string; 
 /** `terminalId`: on a hub, which terminal the chat is on, so a tap opens it there. */
 export type PushMessage = { title: string; body: string; sessionId?: string; tag?: string; terminalId?: string }
 
-type SubscriptionRow = { endpoint: string; device_id: string; p256dh: string; auth: string; failures: number }
+type SubscriptionRow = { endpoint: string; session_id: string; p256dh: string; auth: string; failures: number }
 
 export function createPusher({
   db,
@@ -85,36 +85,44 @@ export function createPusher({
     /** The application server key browsers subscribe with (base64url, uncompressed P-256 point). */
     publicKey: keys.publicKey,
 
-    /** Saves this device's subscription. A message when it does not look like one. */
-    subscribe(deviceId: string, input: unknown): string | null {
+    /** Saves this session's subscription. A message when it does not look like one. */
+    subscribe(sessionId: string, input: unknown): string | null {
       const parsed = parseSubscription(input)
       if (typeof parsed === 'string') return parsed
       db.query(
-        `INSERT INTO push_subscriptions (endpoint, device_id, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(endpoint) DO UPDATE SET device_id = excluded.device_id, p256dh = excluded.p256dh, auth = excluded.auth, failures = 0`,
-      ).run(parsed.endpoint, deviceId, parsed.keys.p256dh, parsed.keys.auth, now())
+        `INSERT INTO push_subscriptions (endpoint, session_id, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(endpoint) DO UPDATE SET session_id = excluded.session_id, p256dh = excluded.p256dh, auth = excluded.auth, failures = 0`,
+      ).run(parsed.endpoint, sessionId, parsed.keys.p256dh, parsed.keys.auth, now())
       return null
     },
 
-    /** Removes this device's subscription (one endpoint, or all of them). */
-    unsubscribe(deviceId: string, endpoint?: string) {
+    /** Removes this session's subscription (one endpoint, or all of them). */
+    unsubscribe(sessionId: string, endpoint?: string) {
       if (endpoint)
-        db.query('DELETE FROM push_subscriptions WHERE device_id = ? AND endpoint = ?').run(deviceId, endpoint)
-      else db.query('DELETE FROM push_subscriptions WHERE device_id = ?').run(deviceId)
+        db.query('DELETE FROM push_subscriptions WHERE session_id = ? AND endpoint = ?').run(sessionId, endpoint)
+      else db.query('DELETE FROM push_subscriptions WHERE session_id = ?').run(sessionId)
     },
 
-    subscribed(deviceId: string) {
+    subscribed(sessionId: string) {
       return db
-        .query<{ endpoint: string }, [string]>('SELECT endpoint FROM push_subscriptions WHERE device_id = ?')
-        .all(deviceId)
+        .query<{ endpoint: string }, [string]>('SELECT endpoint FROM push_subscriptions WHERE session_id = ?')
+        .all(sessionId)
         .map((row) => row.endpoint)
     },
 
-    /** Sends to every subscribed device, or to one. Resolves with how many deliveries were accepted. */
-    async notify(message: PushMessage, deviceId?: string) {
-      const rows = deviceId
-        ? db.query<SubscriptionRow, [string]>('SELECT * FROM push_subscriptions WHERE device_id = ?').all(deviceId)
-        : db.query<SubscriptionRow, []>('SELECT * FROM push_subscriptions').all()
+    /** Sends to every subscribed session (optionally scoped to one user or one session). */
+    async notify(message: PushMessage, sessionId?: string, userId?: string) {
+      const rows = sessionId
+        ? db.query<SubscriptionRow, [string]>('SELECT * FROM push_subscriptions WHERE session_id = ?').all(sessionId)
+        : userId
+          ? db
+              .query<SubscriptionRow, [string]>(
+                `SELECT p.* FROM push_subscriptions p
+                 JOIN auth_sessions s ON s.id = p.session_id
+                 WHERE s.user_id = ?`,
+              )
+              .all(userId)
+          : db.query<SubscriptionRow, []>('SELECT * FROM push_subscriptions').all()
       const results = await Promise.all(rows.map((row) => deliver(row, message)))
       return results.filter(Boolean).length
     },

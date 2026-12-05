@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import type { CodeViewDiffItem, FileDiffMetadata, FileDiffLoadedFiles } from '@pierre/diffs'
 import { CodeView, type CodeViewHandle, type CodeViewReactOptions } from '@pierre/diffs/react'
 import { ChevronDown, ChevronRight, Ellipsis, Eye, FileWarning, GitBranch, LoaderCircle } from 'lucide-react'
@@ -8,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useChanges } from '@/hooks/use-changes'
 import { useContainerWidth } from '@/hooks/use-container-width'
+import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { useTurnChanges } from '@/hooks/use-turn-changes'
 import { formatCount, itemId, MODE_LABELS, splitPath, statusLabel, statusTone } from '@/lib/changes'
 import { copyText } from '@/lib/clipboard'
@@ -65,6 +75,16 @@ export function ChangesTab({ panelKey, project, tab }: ChangesTabProps) {
   // A narrow panel (dragged small on a desktop, or the drawer on a phone) keeps the files tree hidden.
   const [tabWidth, tabRef] = useContainerWidth<HTMLDivElement>()
   const treeFits = tabWidth >= TREE_SIDE_BY_SIDE
+  const [treeAnimating, setTreeAnimating] = useState(false)
+  const treeWasVisible = useRef(prefs.treeVisible)
+  useLayoutEffect(() => {
+    if (treeWasVisible.current === prefs.treeVisible) return
+    treeWasVisible.current = prefs.treeVisible
+    if (prefersReducedMotion()) return
+    setTreeAnimating(true)
+    const timer = window.setTimeout(() => setTreeAnimating(false), 240)
+    return () => window.clearTimeout(timer)
+  }, [prefs.treeVisible])
   const list = data?.list ?? null
   const files = useMemo(() => (list?.git ? list.files : []), [list])
 
@@ -266,11 +286,18 @@ export function ChangesTab({ panelKey, project, tab }: ChangesTabProps) {
             </p>
           ) : null}
         </div>
-        {prefs.treeVisible && treeFits && list?.git ? (
-          <div className="shrink-0 border-l border-border-subtle" style={{ width: TREE_WIDTH, maxWidth: '45%' }}>
-            <ChangesTree files={files} activePath={activePath} onOpen={goTo} />
+        <div
+          className={cn(
+            'shrink-0 overflow-hidden border-l border-border-subtle',
+            treeAnimating && 'transition-[width] duration-[220ms] ease-(--ease-continuity)',
+            !(prefs.treeVisible && treeFits) && 'border-l-0',
+          )}
+          style={{ width: prefs.treeVisible && treeFits && list?.git ? TREE_WIDTH : 0 }}
+        >
+          <div className="h-full" style={{ width: TREE_WIDTH }}>
+            {list?.git ? <ChangesTree files={files} activePath={activePath} onOpen={goTo} /> : null}
           </div>
-        ) : null}
+        </div>
       </div>
     </div>
   )
