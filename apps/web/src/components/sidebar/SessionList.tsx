@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Folder, FolderOpen, SquarePen } from 'lucide-react'
+import { useExpandFlip } from '@/hooks/use-expand-flip'
 import { useNow } from '@/hooks/use-now'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { groupByProject, type ProjectGroup } from '@/lib/session-groups'
@@ -130,8 +131,8 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
   const collapsed = useSidebarPrefs((state) => state.collapsedProjects.has(group.projectId))
   const toggleProject = useSidebarPrefs((state) => state.toggleProject)
   const [showAll, setShowAll] = useState(false)
-
   const open = searching || !collapsed
+  const bodyRef = useExpandFlip(open)
   const limit = searching || showAll ? group.sessions.length : PROJECT_PREVIEW
   // Keep the open chat visible even when it is past the preview cut.
   const activeIndex = group.sessions.findIndex((session) => session.id === activeSessionId)
@@ -166,19 +167,20 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
         </button>
       </div>
 
-      {open && shown.length > 0 ? (
-        <SessionRows sessions={shown} now={now} activeSessionId={activeSessionId} inset onSelect={onSelect} />
-      ) : null}
-
-      {open && (hidden > 0 || (showAll && group.sessions.length > PROJECT_PREVIEW)) ? (
-        <button
-          type="button"
-          onClick={() => setShowAll(!showAll)}
-          className="flex h-7 w-full items-center rounded-lg pl-[36px] text-left text-xs text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
-        >
-          {showAll ? 'Show less' : `Show ${hidden} more`}
-        </button>
-      ) : null}
+      <div ref={bodyRef}>
+        {open && shown.length > 0 ? (
+          <SessionRows sessions={shown} now={now} activeSessionId={activeSessionId} inset onSelect={onSelect} />
+        ) : null}
+        {open && (hidden > 0 || (showAll && group.sessions.length > PROJECT_PREVIEW)) ? (
+          <button
+            type="button"
+            onClick={() => setShowAll(!showAll)}
+            className="flex h-7 w-full items-center rounded-lg pl-[36px] text-left text-xs text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+          >
+            {showAll ? 'Show less' : `Show ${hidden} more`}
+          </button>
+        ) : null}
+      </div>
     </section>
   )
 }
