@@ -1549,7 +1549,8 @@ test('raising approval mode from another device requires an admin code, while lo
   const sessionId = await newSession(cookie)
   const phone = { address: PHONE, method: 'PATCH' as const }
 
-  // Raising ask -> full from a remote device requires terminal code confirmation.
+  // Standalone desk, not a host bound to a hub: raising ask -> full from a remote browser still
+  // needs the terminal code. A bound host skips that second code; see the gateway tests.
   const denied = await post(`/api/sessions/${sessionId}`, { approvalMode: 'full' }, cookie, phone)
   expect(denied.status).toBe(403)
   const { challenge } = await readJson(denied)

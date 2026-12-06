@@ -83,7 +83,7 @@ bun run check
 - 新对话先显示居中的输入框，发出第一条消息时才创建会话
 - 模型列表来自 pi：本机凭据能用的模型都会出现，选择记在浏览器
 - 回复和工具输出经 SSE 实时推送，连接静默断开后会自动重连
-- `bash`、`edit`、`write` 默认会先停下等你批准；输入框左下角支持三档权限切换（**Ask for approval** / **Approve for me** 自动放行工作区内普通文件修改与安全校验命令 / **Full access** 全放行，从非本机设备调高权限需终端确认码；后台唤醒回合始终保持只读）
+- `bash`、`edit`、`write` 默认会先停下等你批准；输入框左下角支持三档权限切换（**Ask for approval** / **Approve for me** 自动放行工作区内普通文件修改与安全校验命令 / **Full access** 全放行。单机模式下从非本机设备调高权限需终端确认码；已经绑定的宿主机上，已登录客户端选择 **Full access** 不再要第二次确认码。后台唤醒回合始终保持只读）
 - 输入框的停止按钮会中断当前一轮
 - 代理工作时，工具调用与中间过程归入可折叠的整轮 `Worked for …` Trace（运行中与待批准时自动展开，最终回复到达后收起），对话末尾显示实时状态与已用时间；支持通过 `send_message` 拆出独立消息段
 - 后台唤醒（Wake）：支持定时提醒与检查（Schedule）、签名 Webhook、经批准的后台任务完成回调；事件先经过免打扰时段与频率预算，再由模型判断是否值得开口，需要时主动发消息并经 Web Push 推送通知
@@ -120,7 +120,7 @@ PORT=3110 AGENT_DESK_PUBLIC_URL=https://xbots.now bun apps/server/src/index.ts h
    ```
 
 - 绑定成功后宿主机立刻出现在列表中，在线状态随连接实时更新；重命名或移除宿主机在列表右上角菜单或 Settings → Hosts 中完成。
-- 宿主机上的高权限/配置管理操作（添加项目、API key、调高权限、MCP 登录）的确认码仍打印在**那台宿主机**的终端控制台里。
+- 宿主机上的配置管理（添加项目、API key、MCP 登录，以及调到 **Approve for me**）仍要那台宿主机终端里打印的确认码。主机绑定完成后，已登录客户端把对话切到 **Full access** 不再要第二次确认码。
 - 不加参数启动（`bun run dev`）仍然是单机模式。
 
 设计见 `docs/plan/accounts-and-hosts.md` 与 `docs/plan/hub-and-terminals.md`。
@@ -166,6 +166,6 @@ bun run dev
 ```
 
 - **Login & single-owner hub:** Open the web app (`http://127.0.0.1:3100` in dev, or `https://xbots.now` in hub mode). The first account registered becomes the `owner` (in hub mode, absorbing any pre-existing unowned terminals), after which self-registration closes. Sessions use long-lived `HttpOnly; Secure; SameSite=Lax` cookies (~30 days with sliding renewal), so signing in from a new phone or browser only needs your email and password.
-- **Adding a host (hub mode):** Click **Add host** on the host list (or Settings → Hosts) to generate a short-lived one-time `--code` bind command targeting `https://xbots.now`. Run `bun apps/server/src/index.ts terminal join https://xbots.now --code <CODE>` on the host machine to store its credential (`0600` in `~/.agentone/link.json`), then run `bun apps/server/src/index.ts terminal` to keep an outbound auto-reconnecting link open. Online hosts open the chat workspace scoped to that machine; offline hosts open with a clear unavailable notice.
+- **Adding a host (hub mode):** Click **Add host** on the host list (or Settings → Hosts) to generate a short-lived one-time `--code` bind command targeting `https://xbots.now`. Run `bun apps/server/src/index.ts terminal join https://xbots.now --code <CODE>` on the host machine to store its credential (`0600` in `~/.agentone/link.json`), then run `bun apps/server/src/index.ts terminal` to keep an outbound auto-reconnecting link open. Online hosts open the chat workspace scoped to that machine; offline hosts open with a clear unavailable notice. After that bind, any signed-in client can set **Full access** on the host without a second terminal code. Approve for me and other admin actions still use the code printed on that host. A standalone desk still asks a remote browser for a code before raising permissions.
 - **Password management & forgot-password recovery (no email sending in v1):** Change your password (requires current password), sign out, or revoke browser sessions in **Settings → Account**. If locked out, mint a single-use short-lived reset code on the server via `bun apps/server/src/index.ts auth reset-code <email>` (or request one to the server journal from the login screen's **Forgot password?** view), or set a new password directly with `bun apps/server/src/index.ts auth set-password <email>`. Never commit reset codes to the repository.
 - **Agent workspace & storage:** `bash`, `edit`, and `write` wait for browser approval unless relaxed per chat; SQLite lives in `~/.agentone/` (`AGENT_DESK_DATA`) and pi transcripts sync with `~/.pi/agent/sessions/`. Run `bun run check` to verify formatting, lint, types, and tests.
