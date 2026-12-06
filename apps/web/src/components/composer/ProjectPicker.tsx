@@ -28,7 +28,7 @@ const row =
   'flex min-h-8 w-full items-center gap-2 rounded-(--radius-popover-item) px-2 py-1 text-left text-sm transition-colors outline-none'
 
 /**
- * The line above a new chat's composer: which project it starts in (switchable) and that folder's
+ * The new chat's composer header: which project it starts in (switchable) and that folder's
  * current git branch. The switcher is a popover on wide screens and a bottom sheet on phones.
  *
  * The popover is one panel with two views: the projects to start in, and a folder
@@ -49,7 +49,7 @@ export function ProjectContext() {
   )
 
   return (
-    <div className="flex min-w-0 items-center gap-0.5 pb-1">
+    <div className="flex min-w-0 items-center gap-0.5">
       {isPhone ? (
         <>
           <button
