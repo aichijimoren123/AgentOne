@@ -1,6 +1,6 @@
 # 冷启动提速方案（xbots.now 首次打开）
 
-状态：实施中  
+状态：已实施（步骤 1–4），待部署验证  
 分支：`perf/cold-start`  
 日期：2026-12-06  
 关联：`docs/plan/remote-history-loading.md`（进入机器之后的数据加载）、`docs/plan/accounts-and-hosts.md`
@@ -53,12 +53,15 @@
 ### 步骤 2：消除白屏
 
 - `index.html` 内联一个与 `GateLayout` 外观一致的静态占位（Logo + "Agent Desk" + "Connecting…"），只用内联 CSS，HTML 一到就能画出来；React 挂载时直接替换掉。
+- 构建时把样式表 `<link>` 从 `<head>` 挪到 `#root` 之后（`vite.config.ts` 的 `stylesheetAfterBoot`）。放在 `<head>` 里会阻塞首次绘制，占位卡片要等整份 CSS 下载完才出现。
+- `main.tsx` 渲染前先等样式表加载完。实测 Chrome 会自己等，Safari（WebKit）不会，不等的话会先渲染出一版无样式的页面。
+- AppShell 的预取改成等 `load` 和字体都就绪、主线程空闲后再发，避免和首屏抢带宽（实测会把登录后的 LCP 从 5.9s 拖到 11.4s）。
 
 ### 步骤 3：减少启动往返
 
 - 服务端 `/auth/status`：已登录时直接附带 `me`（与 `/auth/me` 内容一致，同样续期会话）。`/auth/me` 保留不动。
 - 前端 `AuthProvider`：`status.me` 存在时不再请求 `/auth/me`；兼容老服务端（没有 `me` 字段就照旧请求）。
-- `TerminalProvider`：首个 SSE `hello` 不再重复拉 `/api/terminals`（`me.terminals` 已是最新）；断线重连后的 `hello` 照旧刷新。
+- ~~`TerminalProvider`：首个 SSE `hello` 不再重复拉 `/api/terminals`~~ **未做**：机器列表直接用 `me.terminals` 渲染，这次刷新在后台进行，不在首屏关键路径上；跳过它反而可能漏掉 `/auth/status` 与 SSE 建连之间上线的机器。
 
 ### 步骤 4：验证
 
@@ -73,4 +76,43 @@
 
 ## 6. 结果
 
-（每步完成后补充数据）
+提交（`perf/cold-start`）：
+
+1. `perf(web)`：拆出聊天工作区、diff 查看器和终端
+2. `perf(web)`：`index.html` 内联 Connecting 占位
+3. `perf(auth)`：`/auth/status` 附带 `me`，省掉一次往返
+4. `perf(web)`：样式表挪到占位之后；预取推迟到页面加载完成
+
+### 体积（`vite build`）
+
+| 分块 | 改动前 | 改动后 | 何时下载 |
+| :--- | ---: | ---: | :--- |
+| 首屏 JS（`index` + `react`） | 2.59 MB / 767 KB gzip | 585 KB / 188 KB gzip | 首屏 |
+| AppShell（文件名为 `mermaid-*.js`，Rollup 按其中一个模块起的名） | — | 1.08 MB / 329 KB gzip | 机器列表空闲时预取 / 进入机器 |
+| `ChangesTab` | — | 579 KB / 162 KB gzip | 首次打开 Changes |
+| `TerminalTab` | — | 342 KB / 88 KB gzip | 首次打开终端 |
+
+`react` 分块只在依赖升级时变化，部署后通常仍能命中缓存。
+
+### 首屏时间（本地 hub，Lighthouse 移动端；本地不压缩，绝对值偏高，看相对变化）
+
+| 场景 | 指标 | 改动前 | 改动后 |
+| :--- | :--- | ---: | ---: |
+| 未登录（登录页），真实 Slow 4G 节流 | FCP | 16.2s | **0.7s** |
+| | LCP | 16.8s | **6.6s** |
+| 已登录（机器列表），真实 Slow 4G 节流 | FCP | 16.2s | **0.6s** |
+| | LCP | 17.4s | **6.6s** |
+| 已登录，启动请求 | | `status → me → events → terminals` | `status → events → terminals` |
+
+线上有 brotli，传输字节约为本地的 1/3，改动后的 LCP 会再低不少；部署后用同样的方法在 `https://xbots.now` 复测，把数据补到这里。
+
+### 回归
+
+- `bun run check` 通过；测试 243 → 247（新增 desk / hub 的 `/auth/status` 用例、`AuthProvider` 启动用例），原有用例未改。
+- 生产构建实测：Chromium、WebKit 下占位先出现，CSS 到达前 React 不挂载，挂载时样式已就绪。
+- 冒烟：注册 / 登录 → 工作区 → 对话 Markdown → Changes（按需加载 `ChangesTab`）→ 终端（按需加载 `TerminalTab`），控制台无报错。
+
+### 后续可选
+
+- Cloudflare：关掉 Web Analytics 的注入脚本，打开 Early Hints，评估国内直连线路。
+- hub 自己的静态资源没有压缩（现在靠 CF）。不经 CF 直连 hub 的部署可以加 gzip / br 预压缩。
