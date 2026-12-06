@@ -5,6 +5,9 @@ import tailwindcss from '@tailwindcss/vite'
 
 // Ports live in the repo-root `.env` (see `.env.example`), shared with apps/server/src/http/ports.ts.
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
+// react, react-dom and scheduler, also under Bun's `node_modules/.bun/<pkg>/node_modules/` layout.
+const REACT_MODULE =
+  /[\\/]node_modules[\\/](?:\.bun[\\/][^\\/]+[\\/]node_modules[\\/])?(react|react-dom|scheduler)[\\/]/
 
 export default defineConfig(({ mode }) => {
   // loadEnv lets shell variables override the file.
@@ -14,6 +17,14 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
+    build: {
+      rollupOptions: {
+        output: {
+          // React rarely changes between deploys; its own chunk stays cached when only app code does.
+          manualChunks: (id) => (REACT_MODULE.test(id) ? 'react' : undefined),
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
