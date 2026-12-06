@@ -42,7 +42,6 @@ import { ApprovalModePicker } from './ApprovalModePicker'
 import { approvalModeTitle } from './approval-modes'
 import { CommandSheet } from './CommandSheet'
 import { ModelPicker } from './ModelPicker'
-import { TerminalChip } from './TerminalChip'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
 import { SlashMenu } from './SlashMenu'
 import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type SlashItem } from './slash-commands'
@@ -422,15 +421,12 @@ export function Composer() {
                   <ProjectContext />
                 </div>
               ) : project ? (
-                <span className="flex min-w-0 items-center gap-2 pl-4 text-[13px] text-muted-foreground">
-                  <span className="flex min-w-0 items-center" title={project.workspacePath}>
-                    <span className="max-w-40 shrink-0 truncate">{project.name}</span>
-                    {project.branch ? <BranchLabel branch={project.branch} /> : null}
-                  </span>
-                  <TerminalChip
-                    project={project}
-                    onOpenPanel={() => window.dispatchEvent(new Event('agent-desk:open-side-panel'))}
-                  />
+                <span
+                  className="flex min-w-0 items-center pl-4 text-[13px] text-muted-foreground"
+                  title={project.workspacePath}
+                >
+                  <span className="max-w-40 shrink-0 truncate">{project.name}</span>
+                  {project.branch ? <BranchLabel branch={project.branch} /> : null}
                 </span>
               ) : null}
               {notice ? (
