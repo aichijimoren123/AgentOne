@@ -1,19 +1,22 @@
-import { useState, type Ref, type RefObject } from 'react'
+import { Suspense, useState, type Ref, type RefObject } from 'react'
 import { FolderOpen, PanelRight } from 'lucide-react'
 import * as api from '@/api/endpoints'
 import { IconButton } from '@/components/common/IconButton'
 import { useOpenTerminal } from '@/hooks/use-open-terminal'
+import { lazyNamed } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
 import { panelKey, emptyPanel, useSidePanel, type PanelTool } from '@/state/side-panel-store'
 import { useShells } from '@/state/shell-store'
 import { useTerminals } from '@/state/terminal-context'
 import type { Project } from '@/types'
-import { ChangesTab } from './changes/ChangesTab'
 import { CloseTerminalDialog } from './CloseTerminalDialog'
 import { FilesTab } from './FilesTab'
 import { PanelTabs } from './PanelTabs'
-import { TerminalTab } from './TerminalTab'
 import { TOOLS } from './tools'
+
+// The diff viewer (@pierre/diffs) and the terminal (xterm) are heavy; load each on first use.
+const ChangesTab = lazyNamed(() => import('./changes/ChangesTab'), 'ChangesTab')
+const TerminalTab = lazyNamed(() => import('./TerminalTab'), 'TerminalTab')
 
 type SidePanelProps = {
   ref?: Ref<HTMLElement>
@@ -139,33 +142,35 @@ export function SidePanel({
             onCollapse={onCollapse}
           />
           <div className={VESSEL}>
-            {activeTab.tool === 'files' ? (
-              <FilesTab
-                key={activeTab.id}
-                panelKey={key}
-                project={project}
-                panel={panel}
-                tab={activeTab}
-                isDesktop={isDesktop}
-              />
-            ) : activeTab.tool === 'changes' ? (
-              <ChangesTab key={activeTab.id} panelKey={key} project={project} tab={activeTab} />
-            ) : activeTab.tool === 'terminal' && activeTab.shellId ? (
-              <TerminalTab
-                key={activeTab.id}
-                project={project}
-                shellId={activeTab.shellId}
-                visible
-                onDropped={() => {
-                  if (closeTab(key, activeTab.id) === 0) onCollapse()
-                }}
-              />
-            ) : (
-              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
-                <span className="[&_svg]:size-6 [&_svg]:text-foreground/50">{tool?.icon}</span>
-                <p className="text-sm">{tool?.label} is coming soon.</p>
-              </div>
-            )}
+            <Suspense fallback={<div className="min-h-0 flex-1" />}>
+              {activeTab.tool === 'files' ? (
+                <FilesTab
+                  key={activeTab.id}
+                  panelKey={key}
+                  project={project}
+                  panel={panel}
+                  tab={activeTab}
+                  isDesktop={isDesktop}
+                />
+              ) : activeTab.tool === 'changes' ? (
+                <ChangesTab key={activeTab.id} panelKey={key} project={project} tab={activeTab} />
+              ) : activeTab.tool === 'terminal' && activeTab.shellId ? (
+                <TerminalTab
+                  key={activeTab.id}
+                  project={project}
+                  shellId={activeTab.shellId}
+                  visible
+                  onDropped={() => {
+                    if (closeTab(key, activeTab.id) === 0) onCollapse()
+                  }}
+                />
+              ) : (
+                <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
+                  <span className="[&_svg]:size-6 [&_svg]:text-foreground/50">{tool?.icon}</span>
+                  <p className="text-sm">{tool?.label} is coming soon.</p>
+                </div>
+              )}
+            </Suspense>
           </div>
         </>
       ) : (

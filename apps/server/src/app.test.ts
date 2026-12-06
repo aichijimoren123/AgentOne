@@ -142,6 +142,25 @@ test('first owner registers once, second registration is rejected, and login/log
   expect((await desk.app.request('/auth/me', { headers: { cookie: loginCookie } }, from(LOCAL))).status).toBe(401)
 })
 
+test('auth status carries the /auth/me profile once signed in, so a cold load needs one request', async () => {
+  const signedOut = await readJson(await desk.app.request('/auth/status'))
+  expect(signedOut.me).toBeUndefined()
+
+  const cookie = await pair('Laptop')
+  const status = await getJson('/auth/status', cookie)
+  expect(status.authenticated).toBe(true)
+  // Same body as /auth/me, apart from `lastSeenAt`, which each request moves forward.
+  const me = await getJson('/auth/me', cookie)
+  expect(status.me).toMatchObject({ user: me.user, local: me.local, version: me.version })
+  expect(status.me.session.id).toBe(me.session.id)
+  expect(status.me.device).toMatchObject({ id: me.device.id, label: 'Laptop' })
+
+  await post('/auth/logout', {}, cookie)
+  const loggedOut = await readJson(await desk.app.request('/auth/status', { headers: { cookie } }, from(LOCAL)))
+  expect(loggedOut).toMatchObject({ authenticated: false })
+  expect(loggedOut.me).toBeUndefined()
+})
+
 test('password reset code is single-use, respects expiry, and revokes existing sessions', async () => {
   const cookie = await pair('Laptop')
   const secondCookie = await pair('Phone')

@@ -245,6 +245,22 @@ test('a terminal joins with the code its own screen shows, approved from a paire
   expect(terminals.map((item: { label: string }) => item.label)).toEqual(['Work Mac'])
 })
 
+test('hub auth status carries the profile with the host list once signed in', async () => {
+  expect((await json(await call('/auth/status', null))).me).toBeUndefined()
+  const cookie = await pair()
+  await joinAndConnect(cookie)
+  const status = await json(await call('/auth/status', cookie))
+  expect(status).toMatchObject({ authenticated: true, mode: 'hub' })
+  // Same body as /auth/me, apart from `lastSeenAt`, which each request moves forward.
+  const me = await json(await call('/auth/me', cookie))
+  expect(status.me).toMatchObject({ user: me.user, mode: 'hub' })
+  expect(status.me.session.id).toBe(me.session.id)
+  expect(status.me.terminals.map((t: { id: string; online: boolean }) => [t.id, t.online])).toEqual(
+    me.terminals.map((t: { id: string; online: boolean }) => [t.id, t.online]),
+  )
+  expect(status.me.terminals).toHaveLength(1)
+})
+
 test('join requests come only from the command line, and guessing codes cancels every waiting one', async () => {
   const cookie = await pair()
   const fromPage = await call('/api/link/requests', null, {

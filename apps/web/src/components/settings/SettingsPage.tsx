@@ -12,7 +12,7 @@ import {
   User,
   type LucideIcon,
 } from 'lucide-react'
-import { HostOfflineNotice } from '@/components/chat/ChatView'
+import { HostOfflineNotice } from '@/components/chat/HostOfflineNotice'
 import { UserMenu } from '@/components/sidebar/UserMenu'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'

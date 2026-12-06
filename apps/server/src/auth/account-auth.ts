@@ -129,11 +129,20 @@ export function mountAccountAuth<E extends AuthEnv>(app: Hono<E>, options: Accou
   app.get('/auth/status', (c) => {
     const token = getCookie(c, SESSION_COOKIE)
     const found = token ? findAuthSessionByToken(db, token) : null
+    // Signed in: carry the `/auth/me` body too (renewing the session the same way), so a cold page
+    // load needs one round trip instead of two.
+    let me: Record<string, unknown> | undefined
+    if (token && found) {
+      const { session, renewed } = touchAuthSession(db, found.session)
+      if (renewed) writeSessionCookie(c, token, publicUrl)
+      me = options.profile(c, found.user, session, toDeviceDTOFromSession(session, found.user))
+    }
     return c.json({
       authenticated: Boolean(found),
       registrationOpen: countUsers(db) === 0,
       mode: options.mode,
       ...(publicUrl ? { publicUrl } : {}),
+      ...(me ? { me } : {}),
     })
   })
 
