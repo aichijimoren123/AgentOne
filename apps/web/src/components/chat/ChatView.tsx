@@ -9,6 +9,7 @@ import { useChat } from '@/state/chat-context'
 import { useTerminals } from '@/state/terminal-context'
 import { ChatColumn } from './ChatColumn'
 import { MessageList } from './MessageList'
+import { foldTranslateIntoScroll, nudgeOpeningShift, registerOpeningRelease } from './opening-motion'
 
 /** Same curve as `--ease-continuity`. Fast out, slow settle. */
 const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
@@ -83,6 +84,7 @@ export function HostOfflineNotice({ compact = false }: { compact?: boolean }) {
  * An empty chat shows the composer centered on the page; once there are messages it docks at the bottom.
  * The composer keeps the same position in the tree so the draft survives that switch.
  * The column flips between those two spots with a transform, so the frame itself never jumps.
+ * The first message rides that same motion up to the pin, instead of fading in and jumping afterward.
  */
 export function ChatView() {
   const { activeSessionId, messages, messagesLoaded } = useChat()
@@ -95,10 +97,22 @@ export function ChatView() {
   // Resting top of the composer frame from the previous layout. Resize keeps it current; an in-flight
   // dock reads the painted position instead, so a reverse starts from the frame on screen.
   const prevRef = useRef<{ isEmpty: boolean; top: number } | null>(null)
+  // The render that leaves the empty composer on this same chat. The flags are updated in the effect
+  // below, so this render still sees the previous chat. The scroller pins in that same commit.
+  const openingSettle = openingWasEmpty && !isEmpty && messages.length > 0 && openingSession === activeSessionId
 
   useLayoutEffect(() => {
     const column = columnRef.current
     if (!column) return
+    openingSession = activeSessionId
+    openingWasEmpty = isEmpty
+
+    const nextTop = frameTop(column)
+    const prev = prevRef.current
+    if (!prev || prev.isEmpty === isEmpty) {
+      if (dockAnimation.current?.playState !== 'running') prevRef.current = { isEmpty, top: nextTop }
+      return
+    }
 
     const running = dockAnimation.current
     let visualTop: number | null = null
@@ -107,17 +121,14 @@ export function ChatView() {
       running.cancel()
       dockAnimation.current = null
     }
-
-    const nextTop = frameTop(column)
-    const prev = prevRef.current
     prevRef.current = { isEmpty, top: nextTop }
-    if (!prev || prev.isEmpty === isEmpty) return
 
     const reduced = prefersReducedMotion()
     const deltaY = (visualTop ?? prev.top) - nextTop
+    const duration = dockMs()
     if (!reduced && Math.abs(deltaY) >= 1) {
       const animation = column.animate([{ transform: `translateY(${deltaY}px)` }, { transform: 'translateY(0)' }], {
-        duration: dockMs(),
+        duration,
         easing: EASE,
         fill: 'both',
       })
@@ -129,23 +140,11 @@ export function ChatView() {
     }
 
     const list = listRef.current
-    // Messages exist only in the docked state. Hold them back until the frame is about halfway down
-    // so the first line does not flash in while the composer is still in the middle of the page.
     if (!isEmpty && prev.isEmpty && list) {
-      const duration = reduced ? 150 : dockMs()
-      list.style.pointerEvents = 'none'
-      const fade = list.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: reduced ? 150 : 160,
-        delay: reduced ? 0 : Math.round(duration * 0.45),
-        easing: reduced ? 'ease' : EASE,
-        fill: 'backwards',
-      })
-      fade.onfinish = () => {
-        fade.cancel()
-        list.style.pointerEvents = ''
-      }
+      if (openingSettle) playOpeningTravel(list, prev.top, reduced, duration)
+      else fadeListIn(list, reduced, duration)
     }
-  }, [isEmpty])
+  }, [activeSessionId, isEmpty, messages.length, openingSettle])
 
   useEffect(() => {
     const column = columnRef.current
@@ -164,6 +163,7 @@ export function ChatView() {
         dockAnimation.current.cancel()
         dockAnimation.current = null
       }
+      releaseActiveOpening?.(true)
       rememberRestingTop()
     }
     const observer = new ResizeObserver(rememberRestingTop)
@@ -183,7 +183,7 @@ export function ChatView() {
     <div className="flex min-h-0 flex-1 flex-col">
       {isEmpty ? null : (
         <div ref={listRef} className="flex min-h-0 flex-1 flex-col">
-          <MessageList key={activeSessionId ?? 'new'} />
+          <MessageList key={activeSessionId ?? 'new'} openingSettle={openingSettle} />
         </div>
       )}
       {hostOffline ? (
@@ -196,6 +196,151 @@ export function ChatView() {
       )}
     </div>
   )
+}
+
+let openingWasEmpty = true
+let openingSession: string | null = null
+let releaseActiveOpening: ((force: boolean) => void) | null = null
+
+function playOpeningTravel(list: HTMLElement, composerTop: number, reduced: boolean, duration: number) {
+  releaseActiveOpening?.(true)
+  const question = list.querySelector<HTMLElement>('[data-scroll-anchor="true"]')
+  const questionTop = (question ?? list).getBoundingClientRect().top
+  const delta = composerTop - questionTop
+  const viewport = list.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')
+  if (reduced || Math.abs(delta) < 1) {
+    fadeListIn(list, true, reduced ? 150 : duration)
+    return
+  }
+  viewport?.setAttribute('data-opening-motion', 'true')
+  const animation = list.animate(
+    [
+      { transform: `translateY(${delta}px)`, opacity: 0 },
+      { offset: 0.45, opacity: 1 },
+      { transform: 'translateY(0)', opacity: 1 },
+    ],
+    { duration, easing: EASE, fill: 'both' },
+  )
+  let detach = () => {}
+  let unregister = () => {}
+  const stop = (force: boolean) => {
+    detach()
+    unregister()
+    if (releaseActiveOpening === stop) releaseActiveOpening = null
+    stopOpeningTravel(list, animation, force)
+  }
+  detach = attachOpeningInput(list, animation, viewport, () => stop(false))
+  releaseActiveOpening = stop
+  unregister = registerOpeningRelease(stop)
+  animation.onfinish = () => {
+    if (releaseActiveOpening !== stop) return
+    animation.cancel()
+    viewport?.removeAttribute('data-opening-motion')
+    list.style.transform = ''
+    list.style.opacity = ''
+    detach()
+    unregister()
+    releaseActiveOpening = null
+  }
+}
+
+function stopOpeningTravel(list: HTMLElement, animation: Animation, force: boolean) {
+  const translateY = readTranslateY(list)
+  if (animation.playState === 'running') {
+    list.style.transform = `translateY(${translateY}px)`
+    animation.cancel()
+  }
+  const viewport = list.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')
+  viewport?.removeAttribute('data-opening-motion')
+  list.style.opacity = ''
+  if (!viewport || force) {
+    list.style.transform = ''
+    return
+  }
+  const folded = foldTranslateIntoScroll(viewport.scrollTop, translateY)
+  viewport.scrollTop = folded.scrollTop
+  list.style.transform = folded.translateY > 0.5 ? `translateY(${folded.translateY}px)` : ''
+}
+
+function attachOpeningInput(list: HTMLElement, animation: Animation, viewport: HTMLElement | null, onDone: () => void) {
+  const nudge = (deltaY: number, event: Event) => {
+    event.preventDefault()
+    const translateY = readTranslateY(list)
+    if (animation.playState === 'running') {
+      list.style.transform = `translateY(${translateY}px)`
+      animation.cancel()
+    }
+    const step = nudgeOpeningShift(translateY, deltaY)
+    if (!step.done) {
+      list.style.transform = `translateY(${step.translateY}px)`
+      return
+    }
+    list.style.transform = ''
+    if (viewport) viewport.scrollTop += step.scrollDelta
+    onDone()
+  }
+  const onWheel = (event: WheelEvent) => nudge(event.deltaY, event)
+  const onTouchStart = (event: TouchEvent) => {
+    lastTouchY = event.touches[0]?.clientY ?? lastTouchY
+  }
+  const onTouchMove = (event: TouchEvent) => {
+    const y = event.touches[0]?.clientY
+    if (y == null) return
+    const delta = lastTouchY - y
+    lastTouchY = y
+    nudge(delta, event)
+  }
+  const onKeyDown = (event: KeyboardEvent) => {
+    const delta = SCROLL_DELTA[event.key]
+    if (delta == null) return
+    nudge(delta, event)
+  }
+  list.addEventListener('wheel', onWheel, { capture: true, passive: false })
+  list.addEventListener('touchstart', onTouchStart, { capture: true, passive: true })
+  list.addEventListener('touchmove', onTouchMove, { capture: true, passive: false })
+  list.addEventListener('keydown', onKeyDown, { capture: true })
+  let detached = false
+  function detach() {
+    if (detached) return
+    detached = true
+    list.removeEventListener('wheel', onWheel, true)
+    list.removeEventListener('touchstart', onTouchStart, true)
+    list.removeEventListener('touchmove', onTouchMove, true)
+    list.removeEventListener('keydown', onKeyDown, true)
+  }
+  return detach
+}
+
+let lastTouchY = 0
+
+const SCROLL_DELTA: Record<string, number> = {
+  ArrowDown: 48,
+  ArrowUp: -48,
+  PageDown: 240,
+  PageUp: -240,
+  ' ': 240,
+  End: 800,
+  Home: -800,
+}
+
+function readTranslateY(element: HTMLElement) {
+  const transform = getComputedStyle(element).transform
+  if (!transform || transform === 'none') return 0
+  return new DOMMatrix(transform).m42
+}
+
+function fadeListIn(list: HTMLElement, reduced: boolean, duration: number) {
+  list.style.pointerEvents = 'none'
+  const fade = list.animate([{ opacity: 0 }, { opacity: 1 }], {
+    duration: reduced ? 150 : 160,
+    delay: reduced ? 0 : Math.round(duration * 0.45),
+    easing: reduced ? 'ease' : EASE,
+    fill: 'backwards',
+  })
+  fade.onfinish = () => {
+    fade.cancel()
+    list.style.pointerEvents = ''
+  }
 }
 
 function dockMs() {

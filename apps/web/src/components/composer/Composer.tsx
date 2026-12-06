@@ -30,6 +30,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { clearMessagePinKeyboard, markMessagePinFromKeyboard } from '@/components/ui/pin-scroll'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
@@ -86,6 +87,7 @@ export function Composer() {
   const [modelRequest, setModelRequest] = useState(0)
   const [approvalRequest, setApprovalRequest] = useState(0)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const submitKind = useRef<'keyboard' | 'pointer'>('pointer')
   const fileRef = useRef<HTMLInputElement>(null)
   const isPhone = useMediaQuery('(max-width: 767px)')
   useAutosizeTextarea(textareaRef, draft)
@@ -259,8 +261,12 @@ export function Composer() {
   }
 
   async function submit() {
+    const keyboard = submitKind.current === 'keyboard'
+    submitKind.current = 'pointer'
     const content = draft.trim()
     if (!hasContent || busy || preparing) return
+    if (keyboard) markMessagePinFromKeyboard()
+    else clearMessagePinKeyboard()
     const sentImages = ready
     setSending(true)
     setError(null)
@@ -270,6 +276,7 @@ export function Composer() {
       await sendMessage(content, sentImages)
       for (const image of images) URL.revokeObjectURL(image.preview)
     } catch (reason) {
+      clearMessagePinKeyboard()
       setDraft((current) => current || content)
       setImages((current) => (current.length ? current : sentImages))
       setError(errorMessage(reason, 'Could not send your message.'))
@@ -366,6 +373,7 @@ export function Composer() {
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
+      submitKind.current = 'keyboard'
       void submit()
     }
   }

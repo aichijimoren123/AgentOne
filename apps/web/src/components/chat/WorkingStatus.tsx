@@ -4,9 +4,9 @@ import { useNow } from '@/hooks/use-now'
 import { useChat } from '@/state/chat-context'
 
 /**
- * Shown at the end of the transcript while the agent is thinking before any tool call or reply row
- * has appeared (or while streaming after pure prose), using `Trace` so its typography, shimmer, and
- * alignment match `Worked for …` seamlessly.
+ * Shown under the latest row while the agent is thinking before any tool call or reply row has
+ * appeared. It lives inside that row, not as its own scroller item, so its height cannot shove the
+ * pinned question. Uses `Trace` so its typography, shimmer, and alignment match `Worked for …`.
  */
 export function WorkingStatus() {
   const { messages, isStreaming, activeSession } = useChat()
