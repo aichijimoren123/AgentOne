@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -9,6 +9,29 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 const REACT_MODULE =
   /[\\/]node_modules[\\/](?:\.bun[\\/][^\\/]+[\\/]node_modules[\\/])?(react|react-dom|scheduler)[\\/]/
 
+/**
+ * Moves the built stylesheet link from <head> to the end of <body>. In <head> it holds back the first paint
+ * until the whole sheet arrives; after #root, the inline "Connecting…" card paints with the HTML. The app's
+ * module script still waits for the sheet before running, so React never renders unstyled.
+ */
+function stylesheetAfterBoot(): Plugin {
+  return {
+    name: 'stylesheet-after-boot',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        const links: string[] = []
+        const rest = html.replace(/\s*<link rel="stylesheet"[^>]*>/g, (link) => {
+          links.push(link.trim())
+          return ''
+        })
+        return links.length ? rest.replace('</body>', `  ${links.join('\n    ')}\n  </body>`) : html
+      },
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   // loadEnv lets shell variables override the file.
   const env = loadEnv(mode, repoRoot, 'AGENT_DESK_')
@@ -16,7 +39,7 @@ export default defineConfig(({ mode }) => {
   const serverPort = Number(env.AGENT_DESK_SERVER_PORT || process.env.PORT || 3110)
 
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), stylesheetAfterBoot()],
     build: {
       rollupOptions: {
         output: {
