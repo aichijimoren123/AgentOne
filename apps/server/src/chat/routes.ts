@@ -31,7 +31,7 @@ import {
 /** Chats: creating and changing them, sending messages, approvals, and their live streams. */
 export function mountChatRoutes(
   app: App,
-  { db, hub, agent, waker, tasks, attachments, admin, piSync, streams }: Services,
+  { db, hub, agent, waker, tasks, attachments, admin, boundHost, piSync, streams }: Services,
 ) {
   // Index only: titles and previews, not transcript bodies. `fast=1` skips fs scan (SQLite state DB only).
   // Optional `limit` / `cursor` / `projectId` / `q` enable Codex-style keyset-paginated listing.
@@ -76,7 +76,7 @@ export function mountChatRoutes(
       }
       approvalMode = body.approvalMode
     }
-    if (approvalRank(approvalMode) > approvalRank('ask')) {
+    if (needsApprovalCode(approvalMode, 'ask', boundHost)) {
       const denied = await admin.verify(c, describeApprovalAction(approvalMode))
       if (denied) return denied
     }
@@ -107,7 +107,7 @@ export function mountChatRoutes(
         return c.json({ error: 'approvalMode must be ask, auto, or full.' }, 400)
       }
       nextApproval = body.approvalMode
-      if (approvalRank(nextApproval) > approvalRank(existing.approvalMode)) {
+      if (needsApprovalCode(nextApproval, existing.approvalMode, boundHost)) {
         const denied = await admin.verify(c, describeApprovalAction(nextApproval, existing.title))
         if (denied) return denied
       }
@@ -282,6 +282,18 @@ function historyParams(c: { req: { query: (name: string) => string | undefined }
     direction: c.req.query('direction'),
     view: c.req.query('view'),
   }
+}
+
+/**
+ * Raising a chat's approval mode prints a one-time code on the terminal, except Full access on a
+ * host that is already bound. That bind (`terminal join --code`, or the legacy join confirmation)
+ * is the risk acceptance: any signed-in client may then grant Full access without touching the
+ * machine again. Approve for me, other admin actions, and a standalone desk still ask for the code.
+ * Lowering the mode never does.
+ */
+function needsApprovalCode(next: ApprovalMode, current: ApprovalMode, boundHost: boolean) {
+  if (approvalRank(next) <= approvalRank(current)) return false
+  return !(boundHost && next === 'full')
 }
 
 function describeApprovalAction(mode: ApprovalMode, title?: string) {

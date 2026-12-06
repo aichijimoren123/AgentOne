@@ -38,6 +38,11 @@ export type Services = {
   mcpOAuth: McpOAuthService
   attachments: AttachmentStore
   admin: AdminGate
+  /**
+   * This process is a host already bound to a hub account. Full access on it does not ask for
+   * another terminal code; the bind was that confirmation. Standalone desks stay false.
+   */
+  boundHost: boolean
   /** Picks up chats the pi CLI wrote, before the desk lists or opens them. */
   piSync: SyncDeps
   streams: Streams

@@ -683,6 +683,88 @@ test('hub-initiated --code bind flow issues one-time codes, saves 0600 config, a
   expect((await json(renamed)).terminal).toMatchObject({ id: bound.terminalId, label: 'Mac Studio', online: true })
 })
 
+test('full access on an already-bound host skips the terminal code; binding a new host still needs one', async () => {
+  const laptop = await pair('Laptop')
+  const phone = await pair('Phone')
+
+  // First bind still requires the one-time machine confirmation. Login alone cannot invent a host.
+  expect((await call('/api/terminals/bind-code', null, { body: {} })).status).toBe(401)
+  const issued = await call('/api/terminals/bind-code', laptop, { body: { label: 'Studio Mac' } })
+  expect(issued.status).toBe(201)
+  const bind = await json(issued)
+  expect(bind.command).toContain('--code ')
+  await expect(
+    bindWithCode({ hub: hubUrl, code: 'AAAA-AAAA', label: 'Nope', platform: 'darwin', version: 'test' }),
+  ).rejects.toThrow()
+
+  const bound = await bindWithCode({
+    hub: hubUrl,
+    code: bind.code,
+    label: 'Studio Mac',
+    platform: 'darwin',
+    version: 'test',
+  })
+  await expect(
+    bindWithCode({ hub: hubUrl, code: bind.code, label: 'Replay', platform: 'darwin', version: 'test' }),
+  ).rejects.toThrow()
+
+  link = connectToHub({
+    hub: hubUrl,
+    token: bound.token,
+    fetch: (request) => terminal.app.fetch(request),
+    label: 'Studio Mac',
+    platform: 'darwin',
+    version: 'test',
+    minDelayMs: 30,
+    maxDelayMs: 120,
+  })
+  await until(() => gateway.online(bound.terminalId), Boolean, 'bound host to come online')
+
+  const base = `/api/terminals/${bound.terminalId}`
+  const { projects } = await json(await call(`${base}/projects`, phone))
+  // A second signed-in client, not the machine, grants Full access with no terminal code.
+  const created = await call(`${base}/sessions`, phone, {
+    body: { projectId: projects[0].id, approvalMode: 'full' },
+  })
+  expect(created.status).toBe(201)
+  const createdBody = await json(created)
+  const sessionId = createdBody.session.id as string
+  expect(createdBody.session.approvalMode).toBe('full')
+  expect(terminalCodes).toHaveLength(0)
+
+  const lowered = await call(`${base}/sessions/${sessionId}`, phone, {
+    method: 'PATCH',
+    body: { approvalMode: 'ask' },
+  })
+  expect(lowered.status).toBe(200)
+  const raised = await call(`${base}/sessions/${sessionId}`, laptop, {
+    method: 'PATCH',
+    body: { approvalMode: 'full' },
+  })
+  expect(raised.status).toBe(200)
+  expect((await json(raised)).session.approvalMode).toBe('full')
+  expect(terminalCodes).toHaveLength(0)
+
+  // Unsigned clients still cannot reach the host, and Approve for me still needs the terminal code.
+  expect(
+    (await call(`${base}/sessions`, null, { body: { projectId: projects[0].id, approvalMode: 'full' } })).status,
+  ).toBe(401)
+  const back = await call(`${base}/sessions/${sessionId}`, phone, {
+    method: 'PATCH',
+    body: { approvalMode: 'ask' },
+  })
+  expect(back.status).toBe(200)
+  const auto = await call(`${base}/sessions/${sessionId}`, phone, {
+    method: 'PATCH',
+    body: { approvalMode: 'auto' },
+  })
+  expect(auto.status).toBe(403)
+  expect((await json(auto)).code).toBe('admin_confirmation_required')
+  expect(terminalCodes).toHaveLength(1)
+  expect(terminalCodes[0]?.operation).toContain('Auto-approve')
+  expect(adminCodes).toHaveLength(0)
+})
+
 test('expired bind codes and repeated wrong bind attempts are rejected', async () => {
   const cookie = await pair()
   const created = await json(await call('/api/terminals/bind-code', cookie, { body: {} }))

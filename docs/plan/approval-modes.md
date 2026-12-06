@@ -26,7 +26,7 @@ pi（`@earendil-works/pi-coding-agent`）内核本身不内置权限弹窗或 OS
 ### 安全不变量（所有档位均严格遵守）
 
 1. **后台主动唤醒（Wake 回合）永远只读**：无论会话处于 `ask`、`auto` 还是 `full`，由定时器、Webhook 或后台任务结果触发的 `wake` 回合无人值守且可能包含外部不可信输入，`WAKE_BLOCKED_TOOLS` 一律直接拒绝，绝不因 `full` 模式放开。
-2. **远端设备提权需过 Admin Gate**：从本机浏览器（loopback）切换任意档位直接生效；从手机或局域网其他已配对设备将权限调高（`ask → auto/full` 或 `auto → full`），或者在 `POST /api/sessions` 创建会话时直接指定 `'auto' | 'full'`，必须经过 `admin.ts` 的终端一次性确认码校验。**降低权限**（如 `full → ask`）在任何设备上均立即生效，无需确认码。
+2. **远端设备提权需过 Admin Gate**：从本机浏览器（loopback）切换任意档位直接生效；从手机或局域网其他已配对设备将权限调高（`ask → auto/full` 或 `auto → full`），或者在 `POST /api/sessions` 创建会话时直接指定 `'auto' | 'full'`，必须经过 `admin.ts` 的终端一次性确认码校验。**已绑定宿主机上的 Full access 例外**：主机已经用 `--code`（或旧的 join 确认）绑到登录账号之后，已登录客户端把会话调到 `full`，或创建会话时直接指定 `full`，不再要第二次终端确认码。代价是任何已登录客户端都能给这台已绑定主机打开 Full access，不必再接触那台机器。`auto` 提权、其他管理操作，以及单机模式下非本机浏览器调到 `full`，仍要确认码。**降低权限**（如 `full → ask`）在任何设备上均立即生效，无需确认码。
 3. **动态即时生效与挂起审批联动**：权限存在 `sessions.approval_mode`，每次 `tool_call` 动态读取最新值，无需重建 pi session。若当前会话有正在等待批准（`pending`）的工具调用，用户切到新档位后，服务端立即对挂起的调用重新评估：在新档位下无需审批的调用自动放行继续执行。
 
 ---
@@ -73,10 +73,10 @@ pi（`@earendil-works/pi-coding-agent`）内核本身不内置权限弹窗或 OS
 - `SessionDTO`（前后端 `types.ts`）新增字段：`approvalMode: ApprovalMode`。
 
 ### 4.2 HTTP 接口（`apps/server/src/app.ts`）
-- `POST /api/sessions`：支持可选 `approvalMode?: ApprovalMode`（默认 `'ask'`）。若传入 `'auto'` 或 `'full'` 且请求来自非本机设备，触发 Admin 终端确认码。
+- `POST /api/sessions`：支持可选 `approvalMode?: ApprovalMode`（默认 `'ask'`）。若传入 `'auto'` 或 `'full'` 且请求来自非本机设备，触发 Admin 终端确认码。已绑定宿主机上指定 `'full'` 不再触发（见 §2 例外）。
 - `PATCH /api/sessions/:id`：支持 `{ approvalMode?: ApprovalMode }`（可与 `title`、`wakeEnabled` 独立或组合检查）。
   - 权限等级 `rank`: `ask = 0`, `auto = 1`, `full = 2`。
-  - 当 `rank(next) > rank(existing.approvalMode)` 且非本机请求时，走 `admin.check(c, ...)` 返回 403 challenge 并打印终端确认码；前端 `api/client.ts` 已原生支持弹出验证码对话框并自动带 Header 重试。
+  - 当 `rank(next) > rank(existing.approvalMode)` 且非本机请求时，走 `admin.verify(c, ...)` 返回 403 challenge 并打印终端确认码；前端 `api/client.ts` 已原生支持弹出验证码对话框并自动带 Header 重试。已绑定宿主机上把档位调到 `full` 直接成功，不打印码。
   - 更新成功后：调用 `agent.recheckApprovals(session.id)` 自动放行在新档位下不再需要审批的挂起工具，并通过 `hub.publish(session.id, { type: 'session', session })` 同步给所有客户端。
 
 ---

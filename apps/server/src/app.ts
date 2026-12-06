@@ -281,6 +281,8 @@ export function buildApp(options: BuildOptions) {
     skills,
     attachments,
     admin,
+    // A terminal only runs after `link.json` exists, so every request here is to an already-bound host.
+    boundHost: identity === 'link',
     piSync: { db, agentDir: options.agentDir, attachments, hub, isBusy: (id) => agent.isBusy(id), expandHome },
     streams,
     shells,
