@@ -8,19 +8,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
-import {
-  ArrowUp,
-  Cpu,
-  FileText,
-  FoldVertical,
-  ImagePlus,
-  Plus,
-  Shield,
-  Slash,
-  Sparkles,
-  Square,
-  SquarePen,
-} from 'lucide-react'
+import { Cpu, FileText, FoldVertical, ImagePlus, Plus, Shield, Slash, Sparkles, Square, SquarePen } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import {
@@ -39,6 +27,7 @@ import { useChat } from '@/state/chat-context'
 import type { ApprovalMode, ImageDraft } from '@/types'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
 import { ApprovalModePicker } from './ApprovalModePicker'
+import { SendStopButton } from './SendStopButton'
 import { approvalModeTitle } from './approval-modes'
 import { CommandSheet } from './CommandSheet'
 import { enterSends, TOUCH_KEYBOARD_QUERY } from './composer-keys'
@@ -51,7 +40,7 @@ const MAX_IMAGES = 6
 
 /**
  * A soft gray box: attached images, then the message, then a row with "+" (attach images, commands)
- * on the left and the model and a round send or stop button on the right. Typing "/" opens a command
+ * on the left and the model and a round button on the right that turns from send into stop. Typing "/" opens a command
  * menu above the box. Under it, a quiet line with the project and branch, or an error. A new chat
  * also gets the project switcher above and starters below.
  */
@@ -581,28 +570,13 @@ export function Composer() {
                 openRequest={modelRequest}
               />
 
-              {showStop ? (
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  disabled={stopping}
-                  onClick={() => void onStop()}
-                  aria-label="Stop the agent"
-                  className={cn(actionClass, 'disabled:opacity-40')}
-                >
-                  <Square className="size-3 fill-current md:size-2.5" strokeWidth={0} />
-                </Button>
-              ) : (
-                <Button
-                  type="submit"
-                  size="icon-xs"
-                  disabled={!canSend}
-                  aria-label="Send message"
-                  className={cn(actionClass, 'disabled:bg-ink/15 disabled:opacity-100')}
-                >
-                  <ArrowUp className="size-4 md:size-3.5" strokeWidth={2.25} />
-                </Button>
-              )}
+              <SendStopButton
+                showStop={showStop}
+                canSend={canSend}
+                stopping={stopping}
+                onStop={() => void onStop()}
+                className={actionClass}
+              />
             </div>
           </form>
         </div>
