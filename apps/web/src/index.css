@@ -112,11 +112,14 @@
     var(--radius-popover) - 6px
   ); /* 10px: rows inside a popover; concentric with its p-1.5. */
   --radius-composer: 20px; /* The chat Composer box only. */
+  --radius-composer-sheet: 16px; /* The white message sheet rising out of the composer header. */
   --radius-dialog: 20px; /* Modal dialogs. */
 
   /* Lift only what floats or sits in the conversation flow (DESIGN.md → Elevation). Use as `shadow-(--shadow-card)`. */
   --shadow-card: 0 1px 2px rgb(10 10 12 / 0.04), 0 4px 12px -6px rgb(10 10 12 / 0.08);
   --shadow-composer: 0 2px 6px -1px rgb(10 10 12 / 0.05), 0 12px 28px -10px rgb(10 10 12 / 0.12);
+  /* The sheet's top edge against the header; the frame clips its sides and bottom into the frame's own ring. */
+  --shadow-composer-sheet: 0 0 0 1px rgb(10 10 12 / 0.06), 0 -2px 8px -4px rgb(10 10 12 / 0.06);
   --shadow-float: 0 1px 2px rgb(10 10 12 / 0.06);
   --shadow-popover: 0 8px 24px -4px rgb(10 10 12 / 0.08), 0 2px 6px -1px rgb(10 10 12 / 0.04);
 
@@ -236,6 +239,20 @@
   }
   ::-webkit-scrollbar-corner {
     background: transparent;
+  }
+}
+
+/* A 32px phone control gets a 44px hit area. Only the small circles grow sideways;
+   the 6px toolbar gaps keep those targets clear of the pickers and the textarea. */
+@media (max-width: 767px) {
+  [data-slot='composer-toolbar'] > button {
+    position: relative;
+  }
+  [data-slot='composer-toolbar'] > button::after {
+    content: '';
+    position: absolute;
+    inset-block: -6px;
+    inset-inline: min(0px, calc(50% - 22px));
   }
 }
 

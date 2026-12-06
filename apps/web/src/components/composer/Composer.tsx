@@ -8,19 +8,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
-import {
-  ArrowUp,
-  Cpu,
-  FileText,
-  FoldVertical,
-  ImagePlus,
-  Plus,
-  Shield,
-  Slash,
-  Sparkles,
-  Square,
-  SquarePen,
-} from 'lucide-react'
+import { Cpu, FileText, FoldVertical, ImagePlus, Plus, Shield, Slash, Sparkles, Square, SquarePen } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import {
@@ -34,14 +22,16 @@ import { clearMessagePinKeyboard, markMessagePinFromKeyboard } from '@/component
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
+import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import type { ApprovalMode, ImageDraft } from '@/types'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
 import { ApprovalModePicker } from './ApprovalModePicker'
+import { SendStopButton } from './SendStopButton'
 import { approvalModeTitle } from './approval-modes'
 import { CommandSheet } from './CommandSheet'
+import { enterSends, TOUCH_KEYBOARD_QUERY } from './composer-keys'
 import { ModelPicker } from './ModelPicker'
-import { TerminalChip } from './TerminalChip'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
 import { SlashMenu } from './SlashMenu'
 import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type SlashItem } from './slash-commands'
@@ -50,7 +40,7 @@ const MAX_IMAGES = 6
 
 /**
  * A soft gray box: attached images, then the message, then a row with "+" (attach images, commands)
- * on the left and the model and a round send or stop button on the right. Typing "/" opens a command
+ * on the left and the model and a round button on the right that turns from send into stop. Typing "/" opens a command
  * menu above the box. Under it, a quiet line with the project and branch, or an error. A new chat
  * also gets the project switcher above and starters below.
  */
@@ -90,6 +80,7 @@ export function Composer() {
   const submitKind = useRef<'keyboard' | 'pointer'>('pointer')
   const fileRef = useRef<HTMLInputElement>(null)
   const isPhone = useMediaQuery('(max-width: 767px)')
+  const touchKeyboard = useMediaQuery(TOUCH_KEYBOARD_QUERY)
   useAutosizeTextarea(textareaRef, draft)
 
   const isNew = activeSessionId === null
@@ -113,6 +104,7 @@ export function Composer() {
   const canSend = hasContent && !busy && !preparing && model !== null
   const project = isNew ? null : projects.find((item) => item.id === activeSession?.projectId)
   const notice = error ?? (noModels ? 'No models yet. Add an API key in Settings → Models.' : null)
+  const hasHeader = isNew || Boolean(project) || Boolean(notice)
   const attachDisabledReason = !canAttach
     ? `${selected?.name ?? 'This model'} cannot read images`
     : images.length >= MAX_IMAGES
@@ -371,7 +363,12 @@ export function Composer() {
         return
       }
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (
+      enterSends(
+        { key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing },
+        touchKeyboard,
+      )
+    ) {
       event.preventDefault()
       submitKind.current = 'keyboard'
       void submit()
@@ -407,14 +404,32 @@ export function Composer() {
           />
         ) : null}
 
+        {/* One frame, one edge. The tinted header carries the context (where, branch, terminals, notices);
+            the white sheet under it is all message, edge to edge. With nothing to say, there is no header. */}
         <div
           data-slot="composer-frame"
-          className="relative rounded-(--radius-composer) bg-shell p-1.5 shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
+          className="relative overflow-hidden rounded-(--radius-composer) bg-shell shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
         >
-          {/* Top row: where this chat starts. A vessel only has rows inside it, never loose labels above it. */}
-          {isNew ? (
-            <div className="pb-0.5">
-              <ProjectContext />
+          {hasHeader ? (
+            <div data-slot="composer-header" className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-3 pr-3.5">
+              {isNew ? (
+                <div className="min-w-0 pl-1.5">
+                  <ProjectContext />
+                </div>
+              ) : project ? (
+                <span
+                  className="flex min-w-0 items-center pl-4 text-[13px] text-muted-foreground"
+                  title={project.workspacePath}
+                >
+                  <span className="max-w-40 shrink-0 truncate">{project.name}</span>
+                  {project.branch ? <BranchLabel branch={project.branch} /> : null}
+                </span>
+              ) : null}
+              {notice ? (
+                <p role="alert" className="ml-auto min-w-0 py-2.5 pl-4 text-[12px] leading-4 text-destructive">
+                  {notice}
+                </p>
+              ) : null}
             </div>
           ) : null}
 
@@ -432,7 +447,10 @@ export function Composer() {
               event.preventDefault()
               void addFiles(event.dataTransfer.files)
             }}
-            className="rounded-[calc(var(--radius-composer)-6px)] bg-card px-2 pt-2 pb-1.5 shadow-(--shadow-card) ring-1 ring-ink/7"
+            className={cn(
+              'bg-card px-2 pt-2 pb-2',
+              hasHeader && 'rounded-t-(--radius-composer-sheet) shadow-(--shadow-composer-sheet)',
+            )}
           >
             <DraftAttachments images={images} onRemove={removeImage} />
 
@@ -450,7 +468,8 @@ export function Composer() {
                 slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined
               }
               aria-autocomplete="list"
-              className="block field-sizing-content min-h-[24px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-1.5 py-2 text-base leading-[24px] outline-none md:text-[15px] placeholder:text-muted-foreground/80"
+              enterKeyHint={touchKeyboard ? 'enter' : 'send'}
+              className="block field-sizing-content min-h-[24px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-2 py-2 text-base leading-[24px] outline-none md:text-[15px] placeholder:text-muted-foreground/80"
               onChange={(event) => {
                 setDraft(event.target.value)
                 setSlashIndex(0)
@@ -463,7 +482,7 @@ export function Composer() {
               onPaste={onPaste}
             />
 
-            <div data-focus-text className="mt-1 flex items-center gap-1.5">
+            <div data-slot="composer-toolbar" data-focus-text className="mt-1.5 flex items-center gap-1.5 md:mt-1">
               <input
                 ref={fileRef}
                 type="file"
@@ -487,7 +506,7 @@ export function Composer() {
                   onClick={() => setSheetOpen(true)}
                   className={plusClass}
                 >
-                  <Plus className="size-3.5" strokeWidth={2} />
+                  <Plus className="size-4" strokeWidth={2} />
                 </Button>
               ) : (
                 <DropdownMenu>
@@ -551,28 +570,13 @@ export function Composer() {
                 openRequest={modelRequest}
               />
 
-              {showStop ? (
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  disabled={stopping}
-                  onClick={() => void onStop()}
-                  aria-label="Stop the agent"
-                  className="rounded-full disabled:opacity-40"
-                >
-                  <Square className="size-2.5 fill-current" strokeWidth={0} />
-                </Button>
-              ) : (
-                <Button
-                  type="submit"
-                  size="icon-xs"
-                  disabled={!canSend}
-                  aria-label="Send message"
-                  className="rounded-full disabled:opacity-25"
-                >
-                  <ArrowUp className="size-3.5" strokeWidth={2.25} />
-                </Button>
-              )}
+              <SendStopButton
+                showStop={showStop}
+                canSend={canSend}
+                stopping={stopping}
+                onStop={() => void onStop()}
+                className={actionClass}
+              />
             </div>
           </form>
         </div>
@@ -589,43 +593,12 @@ export function Composer() {
           onChoose={(item) => void chooseCommand(item)}
         />
       ) : null}
-
-      {isNew ? (
-        notice ? (
-          <Notice text={notice} />
-        ) : null
-      ) : (
-        <div className="flex h-8 items-center gap-3 px-2 text-[13px] text-muted-foreground">
-          {project ? (
-            <span className="flex min-w-0 items-center gap-2" title={project.workspacePath}>
-              <span className="flex min-w-0 items-center">
-                <span className="truncate">{project.name}</span>
-                {project.branch ? <BranchLabel branch={project.branch} /> : null}
-              </span>
-              <TerminalChip
-                project={project}
-                onOpenPanel={() => window.dispatchEvent(new Event('agent-desk:open-side-panel'))}
-              />
-            </span>
-          ) : null}
-          {notice ? (
-            <p role="alert" className="ml-auto min-w-0 truncate text-destructive">
-              {notice}
-            </p>
-          ) : null}
-        </div>
-      )}
     </div>
   )
 }
 
-const plusClass =
-  'rounded-full bg-secondary text-foreground/65 hover:bg-surface-active hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground'
-
-function Notice({ text }: { text: string }) {
-  return (
-    <p role="alert" className="px-3 pt-2 text-[12px] text-destructive">
-      {text}
-    </p>
-  )
-}
+const actionClass = 'size-8 rounded-full border-0 md:size-6'
+const plusClass = cn(
+  actionClass,
+  'bg-secondary text-foreground/65 hover:bg-surface-active hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground',
+)

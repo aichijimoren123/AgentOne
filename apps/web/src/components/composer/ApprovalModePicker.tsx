@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react'
-import { Check } from 'lucide-react'
+import { Check, ChevronDown } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
 import { Button } from '@/components/ui/button'
 import {
@@ -14,6 +14,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 import type { ApprovalMode } from '@/types'
 import { APPROVAL_MODE_OPTIONS } from './approval-modes'
+import { pickerClass } from './toolbar-styles'
 
 type ApprovalModePickerProps = {
   value: ApprovalMode
@@ -41,10 +42,16 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
   const CurrentIcon = current.icon
 
   const pillClasses = cn(
-    'h-6 gap-1.5 rounded-(--radius-control) px-2.5 text-[13px] font-normal transition-colors',
-    current.caution
-      ? 'bg-warning-subtle text-destructive ring-1 ring-inset ring-destructive/20 hover:bg-destructive-subtle aria-expanded:bg-destructive-subtle'
-      : 'bg-secondary/80 text-foreground/75 hover:bg-surface-active hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground',
+    pickerClass,
+    current.caution &&
+      'bg-warning-subtle text-destructive ring-1 ring-inset ring-destructive/20 hover:bg-destructive-subtle hover:text-destructive aria-expanded:bg-destructive-subtle aria-expanded:text-destructive',
+  )
+  const label = (
+    <>
+      <CurrentIcon className="size-3.5 shrink-0" aria-hidden="true" />
+      <span>{current.pillLabel}</span>
+      <ChevronDown className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
+    </>
   )
 
   if (isPhone) {
@@ -52,7 +59,7 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
       <>
         <Button
           type="button"
-          variant="secondary"
+          variant="ghost"
           size="xs"
           aria-label={`Permissions: ${current.title}`}
           aria-haspopup="dialog"
@@ -60,10 +67,7 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
           onClick={() => setOpen(true)}
           className={pillClasses}
         >
-          <CurrentIcon
-            className={cn('size-3.5 shrink-0', current.caution ? 'text-destructive' : 'text-foreground/65')}
-          />
-          <span>{current.pillLabel}</span>
+          {label}
         </Button>
         <BottomSheet open={open} onOpenChange={setOpen} title="How should actions be approved?">
           <ul className="space-y-1 py-1">
@@ -124,15 +128,14 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
         render={
           <Button
             type="button"
-            variant="secondary"
+            variant="ghost"
             size="xs"
             aria-label={`Permissions: ${current.title}`}
             className={pillClasses}
           />
         }
       >
-        <CurrentIcon className={cn('size-3.5 shrink-0', current.caution ? 'text-destructive' : 'text-foreground/65')} />
-        <span>{current.pillLabel}</span>
+        {label}
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" sideOffset={8} finalFocus={returnFocus} className="w-[340px]">
         <DropdownMenuGroup>
