@@ -77,7 +77,6 @@ rounded:
   popover: "16px"
   popover-item: "10px"
   composer: "20px"
-  composer-sheet: "16px"
   dialog: "20px"
   control: "9999px"
 spacing:
@@ -154,12 +153,7 @@ components:
     textColor: "{colors.ink}"
     typography: "{typography.prose}"
     rounded: "{rounded.composer}"
-    padding: "8px"
-  composer-header:
-    backgroundColor: "{colors.tray}"
-    textColor: "{colors.muted-stone}"
-    typography: "{typography.compact}"
-    height: "36px"
+    padding: "10px 10px 8px 10px"
 ---
 
 # Design System: Agent Desk
@@ -315,8 +309,8 @@ The window is the tray (`100dvh`, `overflow-hidden`, `bg-shell`):
 
 - **Sidebar (`272px`, on the tray):** No border, no fill of its own. From top: brand header, the terminal switcher (on a hub) and **New Chat** as white tray-vessel buttons, Code review / Plugins nav rows, the recency-grouped chat list, and the device footer as a white tray-vessel button. `⌘B` collapses it; below `768px` it becomes an overlay drawer with its own tray fill.
 - **Main column:** a `48px` header row sits on the tray (conversation title, side-panel toggle); below it the **conversation vessel** — white, `1px` `--border`, `12px` corners, `8px` from the window's bottom and right edges (and from the left when the sidebar is collapsed). Code review and Plugins render inside the same vessel.
-  - **Active Thread:** reading column `768px` of content (`max-width: 800px` with `16px` side padding), `28px` between turns, composer docked at the bottom of the vessel on the same edges as the messages, `16px` above the vessel's bottom edge.
-  - **Empty New Chat:** the composer centered in the same `768px` column, so it keeps its width when the first message docks it; the project switcher in the composer header.
+  - **Active Thread:** reading column `768px` of content (`max-width: 800px` with `16px` side padding), `28px` between turns, composer docked at the bottom of the vessel on the same edges as the messages.
+  - **Empty New Chat:** the composer centered in the same `768px` column, so it keeps its width when the first message docks it; the project row inside the composer frame.
 - **Side panel:** its tab row sits on the tray; its content is a second vessel beside the conversation, separated by an `8px` tray gutter that doubles as the resize handle (a hairline appears in the gutter on hover; Signal Blue while dragging).
 - **Settings:** the settings nav sits on the tray like the sidebar; the content column (`max-width: 760px`) scrolls inside a vessel.
 - **Below `768px`:** vessels go full-bleed (no margin, border, or corners) so phones keep every pixel; the header row stays on the tray as an app bar.
@@ -330,8 +324,7 @@ The window is the tray (`100dvh`, `overflow-hidden`, `bg-shell`):
 Tokens in `apps/web/src/index.css`, used as `shadow-(--shadow-card)`:
 
 - **Card Lift** (`--shadow-card`: `0 1px 2px rgb(10 10 12 / 0.04), 0 4px 12px -6px rgb(10 10 12 / 0.08)`): In-flow cards in the conversation — tool confirmation, files changed, error strips. Paired with a `1px` `--border`; the shadow is tight (negative spread) so it reads as lift, never as a glow.
-- **Composer Lift** (`--shadow-composer`: `0 2px 6px -1px rgb(10 10 12 / 0.05), 0 12px 28px -10px rgb(10 10 12 / 0.12)`): The composer frame, with an ink `/8` ring that sharpens to `/14` on focus — the composer's only edge.
-- **Sheet Edge** (`--shadow-composer-sheet`: `0 0 0 1px rgb(10 10 12 / 0.06), 0 -2px 8px -4px rgb(10 10 12 / 0.06)`): The composer's white message sheet where it meets the tinted header. The frame clips it (`overflow: hidden`), so only the top edge and its rounded corners show; the sides and bottom fold into the frame's ring.
+- **Composer Lift** (`--shadow-composer`: `0 2px 6px -1px rgb(10 10 12 / 0.05), 0 12px 28px -10px rgb(10 10 12 / 0.12)`): The composer's outer frame, with an ink `/8` ring that sharpens to `/14` on focus. Its inner white card takes Card Lift and an ink `/7` ring.
 - **Floating Control** (`--shadow-float`: `0 1px 2px rgb(10 10 12 / 0.06)`): Tray-vessel buttons in the sidebar, scroll-to-bottom pill, switch thumb.
 - **Popover & Menu** (`0 8px 24px -4px rgb(10 10 12 / 0.08), 0 2px 6px -1px rgb(10 10 12 / 0.04)`): Menus, pickers, hover cards — always with a `1px` ring.
 - **Modal & Toast** (`0 16px 40px -8px rgb(10 10 12 / 0.14)`): Dialogs, mobile drawers, status toast.
@@ -360,7 +353,6 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 - **`--radius-card` (`16px`):** in-flow cards and settings cards.
 - **`--radius-popover` (`16px`) / `--radius-popover-item` (`10px`):** every floating surface and the rows inside it.
 - **`--radius-composer` (`20px`):** the chat Composer box only.
-- **`--radius-composer-sheet` (`16px`):** the top corners of the Composer's white message sheet, under its header.
 - **`--radius-dialog` (`20px`):** modal dialogs.
 - Tailwind's named steps follow the same scale: `rounded-lg` `10px`, `rounded-xl` `16px`, `rounded-2xl` `20px` (`rounded-md` `8px` and `rounded-sm` `6px` remain for tiny inner chips).
 - **Exceptions:** tooltips stay `8px` (labels, not panels); the mobile bottom sheet keeps `20px` top corners.
@@ -381,16 +373,14 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 - **Section labels:** `12px` / `500` / Muted Stone, aligned to the rows' text edge (`18px` from the sidebar edge).
 - **Session rows:** `32px`, `10px` radius, `14px` title with tabular `12px` age on the right. Working sessions show a pulsing Signal Blue dot; hovering swaps the age for a `···` pill icon button.
 
-### Composer (one frame: a tinted header over a white sheet)
+### Composer (a vessel with rows)
 
-The composer is one object with one edge — `20px` radius, a `1px` ink ring (`/8`, `/14` while focused), Composer Lift. Inside, two zones: a **tinted header** (`#fafafa`, the tray) that carries context, and a **white sheet** that is all message, filling the frame edge to edge below it. Everything the composer needs is inside that frame; nothing floats loose above or below it.
+The composer is one object in two tiers — a tray-tinted frame and, inside it, a white card — and everything it needs is a row **inside** it. Nothing floats loose above the box; that is what keeps a cluster of pickers from looking scattered.
 
-- **Header, the context (`36px`):** where the chat runs. New chat: the project switcher (`28px` pill, `13px`) and its branch in mono. Thread: project name (`13px`, muted, never shrinks past `160px` — the branch truncates first) and branch. Terminals are not here: they are rarely touched from the composer and live in the side panel. Notices (errors, "No models yet") sit at the header's right in Vermilion `12px`; when they do not fit beside the context they wrap to their own line inside the header. The header is in the same place in both states, so docking the first message moves nothing inside the frame. With nothing to show (a thread with no project and no notice), there is no header and the sheet is the whole frame.
-- **Sheet, the message:** white, `16px` top corners (`--radius-composer-sheet`) rising out of the header with Sheet Edge, so it reads as a white vessel on a strip of tray — the system's core image at small scale. Its sides and bottom are the frame's edge: no inner ring, no second border, no band of tint around it.
-- **Row 1, text:** one line at rest (`24px` of text with `8px` above and below, plus the sheet's `8px` top), the textarea at prose size, unfilled — the sheet's white *is* the field. It grows with the text (`field-sizing: content`) up to `240px`, then scrolls. Enter sends from a hardware keyboard; on touch screens (`hover: none` and `pointer: coarse`) Return only adds a line and the keyboard shows a Return key, not Send — the round button is the only way to send, so a mistap never does.
-- **Row 2, controls:** two equal circles anchor the ends: Secondary Fill `+` on the left, ink Send/Stop on the right (pale ink when Send is unavailable; Stop dims while the stop is in flight). Send and Stop are the same circle. After send, the arrow slides up `8px` and fades, then the square fades in where it stood; when the turn ends, the square shrinks and fades, then the arrow slides up from below. `240ms` below `768px`, `160ms` above, on `--ease-continuity`. A turn that ends mid-flight reverses from the current frame. Reduced motion drops the slide and the shrink and fades in `150ms`. The circle does not move or resize. Between the circles, permissions and model are unfilled text triggers with down chevrons, separated by flexible space. Only Full access keeps a warning pill. Desktop controls are `24px` high with `13px` labels; below `768px` they are `32px` with `14px` labels and at least `44px` tap targets. Keep the targets clear of each other and the textarea; truncate the model label first on narrow screens.
-- **One text edge:** header text, the placeholder, and typed text all start `16px` from the frame's left edge (the switcher pill sits at `6px` with its own `10px` padding).
-- **Why not two tiers:** the earlier composer put a ringed white card `6px` inside a ringed tinted frame. In a thread the band held nothing, and two near-equal hairlines `6px` apart read as a double outline, not as two containers. Tint is only allowed where it carries something.
+- **Row 1, where (new chat):** the project switcher (`28px` pill, `13px`) and, once a project is chosen, its branch in mono. It has no side padding: the pill's left edge sits on the same vertical as the card's left edge, and the frame's `6px` is the space above it and between it and the card. The branch follows `8px` after the pill. The row is a line, not a block. In a thread this row moves under the frame as quiet thread context: project name (`13px`, muted, never shrinks past `160px` — the branch truncates first) and branch, with any error at its right. Terminals are not here: they are rarely touched from the composer and live in the side panel.
+- **Row 2, the message:** one line at rest (`24px` of text with `8px` above and below, so `40px`), the textarea at prose size, unfilled — the card's white *is* the field. It grows with the text (`field-sizing: content`) up to `240px`, then scrolls; a message longer than that is a document, not a message. Enter sends from a hardware keyboard; on touch screens (`hover: none` and `pointer: coarse`) Return only adds a line and the keyboard shows a Return key, not Send — the round button is the only way to send, so a mistap never does.
+- **Row 3, controls:** two equal circles anchor the ends: Secondary Fill `+` on the left, ink Send/Stop on the right (pale ink when Send is unavailable; Stop dims while the stop is in flight). Send and Stop are the same circle. After send, the arrow slides up `8px` and fades, then the square fades in where it stood; when the turn ends, the square shrinks and fades, then the arrow slides up from below. `240ms` below `768px`, `160ms` above, on `--ease-continuity`. A turn that ends mid-flight reverses from the current frame. Reduced motion drops the slide and the shrink and fades in `150ms`. The circle does not move or resize. Between the circles, permissions and model are unfilled text triggers with down chevrons, separated by flexible space. Only Full access keeps a warning pill. Desktop controls are `24px` high with `13px` labels; below `768px` they are `32px` with `14px` labels and at least `44px` tap targets. Keep the targets clear of each other and the textarea; truncate the model label first on narrow screens.
+- **Two tiers, one object:** the outer frame is the tray tint (`#fafafa`) with a `1px` ink ring (`/8`, `/14` while focused) and Composer Lift; `6px` in, a crisp white card (`14px` corners, concentric with the frame's `20px`) with its own `1px` ink ring (`/7`) and Card Lift carries the message and the controls. Each tier has its edge and its shadow, so the card visibly sits on the frame and the frame visibly sits on the page. That thin band of tint between the two hairlines is what gives the composer its depth; a single-edge version (tinted header over an edge-to-edge sheet) was tried and dropped because the layers stopped reading.
 - **No starters:** a new chat's composer is the whole invitation; suggestions under it were dropped. If they ever come back, they are pills below the frame (`28px`, `13px`, `1px` `--border`).
 
 ### Side Panel
