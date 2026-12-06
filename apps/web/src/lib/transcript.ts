@@ -124,6 +124,65 @@ export function replaceProjection(
   ]
 }
 
+export type LiveFrame =
+  | { type: 'ready'; head: string | null; session?: Session }
+  | { type: 'upsert'; message: Message }
+  | { type: 'token'; sessionId: string; messageId: string; delta: string }
+  | { type: 'projection'; sourceId: string; messages: Message[]; retractedIds: string[] }
+  | { type: 'session'; session: Session }
+  | { type: 'snapshot'; session: Session; messages: Message[]; page?: HistoryPageInfo }
+
+/**
+ * Applies live events that arrived while the REST page was in flight.
+ * `head` is the newest id the stream saw; the caller fetches a gap when it is not in `messages`.
+ */
+export function mergeRestAndLive(
+  messages: Message[],
+  frames: LiveFrame[],
+): {
+  messages: Message[]
+  head: string | null
+  session: Session | null
+} {
+  let next = messages
+  let head: string | null = null
+  let session: Session | null = null
+  for (const frame of frames) {
+    switch (frame.type) {
+      case 'ready':
+        head = frame.head
+        if (frame.session) session = frame.session
+        break
+      case 'session':
+        session = frame.session
+        break
+      case 'upsert':
+        next = upsertMessage(next, frame.message)
+        break
+      case 'token':
+        next = appendToken(next, frame.sessionId, frame.messageId, frame.delta)
+        break
+      case 'projection':
+        next = replaceProjection(next, frame)
+        break
+      case 'snapshot':
+        next = mergeSnapshot(next, frame.messages, frame.page)
+        session = frame.session
+        break
+    }
+  }
+  return { messages: next, head, session }
+}
+
+/**
+ * When the stream's newest id is not on the page, the id to pass as `cursor` with `direction=after`.
+ * `null` means the page already includes it. `'reload'` means the page was empty.
+ */
+export function transcriptGap(messages: Message[], head: string | null): string | null | 'reload' {
+  if (!head || messages.some((message) => message.id === head)) return null
+  return messages.at(-1)?.id ?? 'reload'
+}
+
 export function orderMessages(messages: Message[]): Message[] {
   return [...messages].sort(compareMessages)
 }

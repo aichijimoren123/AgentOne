@@ -196,6 +196,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   dropSshHosts(db)
   migrateDisplayProjection(db)
   migrateWake(db)
+  migrateTurnRollup(db)
   migratePushSubscriptions(db)
   settleInterruptedWork(db)
   const { n } = db.query(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }
@@ -418,6 +419,22 @@ function migrateWake(db: Database) {
     }
     db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_pi_file ON sessions(pi_session_file)`)
   })()
+}
+
+/** Paths each chat turn wrote, so the transcript card does not ask git when a session opens. */
+function migrateTurnRollup(db: Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS turn_changes (
+      session_id TEXT NOT NULL,
+      turn_id TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      paths TEXT NOT NULL,
+      PRIMARY KEY (session_id, turn_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_turn_changes_session ON turn_changes(session_id, created_at);
+  `)
+  addColumns(db, 'sessions', [['turn_rollup_at', 'INTEGER']])
 }
 
 function migratePushSubscriptions(db: Database) {

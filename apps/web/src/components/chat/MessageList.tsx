@@ -8,11 +8,11 @@ import {
   MessageScrollerViewport,
   useMessageScrollerScrollable,
 } from '@/components/ui/message-scroller'
+import { openTurnReview } from '@/lib/open-turn-review'
 import { plainText } from '@/lib/plain-text'
 import { orderMessages } from '@/lib/transcript'
 import { useTurnChanges } from '@/hooks/use-turn-changes'
 import { useChat } from '@/state/chat-context'
-import { panelKey, useSidePanel } from '@/state/side-panel-store'
 import { useTerminals } from '@/state/terminal-context'
 import type { Message, WakeTag } from '@/types'
 import { MessageItem } from './MessageItem'
@@ -42,13 +42,13 @@ export function MessageList() {
   /** "Review" or a file on a turn's card: the Changes tab on that turn, scrolled to the file. */
   function review(turnId: string, path?: string) {
     if (!activeSession) return
-    useSidePanel.getState().openChanges(panelKey(terminal?.id ?? null, activeSession.projectId), {
-      mode: 'turn',
+    openTurnReview({
+      terminalId: terminal?.id ?? null,
+      projectId: activeSession.projectId,
       sessionId: activeSession.id,
       turnId,
-      focus: path ? { path, nonce: Date.now() } : undefined,
+      path,
     })
-    window.dispatchEvent(new Event('agent-desk:open-side-panel'))
   }
   const lastRow = rows.at(-1)
   // A live turn that is still stepping shows its own "Working for …" header and a trailing "Thinking"

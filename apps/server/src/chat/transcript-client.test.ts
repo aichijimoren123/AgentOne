@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test'
-import { mergeSnapshot, prependMessages, reconcileSnapshot, upsertMessage } from '../../../web/src/lib/transcript.ts'
+import {
+  mergeRestAndLive,
+  mergeSnapshot,
+  prependMessages,
+  reconcileSnapshot,
+  transcriptGap,
+  upsertMessage,
+} from '../../../web/src/lib/transcript.ts'
 import type { Message } from '../../../web/src/types.ts'
 
 function message(id: string, content: string, group: number, extra: Partial<Message> = {}): Message {
@@ -89,4 +96,25 @@ test('a streaming partial row never blocks a completed truncated summary on reco
   const refreshed = upsertMessage([staleExpanded], rewrittenSummary)[0]!
   expect(refreshed.content).toBe('new content')
   expect(refreshed.truncated).toBe(true)
+})
+
+test('a live event buffered during the REST page is merged, and a missing head asks for the gap', () => {
+  const page = [message('a', 'page', 1, { body: 'summary' })]
+  const late = message('b', 'arrived while loading', 2)
+  const caught = mergeRestAndLive(page, [
+    { type: 'ready', head: 'b' },
+    { type: 'upsert', message: late },
+  ])
+  expect(caught.messages.map((item) => item.id)).toEqual(['a', 'b'])
+  expect(transcriptGap(caught.messages, caught.head)).toBeNull()
+
+  const missed = mergeRestAndLive(page, [{ type: 'ready', head: 'c' }])
+  expect(transcriptGap(missed.messages, missed.head)).toBe('a')
+  expect(transcriptGap([], 'c')).toBe('reload')
+
+  const notLoaded = message('t', '', 3, { role: 'tool', body: 'notLoaded', toolName: 'edit', toolInput: null })
+  const full = message('t', 'wrote it', 3, { role: 'tool', toolName: 'edit', toolInput: { path: 'a.ts' } })
+  const kept = mergeRestAndLive([full], [{ type: 'upsert', message: notLoaded }])
+  expect(kept.messages[0]?.content).toBe('wrote it')
+  expect(kept.messages[0]?.toolInput).toEqual({ path: 'a.ts' })
 })

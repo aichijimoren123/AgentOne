@@ -259,7 +259,7 @@ export function readChangedFile(projectId: string, mode: ChangeMode, path: strin
   return request<ChangedFileContents>(projectPath(projectId, `/changes/file?${query}`))
 }
 
-/** Each turn of a chat that wrote files, for the "files changed" cards. */
+/** Filenames each turn wrote. Does not ask git; Review loads the diff in Changes. */
 export async function listTurnChanges(sessionId: string) {
   const payload = await request<{ turns: TurnChanges[] }>(`${sessionPath(sessionId)}/turn-changes`)
   return payload.turns
@@ -328,6 +328,8 @@ export type HistoryQuery = {
   cursor?: string
   direction?: 'before' | 'after'
   view?: MessageBody
+  /** Tool rows on the open page are `notLoaded` (name and status only). */
+  toolView?: MessageBody
 }
 
 /** One page of a chat. The first page is the newest messages; `cursor` walks older. */
@@ -337,6 +339,7 @@ export function listSessionMessages(id: string, query: HistoryQuery = {}) {
   if (query.cursor) params.set('cursor', query.cursor)
   if (query.direction) params.set('direction', query.direction)
   if (query.view) params.set('view', query.view)
+  if (query.toolView) params.set('toolView', query.toolView)
   const search = params.toString()
   return request<{ session: Session; messages: Message[]; page?: HistoryPageInfo }>(
     `${sessionPath(id)}/messages${search ? `?${search}` : ''}`,
@@ -564,10 +567,9 @@ export async function compactSession(sessionId: string, model: string) {
   return payload.session
 }
 
-/** Server-sent events: a recent summary page, then `upsert` / `token` / `session` as the agent works. */
+/** Live events after the REST page. The first page is `listSessionMessages`, which the link can gzip. */
 export function sessionStreamUrl(sessionId: string) {
-  const query = new URLSearchParams({ limit: String(HISTORY_PAGE_LIMIT), view: 'summary' })
-  return `${sessionPath(sessionId)}/stream?${query}`
+  return `${sessionPath(sessionId)}/stream?live=1`
 }
 
 // Plugins: MCP servers and skills on this terminal (docs/plan/plugins-and-models.md)

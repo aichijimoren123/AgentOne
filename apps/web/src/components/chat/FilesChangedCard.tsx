@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useExpandFlip } from '@/hooks/use-expand-flip'
 import { Ellipsis } from 'lucide-react'
-import { formatCount } from '@/lib/changes'
 import { FileIcon } from '@/lib/file-icons'
 import type { TurnChanges, TurnFileChange } from '@/types'
 
@@ -15,8 +14,8 @@ type FilesChangedCardProps = {
 }
 
 /**
- * Under a finished turn that wrote files: how many, each with its line counts, and Review. Counts
- * are the files' uncommitted changes now, so a file committed since shows none.
+ * Under a finished turn that wrote files: the names it wrote, and Review. Line counts and git
+ * status load only after Review or a file opens the Changes panel.
  */
 export function FilesChangedCard({ changes, onReview }: FilesChangedCardProps) {
   const [all, setAll] = useState(false)
@@ -67,32 +66,15 @@ export function FilesChangedCard({ changes, onReview }: FilesChangedCardProps) {
 
 function FileLine({ file, onOpen }: { file: TurnFileChange; onOpen: () => void }) {
   const name = file.path.split('/').at(-1) ?? file.path
-  const outside = file.state === 'outside'
   return (
     <button
       type="button"
       onClick={onOpen}
-      disabled={outside}
-      title={outside ? `${file.path} (outside the project, not shown in Changes)` : file.path}
-      className="flex h-7 w-full items-center gap-2 px-3 text-left transition-colors enabled:hover:bg-surface-hover disabled:cursor-default [&_svg]:size-3.5 [&_svg]:shrink-0"
+      title={file.path}
+      className="flex h-7 w-full items-center gap-2 px-3 text-left transition-colors hover:bg-surface-hover [&_svg]:size-3.5 [&_svg]:shrink-0"
     >
       <FileIcon name={name} />
       <span className="min-w-0 flex-1 truncate text-foreground/85">{name}</span>
-      <span className="shrink-0 text-[12px] tabular-nums">
-        {file.state === 'changed' ? (
-          file.binary ? (
-            <span className="text-muted-foreground">binary</span>
-          ) : (
-            <>
-              {file.additions ? <span className="text-success">+{formatCount(file.additions)}</span> : null}
-              {file.deletions ? <span className="ml-1.5 text-destructive">−{formatCount(file.deletions)}</span> : null}
-              {!file.additions && !file.deletions ? <span className="text-muted-foreground">renamed</span> : null}
-            </>
-          )
-        ) : (
-          <span className="text-muted-foreground">{outside ? 'outside project' : 'committed'}</span>
-        )}
-      </span>
     </button>
   )
 }

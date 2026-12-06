@@ -25,8 +25,8 @@ const useTurnChangesStore = create<TurnChangesState>((set) => ({
 const EMPTY: TurnChanges[] = []
 
 /**
- * What each turn of a chat wrote, for the "files changed" cards and the Changes tab's Turns menu.
- * Loaded when the chat opens and again whenever one of its turns ends.
+ * Filenames each turn wrote, for the cards and the Changes tab's Turns menu.
+ * Loaded when the chat opens. The request does not run git; the panel loads diffs itself.
  */
 export function useTurnChanges(sessionId: string | null) {
   const turns = useTurnChangesStore((state) => (sessionId ? state.bySession[sessionId] : undefined))

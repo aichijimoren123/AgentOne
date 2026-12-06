@@ -70,22 +70,29 @@ export type ChangeList =
       turn?: TurnChanges | null
     }
 
-export type TurnFileChange =
-  | (ChangedFile & { state: 'changed' })
-  /** Written in the turn, but no different from HEAD now. */
-  | { path: string; state: 'committed' }
-  /** Written outside the repository: git cannot show it. */
-  | { path: string; state: 'outside' }
+export type TurnFileChange = {
+  path: string
+  oldPath?: string
+  status?: ChangeStatus
+  additions?: number
+  deletions?: number
+  binary?: boolean
+  /** Set when the Changes panel has compared the file with git. Absent on the transcript card. */
+  state?: 'changed' | 'committed' | 'outside'
+}
 
-/** What one chat turn wrote (its `edit` / `write` calls), as those files differ from HEAD now. */
+/**
+ * What one chat turn wrote. The transcript card is only `files[].path`.
+ * Additions and `state` are filled when the Changes panel loads git.
+ */
 export type TurnChanges = {
   /** The user message that starts the turn. */
   id: string
   prompt: string
   createdAt: number
   files: TurnFileChange[]
-  additions: number
-  deletions: number
+  additions?: number
+  deletions?: number
 }
 
 export type FileSide = { name: string; contents: string } | null

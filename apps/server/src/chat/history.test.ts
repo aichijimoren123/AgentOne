@@ -15,7 +15,7 @@ import {
   parseHistoryQuery,
   presentMessage,
 } from './history.ts'
-import { ensurePiProjectSessionDir, MAX_TOOL_OUTPUT } from './pi-session-sync.ts'
+import { ensurePiProjectSessionDir, MAX_TOOL_OUTPUT, takePiSyncCalls } from './pi-session-sync.ts'
 import { createSession, getMessage, getSession, insertMessage, listMessages } from './session-store.ts'
 import type { MessageDTO, SessionDTO } from '../types.ts'
 
@@ -122,6 +122,42 @@ test('summary and notLoaded leave out long tool output; a live row stays complet
   expect(() =>
     listMessagePage(db, sessionId, { limit: 1, cursor: 'msg_missing', direction: 'before', view: 'summary' }),
   ).toThrow(HistoryCursorError)
+})
+
+test('summary pages do not select a whole tool input, and the open page leaves tool rows unloaded', () => {
+  const blob = `TOOLBLOB_${'x'.repeat(8_000)}`
+  insertMessage(db, {
+    sessionId,
+    role: 'tool',
+    content: 'short',
+    toolName: 'write',
+    toolInput: { path: 'src/a.ts', content: blob },
+    toolStatus: 'done',
+    status: 'complete',
+  })
+  const summary = listMessagePage(db, sessionId, { limit: 5, cursor: null, direction: 'before', view: 'summary' })
+  const packed = JSON.stringify(summary)
+  expect(packed).not.toContain('TOOLBLOB_')
+  expect(packed).toContain('src/a.ts')
+  const tool = summary.messages.find((message) => message.role === 'tool')
+  expect(tool?.truncated).toBe(true)
+  expect(tool?.toolInput?.path).toBe('src/a.ts')
+
+  const open = listMessagePage(db, sessionId, {
+    limit: 5,
+    cursor: null,
+    direction: 'before',
+    view: 'summary',
+    toolView: 'notLoaded',
+  })
+  const hidden = open.messages.find((message) => message.role === 'tool')
+  expect(hidden?.body).toBe('notLoaded')
+  expect(hidden?.content).toBe('')
+  expect(hidden?.toolInput).toBeNull()
+  expect(hidden?.toolName).toBe('write')
+  expect(hidden?.toolStatus).toBe('done')
+  expect(JSON.stringify(open)).not.toContain('TOOLBLOB_')
+  expect(JSON.stringify(open)).not.toContain('src/a.ts')
 })
 
 test('parseHistoryQuery keeps the unpaged transcript unless a page was asked for', () => {
@@ -285,6 +321,32 @@ test('the session list does not project transcript bodies', async () => {
       headers: { cookie },
     })
     expect(badStream.status).toBe(400)
+
+    takePiSyncCalls()
+    const opened = await getJson<{ messages: MessageDTO[] }>(
+      desk,
+      `/api/sessions/${pagedId}/messages?limit=2&view=summary&toolView=notLoaded`,
+      cookie,
+    )
+    const hiddenTool = opened.messages.find((message) => message.role === 'tool')
+    expect(hiddenTool?.body).toBe('notLoaded')
+    expect(hiddenTool?.toolInput).toBeNull()
+    expect(hiddenTool?.content).toBe('')
+    expect(JSON.stringify(opened)).not.toContain('Q'.repeat(SUMMARY_TOOL_LIMIT + 1))
+
+    const live = await desk.app.request(`/api/sessions/${pagedId}/stream?live=1`, { headers: { cookie } })
+    const liveReader = live.body?.getReader()
+    if (!liveReader) throw new Error('missing live stream')
+    const liveChunk = new TextDecoder().decode((await liveReader.read()).value)
+    expect(liveChunk).toContain('event: ready')
+    expect(liveChunk).not.toContain('event: snapshot')
+    expect(liveChunk).not.toContain('Q'.repeat(40))
+    const readyLine = liveChunk.split('\n').find((line) => line.startsWith('data: '))
+    const ready = JSON.parse(readyLine?.slice('data: '.length) ?? '{}') as { head: string; messages?: unknown }
+    expect(ready.head).toBe(tool.id)
+    expect(ready.messages).toBeUndefined()
+    await liveReader.cancel()
+    expect(takePiSyncCalls()).toBe(1)
 
     // Paginated & filtered session list (`GET /api/sessions?limit&cursor&q&fast=1`).
     const sessPage1 = await getJson<{ sessions: SessionDTO[]; page: { limit: number; nextCursor: string | null } }>(

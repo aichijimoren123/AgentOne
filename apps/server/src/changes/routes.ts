@@ -1,6 +1,6 @@
 import type { Context } from 'hono'
-import { syncSessionFromPiFile } from '../chat/pi-session-sync.ts'
-import { getSession, listTurnChangeMessages } from '../chat/session-store.ts'
+import { piSyncedRecently, syncSessionFromPiFile } from '../chat/pi-session-sync.ts'
+import { getSession } from '../chat/session-store.ts'
 import type { App, AppEnv, Services } from '../http/context.ts'
 import { expandHome } from '../projects/folders.ts'
 import { getProject } from '../projects/project-store.ts'
@@ -10,11 +10,13 @@ import {
   changesPatch,
   listChanges,
   readChangedFile,
+  repoRelative,
   repoRoot,
   type ChangeList,
   type ChangeMode,
 } from './git-changes.ts'
-import { turnChanges, turnFiles, type TurnFiles } from './turns.ts'
+import { listTurnRollup } from './turn-rollup.ts'
+import { turnChanges, type TurnFiles } from './turns.ts'
 
 /**
  * The Changes tab: a project's uncommitted git changes in several cuts, and what each turn of a chat
@@ -27,11 +29,29 @@ export function mountChangeRoutes(app: App, { db, piSync }: Services) {
     return (CHANGE_MODES as readonly string[]).includes(value) ? (value as ChangeMode) : null
   }
 
-  /** The turns of a chat that wrote files, oldest first. */
+  /**
+   * Turns that wrote files, for the Changes panel. Git classifies which paths it can diff.
+   * The transcript card does not call this.
+   */
   function turnsOf(sessionId: string, workspacePath: string): TurnFiles[] {
-    syncSessionFromPiFile(piSync, sessionId)
+    if (!piSyncedRecently(sessionId)) syncSessionFromPiFile(piSync, sessionId)
     const root = repoRoot(workspacePath)
-    return turnFiles(listTurnChangeMessages(db, sessionId), root, expandHome(workspacePath))
+    const cwd = expandHome(workspacePath)
+    const turns: TurnFiles[] = []
+    for (const turn of listTurnRollup(db, sessionId, workspacePath)) {
+      const paths: string[] = []
+      const outside: string[] = []
+      for (const file of turn.files) {
+        const inside = root ? repoRelative(root, cwd, file.path) : null
+        if (inside) {
+          if (!paths.includes(inside)) paths.push(inside)
+        } else if (!outside.includes(file.path)) outside.push(file.path)
+      }
+      if (paths.length > 0 || outside.length > 0) {
+        turns.push({ id: turn.id, prompt: turn.prompt, createdAt: turn.createdAt, paths, outside })
+      }
+    }
+    return turns
   }
 
   /** The chat turn a `turn`-mode request names (`turn=last` by default), or a 404 response. */
@@ -100,14 +120,12 @@ export function mountChangeRoutes(app: App, { db, piSync }: Services) {
     }
   })
 
-  /** Every turn of a chat that wrote files, with what those files look like against HEAD now. */
+  /** Filenames each turn wrote. No git: the Changes panel loads the diff when a card is opened. */
   app.get('/api/sessions/:id/turn-changes', (c) => {
     const session = getSession(db, c.req.param('id'))
     if (!session) return c.json({ error: 'Chat not found.' }, 404)
-    const turns = turnsOf(session.id, session.workspacePath)
-    // Not even `git status` for a chat that never wrote a file.
-    if (turns.length === 0) return c.json({ turns: [] })
-    return c.json({ turns: turnChanges(turns, listChanges(session.workspacePath, 'uncommitted')) })
+    if (!piSyncedRecently(session.id)) syncSessionFromPiFile(piSync, session.id)
+    return c.json({ turns: listTurnRollup(db, session.id, session.workspacePath) })
   })
 }
 

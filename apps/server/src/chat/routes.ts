@@ -13,7 +13,7 @@ import {
   parseHistoryQuery,
   presentMessage,
 } from './history.ts'
-import { discoverPiSessions, indexPiSessions, syncSessionFromPiFile } from './pi-session-sync.ts'
+import { discoverPiSessions, indexPiSessions, piSyncedRecently, syncSessionFromPiFile } from './pi-session-sync.ts'
 import {
   SessionCursorError,
   createSession,
@@ -23,6 +23,7 @@ import {
   listMessages,
   listSessionPage,
   listSessions,
+  newestMessageId,
   renameSession,
   setSessionApprovalMode,
   setSessionWake,
@@ -238,20 +239,25 @@ export function mountChatRoutes(
   app.get('/api/sessions/:id/stream', (c) => {
     const session = getSession(db, c.req.param('id'))
     if (!session) return c.json({ error: 'Session not found.' }, 404)
+    // `live=1` is metadata and later events only. The page itself is the gzip-able messages REST call.
+    const live = c.req.query('live') === '1'
     // `full=1` is the old snapshot. Otherwise the first event is the newest page, summarized.
     const full = c.req.query('full') === '1'
-    const parsed = full ? null : parseHistoryQuery(historyParams(c), 'page')
+    const parsed = full || live ? null : parseHistoryQuery(historyParams(c), 'page')
     if (parsed && 'error' in parsed) return c.json({ error: parsed.error }, 400)
     const query = parsed && 'query' in parsed ? parsed.query : null
     // Sync and validate any cursor BEFORE opening SSE headers so invalid cursors cleanly return 400.
-    syncSessionFromPiFile(piSync, session.id)
+    // A messages read from this same open already synced; don't do it again on the stream.
+    if (!piSyncedRecently(session.id)) syncSessionFromPiFile(piSync, session.id)
     if (query?.cursor && !hasHistoryAnchor(db, session.id, query.cursor)) {
       return c.json({ error: 'Unknown history cursor.' }, 400)
     }
     return streams.open(c, {
       initial: () => {
-        syncSessionFromPiFile(piSync, session.id)
         const current = getSession(db, session.id) ?? session
+        if (live) {
+          return { event: 'ready', data: { session: current, head: newestMessageId(db, session.id) } }
+        }
         if (!query) {
           return { event: 'snapshot', data: { session: current, messages: listMessages(db, session.id) } }
         }
@@ -281,6 +287,7 @@ function historyParams(c: { req: { query: (name: string) => string | undefined }
     cursor: c.req.query('cursor'),
     direction: c.req.query('direction'),
     view: c.req.query('view'),
+    toolView: c.req.query('toolView'),
   }
 }
 

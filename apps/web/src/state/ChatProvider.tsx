@@ -178,6 +178,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       updateMessages(sessionId, (list) => appendToken(list, sessionId, messageId, delta)),
     onProjection: (sessionId, event) => updateMessages(sessionId, (list) => replaceProjection(list, event)),
     onSession: (session) => setSessions((list) => upsertSession(list, session)),
+    onError: (error) => notify(errorMessage(error, 'Could not load this chat.')),
   })
 
   const hasOlder = transcript?.sessionId === activeSessionId && transcript.nextCursor !== null
