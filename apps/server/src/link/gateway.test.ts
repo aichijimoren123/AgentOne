@@ -245,6 +245,16 @@ test('a terminal joins with the code its own screen shows, approved from a paire
   expect(terminals.map((item: { label: string }) => item.label)).toEqual(['Work Mac'])
 })
 
+test('hub auth status carries the profile with the host list once signed in', async () => {
+  expect((await json(await call('/auth/status', null))).me).toBeUndefined()
+  const cookie = await pair()
+  await joinAndConnect(cookie)
+  const status = await json(await call('/auth/status', cookie))
+  expect(status).toMatchObject({ authenticated: true, mode: 'hub' })
+  expect(status.me).toEqual(await json(await call('/auth/me', cookie)))
+  expect(status.me.terminals).toHaveLength(1)
+})
+
 test('join requests come only from the command line, and guessing codes cancels every waiting one', async () => {
   const cookie = await pair()
   const fromPage = await call('/api/link/requests', null, {

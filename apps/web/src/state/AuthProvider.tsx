@@ -46,7 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setStatus('unauthenticated')
           return
         }
-        const profile = await api.authMe()
+        const profile = auth.me ?? (await api.authMe())
         if (cancelled) return
         setMe(profile)
         setStatus('ready')

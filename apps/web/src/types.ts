@@ -402,6 +402,8 @@ export type AuthStatus = {
   registrationOpen: boolean
   mode: 'hub' | 'desk'
   publicUrl?: string
+  /** Signed in: the same body as `/auth/me`, so startup needs one request. Older servers omit it. */
+  me?: Me
 }
 
 export type BindCode = {
