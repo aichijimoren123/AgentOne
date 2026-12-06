@@ -1,0 +1,376 @@
+import { afterEach, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { useState } from 'react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
+import {
+  MessageScroller,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from '@/components/ui/message-scroller'
+import {
+  cancelMessagePin,
+  clearMessagePinKeyboard,
+  markMessagePinFromKeyboard,
+  messagePinDuration,
+  messagePinProgress,
+  pinScrollTop,
+  type MessagePinOptions,
+} from './pin-scroll'
+
+afterEach(() => {
+  cleanup()
+  clearMessagePinKeyboard()
+  document.body.replaceChildren()
+})
+
+test('the continuity curve starts fast and finishes at rest', () => {
+  expect(messagePinProgress(0)).toBe(0)
+  expect(messagePinProgress(1)).toBe(1)
+  expect(messagePinProgress(0.5)).toBeGreaterThan(0.7)
+  expect(messagePinProgress(0.5)).toBeLessThan(1)
+})
+
+test('pin timing is shorter on desktop and from the keyboard', () => {
+  expect(messagePinDuration(false, false)).toBe(260)
+  expect(messagePinDuration(true, false)).toBe(200)
+  expect(messagePinDuration(false, true)).toBe(380)
+  expect(messagePinDuration(true, true)).toBe(300)
+})
+
+test('a pin slides from the current offset and lands on the target', () => {
+  const viewport = mountViewport(20)
+  const clock = createClock()
+  pinScrollTop(viewport, 220, pinOptions(clock))
+  expect(viewport.dataset.pinning).toBe('true')
+  expect(viewport.style.overflowAnchor).toBe('none')
+  clock.flush(0)
+  expect(viewport.scrollTop).toBe(20)
+  clock.flush(130)
+  const mid = viewport.scrollTop
+  expect(mid).toBeGreaterThan(20 + (220 - 20) * 0.7)
+  expect(mid).toBeLessThan(220)
+  clock.flush(260)
+  expect(viewport.scrollTop).toBe(220)
+  expect(viewport.dataset.pinning).toBeUndefined()
+  expect(viewport.style.overflowAnchor).toBe('')
+})
+
+test('a second pin takes over from the current frame', () => {
+  const viewport = mountViewport(0)
+  const clock = createClock()
+  pinScrollTop(viewport, 400, pinOptions(clock))
+  clock.flush(0)
+  clock.flush(130)
+  const mid = viewport.scrollTop
+  expect(mid).toBeGreaterThan(200)
+  pinScrollTop(viewport, 800, pinOptions(clock))
+  clock.flush(130)
+  expect(viewport.scrollTop).toBeCloseTo(mid, 5)
+  clock.flush(130 + 260)
+  expect(viewport.scrollTop).toBe(800)
+  expect(viewport.dataset.pinning).toBeUndefined()
+})
+
+test('cancelling leaves the offset where the slide was', () => {
+  const viewport = mountViewport(0)
+  const clock = createClock()
+  pinScrollTop(viewport, 400, pinOptions(clock))
+  clock.flush(0)
+  clock.flush(80)
+  const mid = viewport.scrollTop
+  expect(mid).toBeGreaterThan(0)
+  expect(mid).toBeLessThan(400)
+  cancelMessagePin(viewport)
+  clock.flush(260)
+  expect(viewport.scrollTop).toBe(mid)
+  expect(viewport.dataset.pinning).toBeUndefined()
+})
+
+test('reduced motion snaps and does not translate', async () => {
+  const viewport = mountViewport(12)
+  const clock = createClock()
+  pinScrollTop(viewport, 180, { ...pinOptions(clock), reducedMotion: true })
+  expect(viewport.scrollTop).toBe(180)
+  expect(viewport.style.transform).toBe('')
+  // Held across the spacer's resize so that pass cannot pull the snap off its target.
+  expect(viewport.dataset.pinning).toBe('true')
+  expect(clock.pending()).toBe(false)
+  await flushFrames()
+  await flushFrames()
+  expect(viewport.dataset.pinning).toBeUndefined()
+  expect(viewport.scrollTop).toBe(180)
+})
+
+test('the animation clock keeps requestAnimationFrame bound to window', () => {
+  const viewport = mountViewport(0)
+  const originalFrame = window.requestAnimationFrame
+  const originalCancel = window.cancelAnimationFrame
+  window.requestAnimationFrame = function requestAnimationFrame(callback) {
+    if (this !== window) throw new TypeError('Illegal invocation')
+    return originalFrame.call(window, callback)
+  }
+  window.cancelAnimationFrame = function cancelAnimationFrame(handle) {
+    if (this !== window) throw new TypeError('Illegal invocation')
+    originalCancel.call(window, handle)
+  }
+  try {
+    pinScrollTop(viewport, 240, { keyboard: false, mobile: false, reducedMotion: false })
+    expect(viewport.dataset.pinning).toBe('true')
+    cancelMessagePin(viewport)
+    expect(viewport.dataset.pinning).toBeUndefined()
+    expect(viewport.scrollTop).toBe(0)
+  } finally {
+    window.requestAnimationFrame = originalFrame
+    window.cancelAnimationFrame = originalCancel
+  }
+})
+
+test('a keyboard send uses the shorter duration', () => {
+  const viewport = mountViewport(0)
+  const clock = createClock()
+  markMessagePinFromKeyboard()
+  pinScrollTop(viewport, 100, {
+    mobile: false,
+    now: () => clock.time,
+    requestFrame: clock.requestFrame,
+    cancelFrame: clock.cancelFrame,
+  })
+  clock.flush(0)
+  clock.flush(199)
+  expect(viewport.scrollTop).not.toBe(100)
+  clock.flush(200)
+  expect(viewport.scrollTop).toBe(100)
+})
+
+test('wheel, touch, scroll keys, and a scrollbar press cancel the pin', () => {
+  const { viewport } = renderViewport()
+  viewport.scrollTop = 0
+  viewport.scrollTo({ top: 160, behavior: 'pin' } as ScrollToOptions)
+  expect(viewport.dataset.pinning).toBe('true')
+  viewport.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+  expect(viewport.dataset.pinning).toBeUndefined()
+  expect(viewport.scrollTop).toBe(0)
+
+  viewport.scrollTo({ top: 160, behavior: 'pin' } as ScrollToOptions)
+  viewport.dispatchEvent(new Event('touchmove', { bubbles: true }))
+  expect(viewport.dataset.pinning).toBeUndefined()
+
+  viewport.scrollTo({ top: 160, behavior: 'pin' } as ScrollToOptions)
+  viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
+  expect(viewport.dataset.pinning).toBe('true')
+  viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }))
+  expect(viewport.dataset.pinning).toBeUndefined()
+
+  viewport.scrollTo({ top: 160, behavior: 'pin' } as ScrollToOptions)
+  const child = document.createElement('div')
+  viewport.appendChild(child)
+  child.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+  expect(viewport.dataset.pinning).toBe('true')
+  viewport.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+  expect(viewport.dataset.pinning).toBeUndefined()
+})
+
+test('another programmatic scroll takes over instead of queueing the pin', () => {
+  const { viewport } = renderViewport()
+  viewport.scrollTop = 0
+  viewport.scrollTo({ top: 160, behavior: 'pin' } as ScrollToOptions)
+  viewport.scrollTo({ top: 48, behavior: 'auto' })
+  expect(viewport.dataset.pinning).toBeUndefined()
+  expect(viewport.scrollTop).toBe(48)
+})
+
+test('a new question in an existing transcript slides instead of jumping', async () => {
+  const restoreGeometry = mockTranscriptGeometry()
+  const restoreFrames = queueAnimationFrames()
+  try {
+    const view = render(<GrowingTranscript />)
+    await flushFrames()
+    const viewport = view.container.querySelector('[data-slot="message-scroller-viewport"]')
+    if (!(viewport instanceof HTMLElement)) throw new Error('viewport missing')
+    viewport.scrollTop = 0
+    restoreFrames.hold()
+    fireEvent.click(view.getByRole('button', { name: 'Send next' }))
+    // The anchor is pinned, but the offset has not jumped to the resting scroll.
+    expect(viewport.dataset.pinning).toBe('true')
+    expect(viewport.scrollTop).toBe(0)
+    restoreFrames.run(performance.now() + 130)
+    const mid = viewport.scrollTop
+    expect(mid).toBeGreaterThan(80)
+    expect(viewport.dataset.pinning).toBe('true')
+    viewport.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+    expect(viewport.dataset.pinning).toBeUndefined()
+    restoreFrames.run(performance.now() + 1000)
+    expect(viewport.scrollTop).toBeCloseTo(mid, 4)
+  } finally {
+    restoreFrames.restore()
+    restoreGeometry()
+  }
+})
+
+test('the scroller patch pins a new anchor and ignores reanchor while that slide runs', () => {
+  const source = readFileSync(
+    join(import.meta.dir, '../../../node_modules/@shadcn/react/dist/message-scroller/index.js'),
+    'utf8',
+  )
+  expect(source).toContain('se(na[0],{align:"start",behavior:"pin"},{keepPreviousPeek:true})')
+  expect(source).toContain('w.dataset.pinning==="true"')
+  expect(source).not.toContain('se(na[0],{align:"start"},{keepPreviousPeek:true})')
+  // Opening a transcript still jumps to the last anchor. Only a newly sent question slides.
+  expect(source).toContain('se(H,{align:"start"},{keepPreviousPeek:true})')
+})
+
+const ITEM_HEIGHT = 180
+const ITEM_GAP = 40
+
+function GrowingTranscript() {
+  const [ids, setIds] = useState(['a', 'b'])
+  return (
+    <>
+      <button type="button" onClick={() => setIds((current) => [...current, 'c'])}>
+        Send next
+      </button>
+      <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollPreviousItemPeek={64}>
+        <MessageScroller>
+          <MessageScrollerViewport>
+            <MessageScrollerContent>
+              {ids.map((id) => (
+                <MessageScrollerItem key={id} messageId={id} scrollAnchor>
+                  {id}
+                </MessageScrollerItem>
+              ))}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+        </MessageScroller>
+      </MessageScrollerProvider>
+    </>
+  )
+}
+
+function mockTranscriptGeometry() {
+  const originalRect = Element.prototype.getBoundingClientRect
+  const owner = HTMLElement.prototype
+  const originalHeight = Object.getOwnPropertyDescriptor(owner, 'clientHeight')
+  Element.prototype.getBoundingClientRect = function getBoundingClientRect(this: Element) {
+    if (!(this instanceof HTMLElement)) return new DOMRect()
+    const viewport = this.closest('[data-slot="message-scroller-viewport"]')
+    const scrollTop = viewport instanceof HTMLElement ? viewport.scrollTop : 0
+    if (this.dataset.slot === 'message-scroller-viewport') return new DOMRect(0, 0, 400, 640)
+    if (this.dataset.messageId && this.parentElement) {
+      const index = [...this.parentElement.querySelectorAll('[data-message-id]')].indexOf(this)
+      const contentY = index * (ITEM_HEIGHT + ITEM_GAP)
+      return new DOMRect(0, contentY - scrollTop, 400, ITEM_HEIGHT)
+    }
+    return new DOMRect(0, 0, 0, 0)
+  }
+  Object.defineProperty(owner, 'clientHeight', {
+    configurable: true,
+    get() {
+      if (this.dataset?.slot === 'message-scroller-viewport') return 640
+      if (originalHeight?.get) return originalHeight.get.call(this) as number
+      return 0
+    },
+  })
+  return () => {
+    Element.prototype.getBoundingClientRect = originalRect
+    if (originalHeight) Object.defineProperty(owner, 'clientHeight', originalHeight)
+    else delete owner.clientHeight
+  }
+}
+
+function queueAnimationFrames() {
+  const originalFrame = window.requestAnimationFrame
+  const originalCancel = window.cancelAnimationFrame
+  let frames: Array<FrameRequestCallback | null> = []
+  return {
+    hold() {
+      frames = []
+      window.requestAnimationFrame = (callback) => {
+        frames.push(callback)
+        return frames.length
+      }
+      window.cancelAnimationFrame = (id) => {
+        const index = id - 1
+        if (index >= 0 && index < frames.length) frames[index] = null
+      }
+    },
+    run(time: number) {
+      const queued = frames.filter((frame): frame is FrameRequestCallback => frame !== null)
+      frames = []
+      for (const frame of queued) frame(time)
+    },
+    restore() {
+      window.requestAnimationFrame = originalFrame
+      window.cancelAnimationFrame = originalCancel
+    },
+  }
+}
+
+function flushFrames() {
+  return new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+  })
+}
+
+function mountViewport(scrollTop: number) {
+  const viewport = document.createElement('div')
+  document.body.appendChild(viewport)
+  viewport.scrollTop = scrollTop
+  return viewport
+}
+
+function renderViewport() {
+  render(
+    <MessageScrollerProvider autoScroll={false} defaultScrollPosition="start">
+      <MessageScroller>
+        <MessageScrollerViewport />
+      </MessageScroller>
+    </MessageScrollerProvider>,
+  )
+  const viewport = document.querySelector('[data-slot="message-scroller-viewport"]')
+  if (!(viewport instanceof HTMLElement)) throw new Error('viewport missing')
+  return { viewport }
+}
+
+function pinOptions(clock: TestClock): MessagePinOptions {
+  return {
+    keyboard: false,
+    mobile: false,
+    reducedMotion: false,
+    now: () => clock.time,
+    requestFrame: clock.requestFrame,
+    cancelFrame: clock.cancelFrame,
+  }
+}
+
+type TestClock = ReturnType<typeof createClock>
+
+function createClock() {
+  let time = 0
+  let nextId = 1
+  let queued: { id: number; callback: (time: number) => void } | null = null
+  return {
+    get time() {
+      return time
+    },
+    requestFrame(callback: (time: number) => void) {
+      const id = nextId++
+      queued = { id, callback }
+      return id
+    },
+    cancelFrame(id: number) {
+      if (queued?.id === id) queued = null
+    },
+    flush(at: number) {
+      time = at
+      const job = queued
+      queued = null
+      job?.callback(at)
+    },
+    pending() {
+      return queued !== null
+    },
+  }
+}

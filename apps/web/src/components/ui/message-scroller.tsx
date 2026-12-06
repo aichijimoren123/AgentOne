@@ -9,6 +9,7 @@ import { cn } from 'cn'
 
 import { Button } from '@/components/ui/button'
 import { ArrowDownIcon } from 'lucide-react'
+import { installMessagePinScroll } from '@/components/ui/pin-scroll'
 
 function MessageScrollerProvider(props: React.ComponentProps<typeof MessageScrollerPrimitive.Provider>) {
   return <MessageScrollerPrimitive.Provider {...props} />
@@ -26,10 +27,20 @@ function MessageScroller({ className, ...props }: React.ComponentProps<typeof Me
 
 function MessageScrollerViewport({
   className,
+  ref,
   ...props
 }: React.ComponentProps<typeof MessageScrollerPrimitive.Viewport>) {
+  const setRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      if (node) installMessagePinScroll(node)
+      if (typeof ref === 'function') ref(node)
+      else if (ref) ref.current = node
+    },
+    [ref],
+  )
   return (
     <MessageScrollerPrimitive.Viewport
+      ref={setRef}
       data-slot="message-scroller-viewport"
       className={cn(
         'size-full min-h-0 min-w-0 scroll-fade-y scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent data-pending-scroll:invisible',

@@ -22,8 +22,9 @@ import { WakeMarker } from './WakeMarker'
 import { WorkingStatus } from './WorkingStatus'
 
 /**
- * The transcript. Each user message anchors a turn, so a new question settles near the top and the
- * reply streams in under it; the view follows the reply while the reader stays at the bottom.
+ * The transcript. Each user message anchors a turn. Sending one slides the history and the new
+ * question up together until that question sits near the top; the reply then streams in under it.
+ * The view follows the reply while the reader stays at the bottom.
  * The latest turn sent here always has at least a screen below its question (the scroller's spacer,
  * patched in patches/@shadcn%2Freact@0.3.1.patch), so it stays in focus even after scrolling away and
  * back, or when its work trace folds up. A chat opens on its last question (`last-anchor`), or at the
