@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -16,6 +16,7 @@ import { useChat } from '@/state/chat-context'
 import { useTerminals } from '@/state/terminal-context'
 import type { Message, WakeTag } from '@/types'
 import { MessageItem } from './MessageItem'
+import { releaseOpeningMotion } from './opening-motion'
 import { TranscriptOutline, type OutlineEntry } from './TranscriptOutline'
 import { TurnView, type TurnGroup, type TurnStep } from './TurnTrace'
 import { WakeMarker } from './WakeMarker'
@@ -33,7 +34,7 @@ import { WorkingStatus } from './WorkingStatus'
  * All intermediate work within a turn folds into a Whole Turn `Trace` ("Worked for …"), with the
  * final reply prose below it.
  */
-export function MessageList() {
+export function MessageList({ openingSettle = false }: { openingSettle?: boolean }) {
   const { activeSessionId, activeSession, messages, messagesLoaded, decideToolCall, isWorking, isStreaming } = useChat()
   const rows = useMemo(() => groupRows(orderMessages(messages), isWorking), [messages, isWorking])
   const outline = useMemo(() => buildOutline(rows), [rows])
@@ -74,7 +75,12 @@ export function MessageList() {
     >
       <MessageScroller className="min-h-0 flex-1">
         <MessageScrollerViewport aria-label="Conversation">
-          <MessageScrollerContent aria-busy={isWorking} className="mx-auto w-full max-w-[800px] gap-7 px-4 pt-6 pb-6">
+          <MessageScrollerContent
+            aria-busy={isWorking}
+            data-opening-settle={openingSettle ? '' : undefined}
+            className="mx-auto w-full max-w-[800px] gap-7 px-4 pt-6 pb-6"
+          >
+            <OpeningHandoff />
             {messagesLoaded ? <EarlierHistory /> : null}
             {messagesLoaded
               ? rows.map((row, index) => {
@@ -125,6 +131,22 @@ export function MessageList() {
       </MessageScroller>
     </MessageScrollerProvider>
   )
+}
+
+/**
+ * Runs before the scroller measures a new row. A second send during the opening travel drops that
+ * transform first, so the pin slide starts from the frame on screen instead of queueing behind it.
+ */
+function OpeningHandoff() {
+  const { messages } = useChat()
+  const userCount = messages.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0)
+  const previous = useRef(userCount)
+  useLayoutEffect(() => {
+    const grew = previous.current > 0 && userCount > previous.current
+    previous.current = userCount
+    if (grew) releaseOpeningMotion(true)
+  }, [userCount])
+  return null
 }
 
 /**

@@ -210,6 +210,21 @@ test('a new question in an existing transcript slides instead of jumping', async
   }
 })
 
+test('the first message pins in place instead of following the bottom', async () => {
+  const restoreGeometry = mockTranscriptGeometry()
+  try {
+    const view = render(<OpeningTranscript />)
+    await flushFrames()
+    const viewport = view.container.querySelector('[data-slot="message-scroller-viewport"]')
+    if (!(viewport instanceof HTMLElement)) throw new Error('viewport missing')
+    expect(viewport.hasAttribute('data-anchored')).toBe(true)
+    expect(viewport.scrollTop).toBeGreaterThan(100)
+    expect(viewport.dataset.pinning).toBeUndefined()
+  } finally {
+    restoreGeometry()
+  }
+})
+
 test('growth under a pinned question does not jump to the end, and a wheel stays free', async () => {
   const restoreGeometry = mockTranscriptGeometry()
   const restoreMotion = forceReducedMotion()
@@ -258,11 +273,32 @@ test('the scroller patch pins a new anchor and ignores reanchor while that slide
   // A reply that fills the screen stays pinned. It does not hand off to scroll-to-end.
   expect(source).not.toContain('z.current===0&&D')
   expect(source).toContain('data-anchored')
+  expect(source).toContain('data-opening-settle')
+  expect(source).toContain('dataset.openingMotion')
 })
 
 const ITEM_HEIGHT = 180
 const ITEM_GAP = 40
 let lastItemExtra = 0
+
+function OpeningTranscript() {
+  return (
+    <MessageScrollerProvider autoScroll defaultScrollPosition="last-anchor" scrollPreviousItemPeek={64}>
+      <MessageScroller>
+        <MessageScrollerViewport>
+          <MessageScrollerContent data-opening-settle="">
+            <MessageScrollerItem messageId="a" scrollAnchor>
+              a
+            </MessageScrollerItem>
+            <MessageScrollerItem messageId="b" scrollAnchor>
+              b
+            </MessageScrollerItem>
+          </MessageScrollerContent>
+        </MessageScrollerViewport>
+      </MessageScroller>
+    </MessageScrollerProvider>
+  )
+}
 
 function GrowingTranscript() {
   const [ids, setIds] = useState(['a', 'b'])
