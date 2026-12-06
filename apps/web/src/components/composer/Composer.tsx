@@ -104,7 +104,6 @@ export function Composer() {
   const canSend = hasContent && !busy && !preparing && model !== null
   const project = isNew ? null : projects.find((item) => item.id === activeSession?.projectId)
   const notice = error ?? (noModels ? 'No models yet. Add an API key in Settings → Models.' : null)
-  const hasHeader = isNew || Boolean(project) || Boolean(notice)
   const attachDisabledReason = !canAttach
     ? `${selected?.name ?? 'This model'} cannot read images`
     : images.length >= MAX_IMAGES
@@ -404,32 +403,15 @@ export function Composer() {
           />
         ) : null}
 
-        {/* One frame, one edge. The tinted header carries the context (where, branch, terminals, notices);
-            the white sheet under it is all message, edge to edge. With nothing to say, there is no header. */}
+        {/* Two tiers, one object: a tray-tinted frame, and 6px in, the white card with the message and controls. */}
         <div
           data-slot="composer-frame"
-          className="relative overflow-hidden rounded-(--radius-composer) bg-shell shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
+          className="relative rounded-(--radius-composer) bg-shell p-1.5 shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
         >
-          {hasHeader ? (
-            <div data-slot="composer-header" className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-3 pr-3.5">
-              {isNew ? (
-                <div className="min-w-0 pl-1.5">
-                  <ProjectContext />
-                </div>
-              ) : project ? (
-                <span
-                  className="flex min-w-0 items-center pl-4 text-[13px] text-muted-foreground"
-                  title={project.workspacePath}
-                >
-                  <span className="max-w-40 shrink-0 truncate">{project.name}</span>
-                  {project.branch ? <BranchLabel branch={project.branch} /> : null}
-                </span>
-              ) : null}
-              {notice ? (
-                <p role="alert" className="ml-auto min-w-0 py-2.5 pl-4 text-[12px] leading-4 text-destructive">
-                  {notice}
-                </p>
-              ) : null}
+          {/* Top row: where this chat starts. A vessel only has rows inside it, never loose labels above it. */}
+          {isNew ? (
+            <div className="pb-0.5">
+              <ProjectContext />
             </div>
           ) : null}
 
@@ -447,10 +429,7 @@ export function Composer() {
               event.preventDefault()
               void addFiles(event.dataTransfer.files)
             }}
-            className={cn(
-              'bg-card px-2 pt-2 pb-2',
-              hasHeader && 'rounded-t-(--radius-composer-sheet) shadow-(--shadow-composer-sheet)',
-            )}
+            className="rounded-[calc(var(--radius-composer)-6px)] bg-card px-2 pt-2 pb-1.5 shadow-(--shadow-card) ring-1 ring-ink/7"
           >
             <DraftAttachments images={images} onRemove={removeImage} />
 
@@ -469,7 +448,7 @@ export function Composer() {
               }
               aria-autocomplete="list"
               enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-              className="block field-sizing-content min-h-[24px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-2 py-2 text-base leading-[24px] outline-none md:text-[15px] placeholder:text-muted-foreground/80"
+              className="block field-sizing-content min-h-[24px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-1.5 py-2 text-base leading-[24px] outline-none md:text-[15px] placeholder:text-muted-foreground/80"
               onChange={(event) => {
                 setDraft(event.target.value)
                 setSlashIndex(0)
@@ -593,7 +572,35 @@ export function Composer() {
           onChoose={(item) => void chooseCommand(item)}
         />
       ) : null}
+
+      {isNew ? (
+        notice ? (
+          <Notice text={notice} />
+        ) : null
+      ) : (
+        <div className="flex h-8 items-center gap-3 px-2 text-[13px] text-muted-foreground">
+          {project ? (
+            <span className="flex min-w-0 items-center" title={project.workspacePath}>
+              <span className="max-w-40 shrink-0 truncate">{project.name}</span>
+              {project.branch ? <BranchLabel branch={project.branch} /> : null}
+            </span>
+          ) : null}
+          {notice ? (
+            <p role="alert" className="ml-auto min-w-0 truncate text-destructive">
+              {notice}
+            </p>
+          ) : null}
+        </div>
+      )}
     </div>
+  )
+}
+
+function Notice({ text }: { text: string }) {
+  return (
+    <p role="alert" className="px-3 pt-2 text-[12px] text-destructive">
+      {text}
+    </p>
   )
 }
 
