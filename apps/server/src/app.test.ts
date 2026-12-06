@@ -919,13 +919,19 @@ test('changes list uncommitted files, the share one turn wrote, and both sides o
       status: 'complete',
     })
   }
-  const { turns } = await getJson(`/api/sessions/${sessionId}/turn-changes`, cookie)
+  const gitCalls = countGit(dir)
+  let turns: { id: string; prompt: string; additions?: number; files: { path: string; state?: string }[] }[]
+  try {
+    ;({ turns } = await getJson(`/api/sessions/${sessionId}/turn-changes`, cookie))
+  } finally {
+    gitCalls.restore()
+  }
+  expect(gitCalls.n).toBe(0)
   expect(turns).toHaveLength(1)
-  expect(turns[0]).toMatchObject({ id: asked.id, prompt: 'Edit the notes', additions: 1, deletions: 1 })
-  expect(turns[0].files.map((item: { path: string; state: string }) => [item.path, item.state])).toEqual([
-    ['notes.txt', 'changed'],
-    ['/tmp/elsewhere.md', 'outside'],
-  ])
+  expect(turns[0]).toMatchObject({ id: asked.id, prompt: 'Edit the notes' })
+  expect(turns[0]?.additions).toBeUndefined()
+  expect(turns[0]?.files.map((item) => item.path)).toEqual(['notes.txt', '/tmp/elsewhere.md'])
+  expect(turns[0]?.files.every((item) => item.state === undefined)).toBe(true)
 
   const last = await getJson(`${base}?mode=turn&session=${sessionId}&turn=last`, cookie)
   expect(last.files.map((item: { path: string }) => item.path)).toEqual(['notes.txt'])
@@ -1611,6 +1617,29 @@ test('session cookies renew via sliding expiration when past the sliding window'
   const after = findAuthSessionByToken(desk.db, token)!
   expect(after.session.expiresAt).toBeGreaterThan(Date.now() + SESSION_TTL_MS - 10_000)
 })
+
+/** Counts `git` processes whose cwd is inside this test's temp dir. Other tests keep working. */
+function countGit(root: string) {
+  const original = Bun.spawnSync
+  const tracker = {
+    n: 0,
+    restore() {
+      Bun.spawnSync = original
+    },
+  }
+  Bun.spawnSync = ((command: unknown, options?: { cwd?: string }) => {
+    if (
+      Array.isArray(command) &&
+      command[0] === 'git' &&
+      typeof options?.cwd === 'string' &&
+      options.cwd.startsWith(root)
+    ) {
+      tracker.n += 1
+    }
+    return original(command as never, options as never)
+  }) as typeof Bun.spawnSync
+  return tracker
+}
 
 async function pair(label = 'Test browser') {
   let response = await post('/auth/register', {

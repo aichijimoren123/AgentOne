@@ -251,7 +251,15 @@ export function deleteSession(
     .all(id)
     .flatMap((r) => parseAttachments(r.attachments))
   db.transaction(() => {
-    for (const table of ['display_sources', 'wake_events', 'wake_schedules', 'webhooks', 'tasks', 'messages']) {
+    for (const table of [
+      'display_sources',
+      'wake_events',
+      'wake_schedules',
+      'webhooks',
+      'tasks',
+      'messages',
+      'turn_changes',
+    ]) {
       db.query(`DELETE FROM ${table} WHERE session_id = ?`).run(id)
     }
     db.query('DELETE FROM sessions WHERE id = ?').run(id)
@@ -307,24 +315,15 @@ export function getMessage(db: Database, id: string): MessageDTO | null {
   return row ? toMessageDTO(row) : null
 }
 
-/** Targeted read for Changes tab: exits in O(log N) via covering partial index when no edits exist. */
-export function listTurnChangeMessages(db: Database, sessionId: string): MessageDTO[] {
-  const hasWrite = db
-    .query<{ n: number }, [string]>(
-      `SELECT 1 AS n FROM messages WHERE session_id = ? AND role = 'tool' AND tool_name IN ('edit', 'write') AND tool_status = 'done' LIMIT 1`,
+/** The newest message id, for a live stream to name its cursor without sending bodies. */
+export function newestMessageId(db: Database, sessionId: string): string | null {
+  const row = db
+    .query<{ id: string }, [string]>(
+      `SELECT id FROM messages WHERE session_id = ?
+       ORDER BY display_order DESC, item_order DESC, rowid DESC LIMIT 1`,
     )
     .get(sessionId)
-  if (!hasWrite) return []
-  return db
-    .query<MessageRow, [string]>(
-      `SELECT id, session_id, role, CASE WHEN role = 'user' THEN substr(content, 1, 200) ELSE '' END AS content,
-              tool_name, tool_input, tool_status, NULL AS attachments, status, created_at,
-              display_order, item_order, NULL AS source_id, NULL AS source_entry_id, NULL AS item_key, NULL AS wake
-       FROM messages WHERE session_id = ? AND (role = 'user' OR (role = 'tool' AND tool_name IN ('edit', 'write') AND tool_status = 'done'))
-       ORDER BY display_order ASC, item_order ASC, rowid ASC`,
-    )
-    .all(sessionId)
-    .map(toMessageDTO)
+  return row?.id ?? null
 }
 
 export function findWakeReply(db: Database, sessionId: string, batchId: string): MessageDTO | null {

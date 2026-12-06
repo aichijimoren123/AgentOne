@@ -34,6 +34,7 @@ import {
 } from '../chat/session-store.ts'
 import type { AttachmentStore } from '../chat/attachments.ts'
 import type { Hub } from '../events/hub.ts'
+import { recordTurnRollup } from '../changes/turn-rollup.ts'
 import { expandHome } from '../projects/folders.ts'
 import { messageToolNames, isMessageTool, messageToolsExtension } from './message-tools.ts'
 import { toolResultImagesExtension } from './tool-result-images.ts'
@@ -359,10 +360,19 @@ export function createAgent({
     }
   }
 
+  /** Writes the turn's file list before browsers hear that the turn ended, so the card does not race git. */
+  function rememberTurnFiles(sessionId: string) {
+    const current = getSession(db, sessionId)
+    if (current) recordTurnRollup(db, sessionId, current.workspacePath)
+  }
+
   /** Marks the chat settled, retrying a few times: a chat left `working` in the database looks stuck to every browser. */
   function settle(sessionId: string, attempt = 0) {
     if (disposed || running.has(sessionId)) return
-    const done = safely('mark the chat settled', () => publishSession(setSessionStatus(db, sessionId, 'settled')))
+    const done = safely('mark the chat settled', () => {
+      rememberTurnFiles(sessionId)
+      publishSession(setSessionStatus(db, sessionId, 'settled'))
+    })
     if (!done && attempt < SETTLE_RETRIES) {
       setTimeout(() => settle(sessionId, attempt + 1), SETTLE_RETRY_MS * 2 ** attempt).unref?.()
     }
@@ -637,6 +647,9 @@ export function createAgent({
         live.lastToolUpdate.delete(id)
         if (getMessage(db, id)?.toolStatus === 'denied') return
         publishMessage(updateToolMessage(db, id, event.isError ? 'error' : 'done', resultText(event.result)))
+        if (!event.isError && (event.toolName === 'edit' || event.toolName === 'write')) {
+          safely('record the files this turn wrote', () => rememberTurnFiles(sessionId))
+        }
         return
       }
     }

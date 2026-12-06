@@ -5,6 +5,7 @@ import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { SessionManager, type FileEntry, type SessionEntry, type SessionHeader } from '@earendil-works/pi-coding-agent'
 import type { Database } from 'bun:sqlite'
 import type { AttachmentStore } from './attachments.ts'
+import { recordTurnRollup, turnRollupMissing } from '../changes/turn-rollup.ts'
 import { createProject, listProjects } from '../projects/project-store.ts'
 import {
   clipPreview,
@@ -198,14 +199,51 @@ export function discoverPiSessions(deps: SyncDeps, options?: { syncBodies?: bool
   return listSessions(deps.db)
 }
 
+let piSyncCalls = 0
+const recentPiSyncAt = new Map<string, number>()
+/** Long enough for one open (REST page, then the live stream) to share a single sync. */
+const PI_SYNC_REUSE_MS = 3_000
+
+export function takePiSyncCalls() {
+  const count = piSyncCalls
+  piSyncCalls = 0
+  return count
+}
+
+/** True when this session was synced moments ago, so a second open request can skip the work. */
+export function piSyncedRecently(sessionId: string, now = Date.now()) {
+  const at = recentPiSyncAt.get(sessionId)
+  return at !== undefined && now - at < PI_SYNC_REUSE_MS
+}
+
 /** Catches SQLite `messages` up with a session's `.jsonl` file (O(1) stat / incremental tail / O(N) atomic rebuild). */
 export function syncSessionFromPiFile(deps: SyncDeps, sessionId: string): boolean {
-  const { db } = deps
+  piSyncCalls += 1
   if (deps.isBusy?.(sessionId)) return false
-  const session = getSession(db, sessionId)
-  const sync = session ? getPiSyncState(db, sessionId) : null
+  const session = getSession(deps.db, sessionId)
+  if (!session) return false
+  let changed = false
+  try {
+    changed = syncPiFile(deps, session)
+  } finally {
+    recentPiSyncAt.set(sessionId, Date.now())
+    try {
+      if (changed || turnRollupMissing(deps.db, sessionId)) {
+        recordTurnRollup(deps.db, sessionId, session.workspacePath)
+      }
+    } catch (error) {
+      console.error('could not record turn files', error)
+    }
+  }
+  return changed
+}
+
+function syncPiFile(deps: SyncDeps, session: SessionDTO): boolean {
+  const { db } = deps
+  const sessionId = session.id
+  const sync = getPiSyncState(db, sessionId)
   const file = sync?.file
-  if (!session || !sync || !file || !existsSync(file)) return false
+  if (!sync || !file || !existsSync(file)) return false
 
   let stats: ReturnType<typeof statSync>
   try {

@@ -143,6 +143,8 @@ Codex 感觉快，主要不是网更近，而是 [app-server](https://learn.chat
 
 流式中和等待批准的行始终带全文，避免 token 接在被截断的摘要后面。
 
+打开会话的首屏改为 `GET /api/sessions/:id/messages?limit=40&view=summary&toolView=notLoaded`：用户和助手文本是摘要，工具行只有名字和状态，全文仍走单条消息接口。这条响应是 JSON，中心链路已有的 gzip（非 `text/event-stream`）能压它。`GET /api/sessions/:id/stream?live=1` 只发 `ready`（会话和最新消息 id）以及之后的实时事件，不再把一页正文塞进不能压缩的 SSE。同一次打开里，消息接口刚同步过 Pi 文件时，流不再同步第二次。摘要查询不会把整段 `tool_input` 取进 JS 再裁；工具行按 `notLoaded` 时连这个列都不读。实时事件若在首屏请求期间到达，浏览器先缓冲再并进这一页；`ready.head` 不在页里就用 `direction=after` 补上缺口。
+
 ### 第二轮打磨（性能、传输、空闲卸载与边界修复）
 
 - **状态库与索引水位**：`sessions` 持久化 `preview`、`pi_index_size`、`pi_index_mtime`，去掉 `SESSION_SELECT` 的关联子查询；`GET /api/sessions` 支持 `fast=1`（只读 SQLite 状态库，类似 Codex `useStateDbOnly`）及 `limit`/`cursor`/`projectId`/`q` 分页筛选。未改动的 Pi 文件热扫描不再重复打开和解析。

@@ -22,7 +22,8 @@
 | 3 | 范围 | 只读。接受/撤销放到下一版 |
 
 “用未提交改动算某一轮”的含义（如实写在界面上）：
-- 某一轮改过的文件**提交之后**，就不再出现在这一轮的 Changes 里；卡片上的文件还在，只是不显示行数，标成 “committed”。
+- 对话卡片只列这一轮写过的文件名，打开会话时不查 git、也不标 committed / 未提交。点 Review 或文件名才打开 Changes，那时才跑 git、看 diff。
+- 某一轮改过的文件**提交之后**，Changes 里就不再有它的 diff（面板仍可能说明已经提交）。卡片上的文件名还在。
 - 同一个文件被几轮先后改过，每一轮看到的都是它**现在**和 HEAD 的完整差异，不只是这一轮那几行。
 - agent 用 `bash` 改的文件（`rm`、脚本生成）不算进某一轮，但会出现在 Uncommitted 里。
 - 项目外的文件（比如 `~/.cursor/...`）git 管不到：卡片上列出来、标 “outside project”，Changes 里没有 diff。
@@ -61,7 +62,7 @@
 ### 3.4 对话里的 files changed 卡片
 
 - 某一轮里 agent 用 `edit` / `write` 改过文件，就在这一轮**最后一条回复的下面**加卡片。
-- `N files changed` …… `Review`；每个文件一行：图标、文件名（hover 显示完整路径）、`+n −n`；超过 4 个折叠成 `⋯ Show N more`。
+- `N files changed` …… `Review`；每个文件一行：图标、文件名（hover 显示完整路径）。没有行数，也没有 committed / outside 标记。超过 4 个折叠成 `⋯ Show N more`。
 - 点 **Review**：打开右侧面板，切到（没有就新开）Changes 标签页，模式设为**这一轮**。
 - 点文件：同上，再展开这个文件并滚过去。
 - 正在进行的那一轮不显示卡片，结束后才出现。
@@ -75,7 +76,7 @@
 | `GET /api/projects/:id/changes?mode=&session=&turn=` | 文件列表和总数。`mode`：`uncommitted` `unstaged` `staged` `branch` `turn`；`turn` 模式要带 `session` 和 `turn`（用户消息 id，或 `last`） |
 | `GET /api/projects/:id/changes/patch?mode=&session=&turn=&ignoreWhitespace=1` | 同一范围的 unified diff 文本（`git diff`，未跟踪文件算新增），前端用 `parsePatchFiles` 解析后交给 `CodeView`。超过 8 MiB 在文件边界截断并标 `truncated` |
 | `GET /api/projects/:id/changes/file?mode=&path=&oldPath=` | 一个文件改动前后的完整内容：`{ oldFile, newFile }`，展开未改动的上下文时按需读取（`loadDiffFiles`）；二进制或太大时只给标记 |
-| `GET /api/sessions/:id/turn-changes` | 这个对话里每一轮改过的文件，加上现在的行数，给卡片和 Turns 子菜单用 |
+| `GET /api/sessions/:id/turn-changes` | 这个对话里每一轮写过的文件名（终端 SQLite 的 `turn_changes`），给卡片和 Turns 子菜单。不跑 git |
 
 返回的文件项：`{ path, oldPath?, status: 'added'|'modified'|'deleted'|'renamed', additions, deletions, binary }`。
 

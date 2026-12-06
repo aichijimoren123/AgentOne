@@ -11,7 +11,14 @@ const SUMMARY_INPUT_STRING = 120
 const SUMMARY_INPUT_MAX_KEYS = 16
 
 export type PageDirection = 'before' | 'after'
-export type HistoryQuery = { limit: number; cursor: string | null; direction: PageDirection; view: MessageBody }
+export type HistoryQuery = {
+  limit: number
+  cursor: string | null
+  direction: PageDirection
+  view: MessageBody
+  /** How tool rows are shaped. Defaults to `view`. The open page asks for `notLoaded`. */
+  toolView?: MessageBody
+}
 export type HistoryPageInfo = { view: MessageBody; limit: number; nextCursor: string | null; prevCursor: string | null }
 export type HistoryPage = { messages: MessageDTO[]; page: HistoryPageInfo }
 
@@ -22,23 +29,48 @@ export class HistoryCursorError extends Error {
   }
 }
 
-type PageRow = MessageRow & { has_body: number }
+type PageRow = MessageRow & { has_body: number; input_len: number | null }
 
 const BASE_COLS =
   'id, session_id, role, tool_name, tool_status, attachments, status, created_at, display_order, item_order, source_id, source_entry_id, item_key, wake'
 
-function selectCols(view: MessageBody): string {
-  if (view === 'full') return `${BASE_COLS}, content, tool_input, 0 AS has_body`
-  if (view === 'notLoaded') {
-    // `octet_length` reads SQLite's record header in O(1) without touching overflow pages.
-    return `${BASE_COLS}, CASE WHEN status IN ('streaming','pending') THEN content ELSE '' END AS content,
-      CASE WHEN status IN ('streaming','pending') THEN tool_input ELSE NULL END AS tool_input,
-      (octet_length(content) > 0 OR tool_input IS NOT NULL) AS has_body`
-  }
-  // Fetch at most `limit + 1` chars so truncation is detected without scanning 32KB blobs via `length()`.
-  return `${BASE_COLS}, CASE WHEN status IN ('streaming','pending') THEN content
-    WHEN role = 'tool' THEN substr(content, 1, ${SUMMARY_TOOL_LIMIT + 1})
-    ELSE substr(content, 1, ${SUMMARY_TEXT_LIMIT + 1}) END AS content, tool_input, 0 AS has_body`
+/**
+ * `octet_length` reads the record header and does not pull overflow pages into the query result.
+ * Summary tool rows never SELECT `tool_input` whole: a small value is returned as stored, a large one
+ * as a few short keys. The open page sets tool rows to `notLoaded` and does not touch the column at all.
+ */
+function selectCols(view: MessageBody, toolView: MessageBody): string {
+  const textDepth = sqlDepth(view)
+  const toolDepth = sqlDepth(toolView)
+  const content = `CASE
+      WHEN status IN ('streaming','pending') THEN content
+      WHEN role = 'tool' AND '${toolDepth}' = 'notLoaded' THEN ''
+      WHEN role = 'tool' AND '${toolDepth}' = 'full' THEN content
+      WHEN role != 'tool' AND '${textDepth}' = 'notLoaded' THEN ''
+      WHEN role != 'tool' AND '${textDepth}' = 'full' THEN content
+      WHEN role = 'tool' THEN substr(content, 1, ${SUMMARY_TOOL_LIMIT + 1})
+      ELSE substr(content, 1, ${SUMMARY_TEXT_LIMIT + 1})
+    END AS content`
+  const toolInput = `CASE
+      WHEN status IN ('streaming','pending') THEN tool_input
+      WHEN role != 'tool' OR '${toolDepth}' = 'notLoaded' THEN NULL
+      WHEN '${toolDepth}' = 'full' THEN tool_input
+      WHEN octet_length(tool_input) <= ${SUMMARY_INPUT_LIMIT} THEN tool_input
+      ELSE json_object(
+        'path', json_extract(tool_input, '$.path'),
+        'command', substr(json_extract(tool_input, '$.command'), 1, ${SUMMARY_INPUT_STRING}),
+        'pattern', substr(json_extract(tool_input, '$.pattern'), 1, ${SUMMARY_INPUT_STRING}),
+        'note', substr(json_extract(tool_input, '$.note'), 1, ${SUMMARY_INPUT_STRING}),
+        'query', substr(json_extract(tool_input, '$.query'), 1, ${SUMMARY_INPUT_STRING}),
+        'id', json_extract(tool_input, '$.id')
+      )
+    END AS tool_input`
+  const sizes = `octet_length(tool_input) AS input_len, (octet_length(content) > 0 OR octet_length(tool_input) > 0) AS has_body`
+  return `${BASE_COLS}, ${content}, ${toolInput}, ${sizes}`
+}
+
+function sqlDepth(view: MessageBody): MessageBody {
+  return view === 'full' || view === 'notLoaded' ? view : 'summary'
 }
 
 /** One page of a transcript, oldest first, using O(log N) row-value seeks and `LIMIT + 1`. */
@@ -57,7 +89,7 @@ export function listMessagePage(db: Database, sessionId: string, query: HistoryQ
 
   const fetched = db
     .query<PageRow, SQLQueryBindings[]>(
-      `SELECT ${selectCols(query.view)} FROM messages WHERE ${where}
+      `SELECT ${selectCols(query.view, query.toolView ?? query.view)} FROM messages WHERE ${where}
        ORDER BY display_order ${order}, item_order ${order}, rowid ${order} LIMIT ?`,
     )
     .all(...params)
@@ -67,9 +99,15 @@ export function listMessagePage(db: Database, sessionId: string, query: HistoryQ
   const chronological = before ? rows.reverse() : rows
   const oldest = chronological[0]
   const newest = chronological.at(-1)
+  const toolView = query.toolView ?? query.view
   return {
     messages: chronological.map((row) =>
-      presentMessage(toMessageDTO(row), query.view, row.tool_input?.length ?? 0, row.has_body !== 0),
+      presentMessage(
+        toMessageDTO(row),
+        row.role === 'tool' ? toolView : query.view,
+        row.input_len ?? 0,
+        row.has_body !== 0,
+      ),
     ),
     page: {
       view: query.view,
@@ -113,16 +151,17 @@ export function presentMessage(
 }
 
 export function parseHistoryQuery(
-  params: { limit?: string; cursor?: string; direction?: string; view?: string },
+  params: { limit?: string; cursor?: string; direction?: string; view?: string; toolView?: string },
   mode: 'legacy' | 'page',
 ): { legacy: true } | { query: HistoryQuery } | { error: string } {
-  const { limit: rawLimit, cursor: rawCursor, direction, view } = params
+  const { limit: rawLimit, cursor: rawCursor, direction, view, toolView } = params
   if (
     mode === 'legacy' &&
     rawLimit === undefined &&
     rawCursor === undefined &&
     direction === undefined &&
-    view === undefined
+    view === undefined &&
+    toolView === undefined
   ) {
     return { legacy: true }
   }
@@ -138,9 +177,21 @@ export function parseHistoryQuery(
   if (view !== undefined && view !== 'notLoaded' && view !== 'summary' && view !== 'full') {
     return { error: 'view must be notLoaded, summary, or full.' }
   }
+  if (toolView !== undefined && toolView !== 'notLoaded' && toolView !== 'summary' && toolView !== 'full') {
+    return { error: 'toolView must be notLoaded, summary, or full.' }
+  }
   const cursor = rawCursor?.trim() || null
   if (rawCursor !== undefined && !cursor) return { error: 'cursor must be a message id.' }
-  return { query: { limit, cursor, direction: direction === 'after' ? 'after' : 'before', view: view ?? 'summary' } }
+  const pageView = view ?? 'summary'
+  return {
+    query: {
+      limit,
+      cursor,
+      direction: direction === 'after' ? 'after' : 'before',
+      view: pageView,
+      toolView: toolView ?? pageView,
+    },
+  }
 }
 
 function anchorOf(db: Database, sessionId: string, id: string) {
