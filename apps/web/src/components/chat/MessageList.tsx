@@ -24,7 +24,8 @@ import { WorkingStatus } from './WorkingStatus'
 /**
  * The transcript. Each user message anchors a turn. Sending one slides the history and the new
  * question up together until that question sits near the top; the reply then streams in under it.
- * The view follows the reply while the reader stays at the bottom.
+ * While that question stays pinned, growth below only nudges the pin. Scrolling away leaves the
+ * list where you put it.
  * The latest turn sent here always has at least a screen below its question (the scroller's spacer,
  * patched in patches/@shadcn%2Freact@0.3.1.patch), so it stays in focus even after scrolling away and
  * back, or when its work trace folds up. A chat opens on its last question (`last-anchor`), or at the
@@ -33,7 +34,7 @@ import { WorkingStatus } from './WorkingStatus'
  * final reply prose below it.
  */
 export function MessageList() {
-  const { activeSessionId, activeSession, messages, messagesLoaded, decideToolCall, isWorking } = useChat()
+  const { activeSessionId, activeSession, messages, messagesLoaded, decideToolCall, isWorking, isStreaming } = useChat()
   const rows = useMemo(() => groupRows(orderMessages(messages), isWorking), [messages, isWorking])
   const outline = useMemo(() => buildOutline(rows), [rows])
   const turnChanges = useTurnChanges(activeSessionId)
@@ -60,6 +61,9 @@ export function MessageList() {
     lastRow.turn.live &&
     lastRow.turn.work.length > 0 &&
     lastRow.turn.finalMessages.length === 0
+  // Inside the last row, not its own scroller item: a separate row adds a gap and a content-visibility
+  // box, and that insert shoves the pinned question. Streaming prose already shows in the turn.
+  const showStatus = isWorking && !isStreaming && !turnShowsWorking
 
   return (
     <MessageScrollerProvider
@@ -73,18 +77,26 @@ export function MessageList() {
           <MessageScrollerContent aria-busy={isWorking} className="mx-auto w-full max-w-[800px] gap-7 px-4 pt-6 pb-6">
             {messagesLoaded ? <EarlierHistory /> : null}
             {messagesLoaded
-              ? rows.map((row) =>
-                  row.kind === 'wake' ? (
+              ? rows.map((row, index) => {
+                  const status =
+                    showStatus && index === rows.length - 1 ? (
+                      <div className="mt-7">
+                        <WorkingStatus />
+                      </div>
+                    ) : null
+                  return row.kind === 'wake' ? (
                     <MessageScrollerItem
                       key={`wake:${row.tag.batchId}`}
                       messageId={`wake:${row.tag.batchId}`}
                       scrollAnchor
                     >
                       <WakeMarker tag={row.tag} />
+                      {status}
                     </MessageScrollerItem>
                   ) : row.kind === 'user' ? (
                     <MessageScrollerItem key={row.message.id} messageId={row.message.id} scrollAnchor>
                       <MessageItem message={row.message} />
+                      {status}
                     </MessageScrollerItem>
                   ) : (
                     <MessageScrollerItem key={row.turn.id} messageId={row.turn.id}>
@@ -95,15 +107,11 @@ export function MessageList() {
                         changes={row.turn.userMessageId ? changesByTurn.get(row.turn.userMessageId) : undefined}
                         onReview={(path) => row.turn.userMessageId && review(row.turn.userMessageId, path)}
                       />
+                      {status}
                     </MessageScrollerItem>
-                  ),
-                )
+                  )
+                })
               : null}
-            {messagesLoaded && isWorking && !turnShowsWorking ? (
-              <MessageScrollerItem messageId="working-status">
-                <WorkingStatus />
-              </MessageScrollerItem>
-            ) : null}
           </MessageScrollerContent>
         </MessageScrollerViewport>
         {/* Not a scroller item: the rows that replace it must count as the opening transcript, not new turns. */}

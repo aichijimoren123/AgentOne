@@ -210,6 +210,41 @@ test('a new question in an existing transcript slides instead of jumping', async
   }
 })
 
+test('growth under a pinned question does not jump to the end, and a wheel stays free', async () => {
+  const restoreGeometry = mockTranscriptGeometry()
+  const restoreMotion = forceReducedMotion()
+  const resizes = installFlushableResizeObserver()
+  try {
+    const view = render(<GrowingTranscript />)
+    await flushFrames()
+    const viewport = view.container.querySelector('[data-slot="message-scroller-viewport"]')
+    if (!(viewport instanceof HTMLElement)) throw new Error('viewport missing')
+    viewport.scrollTop = 0
+    fireEvent.click(view.getByRole('button', { name: 'Send next' }))
+    await flushFrames()
+    await flushFrames()
+    const pinned = viewport.scrollTop
+    expect(pinned).toBeGreaterThan(300)
+    expect(viewport.hasAttribute('data-anchored')).toBe(true)
+    lastItemExtra = 900
+    resizes.flush()
+    await flushFrames()
+    expect(viewport.scrollTop).toBeCloseTo(pinned, 0)
+    fireEvent.wheel(viewport)
+    expect(viewport.hasAttribute('data-anchored')).toBe(false)
+    viewport.scrollTop = 40
+    lastItemExtra = 1200
+    resizes.flush()
+    await flushFrames()
+    expect(viewport.scrollTop).toBe(40)
+  } finally {
+    lastItemExtra = 0
+    resizes.restore()
+    restoreMotion()
+    restoreGeometry()
+  }
+})
+
 test('the scroller patch pins a new anchor and ignores reanchor while that slide runs', () => {
   const source = readFileSync(
     join(import.meta.dir, '../../../node_modules/@shadcn/react/dist/message-scroller/index.js'),
@@ -220,10 +255,14 @@ test('the scroller patch pins a new anchor and ignores reanchor while that slide
   expect(source).not.toContain('se(na[0],{align:"start"},{keepPreviousPeek:true})')
   // Opening a transcript still jumps to the last anchor. Only a newly sent question slides.
   expect(source).toContain('se(H,{align:"start"},{keepPreviousPeek:true})')
+  // A reply that fills the screen stays pinned. It does not hand off to scroll-to-end.
+  expect(source).not.toContain('z.current===0&&D')
+  expect(source).toContain('data-anchored')
 })
 
 const ITEM_HEIGHT = 180
 const ITEM_GAP = 40
+let lastItemExtra = 0
 
 function GrowingTranscript() {
   const [ids, setIds] = useState(['a', 'b'])
@@ -259,9 +298,11 @@ function mockTranscriptGeometry() {
     const scrollTop = viewport instanceof HTMLElement ? viewport.scrollTop : 0
     if (this.dataset.slot === 'message-scroller-viewport') return new DOMRect(0, 0, 400, 640)
     if (this.dataset.messageId && this.parentElement) {
-      const index = [...this.parentElement.querySelectorAll('[data-message-id]')].indexOf(this)
+      const items = [...this.parentElement.querySelectorAll('[data-message-id]')]
+      const index = items.indexOf(this)
       const contentY = index * (ITEM_HEIGHT + ITEM_GAP)
-      return new DOMRect(0, contentY - scrollTop, 400, ITEM_HEIGHT)
+      const height = ITEM_HEIGHT + (index === items.length - 1 ? lastItemExtra : 0)
+      return new DOMRect(0, contentY - scrollTop, 400, height)
     }
     return new DOMRect(0, 0, 0, 0)
   }
@@ -304,6 +345,54 @@ function queueAnimationFrames() {
     restore() {
       window.requestAnimationFrame = originalFrame
       window.cancelAnimationFrame = originalCancel
+    },
+  }
+}
+
+function forceReducedMotion() {
+  const original = window.matchMedia
+  window.matchMedia = (query: string) =>
+    ({
+      matches: query.includes('prefers-reduced-motion'),
+      media: query,
+      onchange: null,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      dispatchEvent() {
+        return false
+      },
+    }) as MediaQueryList
+  return () => {
+    window.matchMedia = original
+  }
+}
+
+class FlushableResizeObserver {
+  static callbacks: ResizeObserverCallback[] = []
+  constructor(callback: ResizeObserverCallback) {
+    FlushableResizeObserver.callbacks.push(callback)
+  }
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+  static flush() {
+    for (const callback of FlushableResizeObserver.callbacks) {
+      callback([], this as unknown as ResizeObserver)
+    }
+  }
+}
+
+function installFlushableResizeObserver() {
+  const original = globalThis.ResizeObserver
+  FlushableResizeObserver.callbacks = []
+  globalThis.ResizeObserver = FlushableResizeObserver as unknown as typeof ResizeObserver
+  return {
+    flush: () => FlushableResizeObserver.flush(),
+    restore() {
+      globalThis.ResizeObserver = original
+      FlushableResizeObserver.callbacks = []
     },
   }
 }
