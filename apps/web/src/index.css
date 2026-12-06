@@ -242,6 +242,20 @@
   }
 }
 
+/* A 32px phone control gets a 44px hit area. Only the small circles grow sideways;
+   the 6px toolbar gaps keep those targets clear of the pickers and the textarea. */
+@media (max-width: 767px) {
+  [data-slot='composer-toolbar'] > button {
+    position: relative;
+  }
+  [data-slot='composer-toolbar'] > button::after {
+    content: '';
+    position: absolute;
+    inset-block: -6px;
+    inset-inline: min(0px, calc(50% - 22px));
+  }
+}
+
 /* Assistant replies rendered from Markdown. */
 @layer components {
   .markdown {

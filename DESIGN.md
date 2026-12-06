@@ -218,7 +218,7 @@ Pure, slightly cool neutrals carry the structure; four semantic hues mark links,
 
 - **Tray** (`#fafafa`): The window itself — behind the sidebar and around every vessel. Token `--shell` (`bg-shell`); `--sidebar` is the same value.
 - **Vessel** (`#ffffff`): Conversation and side-panel surfaces, settings content, cards, composer, popovers, dialogs, inputs. Tokens `--background`, `--card`, `--popover`.
-- **Secondary Fill** (`#f0f0f1`): Filled small controls inside vessels (Composer `+`, model trigger).
+- **Secondary Fill** (`#f0f0f1`): Filled small controls inside vessels (e.g. Composer `+`).
 - **Muted Fill** (`#f2f2f3`): Inline code pills, segmented-tab tracks, and muted callouts.
 - **Code Well** (`#f5f5f6`): Fenced code blocks and tool output panels, recessed slightly inside a white vessel. Token `--surface-subtle`.
 - **Message Bubble** (`#f1f1f2`): Right-aligned user prompt.
@@ -251,7 +251,7 @@ Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight nev
 - **Prose** (`450`, `15px`, `1.65`; `16px` on phones): Assistant Markdown, user bubbles, and the composer textarea.
 - **Input** (`16px` on phones and touch screens, the role's own size on desktop): Text the user types — composer, `Input`, `Textarea`, search fields, inline rename.
 - **UI** (`450`, `14px`, `20px`): Every control that holds a label — sidebar rows and nav items, buttons, menu rows, tabs, inputs, settings row labels (`550` there, so each row has a clear head). This is also the `body` default.
-- **Compact** (`450`, `13px`, `18px`): Dense content only — tool-trace lines, file trees, change lists, files-changed rows, error strips — and the `24px` composer toolbar controls.
+- **Compact** (`450`, `13px`, `18px`): Dense content only — tool-trace lines, file trees, change lists, files-changed rows, error strips — and the desktop composer toolbar labels (on phones these step up to `14px`).
 - **Meta** (`450`, `12px`, `16px`): Hints under settings rows, timestamps, captions, footers.
 - **Label** (`550`, `12px`, `16px`, muted): Sidebar section headings (`Chats`, `Today`). Distinctly smaller than the `14px` rows below it.
 - **Mono** (`450`, `13px` / `12px` in small blocks, `1.55`): Code, shell commands, branches, paths, pairing codes.
@@ -369,7 +369,7 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 
 ### Buttons
 
-- **Primary Action:** Ink fill, white text, `10px` radius (Composer Send/Stop is a `24px` circle). Disabled drops to `25%–40%` opacity without shifting layout.
+- **Primary Action:** Ink fill, white text, `10px` radius (Composer Send/Stop is a `24px` circle, `32px` on phones). Disabled actions recede without shifting layout.
 - **Outline / Row Button:** White fill, `1px` `--border-strong`, `10px` radius, `28px–32px` tall, `13px–14px` label. Hover shifts to `--surface-hover`.
 - **Destructive Action:** Outline geometry with Vermilion label; `#fef2f2` wash on hover.
 - **Icon Button:** `28px` circle, muted icon at rest → ink with `--surface-hover` on hover; `--surface-active` when pressed or open. Always paired with a tooltip (with shortcut hint where one exists).
@@ -388,7 +388,7 @@ The composer is one object with one edge — `20px` radius, a `1px` ink ring (`/
 - **Header, the context (`36px`):** where the chat runs. New chat: the project switcher (`28px` pill, `13px`) and its branch in mono. Thread: project name (`13px`, muted, never shrinks past `160px` — the branch truncates first) and branch. Terminals are not here: they are rarely touched from the composer and live in the side panel. Notices (errors, "No models yet") sit at the header's right in Vermilion `12px`; when they do not fit beside the context they wrap to their own line inside the header. The header is in the same place in both states, so docking the first message moves nothing inside the frame. With nothing to show (a thread with no project and no notice), there is no header and the sheet is the whole frame.
 - **Sheet, the message:** white, `16px` top corners (`--radius-composer-sheet`) rising out of the header with Sheet Edge, so it reads as a white vessel on a strip of tray — the system's core image at small scale. Its sides and bottom are the frame's edge: no inner ring, no second border, no band of tint around it.
 - **Row 1, text:** one line at rest (`24px` of text with `8px` above and below, plus the sheet's `8px` top), the textarea at prose size, unfilled — the sheet's white *is* the field. It grows with the text (`field-sizing: content`) up to `240px`, then scrolls.
-- **Row 2, controls:** `+` (`24px` circle, Secondary Fill), approval mode and model trigger (`24px` pills, `13px`), a flexible gap, then Send/Stop (`24px` ink circle) — one `24px` height scale, `8px` from the sheet's sides and bottom, so the corner controls sit concentric in the frame's `20px` corners.
+- **Row 2, controls:** two equal circles anchor the ends: Secondary Fill `+` on the left, ink Send/Stop on the right (pale ink when Send is unavailable). Between them, permissions and model are unfilled text triggers with down chevrons, separated by flexible space. Only Full access keeps a warning pill. Desktop controls are `24px` high with `13px` labels; below `768px` they are `32px` with `14px` labels and at least `44px` tap targets. Keep the targets clear of each other and the textarea; truncate the model label first on narrow screens.
 - **One text edge:** header text, the placeholder, and typed text all start `16px` from the frame's left edge (the switcher pill sits at `6px` with its own `10px` padding).
 - **Why not two tiers:** the earlier composer put a ringed white card `6px` inside a ringed tinted frame. In a thread the band held nothing, and two near-equal hairlines `6px` apart read as a double outline, not as two containers. Tint is only allowed where it carries something.
 - **No starters:** a new chat's composer is the whole invitation; suggestions under it were dropped. If they ever come back, they are pills below the frame (`28px`, `13px`, `1px` `--border`).

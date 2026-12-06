@@ -8,6 +8,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { thinkingLabel, thinkingLevelsOf } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
+import { pickerClass } from './toolbar-styles'
 import type { ModelOption, ThinkingLevel } from '@/types'
 
 type ModelPickerProps = {
@@ -21,9 +22,8 @@ type ModelPickerProps = {
   openRequest?: number
 }
 
-// Quiet until hovered or open, with no border; 24px tall like the send button beside it.
-const triggerClass =
-  'h-6 max-w-72 gap-1 rounded-(--radius-control) border-0 bg-transparent px-2 text-[13px] font-normal text-foreground/80 hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground'
+// Let the model name give up space before the permission state or send action does.
+const triggerClass = cn(pickerClass, 'min-w-0 max-w-72 shrink')
 
 type ModelDisplay = {
   /** Base model title, rendered dark (e.g. "Claude Opus 4.7", "Grok 4.7", "GPT-5.6 Sol"). */
@@ -645,15 +645,17 @@ function ModelSheet({
         type="button"
         variant="ghost"
         size="xs"
-        aria-label={`Model: ${current.name}`}
+        aria-label={`Model: ${current.name}${effort ? `, effort ${thinkingLabel(effort)}` : ''}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         className={triggerClass}
         onClick={() => setOpen(true)}
       >
-        <span className="truncate">{currentDisplay.base}</span>
-        {effort ? <span className="shrink-0 text-xs text-muted-foreground">{thinkingLabel(effort)}</span> : null}
-        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="truncate">
+          {currentDisplay.base}
+          {effort ? <span className="ml-1 text-xs text-muted-foreground">{thinkingLabel(effort)}</span> : null}
+        </span>
+        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </Button>
 
       <BottomSheet

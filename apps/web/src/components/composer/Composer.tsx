@@ -485,7 +485,7 @@ export function Composer() {
               onPaste={onPaste}
             />
 
-            <div data-focus-text className="mt-1 flex items-center gap-1.5">
+            <div data-slot="composer-toolbar" data-focus-text className="mt-1.5 flex items-center gap-1.5 md:mt-1">
               <input
                 ref={fileRef}
                 type="file"
@@ -509,7 +509,7 @@ export function Composer() {
                   onClick={() => setSheetOpen(true)}
                   className={plusClass}
                 >
-                  <Plus className="size-3.5" strokeWidth={2} />
+                  <Plus className="size-4" strokeWidth={2} />
                 </Button>
               ) : (
                 <DropdownMenu>
@@ -580,9 +580,9 @@ export function Composer() {
                   disabled={stopping}
                   onClick={() => void onStop()}
                   aria-label="Stop the agent"
-                  className="rounded-full disabled:opacity-40"
+                  className={cn(actionClass, 'disabled:opacity-40')}
                 >
-                  <Square className="size-2.5 fill-current" strokeWidth={0} />
+                  <Square className="size-3 fill-current md:size-2.5" strokeWidth={0} />
                 </Button>
               ) : (
                 <Button
@@ -590,9 +590,9 @@ export function Composer() {
                   size="icon-xs"
                   disabled={!canSend}
                   aria-label="Send message"
-                  className="rounded-full disabled:opacity-25"
+                  className={cn(actionClass, 'disabled:bg-ink/15 disabled:opacity-100')}
                 >
-                  <ArrowUp className="size-3.5" strokeWidth={2.25} />
+                  <ArrowUp className="size-4 md:size-3.5" strokeWidth={2.25} />
                 </Button>
               )}
             </div>
@@ -615,5 +615,8 @@ export function Composer() {
   )
 }
 
-const plusClass =
-  'rounded-full bg-secondary text-foreground/65 hover:bg-surface-active hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground'
+const actionClass = 'size-8 rounded-full border-0 md:size-6'
+const plusClass = cn(
+  actionClass,
+  'bg-secondary text-foreground/65 hover:bg-surface-active hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground',
+)
