@@ -450,7 +450,7 @@ export function Composer() {
                 slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined
               }
               aria-autocomplete="list"
-              className="block field-sizing-content min-h-[24px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-1.5 py-2 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80"
+              className="block field-sizing-content min-h-[24px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-1.5 py-2 text-base leading-[24px] outline-none md:text-[15px] placeholder:text-muted-foreground/80"
               onChange={(event) => {
                 setDraft(event.target.value)
                 setSlashIndex(0)

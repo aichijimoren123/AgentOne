@@ -242,7 +242,8 @@ Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight nev
 
 - **Headline** (`650`, `20px`, `1.4`, `-0.01em`, `100%` width): Page titles (`General`, `Plugins`); dialog titles use the same voice at `18px`.
 - **Title** (`650`, `14px`, `20px`): Group titles above settings cards, card titles, Markdown `h3`.
-- **Prose** (`450`, `15px`, `1.65`): Assistant Markdown, user bubbles, and the composer textarea.
+- **Prose** (`450`, `15px`, `1.65`; `16px` on phones): Assistant Markdown, user bubbles, and the composer textarea.
+- **Input** (`16px` on phones and touch screens, the role's own size on desktop): Text the user types — composer, `Input`, `Textarea`, search fields, inline rename.
 - **UI** (`450`, `14px`, `20px`): Every control that holds a label — sidebar rows and nav items, buttons, menu rows, tabs, inputs, settings row labels (`550` there, so each row has a clear head). This is also the `body` default.
 - **Compact** (`450`, `13px`, `18px`): Dense content only — tool-trace lines, file trees, change lists, files-changed rows, error strips — and the `24px` composer toolbar controls.
 - **Meta** (`450`, `12px`, `16px`): Hints under settings rows, timestamps, captions, footers.
@@ -257,11 +258,26 @@ The roles map onto Tailwind's built-in steps so `cn` can merge them (it does not
 |---|---|
 | Headline | `text-xl font-semibold tracking-[-0.01em] font-stretch-normal` |
 | Title | `text-sm font-semibold` |
-| Prose | `text-[15px] leading-[24px]` (or the `.markdown` block) |
+| Prose | `text-base leading-[26px] md:text-[15px] md:leading-[24px]` (or the `.markdown` block) |
+| Input | `text-base md:text-[13px]` (or the desktop role's size after `md:`) |
 | UI | `text-sm` (14 / 20) |
 | Compact | `text-[13px]` |
 | Meta | `text-xs` (12 / 16) |
 | Label | `text-xs font-medium text-muted-foreground` |
+
+### Mobile
+
+Phones are read closer and at arm's length in one hand; desktop sizes that feel filled at a desk feel cramped there. Below `768px` the ladder steps up where reading and typing happen, following platform guidance (iOS body `17pt`, Material text fields `16sp`). Desktop stays as it is — macOS body text is `13pt`, and our `14px` / `15px` already sit above it.
+
+| Role | Desktop | Phone (`< 768px`) |
+|---|---|---|
+| Input | `13px`–`15px` | `16px` — hard floor |
+| Prose | `15px` / `24px` (Markdown `1.65`) | `16px` / `26px` (Markdown `1.65`); the composer keeps `24px` lines so its one-line height stays `40px` |
+| UI, Compact, Meta, Label, Mono | unchanged | unchanged for now |
+
+- **Input is a hard floor**, not taste: under `16px`, iOS Safari zooms the page into the focused field and leaves it zoomed. Components write `text-base md:text-[…]`; an unlayered rule in `index.css` sets every `input`, `textarea`, `select`, and `contenteditable` to `16px` below `768px` or on coarse pointers, so a field that forgets is still safe.
+- **Compact, Meta, and Mono stay small** on purpose: phone columns are narrow, and bigger tool traces, file trees, and code wrap more and read worse.
+- UI (`14px`) moving to `15px` on phones is the next step, pending a pass on row heights and touch targets on real devices.
 
 ### Weight & CJK
 
