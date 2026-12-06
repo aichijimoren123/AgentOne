@@ -18,12 +18,14 @@ import {
   type ModelRuntime,
 } from '@earendil-works/pi-coding-agent'
 import {
+  getMaxDisplayOrder,
   getMessage,
   getPiSessionFile,
+  getPiSyncState,
   getSession,
   insertMessage,
-  listMessages,
   moveMessageToEnd,
+  setPiIndexState,
   setPiSessionFile,
   setPiSyncState,
   setSessionModel,
@@ -36,7 +38,13 @@ import { expandHome } from '../projects/folders.ts'
 import { messageToolNames, isMessageTool, messageToolsExtension } from './message-tools.ts'
 import { toolResultImagesExtension } from './tool-result-images.ts'
 import { allowedInWake, isMcpTool, shouldAskApproval, type ToolHints } from './permissions.ts'
-import { ensurePiProjectSessionDir, syncSessionFromPiFile } from '../chat/pi-session-sync.ts'
+import {
+  ensurePiProjectSessionDir,
+  flattenToolResult,
+  formatTokens,
+  shortenTitle,
+  syncSessionFromPiFile,
+} from '../chat/pi-session-sync.ts'
 import { scheduleToolNames, scheduleToolsExtension } from '../schedule/schedule-tools.ts'
 import type { TaskInput } from '../tasks/task-store.ts'
 import { taskToolNames, taskToolsExtension } from '../tasks/task-tools.ts'
@@ -87,9 +95,9 @@ const TOOLS = [
   ...scheduleToolNames,
   ...taskToolNames,
 ].map((name) => `+${name}`)
-/** Keep huge tool output (a `cat` of a lockfile) out of SQLite and the SSE stream. */
-const MAX_TOOL_OUTPUT = 32_000
 const TOOL_UPDATE_INTERVAL_MS = 200
+/** Unload idle in-memory Pi sessions after the last subscriber leaves (matches Codex app-server's 60s default). */
+const DEFAULT_IDLE_UNLOAD_MS = 60_000
 /**
  * A streaming reply is written to SQLite in batches, not on every token (docs/plan/sqlite-writes.md):
  * the first batch soon, so a new reply shows up at once, then at most every 100ms. Browsers follow
@@ -184,6 +192,8 @@ type AgentOptions = {
   onSchedulesChanged?: () => void
   /** Queues an approved background command for a chat. */
   startTask?: (input: TaskInput) => TaskDTO | string
+  /** Grace period before unloading an idle in-memory Pi session with zero subscribers. Default 60s; 0 disables. */
+  idleUnloadMs?: number
 }
 
 function approvalModeOf(session: Pick<SessionDTO, 'approvalMode'> | null): ApprovalMode {
@@ -269,9 +279,11 @@ export function createAgent({
   extraModels = [],
   onSchedulesChanged = () => {},
   startTask = () => 'Background tasks are not available.',
+  idleUnloadMs = DEFAULT_IDLE_UNLOAD_MS,
 }: AgentOptions) {
   recoverDisplaySources(db)
   const lives = new Map<string, Promise<Live>>()
+  const idleTimers = new Map<string, ReturnType<typeof setTimeout>>()
   /** Desk sessions with a turn in flight, from the POST until pi settles. */
   const running = new Set<string>()
   /** Desk tool message id → the approval the gate is waiting on. */
@@ -280,6 +292,51 @@ export function createAgent({
   const queued = new Map<string, () => void>()
   /** The desk is closing (or closed its database): turns still finishing write nothing more. */
   let disposed = false
+
+  function cancelIdleUnload(sessionId: string) {
+    const timer = idleTimers.get(sessionId)
+    if (!timer) return
+    clearTimeout(timer)
+    idleTimers.delete(sessionId)
+  }
+
+  function hasPendingWaiter(sessionId: string) {
+    for (const waiter of waiters.values()) {
+      if (waiter.sessionId === sessionId) return true
+    }
+    return false
+  }
+
+  function scheduleIdleUnload(sessionId: string) {
+    cancelIdleUnload(sessionId)
+    if (disposed || idleUnloadMs <= 0 || !lives.has(sessionId)) return
+    if (running.has(sessionId) || queued.has(sessionId) || hub.subscriberCount(sessionId) > 0) return
+    const timer = setTimeout(() => {
+      idleTimers.delete(sessionId)
+      if (
+        disposed ||
+        running.has(sessionId) ||
+        queued.has(sessionId) ||
+        hub.subscriberCount(sessionId) > 0 ||
+        hasPendingWaiter(sessionId)
+      ) {
+        return
+      }
+      const pending = lives.get(sessionId)
+      if (!pending) return
+      lives.delete(sessionId)
+      void pending
+        .then((live) => live.dispose())
+        .catch((error) => console.error('could not unload idle session', error))
+    }, idleUnloadMs)
+    timer.unref?.()
+    idleTimers.set(sessionId, timer)
+  }
+
+  const unsubSubscribers = hub.onSessionSubscribers((sessionId, count) => {
+    if (count > 0) cancelIdleUnload(sessionId)
+    else scheduleIdleUnload(sessionId)
+  })
 
   const publishMessage = (message: MessageDTO | null) => {
     if (message) hub.publish(message.sessionId, { type: 'message', message })
@@ -622,6 +679,7 @@ export function createAgent({
   }
 
   async function getLive(sessionId: string, model: PiModel): Promise<Live> {
+    cancelIdleUnload(sessionId)
     const cached = lives.get(sessionId)
     if (cached) {
       const existing = await cached.catch(() => null)
@@ -765,9 +823,7 @@ export function createAgent({
       live = await getLive(sessionId, model)
       // If external CLI turns arrived just before this user message, keep the user row after them.
       if (userMessageId) {
-        const tailOrder = listMessages(db, sessionId)
-          .filter((m) => m.id !== userMessageId)
-          .reduce((max, m) => Math.max(max, m.order?.group ?? 0), 0)
+        const tailOrder = getMaxDisplayOrder(db, sessionId, userMessageId)
         const mine = getMessage(db, userMessageId)
         if (mine && (mine.order?.group ?? 0) <= tailOrder) {
           publishMessage(moveMessageToEnd(db, userMessageId, 'complete'))
@@ -797,6 +853,7 @@ export function createAgent({
       running.delete(sessionId)
       if (live) safely('record where the transcript ends', () => recordLiveCursor(sessionId, live!))
       settle(sessionId)
+      scheduleIdleUnload(sessionId)
     }
   }
 
@@ -837,12 +894,17 @@ export function createAgent({
     } finally {
       running.delete(sessionId)
       settle(sessionId)
+      scheduleIdleUnload(sessionId)
     }
   }
 
   return {
     isBusy(sessionId: string) {
       return running.has(sessionId)
+    },
+
+    loadedSessionIds() {
+      return [...lives.keys()]
     },
 
     /** `provider/model` to a pi model. Throws an HttpError the user can act on when it is unknown. */
@@ -895,7 +957,10 @@ export function createAgent({
         const next = queued.get(sessionId)
         queued.delete(sessionId)
         // A message the user sent meanwhile goes now, without the chat settling in between.
-        if (!next || !safely('start the message sent during the background turn', next)) settle(sessionId)
+        if (!next || !safely('start the message sent during the background turn', next)) {
+          settle(sessionId)
+          scheduleIdleUnload(sessionId)
+        }
       }
     },
 
@@ -916,18 +981,24 @@ export function createAgent({
     /** Persists a session title into Pi's `.jsonl` (`session_info`) when a transcript file exists. */
     renameInPi(sessionId: string, title: string) {
       if (running.has(sessionId)) return
-      const file = getPiSessionFile(db, sessionId)
+      const sync = getPiSyncState(db, sessionId)
+      const file = sync?.file
       if (!file || !existsSync(file)) return
       try {
+        const prevSize = statSync(file).size
         const manager = SessionManager.open(file, sessionDir)
         manager.appendSessionInfo(title)
         const stats = statSync(file)
-        setPiSyncState(db, sessionId, {
-          offset: stats.size,
-          mtime: Math.trunc(stats.mtimeMs),
-          leafId: manager.getLeafId(),
-        })
+        const mtime = Math.trunc(stats.mtimeMs)
+        // Only advance the body sync cursor if the file was already synced to EOF;
+        // otherwise keep `offset` intact so opening an unprojected chat still loads its messages.
+        if (sync.offset > 0 && sync.offset === prevSize) {
+          setPiSyncState(db, sessionId, { offset: stats.size, mtime, leafId: manager.getLeafId() })
+        } else {
+          setPiIndexState(db, sessionId, { size: stats.size, mtime })
+        }
         // Invalidate cached live session so its next turn sees the updated leafId.
+        cancelIdleUnload(sessionId)
         const cached = lives.get(sessionId)
         if (cached) {
           lives.delete(sessionId)
@@ -1107,6 +1178,7 @@ export function createAgent({
     },
 
     async closeSession(sessionId: string) {
+      cancelIdleUnload(sessionId)
       for (const [, waiter] of waiters) {
         if (waiter.sessionId === sessionId) waiter.resolve('deny')
       }
@@ -1125,6 +1197,9 @@ export function createAgent({
 
     async dispose() {
       disposed = true
+      unsubSubscribers()
+      for (const timer of idleTimers.values()) clearTimeout(timer)
+      idleTimers.clear()
       for (const [, waiter] of waiters) waiter.resolve('deny')
       const all = await Promise.allSettled(lives.values())
       await Promise.allSettled(
@@ -1148,39 +1223,10 @@ export function modelKey(model: { provider: string; id: string }) {
   return `${model.provider}/${model.id}`
 }
 
-function formatTokens(count: number) {
-  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`
-  if (count >= 1_000) return `${Math.round(count / 1_000)}k`
-  return String(count)
-}
-
-export function titleFromPrompt(text: string) {
-  const title = text.trim().replace(/\s+/g, ' ')
-  if (title.length <= 48) return title
-  return `${title.slice(0, 47)}…`
-}
+export const titleFromPrompt = shortenTitle
+export const resultText = flattenToolResult
 
 function toToolInput(args: unknown): ToolInput | null {
   if (args && typeof args === 'object' && !Array.isArray(args)) return args as ToolInput
   return null
-}
-
-/** Flattens a pi tool result (`{ content: [{ type: 'text', text }] }`) to plain text. */
-export function resultText(result: unknown) {
-  const content = (result as { content?: unknown } | null)?.content
-  let text = ''
-  if (Array.isArray(content)) {
-    text = content
-      .map((part) => {
-        if (part && typeof part === 'object' && 'text' in part && typeof part.text === 'string') return part.text
-        if (part && typeof part === 'object' && 'type' in part && part.type === 'image') return '[image]'
-        return ''
-      })
-      .filter(Boolean)
-      .join('\n')
-  } else if (typeof content === 'string') {
-    text = content
-  }
-  if (text.length <= MAX_TOOL_OUTPUT) return text
-  return `${text.slice(0, MAX_TOOL_OUTPUT)}\n… (${text.length - MAX_TOOL_OUTPUT} more characters not shown)`
 }

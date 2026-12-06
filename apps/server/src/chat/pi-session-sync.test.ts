@@ -287,6 +287,42 @@ test('CLI sessions from other folders on the machine auto-register their project
   expect(reopened.getSessionName()).toBe('Synced Title')
 })
 
+test('full branch rebuild preserves user attachments even when earlier user messages had none', async () => {
+  faux.setResponses([fauxAssistantMessage('First answer.'), fauxAssistantMessage('Saw the image.')])
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+
+  // Message 0 has NO attachments; message 1 HAS a Desk-saved attachment.
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Plain text first', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
+  const sentImg = await post(
+    `/api/sessions/${sessionId}/messages`,
+    {
+      content: 'Look at this screenshot',
+      model: MODEL,
+      images: [{ mimeType: 'image/png', data: png, name: 'shot.png' }],
+    },
+    cookie,
+  )
+  expect(sentImg.status).toBe(202)
+  const originalAttId = ((await sentImg.json()) as { userMessage: MessageDTO }).userMessage.attachments[0]!.id
+  await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
+
+  // Trigger a full branch rebuild via CLI `/tree` branch after the second turn.
+  const file = getPiSessionFile(desk.db, sessionId)!
+  const cli = SessionManager.open(file)
+  const leafBefore = cli.getLeafId()!
+  cli.appendMessage({ role: 'user', content: 'Side branch', timestamp: Date.now() + 100 })
+  cli.branch(leafBefore)
+  cli.appendMessage({ role: 'user', content: 'Main branch continuation', timestamp: Date.now() + 200 })
+
+  const { messages } = (await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as { messages: MessageDTO[] }
+  const imgMsg = messages.find((m) => m.role === 'user' && m.content === 'Look at this screenshot')
+  expect(imgMsg?.attachments).toHaveLength(1)
+  expect(imgMsg?.attachments[0]!.id).toBe(originalAttId)
+})
+
 function from(address: string) {
   return { requestIP: () => ({ address, family: 'IPv4', port: 0 }) }
 }

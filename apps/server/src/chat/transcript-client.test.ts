@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mergeSnapshot, prependMessages, upsertMessage } from '../../../web/src/lib/transcript.ts'
+import { mergeSnapshot, prependMessages, reconcileSnapshot, upsertMessage } from '../../../web/src/lib/transcript.ts'
 import type { Message } from '../../../web/src/types.ts'
 
 function message(id: string, content: string, group: number, extra: Partial<Message> = {}): Message {
@@ -47,4 +47,46 @@ test('a live full message replaces a summary', () => {
   const summary = message('b', 'short', 2, { body: 'summary', truncated: true })
   const full = message('b', 'short and the rest', 2)
   expect(upsertMessage([summary], full)[0]?.content).toBe('short and the rest')
+})
+
+test('reconnect snapshot preserves an already-paged older cursor instead of resetting it to the tail page', () => {
+  const loaded = [message('a', 'a', 1), message('b', 'b', 2), message('c', 'c', 3)]
+  const tail = [message('b', 'b', 2, { body: 'summary' }), message('c', 'c', 3, { body: 'summary' })]
+  // User already loaded back to the very start (`nextCursor: null`).
+  const reachedStart = reconcileSnapshot(loaded, null, tail, { nextCursor: 'b' })
+  expect(reachedStart.messages.map((m) => m.id)).toEqual(['a', 'b', 'c'])
+  expect(reachedStart.nextCursor).toBeNull()
+
+  // User paged to `a` (`nextCursor: 'a'`); reconnect must keep `'a'`, not overwrite with `'b'`.
+  const midHistory = reconcileSnapshot(loaded, 'a', tail, { nextCursor: 'b' })
+  expect(midHistory.messages.map((m) => m.id)).toEqual(['a', 'b', 'c'])
+  expect(midHistory.nextCursor).toBe('a')
+})
+
+test('reconnect drops disconnected old prefix when a gap formed offline instead of stitching a silent hole', () => {
+  const oldPage = [message('a', 'a', 1), message('b', 'b', 2)]
+  const freshTail = [message('y', 'y', 50, { body: 'summary' }), message('z', 'z', 51, { body: 'summary' })]
+  const reconciled = reconcileSnapshot(oldPage, 'a', freshTail, { nextCursor: 'y' })
+  expect(reconciled.messages.map((m) => m.id)).toEqual(['y', 'z'])
+  expect(reconciled.nextCursor).toBe('y')
+})
+
+test('a streaming partial row never blocks a completed truncated summary on reconnect, and diverged prefixes refresh', () => {
+  const streamingPartial = message('t1', 'X'.repeat(300), 2, { role: 'tool', status: 'streaming' })
+  const completedSummary = message('t1', 'X'.repeat(240), 2, {
+    role: 'tool',
+    status: 'complete',
+    body: 'summary',
+    truncated: true,
+  })
+  const merged = upsertMessage([streamingPartial], completedSummary)[0]!
+  expect(merged.status).toBe('complete')
+  expect(merged.body).toBe('summary')
+  expect(merged.truncated).toBe(true)
+
+  const staleExpanded = message('a1', 'old full content', 3, { body: 'full', truncated: false })
+  const rewrittenSummary = message('a1', 'new content', 3, { body: 'summary', truncated: true })
+  const refreshed = upsertMessage([staleExpanded], rewrittenSummary)[0]!
+  expect(refreshed.content).toBe('new content')
+  expect(refreshed.truncated).toBe(true)
 })

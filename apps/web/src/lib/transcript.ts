@@ -44,27 +44,43 @@ export function appendToken(messages: Message[], sessionId: string, messageId: s
 }
 
 /**
- * A snapshot with no page (or a page that reaches the start of the transcript) replaces the list.
- * A recent page keeps older messages already loaded above it, and does not throw away a body the
- * reader has already expanded.
+ * Reconciles a fresh SSE snapshot against the transcript already on screen:
+ * - A full snapshot (or a page reaching the start) replaces the list and clears `nextCursor`.
+ * - A recent page that overlaps the loaded transcript keeps older paged rows, preserves any
+ *   already-expanded full bodies, and preserves the existing `nextCursor` (never resetting it
+ *   back to the tail page's cursor on reconnect).
+ * - If so many messages arrived offline that the new page no longer overlaps the old transcript,
+ *   drops the disconnected prefix and resets `nextCursor` to `page.nextCursor` so no silent gap forms.
  */
+export function reconcileSnapshot(
+  current: Message[],
+  currentNextCursor: string | null,
+  snapshot: Message[],
+  page?: Pick<HistoryPageInfo, 'nextCursor'>,
+): { messages: Message[]; nextCursor: string | null } {
+  const byId = new Map(current.map((item) => [item.id, item]))
+  const incoming = snapshot.map((message) => mergeLoaded(byId.get(message.id), message))
+  if (!page?.nextCursor) return { messages: incoming, nextCursor: null }
+  if (incoming.length === 0) return { messages: current, nextCursor: currentNextCursor }
+
+  const oldest = incoming.reduce((left, right) => (compareMessages(left, right) <= 0 ? left : right))
+  const ids = new Set(incoming.map((message) => message.id))
+  const overlaps = current.some((message) => ids.has(message.id) || compareMessages(message, oldest) >= 0)
+  if (!overlaps) return { messages: incoming, nextCursor: page.nextCursor }
+
+  const older = current.filter((message) => !ids.has(message.id) && compareMessages(message, oldest) < 0)
+  return {
+    messages: older.length > 0 ? [...older, ...incoming] : incoming,
+    nextCursor: older.length > 0 ? currentNextCursor : page.nextCursor,
+  }
+}
+
 export function mergeSnapshot(
   current: Message[],
   snapshot: Message[],
   page?: Pick<HistoryPageInfo, 'nextCursor'>,
 ): Message[] {
-  const incoming = snapshot.map((message) =>
-    mergeLoaded(
-      current.find((item) => item.id === message.id),
-      message,
-    ),
-  )
-  if (!page?.nextCursor) return incoming
-  if (incoming.length === 0) return current
-  const oldest = incoming.reduce((left, right) => (compareMessages(left, right) <= 0 ? left : right))
-  const ids = new Set(incoming.map((message) => message.id))
-  const older = current.filter((message) => !ids.has(message.id) && compareMessages(message, oldest) < 0)
-  return [...older, ...incoming]
+  return reconcileSnapshot(current, page?.nextCursor ?? null, snapshot, page).messages
 }
 
 /** Messages from an older page, in front of the ones already on screen. */
@@ -73,12 +89,19 @@ export function prependMessages(current: Message[], older: Message[]): Message[]
   return [...older.filter((message) => !ids.has(message.id)), ...current]
 }
 
-/** A later summary must not replace a body that was already loaded in full. */
+/**
+ * A later summary must not replace a completed body that was already loaded in full.
+ * Streaming/pending rows are never treated as a completed full body (a tool or reply may have
+ * grown far past the summary cap while disconnected), and a summary whose prefix diverged from
+ * local content indicates a server-side rewrite and wins.
+ */
 function mergeLoaded(local: Message | undefined, incoming: Message): Message {
   if (!local) return incoming
   const incomingPartial = incoming.body === 'notLoaded' || incoming.truncated === true
+  const bothComplete = local.status === 'complete' && incoming.status === 'complete'
   const localFull = local.body === 'full' || (local.truncated !== true && local.body !== 'notLoaded')
-  if (incomingPartial && localFull && local.content.length >= incoming.content.length) {
+  const samePrefix = incoming.body === 'notLoaded' || local.content.startsWith(incoming.content)
+  if (incomingPartial && bothComplete && localFull && samePrefix && local.content.length >= incoming.content.length) {
     return {
       ...incoming,
       content: local.content,

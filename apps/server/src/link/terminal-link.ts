@@ -2,13 +2,23 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  BIN_BODY,
+  BIN_CHUNK,
   CHUNK_BYTES,
   CLOSE_REMOVED,
+  decodeBinaryFrame,
   decodeFrame,
+  encodeBinaryFrame,
   encodeFrame,
   FORWARDED_RESPONSE_HEADERS,
+  GZIP_MIN_BYTES,
+  isCompressibleContentType,
+  LINK_CAPS,
+  MAX_INFLIGHT,
+  MAX_REQUEST_BODY,
   pickHeaders,
   type HubFrame,
+  type LinkCap,
   type TerminalFrame,
 } from './protocol.ts'
 import type { PushMessage } from '../push/push.ts'
@@ -21,6 +31,7 @@ import type { PushMessage } from '../push/push.ts'
 export type LinkConfig = { hub: string; terminalId: string; token: string }
 
 const CONFIG_FILE = 'link.json'
+const BODY_TIMEOUT_MS = 60_000
 
 export function loadLinkConfig(dataDir: string): LinkConfig | null {
   const file = join(dataDir, CONFIG_FILE)
@@ -58,35 +69,32 @@ export type BindOptions = {
   signal?: AbortSignal
 }
 
+async function postJson<T>(
+  url: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<{ response: Response; data: T | null }> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  return { response, data: (await response.json().catch(() => null)) as T | null }
+}
+
 /** Exchanges a hub-generated one-time bind code for a long-lived terminal credential. */
 export async function bindWithCode(options: BindOptions): Promise<LinkConfig & { label: string }> {
   const hub = normalizeHubUrl(options.hub)
-  const response = await fetch(`${hub}/api/link/bind`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      code: options.code,
-      label: options.label,
-      platform: options.platform,
-      version: options.version,
-    }),
-    signal: options.signal,
-  })
-  const result = (await response.json().catch(() => null)) as {
-    terminalId?: string
-    token?: string
-    label?: string
-    error?: string
-  } | null
-  if (!response.ok || !result?.terminalId || !result.token) {
-    throw new Error(result?.error ?? `The hub at ${hub} rejected the bind code (${response.status}).`)
+  const { response, data } = await postJson<{ terminalId?: string; token?: string; label?: string; error?: string }>(
+    `${hub}/api/link/bind`,
+    { code: options.code, label: options.label, platform: options.platform, version: options.version },
+    options.signal,
+  )
+  if (!response.ok || !data?.terminalId || !data.token) {
+    throw new Error(data?.error ?? `The hub at ${hub} rejected the bind code (${response.status}).`)
   }
-  return {
-    hub,
-    terminalId: result.terminalId,
-    token: result.token,
-    label: result.label ?? options.label,
-  }
+  return { hub, terminalId: data.terminalId, token: data.token, label: data.label ?? options.label }
 }
 
 export type JoinOptions = {
@@ -104,40 +112,28 @@ export type JoinOptions = {
 export async function requestJoin(options: JoinOptions): Promise<LinkConfig> {
   const hub = normalizeHubUrl(options.hub)
   const secret = randomBytes(32).toString('base64url')
-  const created = await fetch(`${hub}/api/link/requests`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ label: options.label, platform: options.platform, version: options.version, secret }),
-    signal: options.signal,
-  })
-  const request = (await created.json().catch(() => null)) as {
-    id?: string
-    code?: string
-    expiresAt?: number
-    error?: string
-  } | null
-  if (!created.ok || !request?.id || !request.code) {
-    throw new Error(request?.error ?? `The hub at ${hub} did not accept the request (${created.status}).`)
+  const created = await postJson<{ id?: string; code?: string; expiresAt?: number; error?: string }>(
+    `${hub}/api/link/requests`,
+    { label: options.label, platform: options.platform, version: options.version, secret },
+    options.signal,
+  )
+  if (!created.response.ok || !created.data?.id || !created.data.code) {
+    throw new Error(created.data?.error ?? `The hub at ${hub} did not accept the request (${created.response.status}).`)
   }
-  options.onCode(request.code, request.expiresAt ?? Date.now())
+  options.onCode(created.data.code, created.data.expiresAt ?? Date.now())
 
   for (;;) {
     await sleep(options.pollMs ?? 2_000, options.signal)
-    const claimed = await fetch(`${hub}/api/link/requests/${encodeURIComponent(request.id)}/claim`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ secret }),
-      signal: options.signal,
-    })
-    if (claimed.status === 202) continue
-    const result = (await claimed.json().catch(() => null)) as {
-      terminalId?: string
-      token?: string
-      error?: string
-    } | null
-    if (claimed.ok && result?.terminalId && result.token)
-      return { hub, terminalId: result.terminalId, token: result.token }
-    throw new Error(result?.error ?? `Joining failed (${claimed.status}).`)
+    const claimed = await postJson<{ terminalId?: string; token?: string; error?: string }>(
+      `${hub}/api/link/requests/${encodeURIComponent(created.data.id)}/claim`,
+      { secret },
+      options.signal,
+    )
+    if (claimed.response.status === 202) continue
+    if (claimed.response.ok && claimed.data?.terminalId && claimed.data.token) {
+      return { hub, terminalId: claimed.data.terminalId, token: claimed.data.token }
+    }
+    throw new Error(claimed.data?.error ?? `Joining failed (${claimed.response.status}).`)
   }
 }
 
@@ -153,7 +149,6 @@ export type ConnectOptions = {
   version: string
   onStatus?: (status: LinkStatus, detail?: string) => void
   pingMs?: number
-  /** Reconnect delay bounds. */
   minDelayMs?: number
   maxDelayMs?: number
 }
@@ -161,6 +156,8 @@ export type ConnectOptions = {
 type Inflight = {
   abort: AbortController
   body: Uint8Array[] | null
+  bodyBytes: number
+  bodyTimer: ReturnType<typeof setTimeout> | null
   head: Extract<HubFrame, { t: 'req' }>
   reader: { cancel: () => Promise<void> } | null
 }
@@ -172,6 +169,7 @@ export function connectToHub(options: ConnectOptions) {
   const minDelay = options.minDelayMs ?? 1_000
   const maxDelay = options.maxDelayMs ?? 30_000
   let ws: WebSocket | null = null
+  let peerCaps = new Set<LinkCap>()
   let stopped = false
   let attempt = 0
   let pingTimer: ReturnType<typeof setInterval> | null = null
@@ -189,19 +187,68 @@ export function connectToHub(options: ConnectOptions) {
     if (ws?.readyState === WebSocket.OPEN) ws.send(encodeFrame(frame))
   }
 
+  function sendChunk(id: string, bytes: Uint8Array) {
+    if (ws?.readyState !== WebSocket.OPEN) return
+    for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
+      const slice = bytes.subarray(offset, offset + CHUNK_BYTES)
+      if (peerCaps.has('bin')) ws.send(encodeBinaryFrame(BIN_CHUNK, id, slice))
+      else send({ t: 'chunk', id, data: Buffer.from(slice).toString('base64') })
+    }
+  }
+
+  function clearPing() {
+    if (pingTimer) clearInterval(pingTimer)
+    pingTimer = null
+  }
+
+  function stop(item: Inflight) {
+    if (item.bodyTimer) clearTimeout(item.bodyTimer)
+    item.bodyTimer = null
+    item.body = null
+    item.abort.abort()
+    void item.reader?.cancel().catch(() => {})
+  }
+
+  function appendBody(id: string, chunk: Uint8Array) {
+    const item = inflight.get(id)
+    if (!item?.body) return
+    item.bodyBytes += chunk.byteLength
+    if (item.bodyBytes > MAX_REQUEST_BODY) {
+      inflight.delete(id)
+      stop(item)
+      send({ t: 'res', id, status: 413, headers: { 'content-type': 'application/json' } })
+      sendChunk(id, new TextEncoder().encode(JSON.stringify({ error: 'That request is too large.' })))
+      send({ t: 'end', id })
+      return
+    }
+    item.body.push(chunk)
+  }
+
   function open() {
     if (stopped) return
     setStatus('connecting')
     // Bun's WebSocket takes headers; the token never goes in the URL.
     const socket = new WebSocket(url, { headers: { authorization: `Bearer ${options.token}` } } as unknown as string[])
+    socket.binaryType = 'arraybuffer'
     ws = socket
     socket.onopen = () => {
+      if (stopped || ws !== socket) {
+        socket.close(1000, 'closing stale socket')
+        return
+      }
       attempt = 0
+      peerCaps = new Set()
       lastPong = Date.now()
-      send({ t: 'hello', label: options.label, platform: options.platform, version: options.version })
+      send({
+        t: 'hello',
+        label: options.label,
+        platform: options.platform,
+        version: options.version,
+        caps: [...LINK_CAPS],
+      })
       setStatus('online')
+      clearPing()
       pingTimer = setInterval(() => {
-        // No pong for two rounds: the connection is dead even if the socket has not noticed.
         if (Date.now() - lastPong > pingMs * 2 + 5_000) {
           socket.close()
           return
@@ -210,13 +257,20 @@ export function connectToHub(options: ConnectOptions) {
       }, pingMs)
     }
     socket.onmessage = (event) => {
-      const frame = decodeFrame<HubFrame>(event.data as string)
+      if (ws !== socket) return
+      if (typeof event.data !== 'string') {
+        const bin = decodeBinaryFrame(event.data as ArrayBuffer | Uint8Array)
+        if (bin?.kind === BIN_BODY) appendBody(bin.id, bin.payload)
+        return
+      }
+      const frame = decodeFrame<HubFrame>(event.data)
       if (frame) onFrame(frame)
     }
     socket.onclose = (event) => {
-      if (pingTimer) clearInterval(pingTimer)
-      pingTimer = null
-      if (ws === socket) ws = null
+      if (ws !== socket) return
+      clearPing()
+      ws = null
+      peerCaps = new Set()
       for (const item of inflight.values()) stop(item)
       inflight.clear()
       if (event.code === CLOSE_REMOVED) {
@@ -235,20 +289,32 @@ export function connectToHub(options: ConnectOptions) {
     }
   }
 
-  function stop(item: Inflight) {
-    item.abort.abort()
-    void item.reader?.cancel().catch(() => {})
-  }
-
   function onFrame(frame: HubFrame) {
     switch (frame.t) {
+      case 'hello':
+        peerCaps = new Set(frame.caps ?? [])
+        return
       case 'pong':
         lastPong = Date.now()
         return
       case 'req': {
+        if (inflight.size >= MAX_INFLIGHT) {
+          send({ t: 'res', id: frame.id, status: 503, headers: { 'content-type': 'application/json' } })
+          sendChunk(frame.id, new TextEncoder().encode(JSON.stringify({ error: 'Terminal overloaded; retry later.' })))
+          send({ t: 'end', id: frame.id })
+          return
+        }
         const item: Inflight = {
           abort: new AbortController(),
           body: frame.hasBody ? [] : null,
+          bodyBytes: 0,
+          bodyTimer: frame.hasBody
+            ? setTimeout(() => {
+                if (!inflight.delete(frame.id)) return
+                stop(item)
+                send({ t: 'end', id: frame.id, error: 'Request body timed out.' })
+              }, BODY_TIMEOUT_MS)
+            : null,
           head: frame,
           reader: null,
         }
@@ -256,13 +322,15 @@ export function connectToHub(options: ConnectOptions) {
         if (!frame.hasBody) void dispatch(frame.id, item)
         return
       }
-      case 'body': {
-        inflight.get(frame.id)?.body?.push(new Uint8Array(Buffer.from(frame.data, 'base64')))
+      case 'body':
+        appendBody(frame.id, new Uint8Array(Buffer.from(frame.data, 'base64')))
         return
-      }
       case 'body-end': {
         const item = inflight.get(frame.id)
-        if (item) void dispatch(frame.id, item)
+        if (!item) return
+        if (item.bodyTimer) clearTimeout(item.bodyTimer)
+        item.bodyTimer = null
+        void dispatch(frame.id, item)
         return
       }
       case 'cancel': {
@@ -279,6 +347,8 @@ export function connectToHub(options: ConnectOptions) {
     const { head } = item
     try {
       const body = item.body ? Buffer.concat(item.body) : undefined
+      // Free upload buffers as soon as the Request owns them.
+      item.body = null
       const request = new Request(`http://terminal${head.path}`, {
         method: head.method,
         headers: head.headers,
@@ -290,20 +360,30 @@ export function connectToHub(options: ConnectOptions) {
         void response.body?.cancel().catch(() => {})
         return
       }
-      send({
-        t: 'res',
-        id,
-        status: response.status,
-        headers: pickHeaders(response.headers, FORWARDED_RESPONSE_HEADERS),
-      })
-      if (response.body) {
-        const reader = response.body.getReader()
-        item.reader = reader
-        for (;;) {
-          const { done, value } = (await reader.read()) as { done: boolean; value: Uint8Array }
-          if (done || !inflight.has(id)) break
-          for (let offset = 0; offset < value.length; offset += CHUNK_BYTES) {
-            send({ t: 'chunk', id, data: Buffer.from(value.subarray(offset, offset + CHUNK_BYTES)).toString('base64') })
+      const headers = pickHeaders(response.headers, FORWARDED_RESPONSE_HEADERS)
+      const compressible =
+        peerCaps.has('gzip') &&
+        response.body !== null &&
+        !response.headers.has('content-encoding') &&
+        isCompressibleContentType(response.headers.get('content-type'))
+
+      if (compressible) {
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        if (!inflight.has(id)) return
+        const gz = bytes.length >= GZIP_MIN_BYTES ? Bun.gzipSync(bytes) : null
+        const useGzip = gz !== null && gz.byteLength < bytes.byteLength
+        send({ t: 'res', id, status: response.status, headers, ...(useGzip ? { enc: 'gzip' as const } : {}) })
+        const payload = useGzip ? gz : bytes
+        if (payload.byteLength > 0) sendChunk(id, payload)
+      } else {
+        send({ t: 'res', id, status: response.status, headers })
+        if (response.body) {
+          const reader = response.body.getReader()
+          item.reader = reader
+          for (;;) {
+            const { done, value } = (await reader.read()) as { done: boolean; value: Uint8Array }
+            if (done || !inflight.has(id)) break
+            if (value.byteLength > 0) sendChunk(id, value)
           }
         }
       }
@@ -323,7 +403,11 @@ export function connectToHub(options: ConnectOptions) {
     },
     close() {
       stopped = true
+      clearPing()
       if (retryTimer) clearTimeout(retryTimer)
+      retryTimer = null
+      for (const item of inflight.values()) stop(item)
+      inflight.clear()
       ws?.close(1000, 'terminal shutting down')
     },
   }

@@ -141,4 +141,13 @@ Codex 感觉快，主要不是网更近，而是 [app-server](https://learn.chat
 
 网页打开会话时订阅带 `limit=40&view=summary` 的 stream。向上滚到顶或按「Load earlier messages」再取更早页。摘要上的「Show full message」拉单条全文。重连的最近页替换尾部，已经展开的正文和已经翻到的更早页留着。
 
-流式中和等待批准的行始终带全文，避免 token 接在被截断的摘要后面。空闲卸载内存中的 Pi 会话没有做：终端仍按原来的方式为模型保留上下文，只是不再为列表和首包把整段装进响应。
+流式中和等待批准的行始终带全文，避免 token 接在被截断的摘要后面。
+
+### 第二轮打磨（性能、传输、空闲卸载与边界修复）
+
+- **状态库与索引水位**：`sessions` 持久化 `preview`、`pi_index_size`、`pi_index_mtime`，去掉 `SESSION_SELECT` 的关联子查询；`GET /api/sessions` 支持 `fast=1`（只读 SQLite 状态库，类似 Codex `useStateDbOnly`）及 `limit`/`cursor`/`projectId`/`q` 分页筛选。未改动的 Pi 文件热扫描不再重复打开和解析。
+- **O(log N) 分页与 SQL 级裁剪**：`listMessagePage` 改用 SQLite 行值游标 `(display_order, item_order, rowid) < (?, ?, ?)` + `LIMIT + 1`（取消两次 `existsBeyond` 查询），`notLoaded` 用 `octet_length` 避免读溢出页，`summary` 用 `substr(1, limit + 1)` 避免 `length()` 全扫大字段；新增部分覆盖索引 `idx_messages_session_tool`，`turn-changes` 在无编辑会话上跳过扫描。
+- **Pi 同步与写入路径**：单 fd 读头尾、原子事务更新消息与同步游标、单次插入 `insertFinalAssistantSource` 消除重建期 O(N²) `nextDisplayOrder` 与重复 SELECT/UPDATE；`WAL` 启用 `PRAGMA synchronous = NORMAL`；`gitBranch` 直接读 `.git/HEAD` 不再每项目 fork `git`。
+- **空闲卸载**：参考 Codex app-server，最后一个 SSE 订阅者离开且会话 settled 后，空闲 60s（`idleUnloadMs` 可配置）自动释放内存中的 Pi `AgentSession` 及扩展/MCP 进程，下次发消息时从 `.jsonl` 无缝恢复上下文。
+- **Hub ↔ 终端链路**：`hello` 协商 `['bin', 'gzip']` 能力——数据分片走紧凑二进制帧（去 base64 与 JSON 编解码），可压缩的非流式响应透明 gzip 传输；补齐并发上限（`MAX_INFLIGHT = 256`，超载 503）、上传期间断链重查、SSE 帧严格串行化。
+- **已修复的边界缺陷**：未打开的 CLI 会话重命名不再误推进 `pi_sync_offset` 导致历史丢失；重建保留跨无附件消息的用户附件；SSE 无效 cursor 在开流前返回 400；重连不再覆盖已翻页的 `nextCursor` 或拼接断层空洞；流式半截输出不再覆盖已完成的长工具摘要；`notLoaded` 助手行可见并可展开；启动不再因首个 `hello` 重复拉取列表。

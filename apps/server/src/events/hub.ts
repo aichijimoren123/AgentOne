@@ -1,8 +1,9 @@
 import type { GlobalEvent, ServerEvent } from '../types.ts'
 
 type Listener<T> = (event: T) => void
+type SubscriberCountListener = (sessionId: string, count: number) => void
 
-function createRooms<T>() {
+function createRooms<T>(onCountChange?: SubscriberCountListener) {
   const rooms = new Map<string, Set<Listener<T>>>()
   return {
     publish(room: string, event: T) {
@@ -17,10 +18,15 @@ function createRooms<T>() {
         rooms.set(room, listeners)
       }
       listeners.add(listener)
+      onCountChange?.(room, listeners.size)
       return () => {
-        listeners.delete(listener)
+        if (!listeners.delete(listener)) return
         if (listeners.size === 0) rooms.delete(room)
+        onCountChange?.(room, listeners.size)
       }
+    },
+    count(room: string) {
+      return rooms.get(room)?.size ?? 0
     },
   }
 }
@@ -29,10 +35,13 @@ const GLOBAL = 'global'
 
 /**
  * Two kinds of channels: one per chat (tokens, messages, that chat's status) and one global
- * channel every paired browser listens to (chat list, devices, and later plugins and models).
+ * channel every paired browser listens to (chat list, devices, plugins, and models).
  */
 export function createHub() {
-  const sessions = createRooms<ServerEvent>()
+  const countListeners = new Set<SubscriberCountListener>()
+  const sessions = createRooms<ServerEvent>((sessionId, count) => {
+    for (const listener of countListeners) listener(sessionId, count)
+  })
   const global = createRooms<GlobalEvent>()
 
   return {
@@ -43,6 +52,15 @@ export function createHub() {
     },
     subscribe(sessionId: string, listener: Listener<ServerEvent>) {
       return sessions.subscribe(sessionId, listener)
+    },
+    subscriberCount(sessionId: string) {
+      return sessions.count(sessionId)
+    },
+    onSessionSubscribers(listener: SubscriberCountListener) {
+      countListeners.add(listener)
+      return () => {
+        countListeners.delete(listener)
+      }
     },
     broadcast(event: GlobalEvent) {
       global.publish(GLOBAL, event)

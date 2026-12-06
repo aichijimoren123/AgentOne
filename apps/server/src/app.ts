@@ -11,7 +11,7 @@ import { mountSecurityRoutes } from './auth/routes.ts'
 import { createAttachmentStore, type AttachmentStore } from './chat/attachments.ts'
 import { mountChangeRoutes } from './changes/routes.ts'
 import { mountChatRoutes } from './chat/routes.ts'
-import { getSession, listMessages } from './chat/session-store.ts'
+import { findWakeReply, getSession } from './chat/session-store.ts'
 import { openDatabase } from './db/database.ts'
 import { createHub, type Hub } from './events/hub.ts'
 import type { AppEnv, Services } from './http/context.ts'
@@ -90,6 +90,8 @@ export type CreateAppOptions = {
   notify?: (message: PushMessage) => void
   /** Terminals: shell command, idle timeout, and so on. Tests use a plain `/bin/sh`. */
   shells?: Omit<ShellOptions, 'onChange'>
+  /** Grace period before unloading idle in-memory Pi sessions with no subscribers. Default 60s. */
+  idleUnloadMs?: number
 }
 
 export function createApp(options: CreateAppOptions) {
@@ -103,6 +105,7 @@ export function createApp(options: CreateAppOptions) {
     agentDir: options.agentDir,
     attachments,
     extraModels: options.extraModels,
+    idleUnloadMs: options.idleUnloadMs,
     // Late-bound: the scheduler and the task runner are made after the agent they serve.
     onSchedulesChanged: () => scheduler.changed(),
     startTask: (input) => tasks.start(input),
@@ -140,9 +143,7 @@ export function createApp(options: CreateAppOptions) {
     defaultModel: async () => (await models.listModels()).defaultModel,
     onNotified: (sessionId, batchId) => {
       const session = getSession(db, sessionId)
-      const said = listMessages(db, sessionId).find(
-        (message) => message.role === 'assistant' && message.wake?.batchId === batchId && message.content.trim(),
-      )
+      const said = findWakeReply(db, sessionId, batchId)
       if (!session || !said) return
       notify({ title: session.title, body: plainPreview(said.content), sessionId, tag: sessionId })
     },

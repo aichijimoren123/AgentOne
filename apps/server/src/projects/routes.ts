@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
-import { discoverPiSessions } from '../chat/pi-session-sync.ts'
+import { indexPiSessions } from '../chat/pi-session-sync.ts'
 import { clipText, readJsonBody as readJson } from '../http/body.ts'
 import type { Context } from 'hono'
 import type { App, AppEnv, Services } from '../http/context.ts'
@@ -14,7 +14,7 @@ export function mountProjectRoutes(app: App, { db, hub, agent, admin, piSync }: 
   const branchOf = (project: { workspacePath: string }) => gitBranch(project.workspacePath)
 
   app.get('/api/projects', (c) => {
-    discoverPiSessions(piSync, { syncBodies: false })
+    indexPiSessions(piSync, { syncBodies: false })
     return c.json({ projects: listProjects(db).map((project) => ({ ...project, branch: branchOf(project) })) })
   })
 
@@ -42,7 +42,7 @@ export function mountProjectRoutes(app: App, { db, hub, agent, admin, piSync }: 
       return c.json({ error: `There is no folder at ${workspacePath} on the server machine.` }, 400)
     }
     const project = createProject(db, name, workspacePath)
-    discoverPiSessions(piSync, { syncBodies: false })
+    indexPiSessions(piSync, { syncBodies: false })
     hub.broadcast({ type: 'projects' })
     return c.json({ project: { ...project, branch: branchOf(project) } }, 201)
   })

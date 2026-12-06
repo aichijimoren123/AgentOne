@@ -1,21 +1,22 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
+import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { ModelRuntime, SessionManager } from '@earendil-works/pi-coding-agent'
 import { createApp } from '../app.ts'
 import { openDatabase } from '../db/database.ts'
 import { listProjects } from '../projects/project-store.ts'
 import {
   HistoryCursorError,
+  SUMMARY_TEXT_LIMIT,
   SUMMARY_TOOL_LIMIT,
   listMessagePage,
   parseHistoryQuery,
   presentMessage,
 } from './history.ts'
 import { ensurePiProjectSessionDir, MAX_TOOL_OUTPUT } from './pi-session-sync.ts'
-import { createSession, getMessage, insertMessage, listMessages } from './session-store.ts'
+import { createSession, getMessage, getSession, insertMessage, listMessages } from './session-store.ts'
 import type { MessageDTO, SessionDTO } from '../types.ts'
 
 let dir: string
@@ -278,6 +279,259 @@ test('the session list does not project transcript bodies', async () => {
     await reader.cancel()
     expect(listMessages(desk.db, pagedId).length).toBeGreaterThan(snapshot.messages.length)
     expect(getMessage(desk.db, tool.id)?.content.length).toBe(1_000)
+
+    // Invalid cursor on SSE stream returns 400 cleanly before opening the stream.
+    const badStream = await desk.app.request(`/api/sessions/${pagedId}/stream?cursor=msg_missing&limit=2`, {
+      headers: { cookie },
+    })
+    expect(badStream.status).toBe(400)
+
+    // Paginated & filtered session list (`GET /api/sessions?limit&cursor&q&fast=1`).
+    const sessPage1 = await getJson<{ sessions: SessionDTO[]; page: { limit: number; nextCursor: string | null } }>(
+      desk,
+      '/api/sessions?limit=1&fast=1',
+      cookie,
+    )
+    expect(sessPage1.sessions).toHaveLength(1)
+    expect(sessPage1.page.nextCursor).toBe(sessPage1.sessions[0]!.id)
+    const sessPage2 = await getJson<{ sessions: SessionDTO[]; page: { limit: number; nextCursor: string | null } }>(
+      desk,
+      `/api/sessions?limit=1&fast=1&cursor=${sessPage1.page.nextCursor}`,
+      cookie,
+    )
+    expect(sessPage2.sessions).toHaveLength(1)
+    expect(sessPage2.sessions[0]!.id).not.toBe(sessPage1.sessions[0]!.id)
+    const filtered = await getJson<{ sessions: SessionDTO[] }>(desk, '/api/sessions?q=Inspect&fast=1', cookie)
+    expect(filtered.sessions.map((s) => s.id)).toEqual([discovered])
+    const badSessCursor = await desk.app.request('/api/sessions?limit=1&cursor=sess_nope', { headers: { cookie } })
+    expect(badSessCursor.status).toBe(400)
+  } finally {
+    await desk.close()
+  }
+})
+
+test('row-value pagination handles tied (display_order, item_order), emojis, and wide tool inputs', () => {
+  const tiedIds: string[] = []
+  for (let i = 0; i < 4; i++) {
+    tiedIds.push(
+      insertMessage(db, {
+        sessionId,
+        role: 'assistant',
+        content: `tied-${i}`,
+        status: 'complete',
+        order: { group: 10, position: 0 },
+      }).id,
+    )
+  }
+  const p1 = listMessagePage(db, sessionId, { limit: 2, cursor: null, direction: 'before', view: 'full' })
+  expect(p1.messages.map((m) => m.id)).toEqual([tiedIds[2], tiedIds[3]])
+  const p2 = listMessagePage(db, sessionId, { limit: 2, cursor: p1.page.nextCursor, direction: 'before', view: 'full' })
+  expect(p2.messages.map((m) => m.id)).toEqual([tiedIds[0], tiedIds[1]])
+  expect(p2.page.nextCursor).toBeNull()
+  const fwd = listMessagePage(db, sessionId, { limit: 2, cursor: tiedIds[0], direction: 'after', view: 'full' })
+  expect(fwd.messages.map((m) => m.id)).toEqual([tiedIds[1], tiedIds[2]])
+
+  // Surrogate pair right across the summary boundary is never split into a lone high surrogate.
+  const emojiBoundary = 'a'.repeat(SUMMARY_TEXT_LIMIT - 1) + '🚀' + 'tail'
+  const emojiRow = insertMessage(db, { sessionId, role: 'assistant', content: emojiBoundary, status: 'complete' })
+  const emojiSummary = presentMessage(emojiRow, 'summary')
+  expect(emojiSummary.truncated).toBe(true)
+  expect(emojiSummary.content.charCodeAt(emojiSummary.content.length - 1)).not.toBe(0xd83d)
+
+  // Wide tool inputs with dozens of keys are bounded in summary mode.
+  const wideInput: Record<string, string> = {}
+  for (let i = 0; i < 40; i++) wideInput[`k${i}`] = 'v'.repeat(30)
+  const wideRow = insertMessage(db, {
+    sessionId,
+    role: 'tool',
+    content: 'ok',
+    toolName: 'mcp_wide',
+    toolInput: wideInput,
+    toolStatus: 'done',
+    status: 'complete',
+  })
+  const wideSummary = presentMessage(wideRow, 'summary')
+  expect(wideSummary.truncated).toBe(true)
+  expect(Object.keys(wideSummary.toolInput ?? {}).length).toBeLessThanOrEqual(16)
+})
+
+test('renaming an unopened CLI session never drops its transcript, and discovery preserves mtime order', async () => {
+  const workspace = join(dir, 'ws-rename')
+  const agentDir = join(dir, 'pi-rename')
+  mkdirSync(workspace)
+  const runtime = await ModelRuntime.create({
+    authPath: join(dir, 'auth-rename.json'),
+    modelsPath: null,
+    refreshOnCreate: false,
+  })
+  const desk = createApp({
+    dataDir: join(dir, 'data-rename'),
+    defaultWorkspace: workspace,
+    modelRuntime: runtime,
+    agentDir,
+  })
+  try {
+    const cookie = await pair(desk)
+    const sharedDir = ensurePiProjectSessionDir(workspace, agentDir)
+    const cli = SessionManager.create(workspace, sharedDir)
+    cli.appendMessage({ role: 'user', content: 'Original question', timestamp: 1_700_000_001_000 })
+    cli.appendMessage(
+      fauxAssistantMessage('Important answer that must survive rename.', { timestamp: 1_700_000_002_000 }),
+    )
+    cli.appendSessionInfo('Old CLI Name')
+    const file = cli.getSessionFile()!
+    const past = new Date(1_700_000_010_000)
+    utimesSync(file, past, past)
+
+    const listed1 = await getJson<{ sessions: SessionDTO[] }>(desk, '/api/sessions', cookie)
+    expect(listed1.sessions).toHaveLength(1)
+    const id = listed1.sessions[0]!.id
+    expect(listed1.sessions[0]!.title).toBe('Old CLI Name')
+    // Discovery must keep the file's mtime instead of stamping `Date.now()`.
+    expect(listed1.sessions[0]!.updatedAt).toBe(past.getTime())
+    // Still unprojected until opened.
+    expect(desk.db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM messages').get()?.n).toBe(0)
+
+    // Rename from sidebar BEFORE ever opening the chat.
+    const renamed = await desk.app.request(
+      `/api/sessions/${id}`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify({ title: 'Renamed Before Open' }),
+      },
+      from(LOCAL),
+    )
+    expect(renamed.status).toBe(200)
+
+    // Opening the chat now MUST still project the entire CLI transcript.
+    const opened = await getJson<{ session: SessionDTO; messages: MessageDTO[] }>(
+      desk,
+      `/api/sessions/${id}/messages?limit=10&view=full`,
+      cookie,
+    )
+    expect(opened.session.title).toBe('Renamed Before Open')
+    expect(opened.messages.map((m) => m.content)).toEqual([
+      'Original question',
+      'Important answer that must survive rename.',
+    ])
+
+    // Multi-byte UTF-8 incremental append + partial trailing line preserves exact byte cursor.
+    const leaf = SessionManager.open(file).getLeafId()
+    const utf8Line = JSON.stringify({
+      type: 'message',
+      id: 'u_utf8',
+      parentId: leaf,
+      timestamp: new Date(1_700_000_020_000).toISOString(),
+      message: { role: 'user', content: '中文测试 🚀 emoji', timestamp: 1_700_000_020_000 },
+    })
+    appendFileSync(file, `${utf8Line}\n{"type":"message","id":"partial_utf8","content":"半截`)
+    const afterUtf8 = await getJson<{ messages: MessageDTO[] }>(
+      desk,
+      `/api/sessions/${id}/messages?limit=10&view=full`,
+      cookie,
+    )
+    expect(afterUtf8.messages.at(-1)?.content).toBe('中文测试 🚀 emoji')
+    expect(getSession(desk.db, id)?.preview).toBe('中文测试 🚀 emoji')
+  } finally {
+    await desk.close()
+  }
+})
+
+test('idle in-memory Pi sessions unload after last subscriber leaves and transparently reload on next turn', async () => {
+  const workspace = join(dir, 'ws-idle')
+  const agentDir = join(dir, 'pi-idle')
+  mkdirSync(workspace)
+  const runtime = await ModelRuntime.create({
+    authPath: join(dir, 'auth-idle.json'),
+    modelsPath: null,
+    refreshOnCreate: false,
+  })
+  const faux = fauxProvider({ tokensPerSecond: 100_000 })
+  runtime.registerNativeProvider(faux.provider)
+  const seenContextLengths: number[] = []
+  faux.setResponses([
+    fauxAssistantMessage('First reply.'),
+    (ctx) => {
+      seenContextLengths.push(ctx.messages.length)
+      return fauxAssistantMessage('Remembered after unload.')
+    },
+  ])
+  const desk = createApp({
+    dataDir: join(dir, 'data-idle'),
+    defaultWorkspace: workspace,
+    modelRuntime: runtime,
+    agentDir,
+    extraModels: faux.models,
+    idleUnloadMs: 60,
+  })
+  try {
+    const cookie = await pair(desk)
+    const { projects } = await getJson<{ projects: { id: string }[] }>(desk, '/api/projects', cookie)
+    const created = await desk.app.request(
+      '/api/sessions',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify({ projectId: projects[0]!.id }),
+      },
+      from(LOCAL),
+    )
+    const id = ((await created.json()) as { session: SessionDTO }).session.id
+
+    // Subscribe to the stream before sending so the session stays pinned while watched.
+    const abort = new AbortController()
+    const streamRes = await desk.app.request(`/api/sessions/${id}/stream?limit=10`, {
+      headers: { cookie },
+      signal: abort.signal,
+    })
+    const reader = streamRes.body!.getReader()
+    await reader.read()
+
+    await desk.app.request(
+      `/api/sessions/${id}/messages`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify({ content: 'Remember this fact', model: 'faux/faux-1' }),
+      },
+      from(LOCAL),
+    )
+    for (let i = 0; i < 100; i++) {
+      if (getSession(desk.db, id)?.status === 'settled') break
+      await Bun.sleep(10)
+    }
+    expect(desk.agent.loadedSessionIds()).toContain(id)
+
+    // Still loaded while subscriber is attached past idleUnloadMs.
+    await Bun.sleep(110)
+    expect(desk.agent.loadedSessionIds()).toContain(id)
+
+    // Disconnect subscriber -> session unloads after grace period.
+    abort.abort()
+    await reader.cancel()
+    for (let i = 0; i < 50; i++) {
+      if (!desk.agent.loadedSessionIds().includes(id)) break
+      await Bun.sleep(15)
+    }
+    expect(desk.agent.loadedSessionIds()).not.toContain(id)
+
+    // Sending another turn reloads from disk with full conversation context intact.
+    await desk.app.request(
+      `/api/sessions/${id}/messages`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify({ content: 'Do you remember?', model: 'faux/faux-1' }),
+      },
+      from(LOCAL),
+    )
+    for (let i = 0; i < 100; i++) {
+      if (getSession(desk.db, id)?.status === 'settled') break
+      await Bun.sleep(10)
+    }
+    expect(seenContextLengths[0]).toBeGreaterThanOrEqual(3)
+    expect(listMessages(desk.db, id).at(-1)?.content).toBe('Remembered after unload.')
   } finally {
     await desk.close()
   }

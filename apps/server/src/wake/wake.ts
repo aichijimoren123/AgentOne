@@ -2,7 +2,13 @@ import type { AssistantMessage, Context, Tool } from '@earendil-works/pi-ai'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { Database } from 'bun:sqlite'
 import type { Agent } from '../agent/agent.ts'
-import { getSession, getSessionModel, listMessages, markSessionWoke } from '../chat/session-store.ts'
+import {
+  findWakeReply,
+  getSession,
+  getSessionModel,
+  listRecentTranscript,
+  markSessionWoke,
+} from '../chat/session-store.ts'
 import type { Hub } from '../events/hub.ts'
 import {
   batchEvents,
@@ -118,9 +124,7 @@ export function createWaker({
         console.error('could not check a wake against the pi transcript', error)
       }
       // What the chat already showed from this turn decides how it ended.
-      const said = listMessages(db, batch.sessionId).some(
-        (message) => message.role === 'assistant' && message.wake?.batchId === batch.batchId && message.content.trim(),
-      )
+      const said = findWakeReply(db, batch.sessionId, batch.batchId) !== null
       if (delivered && said) {
         markWakes(db, batch.batchId, 'notified', now(), {
           error: 'The server stopped before the turn ended; what it said had already reached the chat.',
@@ -337,10 +341,9 @@ export function createWaker({
 
   async function judge(modelId: string, session: SessionDTO, events: WakeEventDTO[]): Promise<WakeDecision> {
     const model = agent.resolveModel(modelId)
-    const transcript = listMessages(db, session.id)
-      .filter((message) => message.role !== 'tool' && message.content.trim())
-      .slice(-TRANSCRIPT_ROWS)
-      .map((message) => `${message.role}: ${clip(message.content, ROW_CHARS)}`)
+    const transcript = listRecentTranscript(db, session.id, TRANSCRIPT_ROWS, ROW_CHARS + 16).map(
+      (message) => `${message.role}: ${clip(message.content, ROW_CHARS)}`,
+    )
     const notified = recentNotified(db, session.id, now() - NOTIFIED_WINDOW_MS).map(
       (event) => `- ${new Date(event.finishedAt ?? event.createdAt).toISOString()} ${clip(event.summary, ROW_CHARS)}`,
     )

@@ -84,6 +84,7 @@ export function openHubDatabase(dataDir: string) {
   const db = new Database(join(dataDir, 'agent-desk-hub.sqlite'), { create: true })
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};
     ${DEVICES_DDL}
@@ -126,6 +127,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   const db = new Database(join(dataDir, 'agent-desk.sqlite'), { create: true })
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};
   `)
@@ -181,6 +183,9 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
     CREATE INDEX IF NOT EXISTS idx_devices_token ON devices(token_hash);
     CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_messages_session_tool
+      ON messages(session_id, tool_name, tool_status)
+      WHERE role = 'tool';
   `)
   // Added after v2 shipped; old databases get the column in place.
   const columns = db.query(`PRAGMA table_info(messages)`).all() as { name: string }[]
@@ -251,6 +256,7 @@ function migrateDisplayProjection(db: Database) {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_display_source_item ON messages(source_id, item_key);
     CREATE INDEX IF NOT EXISTS idx_display_sources_session ON display_sources(session_id);
+    CREATE INDEX IF NOT EXISTS idx_display_sources_session_order ON display_sources(session_id, display_order);
     CREATE INDEX IF NOT EXISTS idx_messages_session_order ON messages(session_id, display_order, item_order);`)
   })()
 }
@@ -387,6 +393,7 @@ function migrateWake(db: Database) {
     ])
     addColumns(db, 'messages', [['wake', 'TEXT']])
     addColumns(db, 'display_sources', [['wake', 'TEXT']])
+    const hadPreview = columns.some((column) => column.name === 'preview')
     addColumns(db, 'sessions', [
       ['approval_mode', "TEXT NOT NULL DEFAULT 'ask'"],
       ['last_wake_at', 'INTEGER'],
@@ -394,7 +401,21 @@ function migrateWake(db: Database) {
       ['pi_sync_offset', 'INTEGER NOT NULL DEFAULT 0'],
       ['pi_sync_mtime', 'INTEGER NOT NULL DEFAULT 0'],
       ['pi_leaf_id', 'TEXT'],
+      ['preview', 'TEXT'],
+      ['pi_index_size', 'INTEGER NOT NULL DEFAULT 0'],
+      ['pi_index_mtime', 'INTEGER NOT NULL DEFAULT 0'],
     ])
+    if (!hadPreview) {
+      db.exec(`
+        UPDATE sessions SET preview = (
+          SELECT substr(m.content, 1, 240)
+          FROM messages m
+          WHERE m.session_id = sessions.id AND m.role IN ('user', 'assistant') AND m.content != ''
+          ORDER BY m.display_order DESC, m.item_order DESC, m.rowid DESC
+          LIMIT 1
+        ) WHERE preview IS NULL
+      `)
+    }
     db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_pi_file ON sessions(pi_session_file)`)
   })()
 }
