@@ -41,6 +41,7 @@ import { DraftAttachments } from '@/components/chat/ImageAttachments'
 import { ApprovalModePicker } from './ApprovalModePicker'
 import { approvalModeTitle } from './approval-modes'
 import { CommandSheet } from './CommandSheet'
+import { enterSends, TOUCH_KEYBOARD_QUERY } from './composer-keys'
 import { ModelPicker } from './ModelPicker'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
 import { SlashMenu } from './SlashMenu'
@@ -90,6 +91,7 @@ export function Composer() {
   const submitKind = useRef<'keyboard' | 'pointer'>('pointer')
   const fileRef = useRef<HTMLInputElement>(null)
   const isPhone = useMediaQuery('(max-width: 767px)')
+  const touchKeyboard = useMediaQuery(TOUCH_KEYBOARD_QUERY)
   useAutosizeTextarea(textareaRef, draft)
 
   const isNew = activeSessionId === null
@@ -372,7 +374,12 @@ export function Composer() {
         return
       }
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (
+      enterSends(
+        { key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing },
+        touchKeyboard,
+      )
+    ) {
       event.preventDefault()
       submitKind.current = 'keyboard'
       void submit()
@@ -472,6 +479,7 @@ export function Composer() {
                 slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined
               }
               aria-autocomplete="list"
+              enterKeyHint={touchKeyboard ? 'enter' : 'send'}
               className="block field-sizing-content min-h-[24px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-2 py-2 text-base leading-[24px] outline-none md:text-[15px] placeholder:text-muted-foreground/80"
               onChange={(event) => {
                 setDraft(event.target.value)
