@@ -149,7 +149,11 @@ test('auth status carries the /auth/me profile once signed in, so a cold load ne
   const cookie = await pair('Laptop')
   const status = await getJson('/auth/status', cookie)
   expect(status.authenticated).toBe(true)
-  expect(status.me).toEqual(await getJson('/auth/me', cookie))
+  // Same body as /auth/me, apart from `lastSeenAt`, which each request moves forward.
+  const me = await getJson('/auth/me', cookie)
+  expect(status.me).toMatchObject({ user: me.user, local: me.local, version: me.version })
+  expect(status.me.session.id).toBe(me.session.id)
+  expect(status.me.device).toMatchObject({ id: me.device.id, label: 'Laptop' })
 
   await post('/auth/logout', {}, cookie)
   const loggedOut = await readJson(await desk.app.request('/auth/status', { headers: { cookie } }, from(LOCAL)))

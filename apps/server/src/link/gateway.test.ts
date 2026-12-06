@@ -251,7 +251,13 @@ test('hub auth status carries the profile with the host list once signed in', as
   await joinAndConnect(cookie)
   const status = await json(await call('/auth/status', cookie))
   expect(status).toMatchObject({ authenticated: true, mode: 'hub' })
-  expect(status.me).toEqual(await json(await call('/auth/me', cookie)))
+  // Same body as /auth/me, apart from `lastSeenAt`, which each request moves forward.
+  const me = await json(await call('/auth/me', cookie))
+  expect(status.me).toMatchObject({ user: me.user, mode: 'hub' })
+  expect(status.me.session.id).toBe(me.session.id)
+  expect(status.me.terminals.map((t: { id: string; online: boolean }) => [t.id, t.online])).toEqual(
+    me.terminals.map((t: { id: string; online: boolean }) => [t.id, t.online]),
+  )
   expect(status.me.terminals).toHaveLength(1)
 })
 
