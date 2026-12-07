@@ -242,8 +242,8 @@ Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight nev
 
 - **Headline** (`650`, `20px`, `1.4`, `-0.01em`, `100%` width): Page titles (`General`, `Plugins`); dialog titles use the same voice at `18px`.
 - **Title** (`650`, `14px`, `20px`): Group titles above settings cards, card titles, Markdown `h3`.
-- **Prose** (`450`, `15px`, `1.65`; `16px` on phones): Assistant Markdown, user bubbles, and the composer textarea.
-- **Input** (`16px` on phones and touch screens, the role's own size on desktop): Text the user types — composer, `Input`, `Textarea`, search fields, inline rename.
+- **Prose** (`450`, `15px`, `1.65`, on every screen): Assistant Markdown, user bubbles, and the composer textarea. The conversation reads and is written at one size.
+- **Input** (`16px` on phones and touch screens, the role's own size on desktop): Text typed into form fields — `Input`, `Textarea`, search fields, inline rename. The composer is Prose, not Input.
 - **UI** (`450`, `14px`, `20px`): Every control that holds a label — sidebar rows and nav items, buttons, menu rows, tabs, inputs, settings row labels (`550` there, so each row has a clear head). This is also the `body` default.
 - **Compact** (`450`, `13px`, `18px`): Dense content only — tool-trace lines, file trees, change lists, files-changed rows, error strips — and the desktop composer toolbar labels (on phones these step up to `14px`).
 - **Meta** (`450`, `12px`, `16px`): Hints under settings rows, timestamps, captions, footers.
@@ -258,7 +258,7 @@ The roles map onto Tailwind's built-in steps so `cn` can merge them (it does not
 |---|---|
 | Headline | `text-xl font-semibold tracking-[-0.01em] font-stretch-normal` |
 | Title | `text-sm font-semibold` |
-| Prose | `text-base leading-[26px] md:text-[15px] md:leading-[24px]` (or the `.markdown` block) |
+| Prose | `text-[15px] leading-[24px]` (or the `.markdown` block) |
 | Input | `text-base md:text-[13px]` (or the desktop role's size after `md:`) |
 | UI | `text-sm` (14 / 20) |
 | Compact | `text-[13px]` |
@@ -267,15 +267,16 @@ The roles map onto Tailwind's built-in steps so `cn` can merge them (it does not
 
 ### Mobile
 
-Phones are read closer and at arm's length in one hand; desktop sizes that feel filled at a desk feel cramped there. Below `768px` the ladder steps up where reading and typing happen, following platform guidance (iOS body `17pt`, Material text fields `16sp`). Desktop stays as it is — macOS body text is `13pt`, and our `14px` / `15px` already sit above it.
+Phones are read closer and at arm's length in one hand; desktop sizes that feel filled at a desk feel cramped there. Below `768px` form fields step up to `16px`, following platform guidance (Material text fields `16sp`). The conversation does not: Markdown, bubbles and the composer stay `15px`, so a chat reads the same on a phone as at a desk, and the `640px` column keeps lines short on wide screens instead. Desktop stays as it is — macOS body text is `13pt`, and our `14px` / `15px` already sit above it.
 
 | Role | Desktop | Phone (`< 768px`) |
 |---|---|---|
-| Input | `13px`–`15px` | `16px` — hard floor |
-| Prose | `15px` / `24px` (Markdown `1.65`) | `16px` / `26px` (Markdown `1.65`); the composer keeps `24px` lines so its two-line rest height stays `48px` |
+| Input (form fields) | `13px`–`14px` | `16px` |
+| Prose (Markdown, bubbles, composer) | `15px` / `24px` (Markdown `1.65`) | the same |
 | UI, Compact, Meta, Label, Mono | unchanged | unchanged for now |
 
-- **Input is a hard floor**, not taste: under `16px`, iOS Safari zooms the page into the focused field and leaves it zoomed. Components write `text-base md:text-[…]`; an unlayered rule in `index.css` sets every `input`, `textarea`, `select`, and `contenteditable` to `16px` below `768px` or on coarse pointers, so a field that forgets is still safe.
+- **iOS focus zoom:** under `16px`, iOS Safari zooms the page into the focused field and leaves it zoomed. `index.html` adds `maximum-scale=1` to the viewport on iOS only, which stops that zoom while iOS still allows pinch zoom (it ignores the cap for gestures); Android would honour the cap, so it is not set there. That is what lets the composer type at `15px`.
+- **Form fields stay `16px` on phones:** components write `text-base md:text-[…]`, and an unlayered rule in `index.css` sets every `input`, `textarea` (except the composer's), `select`, and `contenteditable` to `16px` below `768px` or on coarse pointers, so a field that forgets still reads well.
 - **Compact, Meta, and Mono stay small** on purpose: phone columns are narrow, and bigger tool traces, file trees, and code wrap more and read worse.
 - UI (`14px`) moving to `15px` on phones is the next step, pending a pass on row heights and touch targets on real devices.
 
@@ -309,8 +310,8 @@ The window is the tray (`100dvh`, `overflow-hidden`, `bg-shell`):
 
 - **Sidebar (`272px`, on the tray):** No border, no fill of its own. From top: brand header, the terminal switcher (on a hub) and **New Chat** as white tray-vessel buttons, Code review / Plugins nav rows, the recency-grouped chat list, and the device footer as a white tray-vessel button. `⌘B` collapses it; below `768px` it becomes an overlay drawer with its own tray fill.
 - **Main column:** a `48px` header row sits on the tray (conversation title, side-panel toggle); below it the **conversation vessel** — white, `1px` `--border`, `12px` corners, `8px` from the window's bottom and right edges (and from the left when the sidebar is collapsed). Code review and Plugins render inside the same vessel.
-  - **Active Thread:** reading column `768px` of content (`max-width: 800px` with `16px` side padding), `28px` between turns, composer docked at the bottom of the vessel on the same edges as the messages.
-  - **Empty New Chat:** the composer centered in the same `768px` column, so it keeps its width when the first message docks it; the context line on top of the composer card, where it stays when the first message docks it.
+  - **Active Thread:** reading column `640px` of content (`max-width: 672px` with `16px` side padding; about 42 CJK characters or 80 Latin ones a line at `15px`), `28px` between turns, composer docked at the bottom of the vessel on the same edges as the messages.
+  - **Empty New Chat:** the composer centered in the same `640px` column, so it keeps its width when the first message docks it; the context line on top of the composer card, where it stays when the first message docks it.
 - **Side panel:** its tab row sits on the tray; its content is a second vessel beside the conversation, separated by an `8px` tray gutter that doubles as the resize handle (a hairline appears in the gutter on hover; Signal Blue while dragging).
 - **Settings:** the settings nav sits on the tray like the sidebar; the content column (`max-width: 760px`) scrolls inside a vessel.
 - **Below `768px`:** vessels go full-bleed (no margin, border, or corners) so phones keep every pixel; the header row stays on the tray as an app bar.

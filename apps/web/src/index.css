@@ -260,12 +260,6 @@
     line-height: 1.65;
     overflow-wrap: anywhere;
   }
-  /* Prose steps up to 16px on phones (DESIGN.md → Typography → Mobile). */
-  @media (max-width: 767px) {
-    .markdown {
-      font-size: 16px;
-    }
-  }
   .markdown > :first-child {
     margin-top: 0;
   }
@@ -589,13 +583,13 @@ html[data-nav='back']::view-transition-new(vessel) {
   }
 }
 
-/* Input role on phones and touch screens (DESIGN.md → Typography → Mobile): typed text is 16px. Below that,
-   iOS Safari zooms the page into the focused field and does not zoom back out. Components already say
-   `text-base md:text-[…]`; this is the safety net for any field that does not. Unlayered, so it wins over
-   Tailwind's text-* utilities. */
+/* Input role on phones and touch screens (DESIGN.md → Typography → Mobile): form fields type at 16px.
+   Components already say `text-base md:text-[…]`; this is the safety net for any field that does not.
+   Unlayered, so it wins over Tailwind's text-* utilities. The composer is left out: it is prose, 15px on
+   every screen, and index.html stops iOS Safari from zooming into fields under 16px. */
 @media (max-width: 767px), (pointer: coarse) {
   input,
-  textarea,
+  textarea:not([data-slot='composer-input']),
   select,
   [contenteditable]:not([contenteditable='false']) {
     font-size: 16px;

@@ -448,6 +448,8 @@ export function Composer() {
             placeholder={isNew ? 'Ask, plan, or build something' : 'Send follow-up'}
             aria-label="Message"
             name="message"
+            // 15px on every screen; index.css leaves it out of the 16px phone floor (iOS zoom is handled in index.html).
+            data-slot="composer-input"
             role="combobox"
             aria-expanded={slashOpen}
             aria-controls={slashOpen ? 'slash-menu' : undefined}
@@ -457,7 +459,7 @@ export function Composer() {
             aria-autocomplete="list"
             enterKeyHint={touchKeyboard ? 'enter' : 'send'}
             // Two 24px lines at rest, so the box reads as a place to write, not a one-line field.
-            className="block field-sizing-content min-h-[48px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-1.5 py-0 text-base leading-[24px] outline-none md:text-[15px] placeholder:text-muted-foreground/80"
+            className="block field-sizing-content min-h-[48px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-1.5 py-0 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80"
             onChange={(event) => {
               setDraft(event.target.value)
               setSlashIndex(0)
