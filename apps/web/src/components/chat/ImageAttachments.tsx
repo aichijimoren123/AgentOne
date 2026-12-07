@@ -1,84 +1,111 @@
-import { XIcon } from 'lucide-react'
+import { useState } from 'react'
+import { CircleAlert, XIcon } from 'lucide-react'
 import { attachmentUrl } from '@/api/endpoints'
-import {
-  Attachment,
-  AttachmentAction,
-  AttachmentActions,
-  AttachmentContent,
-  AttachmentDescription,
-  AttachmentGroup,
-  AttachmentMedia,
-  AttachmentTitle,
-  AttachmentTrigger,
-} from '@/components/ui/attachment'
+import { ImageLightbox } from '@/components/common/ImageLightbox'
 import { Spinner } from '@/components/ui/spinner'
-import { describeImage } from '@/lib/images'
 import { cn } from '@/lib/utils'
 import type { Attachment as SentAttachment, ImageDraft } from '@/types'
 
-/** Images waiting in the composer: thumbnail, name, size, and a remove button. */
+/** A square image tile: the picture alone, with an ink hairline so white images keep an edge. */
+const tile =
+  'block overflow-hidden bg-surface-subtle ring-1 ring-ink/8 outline-none transition-[box-shadow] focus-visible:ring-2 focus-visible:ring-ring'
+
+/**
+ * Images waiting in the composer: only the picture, at 64px, so the draft stays about the words. A tap
+ * previews it in place; the × in the corner removes it. While an image is prepared it dims under a
+ * spinner, and a failed one gets a red edge with the reason as its tooltip.
+ */
 export function DraftAttachments({ images, onRemove }: { images: ImageDraft[]; onRemove: (id: string) => void }) {
+  const [previewing, setPreviewing] = useState<number | null>(null)
   if (images.length === 0) return null
   return (
-    <AttachmentGroup role="group" aria-label="Attached images" tabIndex={0} className="mb-2 px-0.5">
-      {images.map((image) => (
-        <Attachment
-          key={image.id}
-          size="sm"
-          state={image.state}
-          className="max-w-56 min-w-0 border-border-subtle bg-card"
-        >
-          <AttachmentMedia variant="image" className="w-9">
-            <img src={image.preview} alt="" />
+    <>
+      {/* Room above and to the right for the remove buttons, which sit over the corners. */}
+      <div
+        role="group"
+        aria-label="Attached images"
+        className="-mt-1 mb-2 flex scrollbar-none gap-2.5 overflow-x-auto pt-2 pr-2 pb-0.5"
+      >
+        {images.map((image, index) => (
+          <div key={image.id} data-state={image.state} className="relative size-16 shrink-0">
+            <button
+              type="button"
+              aria-label={`Preview ${image.name}`}
+              title={image.state === 'error' ? (image.error ?? undefined) : image.name}
+              onClick={() => setPreviewing(index)}
+              className={cn(tile, 'size-full rounded-xl', image.state === 'error' && 'ring-destructive/50')}
+            >
+              <img
+                src={image.preview}
+                alt=""
+                className={cn('size-full object-cover', image.state !== 'done' && 'opacity-50')}
+              />
+            </button>
             {image.state === 'processing' ? (
-              <Spinner className="absolute size-4 text-foreground/70" aria-hidden="true" />
+              <span className="pointer-events-none absolute inset-0 grid place-items-center" role="status">
+                <Spinner className="size-4 text-foreground/70" aria-hidden="true" />
+                <span className="sr-only">Preparing {image.name}</span>
+              </span>
+            ) : image.state === 'error' ? (
+              <span className="pointer-events-none absolute inset-0 grid place-items-center" role="alert">
+                <CircleAlert className="size-5 text-destructive" aria-hidden="true" />
+                <span className="sr-only">
+                  {image.name}: {image.error}
+                </span>
+              </span>
             ) : null}
-          </AttachmentMedia>
-          <AttachmentContent>
-            <AttachmentTitle className="font-normal">{image.name}</AttachmentTitle>
-            <AttachmentDescription>
-              {image.state === 'error'
-                ? image.error
-                : image.state === 'processing'
-                  ? 'Preparing…'
-                  : describeImage(image.mimeType, image.size)}
-            </AttachmentDescription>
-          </AttachmentContent>
-          <AttachmentActions>
-            <AttachmentAction aria-label={`Remove ${image.name}`} onClick={() => onRemove(image.id)}>
-              <XIcon />
-            </AttachmentAction>
-          </AttachmentActions>
-        </Attachment>
-      ))}
-    </AttachmentGroup>
+            <button
+              type="button"
+              aria-label={`Remove ${image.name}`}
+              onClick={() => onRemove(image.id)}
+              // 20px circle; the ::after stretches the hit area to 36px for fingers.
+              className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-foreground text-background ring-2 ring-card transition-colors outline-none after:absolute after:-inset-2 hover:bg-foreground/80 focus-visible:ring-ring [&_svg]:size-3"
+            >
+              <XIcon strokeWidth={2.5} />
+            </button>
+          </div>
+        ))}
+      </div>
+      <ImageLightbox
+        images={images.map((image) => ({ src: image.preview, alt: image.name }))}
+        index={previewing}
+        onIndexChange={setPreviewing}
+        onClose={() => setPreviewing(null)}
+      />
+    </>
   )
 }
 
-/** Images sent with a message. Each opens full size in a new tab. */
+/** Images sent with a message: 160px squares above the bubble. A click previews them full size in place. */
 export function SentAttachments({ attachments, className }: { attachments: SentAttachment[]; className?: string }) {
+  const [previewing, setPreviewing] = useState<number | null>(null)
   if (attachments.length === 0) return null
+  const images = attachments.map((item, index) => ({
+    src: attachmentUrl(item.id),
+    alt: item.name ?? `Image ${index + 1}`,
+  }))
   return (
-    <AttachmentGroup role="group" aria-label="Attached images" className={cn('justify-end', className)}>
-      {attachments.map((item, index) => {
-        const name = item.name ?? `Image ${index + 1}`
-        return (
-          <Attachment key={item.id} orientation="vertical" className="w-36 border-border-subtle bg-card">
-            <AttachmentMedia variant="image">
-              <img src={attachmentUrl(item.id)} alt={name} />
-            </AttachmentMedia>
-            <AttachmentContent>
-              <AttachmentTitle className="font-normal">{name}</AttachmentTitle>
-              {item.size ? (
-                <AttachmentDescription>{describeImage(item.mimeType, item.size)}</AttachmentDescription>
-              ) : null}
-            </AttachmentContent>
-            <AttachmentTrigger
-              render={<a href={attachmentUrl(item.id)} target="_blank" rel="noreferrer" aria-label={`Open ${name}`} />}
-            />
-          </Attachment>
-        )
-      })}
-    </AttachmentGroup>
+    <>
+      <div role="group" aria-label="Attached images" className={cn('flex flex-wrap justify-end gap-2', className)}>
+        {images.map((image, index) => (
+          <button
+            key={attachments[index]!.id}
+            type="button"
+            aria-label={`Preview ${image.alt}`}
+            title={image.alt}
+            onClick={() => setPreviewing(index)}
+            className={cn(tile, 'size-40 rounded-2xl')}
+          >
+            <img src={image.src} alt={image.alt} loading="lazy" className="size-full object-cover" />
+          </button>
+        ))}
+      </div>
+      <ImageLightbox
+        images={images}
+        index={previewing}
+        onIndexChange={setPreviewing}
+        onClose={() => setPreviewing(null)}
+      />
+    </>
   )
 }

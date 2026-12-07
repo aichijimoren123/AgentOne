@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
-import { Cpu, FileText, FoldVertical, ImagePlus, Plus, Shield, Slash, Sparkles, Square, SquarePen } from 'lucide-react'
+import { Cpu, FileText, FoldVertical, ImagePlus, Shield, Slash, Sparkles, Square, SquarePen } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import {
@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import type { ApprovalMode, ImageDraft } from '@/types'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
+import { PlusLarge } from '@/components/common/icons'
 import { ApprovalModePicker } from './ApprovalModePicker'
 import { SendStopButton } from './SendStopButton'
 import { approvalModeTitle } from './approval-modes'
@@ -499,7 +500,7 @@ export function Composer() {
                 onClick={() => setSheetOpen(true)}
                 className={plusClass}
               >
-                <Plus className="size-4" strokeWidth={2} />
+                <PlusLarge className="size-4" strokeWidth={2} />
               </Button>
             ) : (
               <DropdownMenu>
@@ -514,7 +515,7 @@ export function Composer() {
                     />
                   }
                 >
-                  <Plus className="size-3.5" strokeWidth={2} />
+                  <PlusLarge className="size-3.5" strokeWidth={2} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="top" align="start" sideOffset={8} finalFocus={textareaRef} className="w-60">
                   <DropdownMenuItem
