@@ -435,44 +435,48 @@ export function Composer() {
             event.preventDefault()
             void addFiles(event.dataTransfer.files)
           }}
-          // 8px all round: the end circles sit 8px from the side and the bottom (concentric with the
-          // 20px corners), and the first line's glyphs start about 14px from the top, as from the left.
-          className="relative rounded-(--radius-composer) bg-card p-2 shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
+          // The card is only an edge: two blocks inside it own their own padding.
+          className="relative rounded-(--radius-composer) bg-card shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
         >
-          <DraftAttachments images={images} onRemove={removeImage} />
+          {/* Block one, the text: 14px on every side, so the glyphs are as far from the top as from the
+              left. The 12px above the controls belongs to block two, not to this one's bottom padding. */}
+          <div data-slot="composer-input-block" data-focus-text className="p-3.5 pb-2">
+            <DraftAttachments images={images} onRemove={removeImage} />
 
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            value={draft}
-            placeholder={isNew ? 'Ask, plan, or build something' : 'Send follow-up'}
-            aria-label="Message"
-            name="message"
-            // 15px on every screen; index.css leaves it out of the 16px phone floor (iOS zoom is handled in index.html).
-            data-slot="composer-input"
-            role="combobox"
-            aria-expanded={slashOpen}
-            aria-controls={slashOpen ? 'slash-menu' : undefined}
-            aria-activedescendant={
-              slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined
-            }
-            aria-autocomplete="list"
-            enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-            // Two 24px lines at rest, so the box reads as a place to write, not a one-line field.
-            className="block field-sizing-content min-h-[48px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-1.5 py-0 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80"
-            onChange={(event) => {
-              setDraft(event.target.value)
-              setSlashIndex(0)
-              // Escape closes the menu for the draft as it was; any edit opens it again, so deleting
-              // back to an empty box and typing "/" always brings it up.
-              if (slashDismissed !== null) setSlashDismissed(null)
-              if (error) setError(null)
-            }}
-            onKeyDown={onKeyDown}
-            onPaste={onPaste}
-          />
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={draft}
+              placeholder={isNew ? 'Ask, plan, or build something' : 'Send follow-up'}
+              aria-label="Message"
+              name="message"
+              // 15px on every screen; index.css leaves it out of the 16px phone floor (iOS zoom is handled in index.html).
+              data-slot="composer-input"
+              role="combobox"
+              aria-expanded={slashOpen}
+              aria-controls={slashOpen ? 'slash-menu' : undefined}
+              aria-activedescendant={
+                slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined
+              }
+              aria-autocomplete="list"
+              enterKeyHint={touchKeyboard ? 'enter' : 'send'}
+              // Two 24px lines at rest, so the box reads as a place to write, not a one-line field.
+              className="block field-sizing-content min-h-[48px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-0 py-0 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80"
+              onChange={(event) => {
+                setDraft(event.target.value)
+                setSlashIndex(0)
+                // Escape closes the menu for the draft as it was; any edit opens it again, so deleting
+                // back to an empty box and typing "/" always brings it up.
+                if (slashDismissed !== null) setSlashDismissed(null)
+                if (error) setError(null)
+              }}
+              onKeyDown={onKeyDown}
+              onPaste={onPaste}
+            />
+          </div>
 
-          <div data-slot="composer-toolbar" data-focus-text className="mt-3 flex items-center gap-1.5">
+          {/* Block two, the controls: 8px on the side and the bottom, concentric with the 20px corners. */}
+          <div data-slot="composer-toolbar" data-focus-text className="flex items-center gap-1.5 px-3.5 pt-3 pb-2">
             <input
               ref={fileRef}
               type="file"
