@@ -69,6 +69,9 @@ export function SidePanel({
     exit: boolean
   } | null>(null)
 
+  // On desktop the chat header's toggle closes the panel; the panel needs its own only when maximized hides it.
+  const showClose = !isDesktop || Boolean(maximized)
+
   const activeTab = panel.tabs.find((tab) => tab.id === panel.activeTabId) ?? panel.tabs[0] ?? null
   const tool = activeTab ? TOOLS.find((item) => item.id === activeTab.tool) : null
   const shellOf = (shellId: string | undefined) =>
@@ -117,15 +120,17 @@ export function SidePanel({
       {hostOffline ? (
         <>
           <div className="flex h-12 shrink-0 items-center gap-1.5 px-3">
-            <IconButton
-              ref={closeButtonRef}
-              label="Close side panel"
-              shortcut="⌘⌥B"
-              className="ml-auto"
-              onClick={onCollapse}
-            >
-              <PanelRight />
-            </IconButton>
+            {showClose ? (
+              <IconButton
+                ref={closeButtonRef}
+                label="Close side panel"
+                shortcut="⌘⌥B"
+                className="ml-auto"
+                onClick={onCollapse}
+              >
+                <PanelRight />
+              </IconButton>
+            ) : null}
           </div>
           <div className={CONTENT}>
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
@@ -144,6 +149,7 @@ export function SidePanel({
             onOpenTool={(picked) => openFromMenu(project.id, picked)}
             maximized={maximized}
             onToggleMaximize={onToggleMaximize}
+            showClose={showClose}
             closeButtonRef={closeButtonRef}
             onCollapse={onCollapse}
           />
@@ -182,15 +188,17 @@ export function SidePanel({
       ) : (
         <>
           <div className="flex h-12 shrink-0 items-center gap-1.5 px-3">
-            <IconButton
-              ref={closeButtonRef}
-              label="Close side panel"
-              shortcut="⌘⌥B"
-              className="ml-auto"
-              onClick={onCollapse}
-            >
-              <PanelRight />
-            </IconButton>
+            {showClose ? (
+              <IconButton
+                ref={closeButtonRef}
+                label="Close side panel"
+                shortcut="⌘⌥B"
+                className="ml-auto"
+                onClick={onCollapse}
+              >
+                <PanelRight />
+              </IconButton>
+            ) : null}
           </div>
           <div className={CONTENT}>
             {project ? (

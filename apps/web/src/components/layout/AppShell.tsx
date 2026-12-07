@@ -387,9 +387,10 @@ export function AppShell() {
         openSidebarRef={openSidebarRef}
         onOpenSidebar={() => (isDesktop ? setDesktopSidebarOpen(true, 'pointer') : setMobileSidebar(true))}
         panelOpen={isDesktop ? desktopPanel : false}
+        hidePanelToggle={isDesktop && maximized}
         panelDuration={isDesktop ? panelDuration : '0ms'}
-        openPanelRef={openPanelRef}
-        onOpenPanel={() => (isDesktop ? setDesktopPanelOpen(true, 'pointer') : setMobilePanel(true))}
+        panelToggleRef={openPanelRef}
+        onTogglePanel={() => (isDesktop ? setDesktopPanelOpen((open) => !open, 'pointer') : setMobilePanel(true))}
       />
       {/* On desktop this sits inside the main vessel, so the header shares its white. On phones the header
           stays on the tray as an app bar and the conversation below it is full-bleed white. */}

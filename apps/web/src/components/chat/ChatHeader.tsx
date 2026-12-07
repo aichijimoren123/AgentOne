@@ -10,10 +10,13 @@ type ChatHeaderProps = {
   sidebarDuration?: string
   openSidebarRef?: RefObject<HTMLButtonElement | null>
   onOpenSidebar: () => void
+  /** Whether the side panel is open: the toggle at the header's right edge opens or closes it. */
   panelOpen: boolean
+  /** The toggle steps aside only when the panel is maximized and covers the conversation. */
+  hidePanelToggle?: boolean
   panelDuration?: string
-  openPanelRef?: RefObject<HTMLButtonElement | null>
-  onOpenPanel: () => void
+  panelToggleRef?: RefObject<HTMLButtonElement | null>
+  onTogglePanel: () => void
 }
 
 export function ChatHeader({
@@ -22,9 +25,10 @@ export function ChatHeader({
   openSidebarRef,
   onOpenSidebar,
   panelOpen,
+  hidePanelToggle = false,
   panelDuration = '0ms',
-  openPanelRef,
-  onOpenPanel,
+  panelToggleRef,
+  onTogglePanel,
 }: ChatHeaderProps) {
   const { activeSession: session, startNewChat } = useChat()
   // Off the chat route (e.g. code review) the header carries no chat title.
@@ -74,24 +78,26 @@ export function ChatHeader({
           </span>
         </div>
       ) : null}
+      {/* Sits at the conversation's right edge, not the window's: when the panel opens it rides along with
+          that edge and stays as the close button. */}
       <div
-        aria-hidden={panelOpen || undefined}
-        inert={panelOpen || undefined}
+        aria-hidden={hidePanelToggle || undefined}
+        inert={hidePanelToggle || undefined}
         style={{ '--panel-duration': panelDuration } as CSSProperties}
         className={cn(
           'ml-auto flex shrink-0 items-center overflow-hidden transition-[width,opacity,transform] duration-(--panel-duration) ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:duration-150',
-          panelOpen
+          hidePanelToggle
             ? 'pointer-events-none w-0 translate-x-2 opacity-0 motion-reduce:translate-x-0'
             : 'w-7 touch:w-11 translate-x-0 opacity-100',
         )}
       >
         <IconButton
-          ref={openPanelRef}
-          label="Open side panel"
+          ref={panelToggleRef}
+          label={panelOpen ? 'Close side panel' : 'Open side panel'}
           shortcut="⌘⌥B"
           data-touch-icon=""
           className="touch:size-11"
-          onClick={onOpenPanel}
+          onClick={onTogglePanel}
         >
           <PanelRight />
         </IconButton>

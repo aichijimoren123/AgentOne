@@ -112,7 +112,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
 
   const rowClass = cn(
     'group/session relative flex h-8 w-full touch:h-11 items-center rounded-lg transition-colors active:bg-foreground/12 data-[popup-open]:bg-foreground/12',
-    active ? 'bg-sidebar-accent font-medium text-foreground' : 'hoverable:hover:bg-surface-hover',
+    active ? 'bg-sidebar-accent font-medium text-foreground md:font-normal' : 'hoverable:hover:bg-surface-hover',
   )
 
   const row = (
@@ -140,7 +140,9 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
         ) : inset ? (
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-muted-foreground/30" />
         ) : null}
-        <span className={cn('min-w-0 flex-1 truncate', unread && 'font-medium text-foreground')}>{session.title}</span>
+        <span className={cn('min-w-0 flex-1 truncate', unread && 'font-medium text-foreground md:font-normal')}>
+          {session.title}
+        </span>
         {session.wakeEnabled ? null : (
           <>
             <BellOff aria-hidden="true" className="size-3 shrink-0 text-muted-foreground/70" />

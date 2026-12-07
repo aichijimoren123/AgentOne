@@ -71,7 +71,10 @@ export function SessionList({ query, showActive = true, onSelect, onNewChat }: S
       {groups.length === 0 ? <EmptyList query={query} /> : null}
       {groups.map((group) => (
         <section key={group.key} aria-labelledby={`chats-${group.key}`} className="mt-5 first:mt-1">
-          <h2 id={`chats-${group.key}`} className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">
+          <h2
+            id={`chats-${group.key}`}
+            className="px-2.5 pb-1 text-xs font-medium text-muted-foreground md:font-normal"
+          >
             {group.label}
           </h2>
           <SessionRows sessions={group.items} now={now} activeSessionId={activeSessionId} onSelect={onSelect} />

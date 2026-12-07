@@ -18,6 +18,8 @@ type PanelTabsProps = {
   /** Wide screens only: the panel can take the chat's room. */
   maximized?: boolean
   onToggleMaximize?: () => void
+  /** Off on desktop unless maximized: the chat header's toggle closes the panel. */
+  showClose?: boolean
   closeButtonRef?: RefObject<HTMLButtonElement | null>
   onCollapse: () => void
 }
@@ -31,6 +33,7 @@ export function PanelTabs({
   onOpenTool,
   maximized,
   onToggleMaximize,
+  showClose = true,
   closeButtonRef,
   onCollapse,
 }: PanelTabsProps) {
@@ -185,9 +188,11 @@ export function PanelTabs({
             {maximized ? <Minimize2 /> : <Maximize2 />}
           </IconButton>
         ) : null}
-        <IconButton ref={closeButtonRef} label="Close side panel" shortcut="⌘⌥B" onClick={onCollapse}>
-          <PanelRight />
-        </IconButton>
+        {showClose ? (
+          <IconButton ref={closeButtonRef} label="Close side panel" shortcut="⌘⌥B" onClick={onCollapse}>
+            <PanelRight />
+          </IconButton>
+        ) : null}
       </div>
     </div>
   )

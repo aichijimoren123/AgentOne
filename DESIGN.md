@@ -247,7 +247,7 @@ Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight nev
 - **UI** (`450`, `14px`, `20px`): Every control that holds a label — sidebar rows and nav items, buttons, menu rows, tabs, inputs, settings row labels (`550` there, so each row has a clear head). This is also the `body` default.
 - **Compact** (`450`, `13px`, `18px`): Dense content only — tool-trace lines, file trees, change lists, files-changed rows, error strips — and the desktop composer toolbar labels (on phones these step up to `14px`).
 - **Meta** (`450`, `12px`, `16px`): Hints under settings rows, timestamps, captions, footers.
-- **Label** (`550`, `12px`, `16px`, muted): Sidebar section headings (`Chats`, `Today`). Distinctly smaller than the `14px` rows below it.
+- **Label** (`550`, `12px`, `16px`, muted; `450` in the desktop sidebar): Sidebar group headings (`Today`). Distinctly smaller than the `14px` rows below it. The `Chats` heading is the exception: `14px`, muted, so it reads as the list's title rather than one of its groups.
 - **Mono** (`450`, `13px` / `12px` in small blocks, `1.55`): Code, shell commands, branches, paths, pairing codes.
 
 ### Tailwind classes
@@ -370,10 +370,11 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 ### Sidebar (on the tray)
 
 - **Tray-vessel buttons** (`trayVesselButton` in `components/common/tray.ts`): New Chat and the terminal switcher are `34px` white buttons with a `1px` `--border-subtle`, `10px` radius, and Floating Control shadow; `14px` label, `16px` icon. The device footer uses the same look at `40px`. On phones and coarse pointers (`< 768px` or `pointer: coarse`) each of these is at least `44px` tall. Hover is only for a fine pointer; a press uses an ink wash (`foreground / 0.12`).
-- **Nav rows** (Code review, Plugins): `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, transparent at rest, `--surface-hover` on hover (fine pointer only), `--sidebar-accent` (ink `0.07`) + `500` when current. A press uses the same ink wash as the tray buttons, stronger than the current-row wash, so the tap reads on a selected row too.
-- **Section labels:** `12px` / `500` / Muted Stone, aligned to the rows' text edge (`18px` from the sidebar edge). The "Chats" row's view-options button and the search field are `44px` on phones and coarse pointers. On those devices the grouping choices sit in the menu itself; a fine pointer keeps the Grouping flyout.
+- **Nav rows** (Code review, Plugins): `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, transparent at rest, `--surface-hover` on hover (fine pointer only), `--sidebar-accent` (ink `0.07`) when current; the weight stays at `450` on desktop (`550` on phones). A press uses the same ink wash as the tray buttons, stronger than the current-row wash, so the tap reads on a selected row too.
+- **Desktop weight:** everything in the sidebar is `450`, the body weight. Current and unread rows are marked by the wash and the dot, not by weight. Phones keep `550` for those.
+- **Section labels:** `Chats` `14px`, group headings `12px`; Muted Stone, `450` on desktop, aligned to the rows' text edge (`18px` from the sidebar edge). The "Chats" row's view-options button and the search field are `44px` on phones and coarse pointers. On those devices the grouping choices sit in the menu itself; a fine pointer keeps the Grouping flyout.
 - **Session rows:** `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, `14px` title with tabular `12px` age on the right. Working sessions show a pulsing Signal Blue dot. On a fine pointer, hover swaps the age for a `···` menu (rename, background updates, delete). On phones and coarse pointers that `···` menu is hidden — a long-press (or a context-menu key) on the row opens the same actions — and the row shows the press wash instead of hover, so a tap does not leave the row highlighted.
-- **Header icon buttons:** Close and search in the sidebar, and the chat-header buttons that open the sidebar, start a chat, or open the panel, are `28px` on a fine pointer and `44px` on phones and coarse pointers, with `--surface-active` while pressed or open.
+- **Header icon buttons:** Close and search in the sidebar, and the chat-header buttons that open the sidebar, start a chat, or toggle the panel (it sits at the conversation's right edge and moves with it when the panel opens, instead of staying in the window's corner), are `28px` on a fine pointer and `44px` on phones and coarse pointers, with `--surface-active` while pressed or open.
 
 ### Composer (a card with a context line)
 
