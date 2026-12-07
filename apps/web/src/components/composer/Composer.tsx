@@ -393,6 +393,7 @@ export function Composer() {
         {slashShown ? (
           <SlashMenu
             open={slashOpen}
+            side={isNew ? 'bottom' : 'top'}
             items={visibleSlash}
             activeIndex={activeSlash}
             query={query ?? ''}
