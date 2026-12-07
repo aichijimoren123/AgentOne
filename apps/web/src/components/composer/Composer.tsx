@@ -460,8 +460,13 @@ export function Composer() {
               }
               aria-autocomplete="list"
               enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-              // Two 24px lines at rest, so the box reads as a place to write, not a one-line field.
-              className="block field-sizing-content min-h-[48px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-0 py-0 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80"
+              // A new chat rests at two 24px lines, so the box reads as a place to write. In a thread it rests at
+              // one, leaving the room to the conversation; it still grows with the draft.
+              className={cn(
+                'block field-sizing-content max-h-[240px]',
+                isNew ? 'min-h-[48px]' : 'min-h-[24px]',
+                'w-full resize-none overflow-y-auto bg-transparent px-0 py-0 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80',
+              )}
               onChange={(event) => {
                 setDraft(event.target.value)
                 setSlashIndex(0)
