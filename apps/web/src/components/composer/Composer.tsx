@@ -435,7 +435,9 @@ export function Composer() {
             event.preventDefault()
             void addFiles(event.dataTransfer.files)
           }}
-          className="relative rounded-(--radius-composer) bg-card px-2 pt-2 pb-1.5 shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
+          // 8px all round: the end circles sit 8px from the side and the bottom (concentric with the
+          // 20px corners), and the first line's glyphs start about 14px from the top, as from the left.
+          className="relative rounded-(--radius-composer) bg-card p-2 shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
         >
           <DraftAttachments images={images} onRemove={removeImage} />
 
@@ -454,7 +456,8 @@ export function Composer() {
             }
             aria-autocomplete="list"
             enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-            className="block field-sizing-content min-h-[24px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-1.5 py-2 text-base leading-[24px] outline-none md:text-[15px] placeholder:text-muted-foreground/80"
+            // Two 24px lines at rest, so the box reads as a place to write, not a one-line field.
+            className="block field-sizing-content min-h-[48px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-1.5 py-0 text-base leading-[24px] outline-none md:text-[15px] placeholder:text-muted-foreground/80"
             onChange={(event) => {
               setDraft(event.target.value)
               setSlashIndex(0)
@@ -467,7 +470,7 @@ export function Composer() {
             onPaste={onPaste}
           />
 
-          <div data-slot="composer-toolbar" data-focus-text className="mt-1.5 flex items-center gap-1.5 md:mt-1">
+          <div data-slot="composer-toolbar" data-focus-text className="mt-3 flex items-center gap-1.5">
             <input
               ref={fileRef}
               type="file"
