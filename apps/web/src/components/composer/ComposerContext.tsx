@@ -5,14 +5,15 @@ import type { ReactNode } from 'react'
  * left, the latest notice on the right. It keeps its 28px height when it has nothing to show, so the
  * card does not move when a chat starts or a notice comes and goes.
  *
- * The 6px inset puts the first letter of the project (8px into its pill) on the 14px edge where the
- * card's text block starts. A notice that does not fit beside the project wraps to its own line.
+ * The 4px inset puts the first letter of the project (10px into its pill) on the 14px edge where the
+ * card's text starts (12px block padding + 2px). A notice that does not fit beside the project wraps
+ * to its own line.
  */
 export function ComposerContext({ children, notice }: { children?: ReactNode; notice: string | null }) {
   return (
     <div
       data-slot="composer-context"
-      className="flex min-h-7 flex-wrap items-center justify-between gap-x-3 pb-1.5 pl-1.5"
+      className="flex min-h-7 flex-wrap items-center justify-between gap-x-3 pb-1.5 pl-1"
     >
       <div className="flex min-w-0 items-center gap-0.5">{children}</div>
       {notice ? (

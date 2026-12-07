@@ -438,9 +438,8 @@ export function Composer() {
           // The card is only an edge: two blocks inside it own their own padding.
           className="relative rounded-(--radius-composer) bg-card shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
         >
-          {/* Block one, the text: 14px on every side, so the glyphs are as far from the top as from the
-              left. The 12px above the controls belongs to block two, not to this one's bottom padding. */}
-          <div data-slot="composer-input-block" data-focus-text className="p-3.5 pb-2">
+          {/* Block one, the text: 8px above and below, 12px on the sides. */}
+          <div data-slot="composer-input-block" data-focus-text className="px-3 py-2">
             <DraftAttachments images={images} onRemove={removeImage} />
 
             <textarea
@@ -475,8 +474,8 @@ export function Composer() {
             />
           </div>
 
-          {/* Block two, the controls: 8px on the side and the bottom, concentric with the 20px corners. */}
-          <div data-slot="composer-toolbar" data-focus-text className="flex items-center gap-1.5 px-3.5 pt-3 pb-2">
+          {/* Block two, the controls: 8px on every side. */}
+          <div data-slot="composer-toolbar" data-focus-text className="flex items-center gap-1.5 p-2">
             <input
               ref={fileRef}
               type="file"
