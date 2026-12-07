@@ -1,5 +1,6 @@
 import { Clock, Folder, ListFilter } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useTouchUi } from '@/hooks/use-touch-ui'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,10 +22,22 @@ const GROUPINGS: { value: SessionGrouping; label: string; icon: typeof Clock }[]
 export function SessionListHeader() {
   const grouping = useSidebarPrefs((state) => state.grouping)
   const setGrouping = useSidebarPrefs((state) => state.setGrouping)
+  const touchUi = useTouchUi()
   const current = GROUPINGS.find((option) => option.value === grouping) ?? GROUPINGS[0]
 
+  const options = (
+    <DropdownMenuRadioGroup value={grouping} onValueChange={(value) => setGrouping(value as SessionGrouping)}>
+      {GROUPINGS.map(({ value, label, icon: Icon }) => (
+        <DropdownMenuRadioItem key={value} value={value} className="touch:min-h-11">
+          <Icon className="text-muted-foreground" aria-hidden="true" />
+          {label}
+        </DropdownMenuRadioItem>
+      ))}
+    </DropdownMenuRadioGroup>
+  )
+
   return (
-    <div className="mt-4 flex h-7 shrink-0 items-center justify-between pr-2.5 pl-4.5">
+    <div className="mt-4 flex h-7 shrink-0 touch:h-11 items-center justify-between pr-2.5 pl-4.5">
       <h2 className="text-xs font-medium text-muted-foreground">Chats</h2>
       <DropdownMenu>
         <DropdownMenuTrigger
@@ -35,29 +48,25 @@ export function SessionListHeader() {
               size="icon-sm"
               aria-label="View options"
               title="View options"
-              className="size-6 text-muted-foreground hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground [&_svg]:size-3.5"
+              data-touch-icon=""
+              className="size-6 touch:size-11 text-muted-foreground hover:bg-surface-hover hover:text-foreground active:bg-surface-active active:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground [&_svg]:size-3.5"
             />
           }
         >
           <ListFilter aria-hidden="true" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" side="right" sideOffset={6} className="w-52">
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <span className="flex-1">Grouping</span>
-              <span className="text-muted-foreground">{current.label}</span>
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="w-44">
-              <DropdownMenuRadioGroup value={grouping} onValueChange={(value) => setGrouping(value as SessionGrouping)}>
-                {GROUPINGS.map(({ value, label, icon: Icon }) => (
-                  <DropdownMenuRadioItem key={value} value={value}>
-                    <Icon className="text-muted-foreground" aria-hidden="true" />
-                    {label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
+        <DropdownMenuContent align="start" side={touchUi ? 'bottom' : 'right'} sideOffset={6} className="w-52">
+          {touchUi ? (
+            options
+          ) : (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <span className="flex-1">Grouping</span>
+                <span className="text-muted-foreground">{current.label}</span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="w-44">{options}</DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

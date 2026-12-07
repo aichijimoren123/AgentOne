@@ -40,15 +40,24 @@ export function ChatHeader({
           'flex shrink-0 items-center gap-0.5 overflow-hidden transition-[width,margin-right,opacity,transform] duration-(--sidebar-duration) ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:duration-150',
           sidebarOpen
             ? 'pointer-events-none -mr-1.5 w-0 -translate-x-2 opacity-0 motion-reduce:translate-x-0'
-            : 'w-[58px] translate-x-0 opacity-100',
+            : 'w-[58px] touch:w-[90px] translate-x-0 opacity-100',
         )}
       >
-        <IconButton ref={openSidebarRef} label="Open sidebar" shortcut="⌘B" onClick={onOpenSidebar}>
+        <IconButton
+          ref={openSidebarRef}
+          label="Open sidebar"
+          shortcut="⌘B"
+          data-touch-icon=""
+          className="touch:size-11"
+          onClick={onOpenSidebar}
+        >
           <PanelLeft />
         </IconButton>
         <IconButton
           label="New chat"
           shortcut="⌘⇧O"
+          data-touch-icon=""
+          className="touch:size-11"
           onClick={() => {
             navigate(chatRoutePath())
             startNewChat()
@@ -73,10 +82,17 @@ export function ChatHeader({
           'ml-auto flex shrink-0 items-center overflow-hidden transition-[width,opacity,transform] duration-(--panel-duration) ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:duration-150',
           panelOpen
             ? 'pointer-events-none w-0 translate-x-2 opacity-0 motion-reduce:translate-x-0'
-            : 'w-7 translate-x-0 opacity-100',
+            : 'w-7 touch:w-11 translate-x-0 opacity-100',
         )}
       >
-        <IconButton ref={openPanelRef} label="Open side panel" shortcut="⌘⌥B" onClick={onOpenPanel}>
+        <IconButton
+          ref={openPanelRef}
+          label="Open side panel"
+          shortcut="⌘⌥B"
+          data-touch-icon=""
+          className="touch:size-11"
+          onClick={onOpenPanel}
+        >
           <PanelRight />
         </IconButton>
       </div>

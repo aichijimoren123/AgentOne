@@ -12,7 +12,7 @@ type SessionSearchProps = {
 export function SessionSearch({ ref, value, onChange, onClose }: SessionSearchProps) {
   return (
     <div ref={ref} className="px-2 pt-2">
-      <InputGroup className="h-8 bg-card">
+      <InputGroup className="h-8 touch:h-11 bg-card">
         <InputGroupAddon>
           <Search />
         </InputGroupAddon>
@@ -22,7 +22,7 @@ export function SessionSearch({ ref, value, onChange, onClose }: SessionSearchPr
           autoFocus
           placeholder="Search chats"
           aria-label="Search chats"
-          className="[&::-webkit-search-cancel-button]:hidden"
+          className="h-full [&::-webkit-search-cancel-button]:hidden"
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Escape') onClose()
@@ -30,7 +30,13 @@ export function SessionSearch({ ref, value, onChange, onClose }: SessionSearchPr
         />
         {value ? (
           <InputGroupAddon align="inline-end">
-            <InputGroupButton size="icon-xs" aria-label="Clear search" onClick={() => onChange('')}>
+            <InputGroupButton
+              size="icon-xs"
+              aria-label="Clear search"
+              data-touch-icon=""
+              className="touch:size-11"
+              onClick={() => onChange('')}
+            >
               <X />
             </InputGroupButton>
           </InputGroupAddon>

@@ -38,7 +38,10 @@ export function TerminalSwitcher() {
           render={
             <button
               type="button"
-              className={cn(trayVesselButton, 'flex h-[34px] w-full items-center gap-2 px-2.5 text-left text-sm')}
+              className={cn(
+                trayVesselButton,
+                'flex h-[34px] w-full touch:h-11 items-center gap-2 px-2.5 text-left text-sm',
+              )}
             />
           }
         >
@@ -49,7 +52,7 @@ export function TerminalSwitcher() {
           <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" sideOffset={4} className="w-64">
-          <DropdownMenuItem onClick={() => select(null)}>
+          <DropdownMenuItem className="touch:min-h-11" onClick={() => select(null)}>
             <ArrowLeft className="size-4" aria-hidden="true" />
             All hosts
           </DropdownMenuItem>
@@ -57,7 +60,7 @@ export function TerminalSwitcher() {
           <DropdownMenuGroup>
             <DropdownMenuLabel>Hosts</DropdownMenuLabel>
             {terminals.map((terminal) => (
-              <DropdownMenuItem key={terminal.id} onClick={() => select(terminal.id)} className="py-1.5">
+              <DropdownMenuItem key={terminal.id} onClick={() => select(terminal.id)} className="touch:min-h-11 py-1.5">
                 <OnlineDot online={terminal.online} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate">{terminal.label}</span>
@@ -71,7 +74,7 @@ export function TerminalSwitcher() {
             ))}
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => setAdding(true)}>
+          <DropdownMenuItem className="touch:min-h-11" onClick={() => setAdding(true)}>
             <Plus className="size-4" aria-hidden="true" />
             Add host…
           </DropdownMenuItem>

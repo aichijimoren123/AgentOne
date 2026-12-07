@@ -364,14 +364,15 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 - **Primary Action:** Ink fill, white text, `10px` radius (Composer Send/Stop is a `24px` circle, `32px` on phones). Disabled actions recede without shifting layout.
 - **Outline / Row Button:** White fill, `1px` `--border-strong`, `10px` radius, `28px–32px` tall, `13px–14px` label. Hover shifts to `--surface-hover`.
 - **Destructive Action:** Outline geometry with Vermilion label; `#fef2f2` wash on hover.
-- **Icon Button:** `28px` circle, muted icon at rest → ink with `--surface-hover` on hover; `--surface-active` when pressed or open. Always paired with a tooltip (with shortcut hint where one exists).
+- **Icon Button:** `28px` circle, muted icon at rest → ink with `--surface-hover` on hover; `--surface-active` when pressed or open. Always paired with a tooltip (with shortcut hint where one exists). Sidebar and chat-header icon buttons stay `28px` on a fine pointer and grow to `44px` on phones and coarse pointers (see Sidebar).
 
 ### Sidebar (on the tray)
 
-- **Tray-vessel buttons** (`trayVesselButton` in `components/common/tray.ts`): New Chat and the terminal switcher are `34px` white buttons with a `1px` `--border-subtle`, `10px` radius, and Floating Control shadow; `14px` label, `16px` icon. The device footer uses the same look at `40px`.
-- **Nav rows** (Code review, Plugins): `32px`, `10px` radius, transparent at rest, `--surface-hover` on hover, `--sidebar-accent` (ink `0.07`) + `500` when current.
-- **Section labels:** `12px` / `500` / Muted Stone, aligned to the rows' text edge (`18px` from the sidebar edge).
-- **Session rows:** `32px`, `10px` radius, `14px` title with tabular `12px` age on the right. Working sessions show a pulsing Signal Blue dot; hovering swaps the age for a `···` pill icon button.
+- **Tray-vessel buttons** (`trayVesselButton` in `components/common/tray.ts`): New Chat and the terminal switcher are `34px` white buttons with a `1px` `--border-subtle`, `10px` radius, and Floating Control shadow; `14px` label, `16px` icon. The device footer uses the same look at `40px`. On phones and coarse pointers (`< 768px` or `pointer: coarse`) each of these is at least `44px` tall. Hover is only for a fine pointer; a press uses an ink wash (`foreground / 0.12`).
+- **Nav rows** (Code review, Plugins): `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, transparent at rest, `--surface-hover` on hover (fine pointer only), `--sidebar-accent` (ink `0.07`) + `500` when current. A press uses the same ink wash as the tray buttons, stronger than the current-row wash, so the tap reads on a selected row too.
+- **Section labels:** `12px` / `500` / Muted Stone, aligned to the rows' text edge (`18px` from the sidebar edge). The "Chats" row's view-options button and the search field are `44px` on phones and coarse pointers. On those devices the grouping choices sit in the menu itself; a fine pointer keeps the Grouping flyout.
+- **Session rows:** `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, `14px` title with tabular `12px` age on the right. Working sessions show a pulsing Signal Blue dot. On a fine pointer, hover swaps the age for a `···` menu (rename, background updates, delete). On phones and coarse pointers that `···` menu is hidden — a long-press (or a context-menu key) on the row opens the same actions — and the row shows the press wash instead of hover, so a tap does not leave the row highlighted.
+- **Header icon buttons:** Close and search in the sidebar, and the chat-header buttons that open the sidebar, start a chat, or open the panel, are `28px` on a fine pointer and `44px` on phones and coarse pointers, with `--surface-active` while pressed or open.
 
 ### Composer (a vessel with rows)
 
