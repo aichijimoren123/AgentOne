@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { HighlightFollower } from '@/components/ui/highlight-follower'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { cn } from '@/lib/utils'
@@ -8,6 +8,8 @@ const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
 
 type SlashMenuProps = {
   open: boolean
+  /** Which way the list opens: toward the empty space the layout leaves around the composer. */
+  side: 'top' | 'bottom'
   items: SlashItem[]
   activeIndex: number
   query: string
@@ -18,22 +20,36 @@ type SlashMenuProps = {
 }
 
 /**
- * The list that opens above the composer while the message is a bare `/query`. The text box keeps
+ * The list that opens next to the composer while the message is a bare `/query`. The text box keeps
  * focus the whole time: arrows move, Enter or Tab picks, Escape closes (handled by the composer).
+ *
+ * It is anchored to the context line and the card together, so opening upward it clears the line.
+ * The side is decided by layout, not measured: a new chat centres the composer with empty space
+ * below it, a running chat docks it at the bottom under the messages. Height is capped in CSS so a
+ * short window just scrolls the list.
  */
-export function SlashMenu({ open, items, activeIndex, query, loading, onHover, onChoose, onExited }: SlashMenuProps) {
+export function SlashMenu({
+  open,
+  side,
+  items,
+  activeIndex,
+  query,
+  loading,
+  onHover,
+  onChoose,
+  onExited,
+}: SlashMenuProps) {
   const listRef = useRef<HTMLDivElement>(null)
   const motion = useRef<Animation | null>(null)
   const groups = groupSlashItems(items)
   const showHeadings = groups.length > 1
-  const placement = usePlacement(listRef)
 
   useLayoutEffect(() => {
     const node = listRef.current
     if (!node) return
     motion.current?.cancel()
     const reduced = prefersReducedMotion()
-    const shift = placement.side === 'top' ? 'translateY(8px)' : 'translateY(-8px)'
+    const shift = side === 'top' ? 'translateY(8px)' : 'translateY(-8px)'
     const animation = node.animate(
       open
         ? reduced
@@ -58,7 +74,7 @@ export function SlashMenu({ open, items, activeIndex, query, loading, onHover, o
     }
     // `onExited` closes over setState; re-running this effect would replay the open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, placement.side])
+  }, [open, side])
 
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)?.scrollIntoView({ block: 'nearest' })
@@ -73,12 +89,13 @@ export function SlashMenu({ open, items, activeIndex, query, loading, onHover, o
       aria-label="Commands"
       // Clicking a row must not blur the text box.
       onMouseDown={(event) => event.preventDefault()}
-      style={{ maxHeight: placement.maxHeight }}
       className={cn(
         // Same width as the composer, so the same corners (--radius-composer); rows are concentric inside
         // its 6px padding. The 12px gap is wider than either panel's padding, so they read as two objects.
         'absolute inset-x-0 z-30 overflow-y-auto overscroll-contain rounded-(--radius-composer) bg-popover p-1.5 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-ink/6',
-        placement.side === 'top' ? 'bottom-full mb-3 origin-bottom' : 'top-full mt-3 origin-top',
+        side === 'top'
+          ? 'bottom-full mb-3 max-h-[min(360px,50dvh)] origin-bottom'
+          : 'top-full mt-3 max-h-[min(360px,40dvh)] origin-top',
       )}
     >
       <HighlightFollower selector='[role="option"][aria-selected="true"]' />
@@ -132,43 +149,4 @@ export function SlashMenu({ open, items, activeIndex, query, loading, onHover, o
       ) : null}
     </div>
   )
-}
-
-const MAX_HEIGHT = 360
-const GAP = 16
-
-/**
- * Opens above the composer when there is room (a chat in progress), and below it when there is not
- * (a new chat, where the box sits mid-screen). The height is capped to the space on that side.
- */
-function usePlacement(ref: RefObject<HTMLElement | null>) {
-  const [placement, setPlacement] = useState<{ side: 'top' | 'bottom'; maxHeight: number }>({
-    side: 'top',
-    maxHeight: MAX_HEIGHT,
-  })
-
-  useLayoutEffect(() => {
-    const anchor = ref.current?.parentElement
-    if (!anchor) return
-    function measure() {
-      const rect = anchor!.getBoundingClientRect()
-      const viewport = window.visualViewport?.height ?? window.innerHeight
-      const above = rect.top - GAP
-      const below = viewport - rect.bottom - GAP
-      const side = above >= Math.min(MAX_HEIGHT, 240) || above >= below ? 'top' : 'bottom'
-      const maxHeight = Math.max(120, Math.min(MAX_HEIGHT, side === 'top' ? above : below))
-      setPlacement((current) =>
-        current.side === side && current.maxHeight === maxHeight ? current : { side, maxHeight },
-      )
-    }
-    measure()
-    window.addEventListener('resize', measure)
-    window.visualViewport?.addEventListener('resize', measure)
-    return () => {
-      window.removeEventListener('resize', measure)
-      window.visualViewport?.removeEventListener('resize', measure)
-    }
-  }, [ref])
-
-  return placement
 }

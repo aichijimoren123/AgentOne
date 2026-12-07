@@ -69,8 +69,11 @@ export function HighlightFollower({ selector }: { selector: string }) {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => place(true))
     })
+    // Rows added or removed above the highlighted one (a group heading appearing once a list loads)
+    // move it without changing which row is highlighted, so watch the children too.
     observer.observe(popup, {
       attributes: true,
+      childList: true,
       subtree: true,
       attributeFilter: ['data-highlighted', 'aria-selected', 'aria-expanded'],
     })

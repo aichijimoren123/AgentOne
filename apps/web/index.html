@@ -4,6 +4,17 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- iOS Safari zooms into any focused field under 16px and stays zoomed; the composer types at 15px.
+         maximum-scale=1 stops that zoom, and iOS still lets people pinch-zoom (it ignores the cap for
+         gestures). Android would honour the cap and lose pinch zoom, so it is set on iOS only. -->
+    <script>
+      if (
+        /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+        (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+      ) {
+        document.querySelector('meta[name="viewport"]').content += ', maximum-scale=1'
+      }
+    </script>
     <meta name="description" content="Agent Desk is a local console for driving a coding agent from the browser." />
     <title>Agent Desk</title>
     <!-- Painted with the HTML, before any script or stylesheet arrives; React replaces #root's content on mount.

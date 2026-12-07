@@ -32,6 +32,7 @@ import { approvalModeTitle } from './approval-modes'
 import { CommandSheet } from './CommandSheet'
 import { enterSends, TOUCH_KEYBOARD_QUERY } from './composer-keys'
 import { ModelPicker } from './ModelPicker'
+import { ComposerContext, ProjectLabel } from './ComposerContext'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
 import { SlashMenu } from './SlashMenu'
 import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type SlashItem } from './slash-commands'
@@ -39,10 +40,11 @@ import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type Slas
 const MAX_IMAGES = 6
 
 /**
- * A soft gray box: attached images, then the message, then a row with "+" (attach images, commands)
- * on the left and the model and a round button on the right that turns from send into stop. Typing "/" opens a command
- * menu above the box. Under it, a quiet line with the project and branch, or an error. A new chat
- * also gets the project switcher above and starters below.
+ * A white card: attached images, then the message, then a row with "+" (attach images, commands) on
+ * the left and the model and a round button on the right that turns from send into stop. Above the
+ * card, in a new chat and a thread alike, a line with the project and branch (switchable before the
+ * first message, read-only after) and any error at its right. Typing "/" opens a command menu under
+ * a new chat's card and over a thread's.
  */
 export function Composer() {
   const {
@@ -389,10 +391,12 @@ export function Composer() {
 
   return (
     <div>
-      <div className="relative">
+      {/* The slash menu's anchor: the context line and the card, so a menu opening upward clears the line. */}
+      <div data-slot="composer" className="relative">
         {slashShown ? (
           <SlashMenu
             open={slashOpen}
+            side={isNew ? 'bottom' : 'top'}
             items={visibleSlash}
             activeIndex={activeSlash}
             query={query ?? ''}
@@ -403,34 +407,39 @@ export function Composer() {
           />
         ) : null}
 
-        {/* Two tiers, one object: a tray-tinted frame, and 6px in, the white card with the message and controls. */}
-        <div
-          data-slot="composer-frame"
-          className="relative rounded-(--radius-composer) bg-shell p-1.5 shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
-        >
-          {/* Top row: where this chat starts. A vessel only has rows inside it, never loose labels above it. */}
+        {/* Where this chat runs, in the same place before and after the first message; notices at its right. */}
+        <ComposerContext notice={notice}>
           {isNew ? (
-            <div className="pb-0.5">
-              <ProjectContext />
-            </div>
+            <ProjectContext />
+          ) : project ? (
+            <>
+              <ProjectLabel name={project.name} path={project.workspacePath} />
+              {project.branch ? <BranchLabel branch={project.branch} /> : null}
+            </>
           ) : null}
+        </ComposerContext>
 
-          <form
-            onClick={onBoxClick}
-            onSubmit={(event: FormEvent) => {
-              event.preventDefault()
-              void submit()
-            }}
-            onDragOver={(event) => {
-              if (event.dataTransfer.types.includes('Files')) event.preventDefault()
-            }}
-            onDrop={(event) => {
-              if (!event.dataTransfer.files.length) return
-              event.preventDefault()
-              void addFiles(event.dataTransfer.files)
-            }}
-            className="rounded-[calc(var(--radius-composer)-6px)] bg-card px-2 pt-2 pb-1.5 shadow-(--shadow-card) ring-1 ring-ink/7"
-          >
+        {/* One white card with one edge: the message and the controls. */}
+        <form
+          data-slot="composer-frame"
+          onClick={onBoxClick}
+          onSubmit={(event: FormEvent) => {
+            event.preventDefault()
+            void submit()
+          }}
+          onDragOver={(event) => {
+            if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+          }}
+          onDrop={(event) => {
+            if (!event.dataTransfer.files.length) return
+            event.preventDefault()
+            void addFiles(event.dataTransfer.files)
+          }}
+          // The card is only an edge: two blocks inside it own their own padding.
+          className="relative rounded-(--radius-composer) bg-card shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
+        >
+          {/* Block one, the text: 8px above and below, 12px on the sides. */}
+          <div data-slot="composer-input-block" data-focus-text className="px-3 py-2">
             <DraftAttachments images={images} onRemove={removeImage} />
 
             <textarea
@@ -440,6 +449,8 @@ export function Composer() {
               placeholder={isNew ? 'Ask, plan, or build something' : 'Send follow-up'}
               aria-label="Message"
               name="message"
+              // 15px on every screen; index.css leaves it out of the 16px phone floor (iOS zoom is handled in index.html).
+              data-slot="composer-input"
               role="combobox"
               aria-expanded={slashOpen}
               aria-controls={slashOpen ? 'slash-menu' : undefined}
@@ -448,7 +459,8 @@ export function Composer() {
               }
               aria-autocomplete="list"
               enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-              className="block field-sizing-content min-h-[24px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-1.5 py-2 text-base leading-[24px] outline-none md:text-[15px] placeholder:text-muted-foreground/80"
+              // Two 24px lines at rest, so the box reads as a place to write, not a one-line field.
+              className="block field-sizing-content min-h-[48px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-0 py-0 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80"
               onChange={(event) => {
                 setDraft(event.target.value)
                 setSlashIndex(0)
@@ -460,105 +472,100 @@ export function Composer() {
               onKeyDown={onKeyDown}
               onPaste={onPaste}
             />
+          </div>
 
-            <div data-slot="composer-toolbar" data-focus-text className="mt-1.5 flex items-center gap-1.5 md:mt-1">
-              <input
-                ref={fileRef}
-                type="file"
-                name="images"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                multiple
-                hidden
-                onChange={(event) => {
-                  if (event.target.files) void addFiles(event.target.files)
-                  event.target.value = ''
-                }}
-              />
-              {isPhone ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="icon-xs"
-                  aria-label="Attach images or run a command"
-                  aria-haspopup="dialog"
-                  aria-expanded={sheetOpen}
-                  onClick={() => setSheetOpen(true)}
-                  className={plusClass}
+          {/* Block two, the controls: 8px on every side. */}
+          <div data-slot="composer-toolbar" data-focus-text className="flex items-center gap-1.5 p-2">
+            <input
+              ref={fileRef}
+              type="file"
+              name="images"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              multiple
+              hidden
+              onChange={(event) => {
+                if (event.target.files) void addFiles(event.target.files)
+                event.target.value = ''
+              }}
+            />
+            {isPhone ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon-xs"
+                aria-label="Attach images or run a command"
+                aria-haspopup="dialog"
+                aria-expanded={sheetOpen}
+                onClick={() => setSheetOpen(true)}
+                className={plusClass}
+              >
+                <Plus className="size-4" strokeWidth={2} />
+              </Button>
+            ) : (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="icon-xs"
+                      aria-label="Attach images or run a command"
+                      className={plusClass}
+                    />
+                  }
                 >
-                  <Plus className="size-4" strokeWidth={2} />
-                </Button>
-              ) : (
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="icon-xs"
-                        aria-label="Attach images or run a command"
-                        className={plusClass}
-                      />
-                    }
+                  <Plus className="size-3.5" strokeWidth={2} />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="start" sideOffset={8} finalFocus={textareaRef} className="w-60">
+                  <DropdownMenuItem
+                    disabled={attachDisabledReason !== null}
+                    onClick={() => fileRef.current?.click()}
+                    className="h-8 gap-2.5 px-2"
                   >
-                    <Plus className="size-3.5" strokeWidth={2} />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    side="top"
-                    align="start"
-                    sideOffset={8}
-                    finalFocus={textareaRef}
-                    className="w-60"
-                  >
-                    <DropdownMenuItem
-                      disabled={attachDisabledReason !== null}
-                      onClick={() => fileRef.current?.click()}
-                      className="h-8 gap-2.5 px-2"
-                    >
-                      <ImagePlus className="text-foreground/70" />
-                      <span className="flex min-w-0 flex-col">
-                        <span>Attach images</span>
-                        {attachDisabledReason ? (
-                          <span className="truncate text-[11.5px] text-muted-foreground">{attachDisabledReason}</span>
-                        ) : null}
-                      </span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={openCommands} className="h-8 gap-2.5 px-2">
-                      <Slash className="text-foreground/70" />
-                      Commands
-                      <DropdownMenuShortcut>/</DropdownMenuShortcut>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
+                    <ImagePlus className="text-foreground/70" />
+                    <span className="flex min-w-0 flex-col">
+                      <span>Attach images</span>
+                      {attachDisabledReason ? (
+                        <span className="truncate text-[11.5px] text-muted-foreground">{attachDisabledReason}</span>
+                      ) : null}
+                    </span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={openCommands} className="h-8 gap-2.5 px-2">
+                    <Slash className="text-foreground/70" />
+                    Commands
+                    <DropdownMenuShortcut>/</DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
 
-              <ApprovalModePicker
-                value={approvalMode}
-                onChange={changeApprovalMode}
-                returnFocus={textareaRef}
-                openRequest={approvalRequest}
-              />
+            <ApprovalModePicker
+              value={approvalMode}
+              onChange={changeApprovalMode}
+              returnFocus={textareaRef}
+              openRequest={approvalRequest}
+            />
 
-              <div data-focus-text className="min-w-0 flex-1" />
+            <div data-focus-text className="min-w-0 flex-1" />
 
-              <ModelPicker
-                models={models}
-                value={model}
-                onChange={setModel}
-                thinkingLevel={thinkingLevel}
-                onThinkingLevelChange={setThinkingLevel}
-                openRequest={modelRequest}
-              />
+            <ModelPicker
+              models={models}
+              value={model}
+              onChange={setModel}
+              thinkingLevel={thinkingLevel}
+              onThinkingLevelChange={setThinkingLevel}
+              openRequest={modelRequest}
+            />
 
-              <SendStopButton
-                showStop={showStop}
-                canSend={canSend}
-                stopping={stopping}
-                onStop={() => void onStop()}
-                className={actionClass}
-              />
-            </div>
-          </form>
-        </div>
+            <SendStopButton
+              showStop={showStop}
+              canSend={canSend}
+              stopping={stopping}
+              onStop={() => void onStop()}
+              className={actionClass}
+            />
+          </div>
+        </form>
       </div>
 
       {isPhone ? (
@@ -572,35 +579,7 @@ export function Composer() {
           onChoose={(item) => void chooseCommand(item)}
         />
       ) : null}
-
-      {isNew ? (
-        notice ? (
-          <Notice text={notice} />
-        ) : null
-      ) : (
-        <div className="flex h-8 items-center gap-3 px-2 text-[13px] text-muted-foreground">
-          {project ? (
-            <span className="flex min-w-0 items-center" title={project.workspacePath}>
-              <span className="max-w-40 shrink-0 truncate">{project.name}</span>
-              {project.branch ? <BranchLabel branch={project.branch} /> : null}
-            </span>
-          ) : null}
-          {notice ? (
-            <p role="alert" className="ml-auto min-w-0 truncate text-destructive">
-              {notice}
-            </p>
-          ) : null}
-        </div>
-      )}
     </div>
-  )
-}
-
-function Notice({ text }: { text: string }) {
-  return (
-    <p role="alert" className="px-3 pt-2 text-[12px] text-destructive">
-      {text}
-    </p>
   )
 }
 

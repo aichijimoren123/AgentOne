@@ -19,7 +19,7 @@ export function UserMessage({ message }: { message: Message }) {
       />
       {text ? (
         <Bubble variant="muted" align="end" className={cn('max-w-[85%]', waiting && 'opacity-60')}>
-          <BubbleContent className="rounded-[18px] bg-bubble px-4 py-2.5 text-base leading-[26px] whitespace-pre-wrap md:text-[15px] md:leading-[24px]">
+          <BubbleContent className="rounded-[18px] bg-bubble px-4 py-2.5 text-[15px] leading-[24px] whitespace-pre-wrap">
             {message.content}
           </BubbleContent>
         </Bubble>

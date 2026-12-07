@@ -153,7 +153,7 @@ components:
     textColor: "{colors.ink}"
     typography: "{typography.prose}"
     rounded: "{rounded.composer}"
-    padding: "10px 10px 8px 10px"
+    padding: "0"
 ---
 
 # Design System: Agent Desk
@@ -179,7 +179,7 @@ A thing should sit tight where it belongs — its own rows, its own edges — an
 Practical tells, in order of how much they matter:
 
 1. **Inside a vessel, rows are tight; between vessels, gaps are generous.** The gap between two objects is always larger than the padding inside either one. If they are equal, the boundary disappears and everything floats.
-2. **Every element belongs to a container that owns it.** Context and controls live *in* the composer, not above and below it. If something has no owner, it is decoration.
+2. **Every element belongs to a container that owns it.** Controls live *in* the composer card; its context is the one line directly on top of the card, on the card's text edge, in every state. Nothing hangs below it. If something has no owner, it is decoration.
 3. **Compact is smaller padding, not smaller type.** Trim the box before the text; the text is what makes the box look filled.
 4. **A single line is a line, not a block.** A row of context gets 2px, not 12px. A block's padding on a line's content is the most common way a UI starts to float.
 5. **Nothing is repeated to fill space.** No second border, no tinted box inside a box, no placeholder text standing in for structure.
@@ -242,8 +242,8 @@ Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight nev
 
 - **Headline** (`650`, `20px`, `1.4`, `-0.01em`, `100%` width): Page titles (`General`, `Plugins`); dialog titles use the same voice at `18px`.
 - **Title** (`650`, `14px`, `20px`): Group titles above settings cards, card titles, Markdown `h3`.
-- **Prose** (`450`, `15px`, `1.65`; `16px` on phones): Assistant Markdown, user bubbles, and the composer textarea.
-- **Input** (`16px` on phones and touch screens, the role's own size on desktop): Text the user types — composer, `Input`, `Textarea`, search fields, inline rename.
+- **Prose** (`450`, `15px`, `1.65`, on every screen): Assistant Markdown, user bubbles, and the composer textarea. The conversation reads and is written at one size.
+- **Input** (`16px` on phones and touch screens, the role's own size on desktop): Text typed into form fields — `Input`, `Textarea`, search fields, inline rename. The composer is Prose, not Input.
 - **UI** (`450`, `14px`, `20px`): Every control that holds a label — sidebar rows and nav items, buttons, menu rows, tabs, inputs, settings row labels (`550` there, so each row has a clear head). This is also the `body` default.
 - **Compact** (`450`, `13px`, `18px`): Dense content only — tool-trace lines, file trees, change lists, files-changed rows, error strips — and the desktop composer toolbar labels (on phones these step up to `14px`).
 - **Meta** (`450`, `12px`, `16px`): Hints under settings rows, timestamps, captions, footers.
@@ -258,7 +258,7 @@ The roles map onto Tailwind's built-in steps so `cn` can merge them (it does not
 |---|---|
 | Headline | `text-xl font-semibold tracking-[-0.01em] font-stretch-normal` |
 | Title | `text-sm font-semibold` |
-| Prose | `text-base leading-[26px] md:text-[15px] md:leading-[24px]` (or the `.markdown` block) |
+| Prose | `text-[15px] leading-[24px]` (or the `.markdown` block) |
 | Input | `text-base md:text-[13px]` (or the desktop role's size after `md:`) |
 | UI | `text-sm` (14 / 20) |
 | Compact | `text-[13px]` |
@@ -267,15 +267,16 @@ The roles map onto Tailwind's built-in steps so `cn` can merge them (it does not
 
 ### Mobile
 
-Phones are read closer and at arm's length in one hand; desktop sizes that feel filled at a desk feel cramped there. Below `768px` the ladder steps up where reading and typing happen, following platform guidance (iOS body `17pt`, Material text fields `16sp`). Desktop stays as it is — macOS body text is `13pt`, and our `14px` / `15px` already sit above it.
+Phones are read closer and at arm's length in one hand; desktop sizes that feel filled at a desk feel cramped there. Below `768px` form fields step up to `16px`, following platform guidance (Material text fields `16sp`). The conversation does not: Markdown, bubbles and the composer stay `15px`, so a chat reads the same on a phone as at a desk, and the `600px` column keeps lines short on wide screens instead. Desktop stays as it is — macOS body text is `13pt`, and our `14px` / `15px` already sit above it.
 
 | Role | Desktop | Phone (`< 768px`) |
 |---|---|---|
-| Input | `13px`–`15px` | `16px` — hard floor |
-| Prose | `15px` / `24px` (Markdown `1.65`) | `16px` / `26px` (Markdown `1.65`); the composer keeps `24px` lines so its one-line height stays `40px` |
+| Input (form fields) | `13px`–`14px` | `16px` |
+| Prose (Markdown, bubbles, composer) | `15px` / `24px` (Markdown `1.65`) | the same |
 | UI, Compact, Meta, Label, Mono | unchanged | unchanged for now |
 
-- **Input is a hard floor**, not taste: under `16px`, iOS Safari zooms the page into the focused field and leaves it zoomed. Components write `text-base md:text-[…]`; an unlayered rule in `index.css` sets every `input`, `textarea`, `select`, and `contenteditable` to `16px` below `768px` or on coarse pointers, so a field that forgets is still safe.
+- **iOS focus zoom:** under `16px`, iOS Safari zooms the page into the focused field and leaves it zoomed. `index.html` adds `maximum-scale=1` to the viewport on iOS only, which stops that zoom while iOS still allows pinch zoom (it ignores the cap for gestures); Android would honour the cap, so it is not set there. That is what lets the composer type at `15px`.
+- **Form fields stay `16px` on phones:** components write `text-base md:text-[…]`, and an unlayered rule in `index.css` sets every `input`, `textarea` (except the composer's), `select`, and `contenteditable` to `16px` below `768px` or on coarse pointers, so a field that forgets still reads well.
 - **Compact, Meta, and Mono stay small** on purpose: phone columns are narrow, and bigger tool traces, file trees, and code wrap more and read worse.
 - UI (`14px`) moving to `15px` on phones is the next step, pending a pass on row heights and touch targets on real devices.
 
@@ -309,8 +310,8 @@ The window is the tray (`100dvh`, `overflow-hidden`, `bg-shell`):
 
 - **Sidebar (`272px`, on the tray):** No border, no fill of its own. From top: brand header, the terminal switcher (on a hub) and **New Chat** as white tray-vessel buttons, Code review / Plugins nav rows, the recency-grouped chat list, and the device footer as a white tray-vessel button. `⌘B` collapses it; below `768px` it becomes an overlay drawer with its own tray fill.
 - **Main column:** a `48px` header row sits on the tray (conversation title, side-panel toggle); below it the **conversation vessel** — white, `1px` `--border`, `12px` corners, `8px` from the window's bottom and right edges (and from the left when the sidebar is collapsed). Code review and Plugins render inside the same vessel.
-  - **Active Thread:** reading column `768px` of content (`max-width: 800px` with `16px` side padding), `28px` between turns, composer docked at the bottom of the vessel on the same edges as the messages.
-  - **Empty New Chat:** the composer centered in the same `768px` column, so it keeps its width when the first message docks it; the project row inside the composer frame.
+  - **Active Thread:** reading column `600px` of content (`max-width: 632px` with `16px` side padding; about 40 CJK characters or 75 Latin ones a line at `15px`), `28px` between turns, composer docked at the bottom of the vessel on the same edges as the messages.
+  - **Empty New Chat:** the composer centered in the same `600px` column, so it keeps its width when the first message docks it; the context line on top of the composer card, where it stays when the first message docks it.
 - **Side panel:** its tab row sits on the tray; its content is a second vessel beside the conversation, separated by an `8px` tray gutter that doubles as the resize handle (a hairline appears in the gutter on hover; Signal Blue while dragging).
 - **Settings:** the settings nav sits on the tray like the sidebar; the content column (`max-width: 760px`) scrolls inside a vessel.
 - **Below `768px`:** vessels go full-bleed (no margin, border, or corners) so phones keep every pixel; the header row stays on the tray as an app bar.
@@ -324,7 +325,7 @@ The window is the tray (`100dvh`, `overflow-hidden`, `bg-shell`):
 Tokens in `apps/web/src/index.css`, used as `shadow-(--shadow-card)`:
 
 - **Card Lift** (`--shadow-card`: `0 1px 2px rgb(10 10 12 / 0.04), 0 4px 12px -6px rgb(10 10 12 / 0.08)`): In-flow cards in the conversation — tool confirmation, files changed, error strips. Paired with a `1px` `--border`; the shadow is tight (negative spread) so it reads as lift, never as a glow.
-- **Composer Lift** (`--shadow-composer`: `0 2px 6px -1px rgb(10 10 12 / 0.05), 0 12px 28px -10px rgb(10 10 12 / 0.12)`): The composer's outer frame, with an ink `/8` ring that sharpens to `/14` on focus. Its inner white card takes Card Lift and an ink `/7` ring.
+- **Composer Lift** (`--shadow-composer`: `0 2px 6px -1px rgb(10 10 12 / 0.05), 0 12px 28px -10px rgb(10 10 12 / 0.12)`): The composer card, with an ink `/8` ring that sharpens to `/14` on focus. It is heavier than Card Lift because the composer is the one white card that sits on a white vessel with no frame around it.
 - **Floating Control** (`--shadow-float`: `0 1px 2px rgb(10 10 12 / 0.06)`): Tray-vessel buttons in the sidebar, scroll-to-bottom pill, switch thumb.
 - **Popover & Menu** (`0 8px 24px -4px rgb(10 10 12 / 0.08), 0 2px 6px -1px rgb(10 10 12 / 0.04)`): Menus, pickers, hover cards — always with a `1px` ring.
 - **Modal & Toast** (`0 16px 40px -8px rgb(10 10 12 / 0.14)`): Dialogs, mobile drawers, status toast.
@@ -374,14 +375,16 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 - **Session rows:** `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, `14px` title with tabular `12px` age on the right. Working sessions show a pulsing Signal Blue dot. On a fine pointer, hover swaps the age for a `···` menu (rename, background updates, delete). On phones and coarse pointers that `···` menu is hidden — a long-press (or a context-menu key) on the row opens the same actions — and the row shows the press wash instead of hover, so a tap does not leave the row highlighted.
 - **Header icon buttons:** Close and search in the sidebar, and the chat-header buttons that open the sidebar, start a chat, or open the panel, are `28px` on a fine pointer and `44px` on phones and coarse pointers, with `--surface-active` while pressed or open.
 
-### Composer (a vessel with rows)
+### Composer (a card with a context line)
 
-The composer is one object in two tiers — a tray-tinted frame and, inside it, a white card — and everything it needs is a row **inside** it. Nothing floats loose above the box; that is what keeps a cluster of pickers from looking scattered.
+The composer is one white card with one edge, and a single line of context directly on top of it. That line is there in a new chat and in a thread alike, in the same place and at the same height, so when the first message docks the composer the whole object only moves, it does not change shape. Nothing hangs below the card.
 
-- **Row 1, where (new chat):** the project switcher (`28px` pill, `13px`) and, once a project is chosen, its branch in mono. It has no side padding: the pill's left edge sits on the same vertical as the card's left edge, and the frame's `6px` is the space above it and between it and the card. The branch follows `8px` after the pill. The row is a line, not a block. In a thread this row moves under the frame as quiet thread context: project name (`13px`, muted, never shrinks past `160px` — the branch truncates first) and branch, with any error at its right. Terminals are not here: they are rarely touched from the composer and live in the side panel.
-- **Row 2, the message:** one line at rest (`24px` of text with `8px` above and below, so `40px`), the textarea at prose size, unfilled — the card's white *is* the field. It grows with the text (`field-sizing: content`) up to `240px`, then scrolls; a message longer than that is a document, not a message. Enter sends from a hardware keyboard; on touch screens (`hover: none` and `pointer: coarse`) Return only adds a line and the keyboard shows a Return key, not Send — the round button is the only way to send, so a mistap never does.
-- **Row 3, controls:** two equal circles anchor the ends: Secondary Fill `+` on the left, ink Send/Stop on the right (pale ink when Send is unavailable; Stop dims while the stop is in flight). Send and Stop are the same circle. After send, the arrow slides up `8px` and fades, then the square fades in where it stood; when the turn ends, the square shrinks and fades, then the arrow slides up from below. `240ms` below `768px`, `160ms` above, on `--ease-continuity`. A turn that ends mid-flight reverses from the current frame. Reduced motion drops the slide and the shrink and fades in `150ms`. The circle does not move or resize. Between the circles, permissions and model are unfilled text triggers with down chevrons, separated by flexible space. Only Full access keeps a warning pill. Desktop controls are `24px` high with `13px` labels; below `768px` they are `32px` with `14px` labels and at least `44px` tap targets. Keep the targets clear of each other and the textarea; truncate the model label first on narrow screens.
-- **Two tiers, one object:** the outer frame is the tray tint (`#fafafa`) with a `1px` ink ring (`/8`, `/14` while focused) and Composer Lift; `6px` in, a crisp white card (`14px` corners, concentric with the frame's `20px`) with its own `1px` ink ring (`/7`) and Card Lift carries the message and the controls. Each tier has its edge and its shadow, so the card visibly sits on the frame and the frame visibly sits on the page. That thin band of tint between the two hairlines is what gives the composer its depth; a single-edge version (tinted header over an edge-to-edge sheet) was tried and dropped because the layers stopped reading.
+- **Context line (both states):** `28px` high, `6px` above the card, the project's first letter on the card's `14px` text edge (the line is inset `4px`, the project pill pads `10px`). In a new chat it is the project switcher (`28px` pill, `13px`, chevron) and, once a project is chosen, its branch in mono `8px` after it. In a thread it is the same shape as plain muted text with no hover, chevron or popover (a running chat cannot change projects), with the full path on hover, then the branch; the project never shrinks past `160px` — the branch truncates first. The branch is read-only in both states: the agent can switch branches itself. A thread with no project keeps the empty line so the card does not move. In a thread the line sits `12px` under the messages and `6px` over the card, so it reads as the composer's, not as the last reply's footer. Terminals are not here: they are rarely touched from the composer and live in the side panel.
+- **Notices:** at the right of the context line, `12px` destructive text, one line truncated with the full text on hover; a notice that does not fit beside the project wraps to its own line. They are the feedback of an action just taken (send failed, model cannot read images, too many images, a command unavailable or failed, permissions not changed), plus "No models yet", and typing clears them.
+- **Row 1, the message:** two lines at rest (`48px`, two `24px` lines), so the box reads as a place to write rather than a one-line field. The textarea has no padding of its own: the text block pads `8px` above and below and `12px` on the sides, and the controls block adds its own `8px`. The text is at prose size, unfilled — the card's white *is* the field. It grows with the text (`field-sizing: content`) up to `240px`, then scrolls; a message longer than that is a document, not a message. Enter sends from a hardware keyboard; on touch screens (`hover: none` and `pointer: coarse`) Return only adds a line and the keyboard shows a Return key, not Send — the round button is the only way to send, so a mistap never does.
+- **Row 2, controls:** two equal circles anchor the ends: Secondary Fill `+` on the left, ink Send/Stop on the right (pale ink when Send is unavailable; Stop dims while the stop is in flight). Send and Stop are the same circle. After send, the arrow slides up `8px` and fades, then the square fades in where it stood; when the turn ends, the square shrinks and fades, then the arrow slides up from below. `240ms` below `768px`, `160ms` above, on `--ease-continuity`. A turn that ends mid-flight reverses from the current frame. Reduced motion drops the slide and the shrink and fades in `150ms`. The circle does not move or resize. Between the circles, permissions and model are unfilled text triggers with down chevrons, separated by flexible space. Only Full access keeps a warning pill. Desktop controls are `24px` high with `13px` labels; below `768px` they are `32px` with `14px` labels and at least `44px` tap targets. Keep the targets clear of each other and the textarea; truncate the model label first on narrow screens.
+- **Two blocks, one card:** the card is only an edge (white, `20px` corners, ink `/8` ring, Composer Lift) with no padding of its own; the two blocks inside own theirs, so each can be tuned alone. The text block pads `8px` above and below and `12px` on the sides; the controls block pads `8px` on every side, which puts the end circles `8px` from every edge. At rest the card is `104px` tall on desktop (`8 + 48 + 8 + 40`) and `112px` on phones (`40px` block, `32px` controls). On phones it gets the full column width. A thread's composer keeps `12px` (or the safe-area inset, if larger) to the vessel's bottom edge.
+- **Why one card:** two earlier versions were dropped. Two tiers (a tray-tinted frame with the white card `6px` inside) gave depth, but in a thread the tinted band held nothing and the two hairlines `6px` apart read as a double outline. A single edge with a tinted header over an edge-to-edge sheet kept the tint to separate layers, and the layers stopped reading. One card with the context as a line of text on top has no layers to separate.
 - **No starters:** a new chat's composer is the whole invitation; suggestions under it were dropped. If they ever come back, they are pills below the frame (`28px`, `13px`, `1px` `--border`).
 
 ### Side Panel
@@ -410,7 +413,7 @@ The composer is one object in two tiers — a tray-tinted frame and, inside it, 
 ### Menus, Pickers & Dialogs
 
 - **Menus:** `16px` popover, `6px` padding, `10px` rows at `14px` (`8px` × `6px` padding); no separators between plain items.
-- **Slash Menu:** opens over (or under) the composer at the composer's full width, so it takes the composer's corners (`20px`) with `6px` padding and `14px` rows (`20 − 6`, concentric); `32px` rows at `14px` with a `15px` icon. A `12px` gap separates it from the composer — wider than either panel's padding, so they read as two objects. Popover shadow and an ink `/6` ring. Typing `/` in an empty box always opens it: Escape closes it for the draft as it is, and any edit reopens it.
+- **Slash Menu:** opens toward the empty space the layout leaves: under a new chat's composer (centred, nothing below it) and over a thread's (docked at the bottom). Its anchor is the context line and the card together, so opening upward it clears the context line. The side is decided by layout, never measured, so it is right on the first frame; height is capped in CSS (`min(360px, 40dvh)` under, `min(360px, 50dvh)` over) and the list scrolls inside. It spans the composer's full width, so it takes the composer's corners (`20px`) with `6px` padding and `14px` rows (`20 − 6`, concentric); `32px` rows at `14px` with a `15px` icon. A `12px` gap separates it from the composer — wider than either panel's padding, so they read as two objects. Popover shadow and an ink `/6` ring. Typing `/` in an empty box always opens it: Escape closes it for the draft as it is, and any edit reopens it.
 - **Model Picker:** searchable (`280px`), hairline dividers between namespaces, inline muted descriptors, right-aligned check; hover shows a detail card with capabilities, context window, and model ID. Mobile: bottom sheet with `44px` rows.
 - **Dialogs:** `20px` radius, `20px` padding, Modal shadow; `18px` / `600` title, `14px` description.
 
@@ -419,7 +422,7 @@ The composer is one object in two tiers — a tray-tinted frame and, inside it, 
 ### Do:
 
 - **Do** put new work surfaces on the tray as white vessels (`bg-background`, `1px` `--border`, `--radius-surface`), not as tinted panes.
-- **Do** keep the composer's context and controls inside its vessel, as rows; do not float a picker above the box.
+- **Do** keep the composer's controls inside its card and its context on the one line on top of it, aligned to the card's text; do not scatter pickers or labels anywhere else around the box.
 - **Do** make small controls pills and keep verb buttons as `10px` rectangles.
 - **Do** keep controls at the `ui` step (`14px`) and reserve `13px` for dense content and `24px` toolbar controls.
 - **Do** route neutrals through the ink alpha tokens, and keep `tabular-nums` on every counter.

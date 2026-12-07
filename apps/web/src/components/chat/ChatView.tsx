@@ -122,7 +122,13 @@ export function ChatView() {
         <HostOfflineNotice compact />
       ) : (
         /* Same column in both states, so the composer keeps its width when the first message docks it. */
-        <ChatColumn ref={columnRef} className={cn('shrink-0', isEmpty ? 'my-auto pb-[10vh]' : 'pt-1 pb-1.5')}>
+        <ChatColumn
+          ref={columnRef}
+          className={cn(
+            'shrink-0',
+            isEmpty ? 'my-auto pb-[10vh]' : 'pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]',
+          )}
+        >
           <Composer />
         </ChatColumn>
       )}
@@ -279,7 +285,7 @@ function dockMs() {
   return window.matchMedia('(max-width: 767px)').matches ? 380 : 260
 }
 
-/** The card the eye follows. The project row and the footer mount on either side of it and must not shift the measured edge. */
+/** The card the eye follows. The context line above it stays mounted in both states, but its notice can wrap and change its height. */
 function frameTop(column: HTMLElement) {
   const frame = column.querySelector<HTMLElement>('[data-slot="composer-frame"]')
   return (frame ?? column).getBoundingClientRect().top
