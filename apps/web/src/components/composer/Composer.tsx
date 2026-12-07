@@ -460,11 +460,10 @@ export function Composer() {
               }
               aria-autocomplete="list"
               enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-              // A new chat rests at two 24px lines, so the box reads as a place to write. In a thread it rests at
-              // one, leaving the room to the conversation; it still grows with the draft.
+              // A new chat and a thread both rest at one 24px line, so the card stays the same height when the
+              // first message docks it. The field still grows with the draft up to 240px.
               className={cn(
-                'block field-sizing-content max-h-[240px]',
-                isNew ? 'min-h-[48px]' : 'min-h-[24px]',
+                'block field-sizing-content max-h-[240px] min-h-[24px]',
                 'w-full resize-none overflow-y-auto bg-transparent px-0 py-0 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80',
               )}
               onChange={(event) => {
