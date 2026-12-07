@@ -29,6 +29,20 @@
    primitives from switching to dark styles when the OS is in dark mode. */
 @custom-variant dark (&:is(.dark *));
 
+/* Phones and coarse pointers. Keep in sync with TOUCH_UI_QUERY in hooks/use-touch-ui.ts. */
+@custom-variant touch {
+  @media (max-width: 767px), (pointer: coarse) {
+    @slot;
+  }
+}
+
+/* Hover only where a fine pointer can actually hover, so a tap does not leave a sticky :hover. */
+@custom-variant hoverable {
+  @media (hover: hover) and (pointer: fine) {
+    @slot;
+  }
+}
+
 @theme inline {
   /* Google Sans Flex for Latin; Chinese falls through to PingFang SC (and its Windows/Linux peers) at the
      same numeric weights. Google Sans Code for code, so UI and code share one family voice. */
@@ -250,6 +264,29 @@
     position: absolute;
     inset-block: -6px;
     inset-inline: min(0px, calc(50% - 22px));
+  }
+}
+
+/* Sidebar and chat-header icon buttons grow to 44px on touch (see the `touch:` variant).
+   Their utility :hover would otherwise stick after a tap; press and the open state stay. */
+@media (max-width: 767px), (pointer: coarse) {
+  [data-touch-icon] {
+    width: 44px;
+    height: 44px;
+  }
+  [data-touch-icon] svg {
+    width: 20px;
+    height: 20px;
+  }
+  [data-touch-icon]:hover:not(:active):not([aria-expanded='true']):not([aria-pressed='true']) {
+    background-color: transparent;
+    color: var(--muted-foreground);
+  }
+  [data-touch-icon]:active,
+  [data-touch-icon][aria-expanded='true'],
+  [data-touch-icon][aria-pressed='true'] {
+    background-color: var(--surface-active);
+    color: var(--foreground);
   }
 }
 

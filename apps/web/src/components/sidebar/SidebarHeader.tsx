@@ -22,7 +22,14 @@ export function SidebarHeader({
     <div className="flex h-12 shrink-0 items-center justify-between pr-2.5 pl-4">
       <Logo className="size-[22px]" />
       <div className="flex items-center gap-0.5">
-        <IconButton ref={closeButtonRef} label="Close sidebar" shortcut="⌘B" onClick={onCollapse}>
+        <IconButton
+          ref={closeButtonRef}
+          label="Close sidebar"
+          shortcut="⌘B"
+          data-touch-icon=""
+          className="touch:size-11"
+          onClick={onCollapse}
+        >
           <PanelLeft />
         </IconButton>
         <IconButton
@@ -30,7 +37,8 @@ export function SidebarHeader({
           label="Search chats"
           shortcut="⌘K"
           aria-pressed={searchOpen}
-          className={searchOpen ? 'bg-surface-active text-foreground' : undefined}
+          data-touch-icon=""
+          className={searchOpen ? 'touch:size-11 bg-surface-active text-foreground' : 'touch:size-11'}
           onClick={onToggleSearch}
         >
           <Search />

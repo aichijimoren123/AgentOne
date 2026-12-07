@@ -143,7 +143,10 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
 
   return (
     <section aria-labelledby={headingId}>
-      <div className="group/project relative flex h-8 w-full items-center rounded-lg transition-colors hover:bg-surface-hover">
+      <div
+        data-sidebar-row=""
+        className="group/project relative flex h-8 w-full touch:h-11 items-center rounded-lg transition-colors active:bg-foreground/12 hoverable:hover:bg-surface-hover"
+      >
         <button
           type="button"
           id={headingId}
@@ -151,7 +154,7 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
           disabled={searching}
           title={group.location}
           onClick={() => toggleProject(group.projectId)}
-          className="flex h-full min-w-0 flex-1 items-center gap-2.5 pr-8 pl-2.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          className="flex h-full min-w-0 flex-1 items-center gap-2.5 pr-8 pl-2.5 text-left text-sm outline-none touch:pr-14 focus-visible:ring-2 focus-visible:ring-ring/40"
         >
           <FolderIcon aria-hidden="true" className="size-4 shrink-0 text-foreground/70" />
           <span className="min-w-0 flex-1 truncate">{group.name}</span>
@@ -161,7 +164,7 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
           aria-label={`New chat in ${group.name}`}
           title={`New chat in ${group.name}`}
           onClick={() => onNewChat(group.projectId)}
-          className="absolute right-1.5 flex size-6 items-center justify-center rounded-(--radius-control) text-muted-foreground opacity-0 transition-opacity hover:bg-surface-active hover:text-foreground focus-visible:opacity-100 group-focus-within/project:opacity-100 group-hover/project:opacity-100 pointer-coarse:opacity-100"
+          className="absolute right-1.5 flex size-6 touch:size-11 items-center justify-center rounded-(--radius-control) text-muted-foreground opacity-0 transition-opacity hoverable:hover:bg-surface-active hoverable:hover:text-foreground focus-visible:opacity-100 group-focus-within/project:opacity-100 group-hover/project:opacity-100 touch:opacity-100 active:bg-surface-active active:text-foreground"
         >
           <SquarePen className="size-3.5" aria-hidden="true" />
         </button>
@@ -175,7 +178,8 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
           <button
             type="button"
             onClick={() => setShowAll(!showAll)}
-            className="flex h-7 w-full items-center rounded-lg pl-[36px] text-left text-xs text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+            data-sidebar-row=""
+            className="flex h-7 w-full touch:h-11 items-center rounded-lg pl-[36px] text-left text-xs text-muted-foreground transition-colors active:bg-foreground/12 active:text-foreground hoverable:hover:bg-surface-hover hoverable:hover:text-foreground"
           >
             {showAll ? 'Show less' : `Show ${hidden} more`}
           </button>

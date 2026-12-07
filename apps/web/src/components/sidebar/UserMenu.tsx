@@ -27,7 +27,10 @@ export function UserMenu() {
           render={
             <button
               type="button"
-              className={cn(trayVesselButton, 'flex h-10 w-full items-center gap-2.5 px-2 text-left text-sm')}
+              className={cn(
+                trayVesselButton,
+                'flex h-10 w-full touch:h-11 items-center gap-2.5 px-2 text-left text-sm',
+              )}
             />
           }
         >
@@ -47,16 +50,16 @@ export function UserMenu() {
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           {hub && current ? (
-            <DropdownMenuItem onClick={() => select(null)}>
+            <DropdownMenuItem className="touch:min-h-11" onClick={() => select(null)}>
               <Monitor />
               All hosts
             </DropdownMenuItem>
           ) : null}
-          <DropdownMenuItem onClick={() => navigate('/settings')}>
+          <DropdownMenuItem className="touch:min-h-11" onClick={() => navigate('/settings')}>
             <Settings />
             Settings
           </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onClick={() => void logout()}>
+          <DropdownMenuItem className="touch:min-h-11" variant="destructive" onClick={() => void logout()}>
             <LogOut />
             Sign out
           </DropdownMenuItem>
