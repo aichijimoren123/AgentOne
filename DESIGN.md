@@ -267,7 +267,7 @@ The roles map onto Tailwind's built-in steps so `cn` can merge them (it does not
 
 ### Mobile
 
-Phones are read closer and at arm's length in one hand; desktop sizes that feel filled at a desk feel cramped there. Below `768px` form fields step up to `16px`, following platform guidance (Material text fields `16sp`). The conversation does not: Markdown, bubbles and the composer stay `15px`, so a chat reads the same on a phone as at a desk, and the `640px` column keeps lines short on wide screens instead. Desktop stays as it is — macOS body text is `13pt`, and our `14px` / `15px` already sit above it.
+Phones are read closer and at arm's length in one hand; desktop sizes that feel filled at a desk feel cramped there. Below `768px` form fields step up to `16px`, following platform guidance (Material text fields `16sp`). The conversation does not: Markdown, bubbles and the composer stay `15px`, so a chat reads the same on a phone as at a desk, and the `600px` column keeps lines short on wide screens instead. Desktop stays as it is — macOS body text is `13pt`, and our `14px` / `15px` already sit above it.
 
 | Role | Desktop | Phone (`< 768px`) |
 |---|---|---|
@@ -310,8 +310,8 @@ The window is the tray (`100dvh`, `overflow-hidden`, `bg-shell`):
 
 - **Sidebar (`272px`, on the tray):** No border, no fill of its own. From top: brand header, the terminal switcher (on a hub) and **New Chat** as white tray-vessel buttons, Code review / Plugins nav rows, the recency-grouped chat list, and the device footer as a white tray-vessel button. `⌘B` collapses it; below `768px` it becomes an overlay drawer with its own tray fill.
 - **Main column:** a `48px` header row sits on the tray (conversation title, side-panel toggle); below it the **conversation vessel** — white, `1px` `--border`, `12px` corners, `8px` from the window's bottom and right edges (and from the left when the sidebar is collapsed). Code review and Plugins render inside the same vessel.
-  - **Active Thread:** reading column `640px` of content (`max-width: 672px` with `16px` side padding; about 42 CJK characters or 80 Latin ones a line at `15px`), `28px` between turns, composer docked at the bottom of the vessel on the same edges as the messages.
-  - **Empty New Chat:** the composer centered in the same `640px` column, so it keeps its width when the first message docks it; the context line on top of the composer card, where it stays when the first message docks it.
+  - **Active Thread:** reading column `600px` of content (`max-width: 632px` with `16px` side padding; about 40 CJK characters or 75 Latin ones a line at `15px`), `28px` between turns, composer docked at the bottom of the vessel on the same edges as the messages.
+  - **Empty New Chat:** the composer centered in the same `600px` column, so it keeps its width when the first message docks it; the context line on top of the composer card, where it stays when the first message docks it.
 - **Side panel:** its tab row sits on the tray; its content is a second vessel beside the conversation, separated by an `8px` tray gutter that doubles as the resize handle (a hairline appears in the gutter on hover; Signal Blue while dragging).
 - **Settings:** the settings nav sits on the tray like the sidebar; the content column (`max-width: 760px`) scrolls inside a vessel.
 - **Below `768px`:** vessels go full-bleed (no margin, border, or corners) so phones keep every pixel; the header row stays on the tray as an app bar.

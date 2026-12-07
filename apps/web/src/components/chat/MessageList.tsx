@@ -78,7 +78,7 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
           <MessageScrollerContent
             aria-busy={isWorking}
             data-opening-settle={openingSettle ? '' : undefined}
-            className="mx-auto w-full max-w-[672px] gap-7 px-4 pt-6 pb-6"
+            className="mx-auto w-full max-w-[632px] gap-7 px-4 pt-6 pb-6"
           >
             <OpeningHandoff />
             {messagesLoaded ? <EarlierHistory /> : null}
