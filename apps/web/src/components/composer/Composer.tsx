@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
-import { Cpu, FileText, FoldVertical, ImagePlus, Plus, Shield, Slash, Sparkles, Square, SquarePen } from 'lucide-react'
+import { Cpu, FileText, FoldVertical, ImagePlus, Shield, Slash, Sparkles, Square, SquarePen } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import {
@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import type { ApprovalMode, ImageDraft } from '@/types'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
+import { PlusLarge } from '@/components/common/icons'
 import { ApprovalModePicker } from './ApprovalModePicker'
 import { SendStopButton } from './SendStopButton'
 import { approvalModeTitle } from './approval-modes'
@@ -459,8 +460,12 @@ export function Composer() {
               }
               aria-autocomplete="list"
               enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-              // Two 24px lines at rest, so the box reads as a place to write, not a one-line field.
-              className="block field-sizing-content min-h-[48px] max-h-[240px] w-full resize-none overflow-y-auto bg-transparent px-0 py-0 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80"
+              // A new chat and a thread both rest at one 24px line, so the card stays the same height when the
+              // first message docks it. The field still grows with the draft up to 240px.
+              className={cn(
+                'block field-sizing-content max-h-[240px] min-h-[24px]',
+                'w-full resize-none overflow-y-auto bg-transparent px-0 py-0 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80',
+              )}
               onChange={(event) => {
                 setDraft(event.target.value)
                 setSlashIndex(0)
@@ -499,7 +504,7 @@ export function Composer() {
                 onClick={() => setSheetOpen(true)}
                 className={plusClass}
               >
-                <Plus className="size-4" strokeWidth={2} />
+                <PlusLarge className="size-4" strokeWidth={2} />
               </Button>
             ) : (
               <DropdownMenu>
@@ -514,7 +519,7 @@ export function Composer() {
                     />
                   }
                 >
-                  <Plus className="size-3.5" strokeWidth={2} />
+                  <PlusLarge className="size-3.5" strokeWidth={2} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="top" align="start" sideOffset={8} finalFocus={textareaRef} className="w-60">
                   <DropdownMenuItem

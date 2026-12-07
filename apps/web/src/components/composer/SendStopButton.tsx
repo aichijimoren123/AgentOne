@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
-import { ArrowUp, Square } from 'lucide-react'
+import { Square } from 'lucide-react'
+import { ArrowUpLarge } from '@/components/common/icons'
 import { Button } from '@/components/ui/button'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useReducedMotion } from '@/hooks/use-reduced-motion'
@@ -81,7 +82,7 @@ export function SendStopButton({ showStop, canSend, stopping, onStop, className 
       )}
     >
       <span className="grid size-4 shrink-0 place-items-center md:size-3.5" aria-hidden="true">
-        <ArrowUp
+        <ArrowUpLarge
           ref={arrowRef}
           data-glyph="send"
           strokeWidth={2.25}
