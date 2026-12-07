@@ -23,6 +23,7 @@ type SlashMenuProps = {
  * The list that opens next to the composer while the message is a bare `/query`. The text box keeps
  * focus the whole time: arrows move, Enter or Tab picks, Escape closes (handled by the composer).
  *
+ * It is anchored to the context line and the card together, so opening upward it clears the line.
  * The side is decided by layout, not measured: a new chat centres the composer with empty space
  * below it, a running chat docks it at the bottom under the messages. Height is capped in CSS so a
  * short window just scrolls the list.
