@@ -453,11 +453,10 @@
   transition: flex-grow var(--panel-duration, 220ms) var(--ease-continuity);
 }
 
+/* The main vessel's left margin follows the sidebar: 0 beside it, 8px once it is collapsed. */
 @media (min-width: 768px) {
   .vessel-margins-desktop {
-    transition:
-      margin-left var(--sidebar-duration, 0ms) var(--ease-continuity),
-      margin-right var(--panel-duration, 0ms) var(--ease-continuity);
+    transition: margin-left var(--sidebar-duration, 0ms) var(--ease-continuity);
   }
 }
 

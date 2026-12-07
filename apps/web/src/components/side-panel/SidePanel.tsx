@@ -30,9 +30,11 @@ type SidePanelProps = {
   onCollapse: () => void
 }
 
-/** The panel's content vessel: white, resting on the tray below the tab row. Full-bleed in the mobile drawer. */
-const VESSEL =
-  'flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:mr-2 md:mb-2 md:rounded-(--radius-surface) md:border md:border-border'
+/**
+ * The panel's content below the tab row. On desktop the whole panel sits inside the main vessel, so tab row and
+ * content share its white; in the mobile drawer the tab row stays on the tray and the content is full-bleed white.
+ */
+const CONTENT = 'flex min-h-0 flex-1 flex-col overflow-hidden bg-background'
 
 /**
  * Right-hand panel beside the chat. With no tabs it is a launcher for File, Terminal, Changes and
@@ -107,7 +109,11 @@ export function SidePanel({
   }
 
   return (
-    <aside ref={ref} aria-label="Side panel" className={cn('flex h-full w-full min-w-0 flex-col bg-shell', className)}>
+    <aside
+      ref={ref}
+      aria-label="Side panel"
+      className={cn('flex h-full w-full min-w-0 flex-col bg-shell md:bg-transparent', className)}
+    >
       {hostOffline ? (
         <>
           <div className="flex h-12 shrink-0 items-center gap-1.5 px-3">
@@ -121,7 +127,7 @@ export function SidePanel({
               <PanelRight />
             </IconButton>
           </div>
-          <div className={VESSEL}>
+          <div className={CONTENT}>
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
               <FolderOpen className="size-6 text-foreground/40" />
               <p className="text-sm">{terminal?.label} is offline.</p>
@@ -141,7 +147,7 @@ export function SidePanel({
             closeButtonRef={closeButtonRef}
             onCollapse={onCollapse}
           />
-          <div className={VESSEL}>
+          <div className={CONTENT}>
             <Suspense fallback={<div className="min-h-0 flex-1" />}>
               {activeTab.tool === 'files' ? (
                 <FilesTab
@@ -186,7 +192,7 @@ export function SidePanel({
               <PanelRight />
             </IconButton>
           </div>
-          <div className={VESSEL}>
+          <div className={CONTENT}>
             {project ? (
               <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6">
                 <div className="grid w-full max-w-[320px] grid-cols-2 gap-3">

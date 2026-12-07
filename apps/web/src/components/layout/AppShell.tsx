@@ -60,7 +60,8 @@ function usePanelWidths(group: HTMLElement | null) {
 }
 
 /**
- * Chat history on the left, the conversation in the middle, and an optional tool panel on the right.
+ * Two columns, like Settings: chat history on the tray, and one white main vessel beside it. The vessel
+ * holds the conversation (its header row included) and, behind a hairline, the optional tool panel.
  * On narrow screens both side columns become drawers over the chat.
  */
 export function AppShell() {
@@ -147,7 +148,7 @@ export function AppShell() {
     const wanted = useSidePanel.getState().width ?? def
     const groupW = groupElementRef.current?.getBoundingClientRect().width ?? 0
     if (!groupW) return Math.max(min, wanted)
-    const room = Math.max(min, groupW - cMin - 8)
+    const room = Math.max(min, groupW - cMin - 1)
     return Math.round(Math.max(min, Math.min(wanted, room)))
   }, [])
 
@@ -390,21 +391,11 @@ export function AppShell() {
         openPanelRef={openPanelRef}
         onOpenPanel={() => (isDesktop ? setDesktopPanelOpen(true, 'pointer') : setMobilePanel(true))}
       />
-      {/* The conversation vessel: white, resting on the tray. Its right edge gives way to the gutter when the
-          side panel is open; on phones it is full-bleed. */}
+      {/* On desktop this sits inside the main vessel, so the header shares its white. On phones the header
+          stays on the tray as an app bar and the conversation below it is full-bleed white. */}
       <div
-        style={
-          {
-            '--sidebar-duration': sidebarDuration,
-            '--panel-duration': panelDuration,
-            viewTransitionName: 'vessel',
-          } as CSSProperties
-        }
-        className={cn(
-          'vessel-margins-desktop flex min-h-0 flex-1 flex-col overflow-hidden bg-background md:mb-2 md:rounded-(--radius-surface) md:border md:border-border',
-          desktopPanel ? 'md:mr-0' : 'md:mr-2',
-          !desktopSidebar && 'md:ml-2',
-        )}
+        style={isDesktop ? undefined : ({ viewTransitionName: 'vessel' } as CSSProperties)}
+        className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
       >
         <OfflineBanner />
         {route.name === 'review' ? (
@@ -461,83 +452,94 @@ export function AppShell() {
         </Drawer.Root>
       )}
       {isDesktop ? (
-        <ResizablePanelGroup
-          orientation="horizontal"
-          data-panel-animating={panelAnimating ? 'true' : undefined}
-          style={{ '--panel-duration': panelDuration } as CSSProperties}
-          className="min-w-0 flex-1"
-          elementRef={setGroupElement}
-          onLayoutChanged={onLayoutChanged}
+        /* The main vessel: one white surface on the tray, 8px from the window's edges (and from the sidebar's
+            side once it is collapsed). Opening the side panel only moves the hairline inside it; the vessel's
+            own edges never move. */
+        <div
+          style={{ '--sidebar-duration': sidebarDuration, viewTransitionName: 'vessel' } as CSSProperties}
+          className={cn(
+            'vessel-margins-desktop my-2 mr-2 min-w-0 flex-1 overflow-hidden rounded-(--radius-surface) border border-border bg-background',
+            !desktopSidebar && 'ml-2',
+          )}
         >
-          <ResizablePanel id="chat" minSize={maximized ? 0 : chatMin} style={{ overflow: 'hidden' }}>
-            {chat}
-          </ResizablePanel>
-          {/* An 8px tray gutter between the two vessels is the resize handle; a hairline shows in it on
-              hover and while dragging. Collapses to 0px in sync with the chat vessel's right margin. */}
-          <ResizableHandle
-            disabled={!desktopPanel || maximized}
-            className={cn(
-              'bg-transparent transition-[width] duration-(--panel-duration) ease-(--ease-continuity) before:absolute before:top-12 before:bottom-2 before:left-1/2 before:w-px before:-translate-x-1/2 before:rounded-full before:transition-colors data-[separator=active]:before:bg-ring/60 data-[separator=hover]:before:bg-border-strong motion-reduce:transition-none',
-              desktopPanel ? 'w-2 after:w-2' : 'pointer-events-none w-0 after:w-0',
-            )}
-            onPointerDown={() => {
-              if (!panelAnimating) return
-              clearPanelTimers()
-              setPanelAnimating(false)
-              setFrozenPanelWidth(null)
-            }}
-            onDoubleClick={() => {
-              if (!desktopPanel || maximized) return
-              clearPanelTimers()
-              const reduced = prefersReducedMotion()
-              setPanelDuration('260ms')
-              setFrozenPanelWidth(null)
-              setPanelAnimating(!reduced)
-              setPanelWidth(null)
-              panelFrameRef.current = requestAnimationFrame(() => {
-                panelFrameRef.current = null
-                if (!reduced) void groupElementRef.current?.offsetWidth
-                sideRef.current?.resize(panelDefault)
-              })
-              if (!reduced) {
-                panelTimerRef.current = setTimeout(() => {
-                  panelTimerRef.current = null
-                  setPanelAnimating(false)
-                }, 300)
-              }
-            }}
-          />
-          <ResizablePanel
-            id="side"
-            panelRef={sideRef}
-            collapsible
-            collapsedSize={0}
-            defaultSize={desktopPanel ? (panelWidth ?? panelDefault) : 0}
-            minSize={panelMin}
-            groupResizeBehavior="preserve-pixel-size"
-            style={{ overflow: 'hidden' }}
+          <ResizablePanelGroup
+            orientation="horizontal"
+            data-panel-animating={panelAnimating ? 'true' : undefined}
+            style={{ '--panel-duration': panelDuration } as CSSProperties}
+            className="min-w-0"
+            elementRef={setGroupElement}
+            onLayoutChanged={onLayoutChanged}
           >
-            {panelMounted ? (
-              <div
-                aria-hidden={!desktopPanel || undefined}
-                inert={!desktopPanel || undefined}
-                data-closing={!desktopPanel ? 'true' : undefined}
-                style={frozenPanelWidth !== null ? { width: frozenPanelWidth } : undefined}
-                className="side-panel-reduced-fade h-full w-full"
-              >
-                <SidePanel
-                  ref={panelElementRef}
-                  closeButtonRef={closePanelRef}
-                  project={project}
-                  isDesktop
-                  maximized={maximized}
-                  onToggleMaximize={toggleMaximizePanel}
-                  onCollapse={() => setDesktopPanelOpen(false, 'pointer')}
-                />
-              </div>
-            ) : null}
-          </ResizablePanel>
-        </ResizablePanelGroup>
+            <ResizablePanel id="chat" minSize={maximized ? 0 : chatMin} style={{ overflow: 'hidden' }}>
+              {chat}
+            </ResizablePanel>
+            {/* The hairline between the conversation and the panel is the resize handle, with an 8px hit area.
+              It darkens on hover and turns Signal Blue while dragging. */}
+            <ResizableHandle
+              disabled={!desktopPanel || maximized}
+              className={cn(
+                'z-10 transition-colors data-[separator=active]:bg-ring/60 data-[separator=hover]:bg-border-strong',
+                desktopPanel && !maximized ? 'w-px after:w-2' : 'pointer-events-none w-0 bg-transparent after:w-0',
+              )}
+              onPointerDown={() => {
+                if (!panelAnimating) return
+                clearPanelTimers()
+                setPanelAnimating(false)
+                setFrozenPanelWidth(null)
+              }}
+              onDoubleClick={() => {
+                if (!desktopPanel || maximized) return
+                clearPanelTimers()
+                const reduced = prefersReducedMotion()
+                setPanelDuration('260ms')
+                setFrozenPanelWidth(null)
+                setPanelAnimating(!reduced)
+                setPanelWidth(null)
+                panelFrameRef.current = requestAnimationFrame(() => {
+                  panelFrameRef.current = null
+                  if (!reduced) void groupElementRef.current?.offsetWidth
+                  sideRef.current?.resize(panelDefault)
+                })
+                if (!reduced) {
+                  panelTimerRef.current = setTimeout(() => {
+                    panelTimerRef.current = null
+                    setPanelAnimating(false)
+                  }, 300)
+                }
+              }}
+            />
+            <ResizablePanel
+              id="side"
+              panelRef={sideRef}
+              collapsible
+              collapsedSize={0}
+              defaultSize={desktopPanel ? (panelWidth ?? panelDefault) : 0}
+              minSize={panelMin}
+              groupResizeBehavior="preserve-pixel-size"
+              style={{ overflow: 'hidden' }}
+            >
+              {panelMounted ? (
+                <div
+                  aria-hidden={!desktopPanel || undefined}
+                  inert={!desktopPanel || undefined}
+                  data-closing={!desktopPanel ? 'true' : undefined}
+                  style={frozenPanelWidth !== null ? { width: frozenPanelWidth } : undefined}
+                  className="side-panel-reduced-fade h-full w-full"
+                >
+                  <SidePanel
+                    ref={panelElementRef}
+                    closeButtonRef={closePanelRef}
+                    project={project}
+                    isDesktop
+                    maximized={maximized}
+                    onToggleMaximize={toggleMaximizePanel}
+                    onCollapse={() => setDesktopPanelOpen(false, 'pointer')}
+                  />
+                </div>
+              ) : null}
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        </div>
       ) : (
         <>
           {chat}
