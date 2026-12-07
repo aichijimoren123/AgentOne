@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref, type RefObject } from 'react'
 import { Blocks, GitPullRequestArrow, SquarePen } from 'lucide-react'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/lib/utils'
 import { chatRoutePath, navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
@@ -183,22 +184,29 @@ export function Sidebar({
       <div ref={shiftRef} className="flex min-h-0 flex-1 flex-col">
         <SessionListHeader />
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          <SessionList
-            query={query}
-            showActive={onChat}
-            onSelect={(id) => {
-              navigate(chatRoutePath())
-              openSession(id)
-              onNavigate()
-            }}
-            onNewChat={(projectId) => {
-              navigate(chatRoutePath())
-              startNewChat(projectId)
-              onNavigate()
-            }}
-          />
-        </div>
+        {/* An overlay scrollbar, so the rows keep the same 8px right edge as the nav above instead of
+            giving up a native scrollbar's width. Quiet like the app's native bars: shown on hover or while scrolling. */}
+        <ScrollArea
+          className="min-h-0 flex-1"
+          scrollbarClassName="w-2 p-0.5 opacity-0 transition-opacity data-hovering:opacity-100 data-scrolling:opacity-100 pointer-coarse:opacity-100 [&>[data-slot=scroll-area-thumb]]:bg-foreground/16 [&>[data-slot=scroll-area-thumb]:hover]:bg-foreground/28"
+        >
+          <div className="px-2 pb-3">
+            <SessionList
+              query={query}
+              showActive={onChat}
+              onSelect={(id) => {
+                navigate(chatRoutePath())
+                openSession(id)
+                onNavigate()
+              }}
+              onNewChat={(projectId) => {
+                navigate(chatRoutePath())
+                startNewChat(projectId)
+                onNavigate()
+              }}
+            />
+          </div>
+        </ScrollArea>
       </div>
 
       <UserMenu />

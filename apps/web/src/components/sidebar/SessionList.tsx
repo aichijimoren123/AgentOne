@@ -230,7 +230,7 @@ function useSessionFilterMotion(
     const root = rootRef.current
     if (!root) return
     const reduced = prefersReducedMotion()
-    const scroller = root.closest('.overflow-y-auto')
+    const scroller = root.closest('[data-slot="scroll-area-viewport"], .overflow-y-auto')
     const nodes = [...root.querySelectorAll<HTMLElement>('[data-session-id]')]
     const viewportOnly = nodes.length > MEASURE_CAP
     const animate = generation !== appliedGeneration.current
