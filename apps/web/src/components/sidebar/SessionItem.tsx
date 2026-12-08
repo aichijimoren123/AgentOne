@@ -96,7 +96,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
           value={draftTitle}
           maxLength={120}
           aria-label="Session title"
-          className="w-full min-w-0 bg-transparent text-sm text-foreground outline-none"
+          className="w-full min-w-0 bg-transparent text-[15px] text-foreground outline-none md:text-sm"
           onChange={(event) => setDraftTitle(event.target.value)}
           onBlur={() => void commitRename()}
           onKeyDown={(event) => {
@@ -112,7 +112,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
 
   const rowClass = cn(
     'group/session relative flex h-8 w-full touch:h-11 items-center rounded-lg transition-colors active:bg-foreground/12 data-[popup-open]:bg-foreground/12',
-    active ? 'bg-sidebar-accent font-medium text-foreground' : 'hoverable:hover:bg-surface-hover',
+    active ? 'bg-sidebar-accent font-medium text-foreground md:font-normal' : 'hoverable:hover:bg-surface-hover',
   )
 
   const row = (
@@ -123,7 +123,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
         title={session.preview ? `${session.title}\n${session.preview}` : session.title}
         onClick={select}
         className={cn(
-          'flex h-full min-w-0 flex-1 items-center gap-2 pr-12 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+          'flex h-full min-w-0 flex-1 items-center gap-2 pr-12 text-left text-[15px] outline-none md:text-sm focus-visible:ring-2 focus-visible:ring-ring/40',
           inset ? 'pl-6' : 'pl-2.5',
         )}
       >
@@ -140,7 +140,9 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
         ) : inset ? (
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-muted-foreground/30" />
         ) : null}
-        <span className={cn('min-w-0 flex-1 truncate', unread && 'font-medium text-foreground')}>{session.title}</span>
+        <span className={cn('min-w-0 flex-1 truncate', unread && 'font-medium text-foreground md:font-normal')}>
+          {session.title}
+        </span>
         {session.wakeEnabled ? null : (
           <>
             <BellOff aria-hidden="true" className="size-3 shrink-0 text-muted-foreground/70" />

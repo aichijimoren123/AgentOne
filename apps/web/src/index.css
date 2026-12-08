@@ -211,6 +211,23 @@
     line-height: 20px;
     font-synthesis-weight: none;
   }
+  /* Form controls. Tailwind Preflight sets `font: inherit`, and on Google Sans Flex that shorthand
+     often misses the width axis and the 450 weight, so a control looks lighter than UI text that
+     names the tokens. Set the family, the body weight, the UI size, and the condensed width here.
+     A `text-*` or `font-*` utility still wins. Phones raise field size to 16px in the unlayered
+     rule below; the composer textarea stays prose (15px) via `data-slot="composer-input"`. */
+  button,
+  input,
+  select,
+  optgroup,
+  textarea,
+  ::file-selector-button {
+    @apply font-sans;
+    font-size: 14px;
+    font-weight: var(--font-weight-normal);
+    font-stretch: 94%;
+    font-synthesis-weight: none;
+  }
   button:not(:disabled),
   [role='button']:not(:disabled) {
     cursor: pointer;
@@ -457,11 +474,11 @@
   transition: flex-grow var(--panel-duration, 220ms) var(--ease-continuity);
 }
 
+/* The main vessel's left margin follows the sidebar: 0 beside it, 8px once it is collapsed.
+   The right edge stays put when the side panel opens; only the hairline inside the vessel moves. */
 @media (min-width: 768px) {
   .vessel-margins-desktop {
-    transition:
-      margin-left var(--sidebar-duration, 0ms) var(--ease-continuity),
-      margin-right var(--panel-duration, 0ms) var(--ease-continuity);
+    transition: margin-left var(--sidebar-duration, 0ms) var(--ease-continuity);
   }
 }
 

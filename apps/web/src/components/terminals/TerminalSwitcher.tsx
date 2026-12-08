@@ -40,7 +40,7 @@ export function TerminalSwitcher() {
               type="button"
               className={cn(
                 trayVesselButton,
-                'flex h-[34px] w-full touch:h-11 items-center gap-2 px-2.5 text-left text-sm',
+                'flex h-[34px] w-full touch:h-11 items-center gap-2 px-2.5 text-left text-[15px] md:text-sm',
               )}
             />
           }

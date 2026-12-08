@@ -71,7 +71,10 @@ export function SessionList({ query, showActive = true, onSelect, onNewChat }: S
       {groups.length === 0 ? <EmptyList query={query} /> : null}
       {groups.map((group) => (
         <section key={group.key} aria-labelledby={`chats-${group.key}`} className="mt-5 first:mt-1">
-          <h2 id={`chats-${group.key}`} className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">
+          <h2
+            id={`chats-${group.key}`}
+            className="px-2.5 pb-1 text-xs font-medium text-muted-foreground md:font-normal"
+          >
             {group.label}
           </h2>
           <SessionRows sessions={group.items} now={now} activeSessionId={activeSessionId} onSelect={onSelect} />
@@ -85,7 +88,7 @@ export function SessionList({ query, showActive = true, onSelect, onNewChat }: S
 function EmptyList({ query }: { query: string }) {
   const trimmed = query.trim()
   return (
-    <p className="px-2.5 py-6 text-sm text-muted-foreground">
+    <p className="px-2.5 py-6 text-[15px] text-muted-foreground md:text-sm">
       {trimmed ? `No chats match “${trimmed}”.` : 'Your chats will show up here.'}
     </p>
   )
@@ -154,7 +157,7 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
           disabled={searching}
           title={group.location}
           onClick={() => toggleProject(group.projectId)}
-          className="flex h-full min-w-0 flex-1 items-center gap-2.5 pr-8 pl-2.5 text-left text-sm outline-none touch:pr-14 focus-visible:ring-2 focus-visible:ring-ring/40"
+          className="flex h-full min-w-0 flex-1 items-center gap-2.5 pr-8 pl-2.5 text-left text-[15px] outline-none md:text-sm touch:pr-14 focus-visible:ring-2 focus-visible:ring-ring/40"
         >
           <FolderIcon aria-hidden="true" className="size-4 shrink-0 text-foreground/70" />
           <span className="min-w-0 flex-1 truncate">{group.name}</span>
@@ -227,7 +230,7 @@ function useSessionFilterMotion(
     const root = rootRef.current
     if (!root) return
     const reduced = prefersReducedMotion()
-    const scroller = root.closest('.overflow-y-auto')
+    const scroller = root.closest('[data-slot="scroll-area-viewport"], .overflow-y-auto')
     const nodes = [...root.querySelectorAll<HTMLElement>('[data-session-id]')]
     const viewportOnly = nodes.length > MEASURE_CAP
     const animate = generation !== appliedGeneration.current

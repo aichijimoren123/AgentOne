@@ -29,11 +29,24 @@ export function SettingsGroup({
 }
 
 /** One row: title and description on the left, a value or control on the right (stacked on phones). */
-export function SettingsRow({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children?: ReactNode }) {
+export function SettingsRow({
+  label,
+  hint,
+  children,
+  prose = false,
+}: {
+  label: ReactNode
+  hint?: ReactNode
+  children?: ReactNode
+  /** Project names use the 15px prose baseline instead of the 14px row label. */
+  prose?: boolean
+}) {
   return (
     <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-6">
       <div className="min-w-0 flex-1">
-        <div className="text-sm leading-5 font-medium text-foreground">{label}</div>
+        <div className={cn('font-medium text-foreground', prose ? 'text-[15px] leading-6' : 'text-sm leading-5')}>
+          {label}
+        </div>
         {hint ? <div className="mt-0.5 text-xs leading-[18px] text-muted-foreground">{hint}</div> : null}
       </div>
       {children ? <div className="min-w-0 shrink-0 sm:max-w-[55%] sm:text-right">{children}</div> : null}
@@ -41,9 +54,18 @@ export function SettingsRow({ label, hint, children }: { label: ReactNode; hint?
   )
 }
 
-/** A path or id, selectable and wrapping instead of overflowing. */
-export function Mono({ children }: { children: ReactNode }) {
-  return <code className="font-mono text-[12.5px] break-all text-foreground/75 select-all">{children}</code>
+/** A path or id, selectable and wrapping instead of overflowing. `prose` is the 15px baseline. */
+export function Mono({ children, size = 'small' }: { children: ReactNode; size?: 'small' | 'prose' }) {
+  return (
+    <code
+      className={cn(
+        'font-mono break-all text-foreground/75 select-all',
+        size === 'prose' ? 'text-[15px] leading-6' : 'text-[12.5px]',
+      )}
+    >
+      {children}
+    </code>
+  )
 }
 
 /** The quiet bordered button the settings rows use ("Revoke", "Sign out"). */

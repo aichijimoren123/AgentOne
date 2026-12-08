@@ -247,8 +247,10 @@ Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight nev
 - **UI** (`450`, `14px`, `20px`): Every control that holds a label — sidebar rows and nav items, buttons, menu rows, tabs, inputs, settings row labels (`550` there, so each row has a clear head). This is also the `body` default.
 - **Compact** (`450`, `13px`, `18px`): Dense content only — tool-trace lines, file trees, change lists, files-changed rows, error strips — and the desktop composer toolbar labels (on phones these step up to `14px`).
 - **Meta** (`450`, `12px`, `16px`): Hints under settings rows, timestamps, captions, footers.
-- **Label** (`550`, `12px`, `16px`, muted): Sidebar section headings (`Chats`, `Today`). Distinctly smaller than the `14px` rows below it.
-- **Mono** (`450`, `13px` / `12px` in small blocks, `1.55`): Code, shell commands, branches, paths, pairing codes.
+- **Label** (`550`, `12px`, `16px`, muted; `450` in the desktop sidebar): Sidebar group headings (`Today`). Distinctly smaller than the rows below it. The `Chats` heading is the exception: `14px` on desktop and `15px` below `768px`, muted, so it reads as the list's title rather than one of its groups.
+- **Mono** (`450`, `13px` / `12px` in small blocks, `1.55`): Code, shell commands, branches, paths, pairing codes. The Projects list in Settings is the exception: names and paths there are the prose baseline (`15px`).
+
+Form controls (`button`, `input`, `select`, `optgroup`, `textarea`, and the file picker button) set the family, `--font-weight-normal` (450), the UI size (`14px`), and `font-stretch: 94%` themselves in `index.css`. Preflight's `font: inherit` does not reliably apply the variable font's width axis or the 450 weight, so a control that only inherited body type looked lighter than neighboring UI text. A `text-*` or `font-*` utility still overrides. The composer textarea is Prose (`15px`), not this UI size.
 
 ### Tailwind classes
 
@@ -273,12 +275,14 @@ Phones are read closer and at arm's length in one hand; desktop sizes that feel 
 |---|---|---|
 | Input (form fields) | `13px`–`14px` | `16px` |
 | Prose (Markdown, bubbles, composer) | `15px` / `24px` (Markdown `1.65`) | the same |
-| UI, Compact, Meta, Label, Mono | unchanged | unchanged for now |
+| Sidebar primary labels | `14px` | `15px` |
+| UI, Compact, Meta, Label, Mono | unchanged | unchanged, except those sidebar labels |
 
 - **iOS focus zoom:** under `16px`, iOS Safari zooms the page into the focused field and leaves it zoomed. `index.html` adds `maximum-scale=1` to the viewport on iOS only, which stops that zoom while iOS still allows pinch zoom (it ignores the cap for gestures); Android would honour the cap, so it is not set there. That is what lets the composer type at `15px`.
-- **Form fields stay `16px` on phones:** components write `text-base md:text-[…]`, and an unlayered rule in `index.css` sets every `input`, `textarea` (except the composer's), `select`, and `contenteditable` to `16px` below `768px` or on coarse pointers, so a field that forgets still reads well.
+- **Form fields stay `16px` on phones:** components write `text-base md:text-[…]`, and an unlayered rule in `index.css` sets every `input`, `textarea` (except the composer's), `select`, and `contenteditable` to `16px` below `768px` or on coarse pointers, so a field that forgets still reads well. That rule sits above the `14px` form-control default.
+- **Sidebar primary labels** (session titles, nav rows, project names, New Chat, the terminal switcher, and the account row) are `15px` below `768px`. Desktop stays `14px` / `450`.
 - **Compact, Meta, and Mono stay small** on purpose: phone columns are narrow, and bigger tool traces, file trees, and code wrap more and read worse.
-- UI (`14px`) moving to `15px` on phones is the next step, pending a pass on row heights and touch targets on real devices.
+- The rest of UI (`14px`) moving to `15px` on phones is still pending a pass on row heights and touch targets on real devices.
 
 ### Weight & CJK
 
@@ -309,16 +313,16 @@ The ladder lives in `index.css` as Tailwind's own weight tokens, each `+50` on G
 The window is the tray (`100dvh`, `overflow-hidden`, `bg-shell`):
 
 - **Sidebar (`272px`, on the tray):** No border, no fill of its own. From top: brand header, the terminal switcher (on a hub) and **New Chat** as white tray-vessel buttons, Code review / Plugins nav rows, the recency-grouped chat list, and the device footer as a white tray-vessel button. `⌘B` collapses it; below `768px` it becomes an overlay drawer with its own tray fill.
-- **Main column:** a `48px` header row sits on the tray (conversation title, side-panel toggle); below it the **conversation vessel** — white, `1px` `--border`, `12px` corners, `8px` from the window's bottom and right edges (and from the left when the sidebar is collapsed). Code review and Plugins render inside the same vessel.
+- **Main vessel:** two columns, like Settings — the sidebar on the tray, and beside it one white **main vessel** (`1px` `--border`, `12px` corners, `8px` from the window's top, bottom and right edges, and from the left when the sidebar is collapsed). Everything else lives inside it: the conversation with its `48px` header row (conversation title, side-panel toggle), and the side panel when it is open. Opening or closing the panel never moves the vessel's edges, so nothing around it shifts. Code review and Plugins render in the conversation's place.
   - **Active Thread:** reading column `760px` of content (`max-w-chat`: `--container-chat: 792px` with `16px` side padding; about 50 CJK characters a line at `15px`). Wider than a book's measure on purpose: a coding chat is full of code, paths and tables, and a wider column shows more of the conversation at once. In px, like every other size, so it keeps step with the px type; `28px` between turns, composer docked at the bottom of the vessel on the same edges as the messages.
-  - **Empty New Chat:** the composer centered in the same `760px` column, so it keeps its width when the first message docks it; the context line on top of the composer card, where it stays when the first message docks it.
-- **Side panel:** its tab row sits on the tray; its content is a second vessel beside the conversation, separated by an `8px` tray gutter that doubles as the resize handle (a hairline appears in the gutter on hover; Signal Blue while dragging).
+  - **Empty New Chat:** the composer centered below the header row (so the card sits a little under the vessel's middle) in the same `760px` column; phones lift it `10vh` to clear the keyboard. The column is the thread's, so the composer keeps its width when the first message docks it; the context line on top of the composer card, where it stays when the first message docks it.
+- **Side panel:** inside the main vessel, to the right of the conversation; its `48px` tab row lines up with the conversation's header row. A `1px` hairline separates the two and doubles as the resize handle (`8px` hit area; darker on hover, Signal Blue while dragging).
 - **Settings:** the settings nav sits on the tray like the sidebar; the content column (`max-width: 760px`) scrolls inside a vessel.
-- **Below `768px`:** vessels go full-bleed (no margin, border, or corners) so phones keep every pixel; the header row stays on the tray as an app bar.
+- **Below `768px`:** vessels go full-bleed (no margin, border, or corners) so phones keep every pixel; the header row stays on the tray as an app bar, and the side panel becomes a drawer whose tab row also sits on the tray.
 
 ## Elevation & Depth
 
-**Flat layout, lifted flow.** Layout surfaces — tray, sidebar, conversation vessel, side-panel vessel, settings cards, code blocks — never carry shadows; they separate by the tray/vessel step and hairlines. Things that sit _in the conversation flow_ and things that float above content get a soft lift.
+**Flat layout, lifted flow.** Layout surfaces — tray, sidebar, main vessel, settings cards, code blocks — never carry shadows; they separate by the tray/vessel step and hairlines. Things that sit _in the conversation flow_ and things that float above content get a soft lift.
 
 ### Shadow Vocabulary
 
@@ -369,11 +373,13 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 
 ### Sidebar (on the tray)
 
-- **Tray-vessel buttons** (`trayVesselButton` in `components/common/tray.ts`): New Chat and the terminal switcher are `34px` white buttons with a `1px` `--border-subtle`, `10px` radius, and Floating Control shadow; `14px` label, `16px` icon. The device footer uses the same look at `40px`. On phones and coarse pointers (`< 768px` or `pointer: coarse`) each of these is at least `44px` tall. Hover is only for a fine pointer; a press uses an ink wash (`foreground / 0.12`).
-- **Nav rows** (Code review, Plugins): `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, transparent at rest, `--surface-hover` on hover (fine pointer only), `--sidebar-accent` (ink `0.07`) + `500` when current. A press uses the same ink wash as the tray buttons, stronger than the current-row wash, so the tap reads on a selected row too.
-- **Section labels:** `12px` / `500` / Muted Stone, aligned to the rows' text edge (`18px` from the sidebar edge). The "Chats" row's view-options button and the search field are `44px` on phones and coarse pointers. On those devices the grouping choices sit in the menu itself; a fine pointer keeps the Grouping flyout.
-- **Session rows:** `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, `14px` title with tabular `12px` age on the right. Working sessions show a pulsing Signal Blue dot. On a fine pointer, hover swaps the age for a `···` menu (rename, background updates, delete). On phones and coarse pointers that `···` menu is hidden — a long-press (or a context-menu key) on the row opens the same actions — and the row shows the press wash instead of hover, so a tap does not leave the row highlighted.
-- **Header icon buttons:** Close and search in the sidebar, and the chat-header buttons that open the sidebar, start a chat, or open the panel, are `28px` on a fine pointer and `44px` on phones and coarse pointers, with `--surface-active` while pressed or open.
+- **Tray-vessel buttons** (`trayVesselButton` in `components/common/tray.ts`): New Chat and the terminal switcher are `34px` white buttons with a `1px` `--border-subtle`, `10px` radius, and Floating Control shadow; `14px` label on desktop, `15px` below `768px`, `16px` icon. The device footer uses the same look at `40px`. On phones and coarse pointers (`< 768px` or `pointer: coarse`) each of these is at least `44px` tall. Hover is only for a fine pointer; a press uses an ink wash (`foreground / 0.12`).
+- **Nav rows** (Code review, Plugins): `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, transparent at rest, `--surface-hover` on hover (fine pointer only), `--sidebar-accent` (ink `0.07`) when current; the weight stays at `450` on desktop (`550` on phones) and the label is `14px` on desktop, `15px` below `768px`. A press uses the same ink wash as the tray buttons, stronger than the current-row wash, so the tap reads on a selected row too.
+- **Desktop weight:** everything in the sidebar is `450`, the body weight. Current and unread rows are marked by the wash and the dot, not by weight. Phones keep `550` for those.
+- **Section labels:** `Chats` is `14px` on desktop and `15px` below `768px`; group headings stay `12px`. Muted Stone, `450` on desktop, aligned to the rows' text edge (`18px` from the sidebar edge). The "Chats" row's view-options button and the search field are `44px` on phones and coarse pointers. On those devices the grouping choices sit in the menu itself; a fine pointer keeps the Grouping flyout.
+- **Session rows:** `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, `14px` title on desktop and `15px` below `768px`, with tabular `12px` age on the right. Working sessions show a pulsing Signal Blue dot. On a fine pointer, hover swaps the age for a `···` menu (rename, background updates, delete). On phones and coarse pointers that `···` menu is hidden — a long-press (or a context-menu key) on the row opens the same actions — and the row shows the press wash instead of hover, so a tap does not leave the row highlighted.
+- **Right edge:** every row — tray buttons, nav rows, project and session rows — ends `8px` from the sidebar's right edge. The chat list scrolls under an overlay scrollbar (a `4px` thumb in that `8px`, shown on hover or while scrolling) so a native scrollbar never takes width from the rows.
+- **Header icon buttons:** Close and search in the sidebar, and the chat-header buttons that open the sidebar, start a chat, or toggle the panel (it sits at the conversation's right edge and moves with it when the panel opens, instead of staying in the window's corner), are `28px` on a fine pointer and `44px` on phones and coarse pointers, with `--surface-active` while pressed or open.
 
 ### Composer (a card with a context line)
 
@@ -390,8 +396,8 @@ The composer is one white card with one edge, and a single line of context direc
 
 ### Side Panel
 
-- **Tabs (on the tray):** content-width pills (`30px` tall, `72px–200px`, title truncates), `14px` label with a `15px` file icon. Active tab gets the Active Wash and ink text; inactive tabs are muted and pick up Hover Wash. Close `×` is a `20px` pill revealed on hover/focus and always shown on the active tab.
-- **Content:** the side-panel vessel; its own toolbar rows sit inside the vessel. The empty launcher's tool tiles are `16px` cards.
+- **Tabs:** content-width pills (`30px` tall, `72px–200px`, title truncates), `14px` label with a `15px` file icon. On desktop the row lines up with the conversation header inside the main vessel, and the panel's own close button shows only when the panel is maximized (the header toggle closes it otherwise). On phones the tab row sits on the tray in the drawer. Active tab gets the Active Wash and ink text; inactive tabs are muted and pick up Hover Wash. Close `×` is a `20px` pill revealed on hover/focus and always shown on the active tab.
+- **Content:** shares the main vessel on desktop (no second frame). On phones it is full-bleed in the drawer. The empty launcher's tool tiles are `16px` cards.
 
 ### Conversation Flow
 
@@ -409,7 +415,7 @@ The composer is one white card with one edge, and a single line of context direc
 - **Page title:** Headline.
 - **Group title:** `14px` / `600` / ink above each card — structure reads first.
 - **Card:** `16px` radius, white, `1px` `--border`, flat, `16px` side padding.
-- **Row:** label `14px` / `500` / ink, hint `12px` / Muted Stone below it, control on the right.
+- **Row:** label `14px` / `550` / ink, hint `12px` / Muted Stone below it, control on the right. The Projects list is the exception: each name and path is `15px`, the prose baseline. Other paths stay the small mono size (`12.5px`).
 
 ### Menus, Pickers & Dialogs
 
