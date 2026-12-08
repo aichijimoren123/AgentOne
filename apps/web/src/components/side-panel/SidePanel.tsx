@@ -32,7 +32,7 @@ type SidePanelProps = {
 
 /**
  * The panel's content below the tab row. On desktop the whole panel sits inside the main vessel, so tab row and
- * content share its white; in the mobile drawer the tab row stays on the tray and the content is full-bleed white.
+ * content share its white; on a phone the panel is a full-screen page, the tab row stays on the tray, and the content is full-bleed white.
  */
 const CONTENT = 'flex min-h-0 flex-1 flex-col overflow-hidden bg-background'
 

@@ -4,10 +4,13 @@ import { currentTerminal } from '@/api/endpoints'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 
 /**
- * The app has five hash routes:
- * - `` (no hash): standalone chat, or the hub host list
+ * Hash routes. Desktop keeps one workspace per host (sidebar + the open chat). Mobile treats the
+ * host URL as the session list and pushes a chat on top of it:
+ * - `` (no hash): standalone workspace, or the hub host list
  * - `#/hosts`: hub host list
- * - `#/hosts/<id>`: chat scoped to one host on a hub
+ * - `#/hosts/<id>`: that host's workspace (mobile: its session list)
+ * - `#/hosts/<id>/s/<sessionId>` and `#/s/<sessionId>`: one chat
+ * - `#/hosts/<id>/new` and `#/new`: a new chat
  * - `#/review`: code review
  * - `#/plugins/<tab>`: MCP servers & skills
  * - `#/settings/<section>`: settings
@@ -15,22 +18,40 @@ import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 export type PluginTab = 'mcps' | 'skills'
 
 export type Route =
-  | { name: 'chat'; hostId?: string }
+  | { name: 'chat'; hostId?: string; sessionId?: string; compose?: boolean }
   | { name: 'hosts' }
   | { name: 'review' }
   | { name: 'plugins'; tab: PluginTab }
   | { name: 'settings'; section: string | null }
 
-/** Returns the chat route path for the current context (standalone vs inside a hub host). */
+/** History state set when mobile pushes a page on top of the session list, so Back can pop it. */
+export const MOBILE_STACK_STATE = { mobileStack: 'thread' } as const
+
+type NavigateOptions = { replace?: boolean; state?: unknown }
+
+/** Returns the workspace path for the current context (standalone vs inside a hub host). */
 export function chatRoutePath(terminalId = currentTerminal()) {
   return terminalId ? `/hosts/${encodeURIComponent(terminalId)}` : ''
+}
+
+/** A single chat. Omit `terminalId` only on a standalone desk. */
+export function sessionRoutePath(sessionId: string, terminalId = currentTerminal()) {
+  const segment = `s/${encodeURIComponent(sessionId)}`
+  const base = terminalId ? `/hosts/${encodeURIComponent(terminalId)}` : ''
+  return base ? `${base}/${segment}` : `/${segment}`
+}
+
+/** An empty composer, pushed above the session list on mobile. */
+export function newChatRoutePath(terminalId = currentTerminal()) {
+  const base = terminalId ? `/hosts/${encodeURIComponent(terminalId)}` : ''
+  return base ? `${base}/new` : '/new'
 }
 
 export function useHashRoute(): Route {
   const [hash, setHash] = useState(() => window.location.hash)
   useEffect(() => {
     const onChange = () => {
-      const next = parse(window.location.hash)
+      const next = parseHashRoute(window.location.hash)
       const changedPane = paneKey(next) !== paneKey(currentRoute)
       currentRoute = next
       const update = () => flushSync(() => setHash(window.location.hash))
@@ -42,25 +63,30 @@ export function useHashRoute(): Route {
       document.documentElement.dataset.nav = 'back'
       runViewTransition(update)
     }
+    // pushState does not emit hashchange; Back/Forward emit popstate, and browsers also emit
+    // hashchange when the fragment changes. Either one is enough — the second sees the same pane.
     window.addEventListener('hashchange', onChange)
-    return () => window.removeEventListener('hashchange', onChange)
+    window.addEventListener('popstate', onChange)
+    return () => {
+      window.removeEventListener('hashchange', onChange)
+      window.removeEventListener('popstate', onChange)
+    }
   }, [])
-  return parse(hash)
+  return parseHashRoute(hash)
 }
 
 let transitionDepth = 0
-let currentRoute: Route = typeof window === 'undefined' ? { name: 'chat' } : parse(window.location.hash)
+let currentRoute: Route = typeof window === 'undefined' ? { name: 'chat' } : parseHashRoute(window.location.hash)
 
-export function navigate(path: string) {
-  const next = parse(path ? `#${path.replace(/^#/, '')}` : '')
+export function navigate(path: string, options?: NavigateOptions) {
+  const next = parseHashRoute(path ? `#${path.replace(/^#/, '')}` : '')
   // Section and plugin-tab changes stay in the same pane; the pill handles those.
   const samePane = paneKey(next) === paneKey(currentRoute)
-  const navDirection = next.name === 'hosts' || (next.name === 'chat' && !next.hostId) ? 'back' : 'forward'
+  document.documentElement.dataset.nav = stackDirection(currentRoute, next)
   currentRoute = next
-  document.documentElement.dataset.nav = next.name === 'chat' ? 'back' : navDirection
   // `pushState` plus a synchronous event. Assigning `location.hash` fires `hashchange`
   // on a later task, which would start a second transition and abort the first.
-  const apply = () => writeHash(path)
+  const apply = () => writeHash(path, options)
   if (samePane) {
     apply()
     return
@@ -75,15 +101,44 @@ export function navigate(path: string) {
   })
 }
 
-function paneKey(route: Route) {
-  return route.name === 'chat' ? `chat:${route.hostId ?? ''}` : route.name
+/**
+ * Leaves a mobile page that was pushed on the session list. Browser Back does the same when the
+ * visit pushed a history entry; a deep link replaces the URL so Back does not leave the app.
+ */
+export function backToMobileList() {
+  const state = history.state as { mobileStack?: string } | null
+  if (state?.mobileStack === 'thread') {
+    history.back()
+    return
+  }
+  navigate(chatRoutePath(), { replace: true })
 }
 
-function writeHash(path: string) {
+/** List → chat is forward; chat → list, and returning from settings or review, is back. */
+export function stackDirection(from: Route, to: Route): 'back' | 'forward' {
+  return depth(to) < depth(from) ? 'back' : 'forward'
+}
+
+export function paneKey(route: Route) {
+  if (route.name !== 'chat') return route.name
+  const thread = route.sessionId ? `s:${route.sessionId}` : route.compose ? 'new' : 'list'
+  return `chat:${route.hostId ?? ''}:${thread}`
+}
+
+function depth(route: Route) {
+  if (route.name === 'hosts') return 0
+  if (route.name === 'chat') return route.sessionId || route.compose ? 2 : 1
+  return 2
+}
+
+function writeHash(path: string, options?: NavigateOptions) {
   const nextHash = path ? `#${path.replace(/^#\/?/, '')}` : ''
-  if ((window.location.hash || '') === nextHash) return
-  history.pushState(null, '', window.location.pathname + window.location.search + nextHash)
-  window.dispatchEvent(new HashChangeEvent('hashchange'))
+  const same = (window.location.hash || '') === nextHash
+  if (same && !options?.replace) return
+  const url = window.location.pathname + window.location.search + nextHash
+  if (options?.replace) history.replaceState(options.state ?? history.state, '', url)
+  else history.pushState(options?.state ?? null, '', url)
+  if (!same) window.dispatchEvent(new HashChangeEvent('hashchange'))
 }
 
 function runViewTransition(update: () => void) {
@@ -98,14 +153,21 @@ function runViewTransition(update: () => void) {
   start(update)
 }
 
-function parse(hash: string): Route {
+export function parseHashRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean)
   if (parts[0] === 'hosts') {
-    if (parts[1]) return { name: 'chat', hostId: decodeURIComponent(parts[1]) }
-    return { name: 'hosts' }
+    if (!parts[1]) return { name: 'hosts' }
+    return parseThread({ hostId: decodeURIComponent(parts[1]) }, parts.slice(2))
   }
   if (parts[0] === 'review') return { name: 'review' }
   if (parts[0] === 'settings') return { name: 'settings', section: parts[1] ?? null }
   if (parts[0] === 'plugins') return { name: 'plugins', tab: parts[1] === 'skills' ? 'skills' : 'mcps' }
+  if (parts[0] === 's' || parts[0] === 'new') return parseThread({}, parts)
   return { name: 'chat' }
+}
+
+function parseThread(base: { hostId?: string }, rest: string[]): Route {
+  if (rest[0] === 's' && rest[1]) return { name: 'chat', ...base, sessionId: decodeURIComponent(rest[1]) }
+  if (rest[0] === 'new') return { name: 'chat', ...base, compose: true }
+  return { name: 'chat', ...base }
 }

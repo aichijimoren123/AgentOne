@@ -1,8 +1,8 @@
 import type { CSSProperties, RefObject } from 'react'
-import { PanelLeft, PanelRight, SquarePen } from 'lucide-react'
+import { ArrowLeft, PanelLeft, PanelRight, SquarePen } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
 import { cn } from '@/lib/utils'
-import { chatRoutePath, navigate, useHashRoute } from '@/hooks/use-hash-route'
+import { MOBILE_STACK_STATE, chatRoutePath, navigate, newChatRoutePath, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 
 type ChatHeaderProps = {
@@ -17,6 +17,8 @@ type ChatHeaderProps = {
   panelDuration?: string
   panelToggleRef?: RefObject<HTMLButtonElement | null>
   onTogglePanel: () => void
+  /** Phone chat page: returns to the session list instead of opening a sidebar. */
+  onBack?: () => void
 }
 
 export function ChatHeader({
@@ -29,47 +31,73 @@ export function ChatHeader({
   panelDuration = '0ms',
   panelToggleRef,
   onTogglePanel,
+  onBack,
 }: ChatHeaderProps) {
   const { activeSession: session, startNewChat } = useChat()
   // Off the chat route (e.g. code review) the header carries no chat title.
   const activeSession = useHashRoute().name === 'chat' ? session : null
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-1.5 px-3">
-      <div
-        aria-hidden={sidebarOpen || undefined}
-        inert={sidebarOpen || undefined}
-        style={{ '--sidebar-duration': sidebarDuration } as CSSProperties}
-        className={cn(
-          'flex shrink-0 items-center gap-0.5 overflow-hidden transition-[width,margin-right,opacity,transform] duration-(--sidebar-duration) ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:duration-150',
-          sidebarOpen
-            ? 'pointer-events-none -mr-1.5 w-0 -translate-x-2 opacity-0 motion-reduce:translate-x-0'
-            : 'w-[58px] touch:w-[90px] translate-x-0 opacity-100',
-        )}
-      >
-        <IconButton
-          ref={openSidebarRef}
-          label="Open sidebar"
-          shortcut="⌘B"
-          data-touch-icon=""
-          className="touch:size-11"
-          onClick={onOpenSidebar}
+    <header
+      className={cn(
+        'flex shrink-0 items-center gap-1.5 px-3',
+        onBack ? 'h-[calc(3rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)]' : 'h-12',
+      )}
+    >
+      {onBack ? (
+        <div className="flex shrink-0 items-center gap-0.5">
+          <IconButton label="Back" data-touch-icon="" className="touch:size-11" onClick={onBack}>
+            <ArrowLeft />
+          </IconButton>
+          <IconButton
+            label="New chat"
+            shortcut="⌘⇧O"
+            data-touch-icon=""
+            className="touch:size-11"
+            onClick={() => {
+              startNewChat()
+              navigate(newChatRoutePath(), { state: MOBILE_STACK_STATE })
+            }}
+          >
+            <SquarePen />
+          </IconButton>
+        </div>
+      ) : (
+        <div
+          aria-hidden={sidebarOpen || undefined}
+          inert={sidebarOpen || undefined}
+          style={{ '--sidebar-duration': sidebarDuration } as CSSProperties}
+          className={cn(
+            'flex shrink-0 items-center gap-0.5 overflow-hidden transition-[width,margin-right,opacity,transform] duration-(--sidebar-duration) ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:duration-150',
+            sidebarOpen
+              ? 'pointer-events-none -mr-1.5 w-0 -translate-x-2 opacity-0 motion-reduce:translate-x-0'
+              : 'w-[58px] touch:w-[90px] translate-x-0 opacity-100',
+          )}
         >
-          <PanelLeft />
-        </IconButton>
-        <IconButton
-          label="New chat"
-          shortcut="⌘⇧O"
-          data-touch-icon=""
-          className="touch:size-11"
-          onClick={() => {
-            navigate(chatRoutePath())
-            startNewChat()
-          }}
-        >
-          <SquarePen />
-        </IconButton>
-      </div>
+          <IconButton
+            ref={openSidebarRef}
+            label="Open sidebar"
+            shortcut="⌘B"
+            data-touch-icon=""
+            className="touch:size-11"
+            onClick={onOpenSidebar}
+          >
+            <PanelLeft />
+          </IconButton>
+          <IconButton
+            label="New chat"
+            shortcut="⌘⇧O"
+            data-touch-icon=""
+            className="touch:size-11"
+            onClick={() => {
+              navigate(chatRoutePath())
+              startNewChat()
+            }}
+          >
+            <SquarePen />
+          </IconButton>
+        </div>
+      )}
       {activeSession ? (
         <div className="flex min-w-0 items-baseline gap-2 px-1.5">
           <h1 className="min-w-0 truncate text-sm font-medium text-foreground">{activeSession.title}</h1>

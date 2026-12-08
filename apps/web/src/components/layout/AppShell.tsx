@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
-import { Drawer } from '@base-ui/react/drawer'
 import type { Layout, PanelImperativeHandle } from 'react-resizable-panels'
 import { ChatHeader } from '@/components/chat/ChatHeader'
 import { ChatView } from '@/components/chat/ChatView'
@@ -12,13 +11,22 @@ import { SidePanel } from '@/components/side-panel/SidePanel'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { readStored, writeStored } from '@/lib/storage'
 import { cn } from '@/lib/utils'
-import { chatRoutePath, navigate, useHashRoute } from '@/hooks/use-hash-route'
+import {
+  MOBILE_STACK_STATE,
+  backToMobileList,
+  chatRoutePath,
+  navigate,
+  newChatRoutePath,
+  useHashRoute,
+} from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { useSessionRoute } from '@/hooks/use-session-route'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { useChat } from '@/state/chat-context'
 import { useSidePanel } from '@/state/side-panel-store'
 import { useTerminals } from '@/state/terminal-context'
 import { Toast } from './Toast'
+import { MobileShell } from './MobileShell'
 import { OfflineBanner } from '@/components/terminals/TerminalSwitcher'
 
 const SIDE_PANEL_KEY = 'agent-desk.side-panel'
@@ -62,16 +70,16 @@ function usePanelWidths(group: HTMLElement | null) {
 /**
  * Two columns, like Settings: chat history on the tray, and one white main vessel beside it. The vessel
  * holds the conversation (its header row included) and, behind a hairline, the optional tool panel.
- * On narrow screens both side columns become drawers over the chat.
+ * Below 768px, `MobileShell` replaces both drawers with one full-screen page at a time.
  */
 export function AppShell() {
   const route = useHashRoute()
   const { startNewChat, projects, activeSession, newChatProject } = useChat()
+  useSessionRoute()
   const { hub, current } = useTerminals()
   const hostOffline = hub && current !== null && !current.online
   const isDesktop = useMediaQuery('(min-width: 768px)')
   const [desktopSidebar, setDesktopSidebar] = useState(true)
-  const [mobileSidebar, setMobileSidebar] = useState(false)
   const [prevIsDesktop, setPrevIsDesktop] = useState(isDesktop)
   const [sidebarDuration, setSidebarDuration] = useState('0ms')
   const [searchOpen, setSearchOpen] = useState(false)
@@ -325,6 +333,8 @@ export function AppShell() {
     if (!maximized) setPanelWidth(size)
   }
 
+  const mobilePushed = route.name !== 'chat' || Boolean(route.sessionId) || Boolean(route.compose)
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey)) return
@@ -339,20 +349,20 @@ export function AppShell() {
       }
       if (event.altKey) return
 
-      // ⌘B / Ctrl+B: toggle sidebar
+      // ⌘B / Ctrl+B: toggle the desktop sidebar. On a phone, return to the session list.
       if (key === 'b' && !event.shiftKey && route.name !== 'settings') {
         event.preventDefault()
         if (isDesktop) setDesktopSidebarOpen((open) => !open, 'keyboard')
-        else setMobileSidebar((open) => !open)
+        else if (mobilePushed) backToMobileList()
         return
       }
 
-      // ⌘K / Ctrl+K: open sidebar and focus chat search
+      // ⌘K / Ctrl+K: open sidebar and focus chat search. On a phone, the list is the page that searches.
       if (key === 'k' && !event.shiftKey) {
         event.preventDefault()
         if (route.name === 'settings') navigate(chatRoutePath())
         if (isDesktop) setDesktopSidebarOpen(true, 'keyboard', { focusSearch: true })
-        else setMobileSidebar(true)
+        else if (mobilePushed) navigate(chatRoutePath())
         setSearchOpen(true)
         return
       }
@@ -360,15 +370,18 @@ export function AppShell() {
       // ⌘⇧O / Ctrl+Shift+O: start a new chat
       if (key === 'o' && event.shiftKey) {
         event.preventDefault()
-        if (route.name !== 'chat') navigate(chatRoutePath())
         startNewChat()
-        setMobileSidebar(false)
+        if (isDesktop) {
+          if (route.name !== 'chat') navigate(chatRoutePath())
+        } else {
+          navigate(newChatRoutePath(), { state: MOBILE_STACK_STATE })
+        }
       }
     }
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isDesktop, route.name, setDesktopPanelOpen, setDesktopSidebarOpen, startNewChat])
+  }, [isDesktop, mobilePushed, route.name, setDesktopPanelOpen, setDesktopSidebarOpen, startNewChat])
 
   if (route.name === 'settings') {
     return (
@@ -379,25 +392,32 @@ export function AppShell() {
     )
   }
 
+  if (!isDesktop) {
+    return (
+      <MobileShell
+        searchOpen={searchOpen}
+        onSearchOpenChange={setSearchOpen}
+        panelOpen={mobilePanel}
+        onPanelOpenChange={setMobilePanel}
+      />
+    )
+  }
+
   const chat = (
     <main className="flex h-full min-w-0 flex-1 flex-col">
       <ChatHeader
-        sidebarOpen={isDesktop ? desktopSidebar : false}
-        sidebarDuration={isDesktop ? sidebarDuration : '0ms'}
+        sidebarOpen={desktopSidebar}
+        sidebarDuration={sidebarDuration}
         openSidebarRef={openSidebarRef}
-        onOpenSidebar={() => (isDesktop ? setDesktopSidebarOpen(true, 'pointer') : setMobileSidebar(true))}
-        panelOpen={isDesktop ? desktopPanel : false}
-        hidePanelToggle={isDesktop && maximized}
-        panelDuration={isDesktop ? panelDuration : '0ms'}
+        onOpenSidebar={() => setDesktopSidebarOpen(true, 'pointer')}
+        panelOpen={desktopPanel}
+        hidePanelToggle={maximized}
+        panelDuration={panelDuration}
         panelToggleRef={openPanelRef}
-        onTogglePanel={() => (isDesktop ? setDesktopPanelOpen((open) => !open, 'pointer') : setMobilePanel(true))}
+        onTogglePanel={() => setDesktopPanelOpen((open) => !open, 'pointer')}
       />
-      {/* On desktop this sits inside the main vessel, so the header shares its white. On phones the header
-          stays on the tray as an app bar and the conversation below it is full-bleed white. */}
-      <div
-        style={isDesktop ? undefined : ({ viewTransitionName: 'vessel' } as CSSProperties)}
-        className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
-      >
+      {/* The header shares the main vessel's white. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
         <OfflineBanner />
         {route.name === 'review' ? (
           hostOffline ? (
@@ -420,148 +440,106 @@ export function AppShell() {
 
   return (
     <div className="flex h-dvh overflow-hidden bg-shell">
-      {isDesktop ? (
-        <Sidebar
-          ref={sidebarRef}
-          closeButtonRef={closeSidebarRef}
-          ariaHidden={!desktopSidebar}
-          inert={!desktopSidebar}
-          style={{ '--sidebar-duration': sidebarDuration } as CSSProperties}
-          className={cn('sidebar-push-desktop', !desktopSidebar && 'sidebar-push-desktop-closed')}
-          searchOpen={searchOpen}
-          onSearchOpenChange={setSearchOpen}
-          onCollapse={() => setDesktopSidebarOpen(false, 'pointer')}
-          onNavigate={() => {}}
-        />
-      ) : (
-        <Drawer.Root open={mobileSidebar} onOpenChange={setMobileSidebar} swipeDirection="left">
-          <Drawer.Portal>
-            <Drawer.Backdrop className="fixed inset-0 z-40 bg-black opacity-[calc(0.2*(1-var(--drawer-swipe-progress)))] transition-opacity duration-[380ms] ease-(--ease-continuity) data-swiping:duration-0 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*380ms)] motion-reduce:duration-150 motion-reduce:data-ending-style:duration-150" />
-            <Drawer.Viewport className="fixed inset-0 z-40 flex items-stretch justify-start">
-              {/* Bleed 3rem past the left edge so a rightward rubber-band pull never exposes a gap. */}
-              <Drawer.Popup className="-ml-12 flex h-full max-w-[calc(85vw+3rem)] touch-pan-y bg-sidebar pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[calc(3rem+env(safe-area-inset-left,0px))] shadow-xl outline-none [transform:translateX(var(--drawer-swipe-movement-x))] transition-transform duration-[380ms] ease-(--ease-continuity) data-swiping:duration-0 data-swiping:select-none data-starting-style:[transform:translateX(calc(-100%+3rem-2px))] data-ending-style:[transform:translateX(calc(-100%+3rem-2px))] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*380ms)] motion-reduce:[transform:none] motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:data-starting-style:[transform:none] motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:[transform:none] motion-reduce:data-ending-style:opacity-0 motion-reduce:data-ending-style:duration-150">
-                <Sidebar
-                  className="h-full max-w-[85vw]"
-                  searchOpen={searchOpen}
-                  onSearchOpenChange={setSearchOpen}
-                  onCollapse={() => setMobileSidebar(false)}
-                  onNavigate={() => setMobileSidebar(false)}
-                />
-              </Drawer.Popup>
-            </Drawer.Viewport>
-          </Drawer.Portal>
-        </Drawer.Root>
-      )}
-      {isDesktop ? (
-        /* The main vessel: one white surface on the tray, 8px from the window's edges (and from the sidebar's
-            side once it is collapsed). Opening the side panel only moves the hairline inside it; the vessel's
-            own edges never move. */
-        <div
-          style={{ '--sidebar-duration': sidebarDuration, viewTransitionName: 'vessel' } as CSSProperties}
-          className={cn(
-            'vessel-margins-desktop my-2 mr-2 min-w-0 flex-1 overflow-hidden rounded-(--radius-surface) border border-border bg-background',
-            !desktopSidebar && 'ml-2',
-          )}
+      <Sidebar
+        ref={sidebarRef}
+        closeButtonRef={closeSidebarRef}
+        ariaHidden={!desktopSidebar}
+        inert={!desktopSidebar}
+        style={{ '--sidebar-duration': sidebarDuration } as CSSProperties}
+        className={cn('sidebar-push-desktop', !desktopSidebar && 'sidebar-push-desktop-closed')}
+        searchOpen={searchOpen}
+        onSearchOpenChange={setSearchOpen}
+        onCollapse={() => setDesktopSidebarOpen(false, 'pointer')}
+        onNavigate={() => {}}
+      />
+      {/* The main vessel: one white surface on the tray, 8px from the window's edges (and from the sidebar's
+          side once it is collapsed). Opening the side panel only moves the hairline inside it; the vessel's
+          own edges never move. */}
+      <div
+        style={{ '--sidebar-duration': sidebarDuration, viewTransitionName: 'vessel' } as CSSProperties}
+        className={cn(
+          'vessel-margins-desktop my-2 mr-2 min-w-0 flex-1 overflow-hidden rounded-(--radius-surface) border border-border bg-background',
+          !desktopSidebar && 'ml-2',
+        )}
+      >
+        <ResizablePanelGroup
+          orientation="horizontal"
+          data-panel-animating={panelAnimating ? 'true' : undefined}
+          style={{ '--panel-duration': panelDuration } as CSSProperties}
+          className="min-w-0"
+          elementRef={setGroupElement}
+          onLayoutChanged={onLayoutChanged}
         >
-          <ResizablePanelGroup
-            orientation="horizontal"
-            data-panel-animating={panelAnimating ? 'true' : undefined}
-            style={{ '--panel-duration': panelDuration } as CSSProperties}
-            className="min-w-0"
-            elementRef={setGroupElement}
-            onLayoutChanged={onLayoutChanged}
-          >
-            <ResizablePanel id="chat" minSize={maximized ? 0 : chatMin} style={{ overflow: 'hidden' }}>
-              {chat}
-            </ResizablePanel>
-            {/* The hairline between the conversation and the panel is the resize handle, with an 8px hit area.
+          <ResizablePanel id="chat" minSize={maximized ? 0 : chatMin} style={{ overflow: 'hidden' }}>
+            {chat}
+          </ResizablePanel>
+          {/* The hairline between the conversation and the panel is the resize handle, with an 8px hit area.
               It darkens on hover and turns Signal Blue while dragging. */}
-            <ResizableHandle
-              disabled={!desktopPanel || maximized}
-              className={cn(
-                'z-10 transition-colors data-[separator=active]:bg-ring/60 data-[separator=hover]:bg-border-strong',
-                desktopPanel && !maximized ? 'w-px after:w-2' : 'pointer-events-none w-0 bg-transparent after:w-0',
-              )}
-              onPointerDown={() => {
-                if (!panelAnimating) return
-                clearPanelTimers()
-                setPanelAnimating(false)
-                setFrozenPanelWidth(null)
-              }}
-              onDoubleClick={() => {
-                if (!desktopPanel || maximized) return
-                clearPanelTimers()
-                const reduced = prefersReducedMotion()
-                setPanelDuration('260ms')
-                setFrozenPanelWidth(null)
-                setPanelAnimating(!reduced)
-                setPanelWidth(null)
-                panelFrameRef.current = requestAnimationFrame(() => {
-                  panelFrameRef.current = null
-                  if (!reduced) void groupElementRef.current?.offsetWidth
-                  sideRef.current?.resize(panelDefault)
-                })
-                if (!reduced) {
-                  panelTimerRef.current = setTimeout(() => {
-                    panelTimerRef.current = null
-                    setPanelAnimating(false)
-                  }, 300)
-                }
-              }}
-            />
-            <ResizablePanel
-              id="side"
-              panelRef={sideRef}
-              collapsible
-              collapsedSize={0}
-              defaultSize={desktopPanel ? (panelWidth ?? panelDefault) : 0}
-              minSize={panelMin}
-              groupResizeBehavior="preserve-pixel-size"
-              style={{ overflow: 'hidden' }}
-            >
-              {panelMounted ? (
-                <div
-                  aria-hidden={!desktopPanel || undefined}
-                  inert={!desktopPanel || undefined}
-                  data-closing={!desktopPanel ? 'true' : undefined}
-                  style={frozenPanelWidth !== null ? { width: frozenPanelWidth } : undefined}
-                  className="side-panel-reduced-fade h-full w-full"
-                >
-                  <SidePanel
-                    ref={panelElementRef}
-                    closeButtonRef={closePanelRef}
-                    project={project}
-                    isDesktop
-                    maximized={maximized}
-                    onToggleMaximize={toggleMaximizePanel}
-                    onCollapse={() => setDesktopPanelOpen(false, 'pointer')}
-                  />
-                </div>
-              ) : null}
-            </ResizablePanel>
-          </ResizablePanelGroup>
-        </div>
-      ) : (
-        <>
-          {chat}
-          <Drawer.Root open={mobilePanel} onOpenChange={setMobilePanel} swipeDirection="right">
-            <Drawer.Portal>
-              <Drawer.Backdrop className="fixed inset-0 z-40 bg-black opacity-[calc(0.2*(1-var(--drawer-swipe-progress)))] transition-opacity duration-[380ms] ease-(--ease-continuity) data-swiping:duration-0 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*380ms)] motion-reduce:duration-150 motion-reduce:data-ending-style:duration-150" />
-              <Drawer.Viewport className="fixed inset-0 z-40 flex items-stretch justify-end">
-                {/* Bleed 3rem past the right edge so a leftward rubber-band pull never exposes a gap. */}
-                <Drawer.Popup className="-mr-12 flex h-full w-[calc(min(560px,92vw)+3rem)] touch-pan-y bg-shell pt-[env(safe-area-inset-top,0px)] pr-[calc(3rem+env(safe-area-inset-right,0px))] pb-[env(safe-area-inset-bottom,0px)] shadow-xl outline-none [transform:translateX(var(--drawer-swipe-movement-x))] transition-transform duration-[380ms] ease-(--ease-continuity) data-swiping:duration-0 data-swiping:select-none data-starting-style:[transform:translateX(calc(100%-3rem+2px))] data-ending-style:[transform:translateX(calc(100%-3rem+2px))] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*380ms)] motion-reduce:[transform:none] motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:data-starting-style:[transform:none] motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:[transform:none] motion-reduce:data-ending-style:opacity-0 motion-reduce:data-ending-style:duration-150">
-                  <SidePanel
-                    className="h-full w-full"
-                    project={project}
-                    isDesktop={false}
-                    onCollapse={() => setMobilePanel(false)}
-                  />
-                </Drawer.Popup>
-              </Drawer.Viewport>
-            </Drawer.Portal>
-          </Drawer.Root>
-        </>
-      )}
+          <ResizableHandle
+            disabled={!desktopPanel || maximized}
+            className={cn(
+              'z-10 transition-colors data-[separator=active]:bg-ring/60 data-[separator=hover]:bg-border-strong',
+              desktopPanel && !maximized ? 'w-px after:w-2' : 'pointer-events-none w-0 bg-transparent after:w-0',
+            )}
+            onPointerDown={() => {
+              if (!panelAnimating) return
+              clearPanelTimers()
+              setPanelAnimating(false)
+              setFrozenPanelWidth(null)
+            }}
+            onDoubleClick={() => {
+              if (!desktopPanel || maximized) return
+              clearPanelTimers()
+              const reduced = prefersReducedMotion()
+              setPanelDuration('260ms')
+              setFrozenPanelWidth(null)
+              setPanelAnimating(!reduced)
+              setPanelWidth(null)
+              panelFrameRef.current = requestAnimationFrame(() => {
+                panelFrameRef.current = null
+                if (!reduced) void groupElementRef.current?.offsetWidth
+                sideRef.current?.resize(panelDefault)
+              })
+              if (!reduced) {
+                panelTimerRef.current = setTimeout(() => {
+                  panelTimerRef.current = null
+                  setPanelAnimating(false)
+                }, 300)
+              }
+            }}
+          />
+          <ResizablePanel
+            id="side"
+            panelRef={sideRef}
+            collapsible
+            collapsedSize={0}
+            defaultSize={desktopPanel ? (panelWidth ?? panelDefault) : 0}
+            minSize={panelMin}
+            groupResizeBehavior="preserve-pixel-size"
+            style={{ overflow: 'hidden' }}
+          >
+            {panelMounted ? (
+              <div
+                aria-hidden={!desktopPanel || undefined}
+                inert={!desktopPanel || undefined}
+                data-closing={!desktopPanel ? 'true' : undefined}
+                style={frozenPanelWidth !== null ? { width: frozenPanelWidth } : undefined}
+                className="side-panel-reduced-fade h-full w-full"
+              >
+                <SidePanel
+                  ref={panelElementRef}
+                  closeButtonRef={closePanelRef}
+                  project={project}
+                  isDesktop
+                  maximized={maximized}
+                  onToggleMaximize={toggleMaximizePanel}
+                  onCollapse={() => setDesktopPanelOpen(false, 'pointer')}
+                />
+              </div>
+            ) : null}
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      </div>
       <Toast />
     </div>
   )

@@ -1,8 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref, type RefObject } from 'react'
 import { Blocks, GitPullRequestArrow, SquarePen } from 'lucide-react'
+import { currentTerminal } from '@/api/endpoints'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/lib/utils'
-import { chatRoutePath, navigate, useHashRoute } from '@/hooks/use-hash-route'
+import {
+  MOBILE_STACK_STATE,
+  chatRoutePath,
+  navigate,
+  newChatRoutePath,
+  sessionRoutePath,
+  useHashRoute,
+} from '@/hooks/use-hash-route'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { useChat } from '@/state/chat-context'
 import { TerminalSwitcher } from '@/components/terminals/TerminalSwitcher'
@@ -23,8 +31,10 @@ type SidebarProps = {
   searchOpen?: boolean
   onSearchOpenChange?: (open: boolean) => void
   onCollapse: () => void
-  /** Called after the user picks a chat, so a mobile drawer can close. */
+  /** Called after the user picks a chat, so a mobile drawer can close. Unused on the stack page. */
   onNavigate: () => void
+  /** Full-screen session list: opening a chat pushes a history entry instead of swapping in place. */
+  stack?: boolean
 }
 
 export function Sidebar({
@@ -38,10 +48,12 @@ export function Sidebar({
   onSearchOpenChange,
   onCollapse,
   onNavigate,
+  stack = false,
 }: SidebarProps) {
   const { activeSessionId, startNewChat, openSession } = useChat()
   const route = useHashRoute()
   const onChat = route.name === 'chat'
+  const terminalId = route.name === 'chat' ? (route.hostId ?? currentTerminal()) : currentTerminal()
   const [internalSearchOpen, setInternalSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
 
@@ -129,15 +141,20 @@ export function Sidebar({
   return (
     <aside
       ref={ref}
-      style={{ ...style, viewTransitionName: 'sidebar' }}
+      style={{ ...style, viewTransitionName: stack ? undefined : 'sidebar' }}
       aria-label="Chats"
       aria-hidden={ariaHidden || undefined}
       inert={inert || undefined}
-      className={cn('flex w-[272px] shrink-0 flex-col bg-sidebar text-sidebar-foreground', className)}
+      className={cn(
+        'flex shrink-0 flex-col bg-sidebar text-sidebar-foreground',
+        stack ? 'h-full w-full pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]' : 'w-[272px]',
+        className,
+      )}
     >
       <SidebarHeader
         searchOpen={searchOpen}
         closeButtonRef={closeButtonRef}
+        showCollapse={!stack}
         onCollapse={onCollapse}
         searchButtonRef={searchButtonRef}
         onToggleSearch={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
@@ -153,8 +170,13 @@ export function Sidebar({
           vessel
           active={onChat && activeSessionId === null}
           onClick={() => {
-            navigate(chatRoutePath())
-            startNewChat()
+            if (stack) {
+              startNewChat()
+              navigate(newChatRoutePath(terminalId), { state: MOBILE_STACK_STATE })
+            } else {
+              navigate(chatRoutePath())
+              startNewChat()
+            }
             onNavigate()
           }}
         />
@@ -163,7 +185,7 @@ export function Sidebar({
           label="Code review"
           active={route.name === 'review'}
           onClick={() => {
-            navigate('/review')
+            navigate('/review', stack ? { state: MOBILE_STACK_STATE } : undefined)
             onNavigate()
           }}
         />
@@ -172,7 +194,7 @@ export function Sidebar({
           label="Plugins"
           active={route.name === 'plugins'}
           onClick={() => {
-            navigate('/plugins')
+            navigate('/plugins', stack ? { state: MOBILE_STACK_STATE } : undefined)
             onNavigate()
           }}
         />
@@ -195,13 +217,19 @@ export function Sidebar({
               query={query}
               showActive={onChat}
               onSelect={(id) => {
-                navigate(chatRoutePath())
+                if (stack) navigate(sessionRoutePath(id, terminalId), { state: MOBILE_STACK_STATE })
+                else navigate(chatRoutePath())
                 openSession(id)
                 onNavigate()
               }}
               onNewChat={(projectId) => {
-                navigate(chatRoutePath())
-                startNewChat(projectId)
+                if (stack) {
+                  startNewChat(projectId)
+                  navigate(newChatRoutePath(terminalId), { state: MOBILE_STACK_STATE })
+                } else {
+                  navigate(chatRoutePath())
+                  startNewChat(projectId)
+                }
                 onNavigate()
               }}
             />

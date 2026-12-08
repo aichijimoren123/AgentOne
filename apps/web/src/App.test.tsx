@@ -82,9 +82,26 @@ beforeEach(() => {
   globalThis.fetch = () => Promise.reject(new Error('offline in test'))
 })
 
+const originalMatchMedia = window.matchMedia
+
+function installPhone() {
+  window.matchMedia = (query: string) =>
+    ({
+      matches: query === '(max-width: 767px)',
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }) as MediaQueryList
+}
+
 afterEach(() => {
   cleanup()
   window.history.pushState(null, '', '/')
+  window.matchMedia = originalMatchMedia
 })
 
 describe('hub shell without ChatProvider', () => {
@@ -116,6 +133,26 @@ describe('hub shell without ChatProvider', () => {
     expect(screen.getByText('owner@example.com')).toBeTruthy()
     // Host-scoped sections (General/Models/Background/Activity) stay filtered out with no host open.
     expect(screen.queryByText('Background updates')).toBeNull()
+  })
+
+  test('mobile hub with no hosts shows the connect page instead of the host list', async () => {
+    installPhone()
+    renderHubShell('#/hosts', [])
+
+    expect(await screen.findByRole('heading', { name: 'Connect a machine' })).toBeTruthy()
+    expect(screen.getByText('After the machine is online')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Settings → Hosts' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Hosts' })).toBeNull()
+    expect(screen.queryByText('No hosts bound yet')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open sidebar' })).toBeNull()
+  })
+
+  test('mobile hub with hosts keeps the host list', () => {
+    installPhone()
+    renderHubShell('', [offlineHost, onlineHost])
+
+    expect(screen.getByRole('heading', { name: 'Hosts' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Connect a machine' })).toBeNull()
   })
 
   test('hub account settings with no host renders without a chat session', async () => {
