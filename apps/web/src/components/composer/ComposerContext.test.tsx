@@ -15,15 +15,15 @@ test('a thread shows its project as plain text, with the full path on hover', ()
   )
   const name = screen.getByText('AgentOne')
   expect(name.closest('button')).toBeNull()
-  expect(name.parentElement?.className).toContain('text-sm')
+  expect(name.parentElement?.className).toContain('text-[13px]')
   expect(name.closest('[title]')?.getAttribute('title')).toBe('/Users/me/AgentOne')
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
-test('the branch on the context line uses the UI size', () => {
+test('the branch on the context line uses the compact size', () => {
   render(<BranchLabel branch="main" />)
   const branch = screen.getByText('main')
-  expect(branch.parentElement?.className).toContain('text-sm')
+  expect(branch.parentElement?.className).toContain('text-[13px]')
   expect(branch.parentElement?.className).toContain('font-mono')
 })
 
