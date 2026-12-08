@@ -287,7 +287,7 @@ function dockMs() {
   return window.matchMedia('(max-width: 767px)').matches ? 380 : 260
 }
 
-/** The card the eye follows. The context line above it stays mounted in both states, but its notice can wrap and change its height. */
+/** The tray the eye follows. Context lives inside it in both states, so a wrapping notice grows the frame downward and the measured top stays put. */
 function frameTop(column: HTMLElement) {
   const frame = column.querySelector<HTMLElement>('[data-slot="composer-frame"]')
   return (frame ?? column).getBoundingClientRect().top
