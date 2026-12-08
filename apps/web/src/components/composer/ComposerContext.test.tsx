@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { cleanup, render, screen } from '@testing-library/react'
 import { ComposerContext, ProjectLabel } from './ComposerContext'
+import { BranchLabel } from './ProjectPicker'
 
 afterEach(() => {
   cleanup()
@@ -14,9 +15,16 @@ test('a thread shows its project as plain text, with the full path on hover', ()
   )
   const name = screen.getByText('AgentOne')
   expect(name.closest('button')).toBeNull()
-  expect(name.parentElement?.className).toContain('text-[15px]')
+  expect(name.parentElement?.className).toContain('text-sm')
   expect(name.closest('[title]')?.getAttribute('title')).toBe('/Users/me/AgentOne')
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('the branch on the context line uses the UI size', () => {
+  render(<BranchLabel branch="main" />)
+  const branch = screen.getByText('main')
+  expect(branch.parentElement?.className).toContain('text-sm')
+  expect(branch.parentElement?.className).toContain('font-mono')
 })
 
 test('the line keeps its height with nothing in it, so the card does not move', () => {
