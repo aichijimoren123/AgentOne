@@ -1,6 +1,6 @@
 # 对照 Lody：下一阶段补齐方案
 
-状态：草案，待评审（2026-12-01，基于 v0.8.1）  
+状态：草案，待评审（2026-12-01，基于 v0.8.1）；M1 进度更新于 2026-12-08（L1、L2、L4 完成，L3 暂缓）  
 来源：<https://lody.ai/llms-full.txt>（Lody 英文文档全集，约 60 页）  
 关联：`docs/plan/desk-gaps.md`（D1–D21，第一版对照）、`docs/plan/orca-gap.md`、`docs/plan/changes.md`、`docs/plan/bot-model.md`
 
@@ -25,12 +25,12 @@
 
 | desk-gaps | 能力 | 现状（v0.8.1） | 本文 |
 |---|---|---|---|
-| D1 | 工作中插话 | 未做。`agent.ts:803-806` 只给唤醒回合排队，用户回合直接 409 | **L1** |
-| D2 | 推送、https、PWA | 推送通道有了，但只有唤醒回合会推送（`app.ts:135-141`）；没有 manifest，也没有 https 说明 | **L2、L3** |
+| D1 | 工作中插话 | **已做**（L1，`33f16be`）：steer / followUp、停止回填、撤回单条、重启标 dropped；见 `lody-m1.md` §4 | L1 ✅ |
+| D2 | 推送、https、PWA | 推送**已做**（L2，`94063bc`）：完成 / 审批 / 出错三种，按设备开关，只拦正在看的对话。PWA manifest 与 https 文档（L3）暂缓 | L2 ✅、L3 暂缓 |
 | D3 | 每轮改动 | 已做（`changes/`、`ChangesTab`、`FilesChangedCard`），按 git 未提交改动计算 | L19 补快照 |
 | D4 | 文件面板 | 已做：只读、项目级、快速打开。缺改动标记、Markdown 预览、折行、文件内查找 | L11 |
 | D5 | worktree 隔离 | 未做 | **L5** |
-| D6 | 归档、置顶、分叉、侧问、复制 | 都没做。会话菜单只有改名、静音、删除；Side Chat 入口是 “coming soon” | L4、L6、L7、L8 |
+| D6 | 归档、置顶、分叉、侧问、复制 | Side Chat 死入口已收掉（L4，`bd57ea9`）；侧问下调优先级。归档、置顶、分叉、复制仍未做 | L4 ✅、L6、L7、L8 |
 | D7 | @ 引用 | 未做（只有 `/`） | L9 |
 | D8 | 任意文件附件 | 只收图片：4 种格式、每条 6 张、每张 8 MB（`chat/attachments.ts`） | L10 |
 | D9 | 代理发回图片和文件 | 未做。工具结果里的图片在投影时变成 `[image]`（`pi-session-sync.ts:60`），界面上看不到 | L10 |
