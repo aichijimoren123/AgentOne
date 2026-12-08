@@ -38,7 +38,7 @@ export function SessionListHeader() {
 
   return (
     <div className="mt-4 flex h-7 shrink-0 touch:h-11 items-center justify-between pr-2.5 pl-4.5">
-      <h2 className="text-xs font-medium text-muted-foreground">Chats</h2>
+      <h2 className="text-[15px] font-medium text-muted-foreground md:text-sm md:font-normal">Chats</h2>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={

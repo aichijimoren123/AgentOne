@@ -126,7 +126,9 @@ export function ChatView() {
           ref={columnRef}
           className={cn(
             'shrink-0',
-            isEmpty ? 'my-auto pb-[10vh]' : 'pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]',
+            // Desktop: centered under the header row, which puts the card a little below the vessel's middle.
+            // Phones keep the lift, so the keyboard does not cover it.
+            isEmpty ? 'my-auto pb-[10vh] md:pb-0' : 'pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]',
           )}
         >
           <Composer />

@@ -29,7 +29,7 @@ export function UserMenu() {
               type="button"
               className={cn(
                 trayVesselButton,
-                'flex h-10 w-full touch:h-11 items-center gap-2.5 px-2 text-left text-sm',
+                'flex h-10 w-full touch:h-11 items-center gap-2.5 px-2 text-left text-[15px] md:text-sm',
               )}
             />
           }
