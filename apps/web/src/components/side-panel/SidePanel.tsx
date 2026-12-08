@@ -37,9 +37,10 @@ type SidePanelProps = {
 const CONTENT = 'flex min-h-0 flex-1 flex-col overflow-hidden bg-background'
 
 /**
- * Right-hand panel beside the chat. With no tabs it is a launcher for File, Terminal, Changes and
- * Side Chat; each opens as a tab. With tabs, the + beside them offers the same tools as a menu. Every project keeps its own tabs, so switching chats to another
- * project switches the tabs too. Closing the last tab closes the panel.
+ * Right-hand panel beside the chat. With no tabs it is a launcher for the tools in `TOOLS`; each opens
+ * as a tab. With tabs, the + beside them offers the same tools as a menu. Every project keeps its own
+ * tabs, so switching chats to another project switches the tabs too. Closing the last tab closes the
+ * panel.
  */
 export function SidePanel({
   ref,

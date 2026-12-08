@@ -57,7 +57,7 @@
 | | L4 | 收掉死入口（Side Chat） | 不让用户点到 “coming soon” | 小 |
 | **M2 并行不打架** | L5 | worktree 隔离 | 同一项目同时开多个对话 | 大 |
 | | L6 | 归档 / 恢复 / 置顶 | 侧栏不再越来越长 | 中 |
-| | L7 | 分叉、侧问（Side Chat 落地） | 换个方向试，不污染主线 | 大 |
+| | L7 | 分叉；侧问（Side Chat）已下调优先级，只保留方向 | 换个方向试，不污染主线 | 大 |
 | **M3 输入输出顺手** | L8 | 对话内查找 ⌘F、复制消息/整段对话、↑ 召回 | 长对话里找得到、拿得走 | 小 |
 | | L9 | @ 文件 / @ 对话 / $ 技能 | 少打路径 | 中 |
 | | L10 | 任意文件附件；代理发回图片和文件 | 手机上看截图、拿结果 | 中 |
@@ -232,7 +232,9 @@
   - 服务端用 `SessionManager.createBranchedSession(entryId)` 生成新的会话文件，`createSessionWithFile` 建一个 Desk 会话，再调现有的 `syncSessionFromPiFile` 重建显示。**不复制 messages 行**，和命令行会话走同一条路，少一套逻辑。
   - `entryId` 取自那条回复的 `projection.sourceEntryId`。
   - 新会话的标题是“原标题（分叉）”。有 L5 时可以选“当前工作区”或“新 worktree”。
-- **侧问（Side Chat）**：右侧面板里的一个分叉对话，`sessions.parent_id` 指向主会话，不出现在侧栏。
+- **侧问（Side Chat）**：优先级已下调（2026-12-08）：`lody-gap.md` 把它和分叉绑在一起，实际上它不是刚需，现有做法（新开一个只读权限的对话，问完删掉）能顶住。等 M3 之后再看。原设计保留在下面，供以后重评：
+
+  右侧面板里的一个分叉对话，`sessions.parent_id` 指向主会话，不出现在侧栏。
   - 工具只开放 `read`、`grep`、`find`、`ls`，复用唤醒回合的只读判断 `allowedInWake`。
   - 可以开好几个；关掉标签就归档。
 - **前置重构**：`ChatProvider` 现在只有一个当前会话，`MessageList` 和 `Composer` 都从 context 里读。要先把它们改成可以传入 `sessionId`，侧问才能把它们放进右侧面板。这一步单独提交，不改行为。

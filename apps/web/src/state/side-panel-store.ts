@@ -12,6 +12,16 @@ import type { ChangeMode } from '@/types'
 
 export type PanelTool = 'files' | 'terminal' | 'changes' | 'side-chat'
 
+/**
+ * The tools the panel's menu offers. Side Chat stays in `PanelTool` (an old tab may name it) but is
+ * not offered until the feature exists: a tab it does not offer is dropped on read.
+ */
+export const PANEL_TOOLS: readonly PanelTool[] = ['files', 'terminal', 'changes']
+
+function isOffered(tool: unknown): tool is PanelTool {
+  return PANEL_TOOLS.includes(tool as PanelTool)
+}
+
 /** What a tab shows: the Files home or one file. Other tools have a single page. */
 export type PanelPage = { kind: 'home' } | { kind: 'file'; path: string }
 
@@ -120,6 +130,20 @@ type SidePanelState = {
 
 export function panelKey(terminalId: string | null, projectId: string) {
   return `${terminalId ?? 'local'}:${projectId}`
+}
+
+/**
+ * A stored panel with the tabs whose tool is no longer offered taken out, so a tool that was removed
+ * from the menu does not come back as a tab that can only say it is coming soon. When the active tab
+ * is one of them, the tab that took its place is active, as when a tab is closed.
+ */
+function offeredOnly(panel: ProjectPanel): ProjectPanel {
+  const tabs = panel.tabs.filter((tab) => isOffered(tab.tool))
+  if (tabs.length === panel.tabs.length) return panel
+  if (tabs.some((tab) => tab.id === panel.activeTabId)) return { ...panel, tabs }
+  const dropped = panel.tabs.findIndex((tab) => tab.id === panel.activeTabId)
+  const kept = dropped < 0 ? tabs.length : panel.tabs.slice(0, dropped).filter((tab) => isOffered(tab.tool)).length
+  return { ...panel, tabs, activeTabId: tabs[Math.min(kept, tabs.length - 1)]?.id ?? null }
 }
 
 function newTabOf(tool: PanelTool, page: PanelPage = HOME): PanelTab {
@@ -290,6 +314,13 @@ export const useSidePanel = create<SidePanelState>()(
         },
       })),
       version: 1,
+      merge: (stored, current) => {
+        const saved = stored as Partial<SidePanelState> | undefined
+        if (!saved?.projects) return current
+        const projects: Record<string, ProjectPanel> = {}
+        for (const [key, panel] of Object.entries(saved.projects)) projects[key] = offeredOnly(panel)
+        return { ...current, ...saved, projects }
+      },
     },
   ),
 )
