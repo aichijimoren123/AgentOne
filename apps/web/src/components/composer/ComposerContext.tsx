@@ -7,7 +7,7 @@ import type { ReactNode } from 'react'
  *
  * The 4px inset puts the first letter of the project (10px into its pill) on the 14px edge where the
  * card's text starts (12px block padding + 2px). A notice that does not fit beside the project wraps
- * to its own line. Project and branch are 15px, the same size as the message.
+ * to its own line. Project and branch are 14px, the UI size.
  */
 export function ComposerContext({ children, notice }: { children?: ReactNode; notice: string | null }) {
   return (
@@ -35,10 +35,7 @@ export function ComposerContext({ children, notice }: { children?: ReactNode; no
  */
 export function ProjectLabel({ name, path }: { name: string; path?: string }) {
   return (
-    <span
-      title={path}
-      className="inline-flex h-7 max-w-40 shrink-0 items-center px-2.5 text-[15px] leading-6 text-muted-foreground"
-    >
+    <span title={path} className="inline-flex h-7 max-w-40 shrink-0 items-center px-2.5 text-sm text-muted-foreground">
       <span className="truncate">{name}</span>
     </span>
   )
