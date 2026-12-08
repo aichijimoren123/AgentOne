@@ -234,7 +234,17 @@ piQueueSize: { steer: number; followUp: number }
   - service worker 刚被唤醒、内存里没有记录：退回现有规则，有聚焦可见窗口就不弹。
 - `approval` 也照这个规则拦：正在看这个对话时，审批卡片就在眼前。
 
-### 5.4 测试
+### 5.4 实现记录
+
+落地时和上面设计有出入的地方，以代码为准：
+
+- **服务 worker 的规则抄了一份。** `public/sw.js` 是原样发出的文件，不能 import 模块，所以 `shouldShow` 在里面有一份手抄实现；可测的那份在 `lib/sw-policy.ts`，`sw-policy.test.ts` 会读 `sw.js` 源码比对关键判断，防止两边漂移。
+- **`viewing` 只记“有窗口在说自己在看某个对话”。** 页面在被 `blur` 时报告 `null`，所以切到别的应用后，当前对话的通知也会弹——这正是想要的。worker 被回收后 map 为空，退回旧规则（有前台窗口就不弹）。
+- **短回合阈值可配。** `createApp` 增加 `shortTurnMs`（默认 10 秒），只为让测试 1 秒就能覆盖，不对外暴露。
+- **审批通知用 `session:<id>:approval`**，完成和出错用 `session:<id>`，同 tag 的新通知在系统托盘里替换旧的。
+- **被停止的回合不算出错**，也不推 `finished`；`failTurn` 会推 `error`，两者不重复。
+
+### 5.5 测试
 
 `turn-notify.test.ts`（假的 notify）：三种都能触发；停止不推；短回合不推 `finished`；`error` 优先于 `finished`；唤醒回合不推 `finished`。  
 `push` 测试：`events` 过滤；`test` 不受过滤；改 events 只能改自己的订阅。  

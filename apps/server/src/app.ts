@@ -27,6 +27,7 @@ import { createSkillService, type SkillService } from './plugins/skills.ts'
 import { expandHome } from './projects/folders.ts'
 import { mountProjectRoutes } from './projects/routes.ts'
 import { createPusher, plainPreview, type PushMessage, type Pusher } from './push/push.ts'
+import { createTurnNotifier } from './push/turn-notify.ts'
 import { mountScheduleRoutes } from './schedule/routes.ts'
 import { createScheduler, type Scheduler } from './schedule/scheduler.ts'
 import { mountShellRoutes } from './shells/routes.ts'
@@ -92,12 +93,21 @@ export type CreateAppOptions = {
   shells?: Omit<ShellOptions, 'onChange'>
   /** Grace period before unloading idle in-memory Pi sessions with no subscribers. Default 60s. */
   idleUnloadMs?: number
+  /** Turns shorter than this do not notify when they finish. Default 10s; tests shorten it. */
+  shortTurnMs?: number
 }
 
 export function createApp(options: CreateAppOptions) {
   const db = openDatabase(options.dataDir, options.defaultWorkspace)
   const hub = createHub()
   const attachments = createAttachmentStore(options.dataDir)
+  // Late-bound like the rest: the pusher is made below, and a turn only signals once it is running.
+  let notifyUser: (message: PushMessage) => void = () => {}
+  const turnNotifier = createTurnNotifier({
+    db,
+    notify: (message) => notifyUser(message),
+    shortTurnMs: options.shortTurnMs,
+  })
   const agent = createAgent({
     db,
     hub,
@@ -109,6 +119,7 @@ export function createApp(options: CreateAppOptions) {
     // Late-bound: the scheduler and the task runner are made after the agent they serve.
     onSchedulesChanged: () => scheduler.changed(),
     startTask: (input) => tasks.start(input),
+    onTurnSignal: (signal) => turnNotifier.signal(signal),
   })
 
   const identity = options.identity ?? 'cookie'
@@ -135,6 +146,7 @@ export function createApp(options: CreateAppOptions) {
     ((message: PushMessage) => {
       void pusher.notify(message).catch((error: unknown) => console.error('push failed', error))
     })
+  notifyUser = notify
   const waker = createWaker({
     db,
     hub,
@@ -145,7 +157,13 @@ export function createApp(options: CreateAppOptions) {
       const session = getSession(db, sessionId)
       const said = findWakeReply(db, sessionId, batchId)
       if (!session || !said) return
-      notify({ title: session.title, body: plainPreview(said.content), sessionId, tag: sessionId })
+      notify({
+        kind: 'wake',
+        title: session.title,
+        body: plainPreview(said.content),
+        sessionId,
+        tag: `session:${sessionId}`,
+      })
     },
   })
   const tasks = createTaskRunner({ db, hub, enqueue: (input) => waker.enqueue(input) })

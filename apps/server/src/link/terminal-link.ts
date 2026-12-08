@@ -399,7 +399,14 @@ export function connectToHub(options: ConnectOptions) {
     status: () => status,
     /** A chat spoke up on its own; the hub sends the Web Push. Dropped while offline. */
     notify(message: PushMessage) {
-      send({ t: 'notify', title: message.title, body: message.body, sessionId: message.sessionId, tag: message.tag })
+      send({
+        t: 'notify',
+        kind: message.kind,
+        title: message.title,
+        body: message.body,
+        sessionId: message.sessionId,
+        tag: message.tag,
+      })
     },
     close() {
       stopped = true

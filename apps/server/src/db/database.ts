@@ -72,7 +72,8 @@ const PUSH_DDL = `CREATE TABLE IF NOT EXISTS push_subscriptions (
       auth TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       last_sent_at INTEGER,
-      failures INTEGER NOT NULL DEFAULT 0
+      failures INTEGER NOT NULL DEFAULT 0,
+      events TEXT
     );`
 
 /**
@@ -461,6 +462,11 @@ function migratePushSubscriptions(db: Database) {
       // Pre-account browser pairing cookies are retired on upgrade, so old device-keyed subscriptions
       // are replaced cleanly when the user signs in with an account session.
       db.exec(`DROP TABLE push_subscriptions; ${PUSH_DDL}`)
+      return
+    }
+    // Which kinds this device wants (docs/plan/lody-m1.md, L2). NULL means every kind.
+    if (!columns.some((column) => column.name === 'events')) {
+      db.exec('ALTER TABLE push_subscriptions ADD COLUMN events TEXT')
     }
   })()
 }

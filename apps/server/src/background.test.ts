@@ -644,11 +644,41 @@ test('a device subscribes, gets an encrypted, signed notification when a chat sp
     await desk.waker.idle()
     await waitFor(async () => received.length === 2)
     expect(JSON.parse(decrypt(received[1].body, browser, auth))).toEqual({
+      // A wake turn speaking up is its own kind, and every notification for a chat shares one tag so
+      // a newer one replaces the older (docs/plan/lody-m1.md, L2).
+      kind: 'wake',
       title: 'New chat',
       body: 'Deploy 12 is live.',
       sessionId: id,
-      tag: id,
+      tag: `session:${id}`,
     })
+
+    // A device narrows what it is told (docs/plan/lody-m1.md, L2), and only its own subscription.
+    expect(
+      (
+        await put(
+          '/api/push/subscription/events',
+          { endpoint: 'http://127.0.0.1:1/nope', events: ['finished'] },
+          cookie,
+        )
+      ).status,
+    ).toBe(400)
+    expect(
+      (await put('/api/push/subscription/events', { endpoint: subscription.endpoint, events: ['approval'] }, cookie))
+        .status,
+    ).toBe(200)
+    expect((await getJson('/api/push', cookie)).subscriptions).toEqual([
+      { endpoint: subscription.endpoint, events: ['approval'] },
+    ])
+    // A kind the desk does not send is refused rather than stored, so a typo cannot silence a device.
+    expect(
+      (await put('/api/push/subscription/events', { endpoint: subscription.endpoint, events: ['finishd'] }, cookie))
+        .status,
+    ).toBe(400)
+    // Nothing changed: it still keeps only what it was told to.
+    expect((await getJson('/api/push', cookie)).subscriptions).toEqual([
+      { endpoint: subscription.endpoint, events: ['approval'] },
+    ])
 
     // The browser unsubscribed: the push service says gone, and the desk forgets the endpoint.
     status = 410

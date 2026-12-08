@@ -48,6 +48,7 @@ import {
   syncSessionFromPiFile,
 } from '../chat/pi-session-sync.ts'
 import { scheduleToolNames, scheduleToolsExtension } from '../schedule/schedule-tools.ts'
+import type { TurnSignal } from '../push/turn-notify.ts'
 import type { TaskInput } from '../tasks/task-store.ts'
 import { taskToolNames, taskToolsExtension } from '../tasks/task-tools.ts'
 import { sourceSnapshot, type DisplaySource } from '../chat/message-projection.ts'
@@ -195,6 +196,8 @@ type AgentOptions = {
   onSchedulesChanged?: () => void
   /** Queues an approved background command for a chat. */
   startTask?: (input: TaskInput) => TaskDTO | string
+  /** Called when something happened the user might want to know about away from the screen. */
+  onTurnSignal?: (signal: TurnSignal) => void
   /** Grace period before unloading an idle in-memory Pi session with zero subscribers. Default 60s; 0 disables. */
   idleUnloadMs?: number
 }
@@ -303,6 +306,8 @@ export function createAgent({
   extraModels = [],
   onSchedulesChanged = () => {},
   startTask = () => 'Background tasks are not available.',
+  /** A turn ended, failed, or a tool is waiting: whether that is worth a notification is up to L2. */
+  onTurnSignal = () => {},
   idleUnloadMs = DEFAULT_IDLE_UNLOAD_MS,
 }: AgentOptions) {
   recoverDisplaySources(db)
@@ -498,6 +503,9 @@ export function createAgent({
 
         const messageId = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.input)
         publishMessage(updateToolMessage(db, messageId, 'pending'))
+        safely('notify that an approval is waiting', () =>
+          onTurnSignal({ kind: 'approval', sessionId, toolName: event.toolName, input: event.input }),
+        )
         const decision = await waitForDecision(sessionId, messageId, event.toolName, event.input, hints, ctx.signal)
         if (decision === 'deny') {
           publishMessage(updateToolMessage(db, messageId, 'denied', ''))
@@ -1127,6 +1135,7 @@ export function createAgent({
 
   function failTurn(sessionId: string, error: unknown) {
     const text = error instanceof Error ? error.message : String(error)
+    safely('notify that the turn failed', () => onTurnSignal({ kind: 'error', sessionId, error: text }))
     const message = insertMessage(db, {
       sessionId,
       role: 'assistant',
@@ -1144,7 +1153,9 @@ export function createAgent({
     userMessageId?: string,
     thinkingLevel?: ThinkingLevel,
   ) {
+    const startedAt = Date.now()
     let live: Live | undefined
+    let failed = false
     try {
       live = await getLive(sessionId, model)
       // If external CLI turns arrived just before this user message, keep the user row after them.
@@ -1171,7 +1182,8 @@ export function createAgent({
     } catch (error) {
       // An HttpError is a problem the user can fix (missing folder, unknown model); it shows in the chat.
       if (!(error instanceof HttpError)) console.error('pi turn failed', error)
-      safely('record why the turn failed', () => failTurn(sessionId, error))
+      failed = true
+      safely('record why the turn turned out badly', () => failTurn(sessionId, error))
     } finally {
       // A turn that threw may still hold the end of its reply.
       if (live) await drainWrites(sessionId, live)
@@ -1179,11 +1191,28 @@ export function createAgent({
       running.delete(sessionId)
       if (live) safely('record where the transcript ends', () => recordLiveCursor(sessionId, live!))
       // A message sent during the turn that did not make it in runs now, without settling in between.
-      if (!startHeld(sessionId, model)) {
-        settle(sessionId)
-        scheduleIdleUnload(sessionId)
+      if (startHeld(sessionId, model)) return
+      // A turn the user stopped, or one that failed (already reported), says nothing more.
+      const stopped = live?.lastStop?.reason === 'aborted'
+      if (!failed && !stopped) {
+        safely('notify that the turn finished', () =>
+          onTurnSignal({ kind: 'finished', sessionId, text: lastReplyText(sessionId), startedAt }),
+        )
       }
+      settle(sessionId)
+      scheduleIdleUnload(sessionId)
     }
+  }
+
+  /** The newest thing the agent said, for a "finished" notification's line. */
+  function lastReplyText(sessionId: string) {
+    const row = db
+      .query<{ content: string }, [string]>(
+        `SELECT content FROM messages WHERE session_id = ? AND role = 'assistant' AND content != ''
+         ORDER BY display_order DESC, item_order DESC, rowid DESC LIMIT 1`,
+      )
+      .get(sessionId)
+    return row?.content ?? ''
   }
 
   async function runCompaction(sessionId: string, model: PiModel) {

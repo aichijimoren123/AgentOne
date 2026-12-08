@@ -480,16 +480,36 @@ test('removing a terminal closes its link for good', async () => {
   expect(gateway.online(id)).toBe(false)
 })
 
-test('a notification from a terminal goes out from the hub with the terminal id', async () => {
+test('a notification from a terminal goes out from the hub with the terminal id and its kind', async () => {
   const cookie = await pair()
   const id = await joinAndConnect(cookie)
-  link!.notify({ title: 'Build', body: 'It passed.', sessionId: 'sess_1', tag: 'sess_1' })
+  link!.notify({ kind: 'finished', title: 'Build', body: 'It passed.', sessionId: 'sess_1', tag: 'session:sess_1' })
   const [message] = await until(
     () => notified,
     (list) => list.length === 1,
     'the notification',
   )
-  expect(message).toEqual({ title: 'Build', body: 'It passed.', sessionId: 'sess_1', tag: 'sess_1', terminalId: id })
+  expect(message).toEqual({
+    kind: 'finished',
+    title: 'Build',
+    body: 'It passed.',
+    sessionId: 'sess_1',
+    tag: 'session:sess_1',
+    terminalId: id,
+  })
+})
+
+test('a notification from an older terminal, with no kind, counts as a wake', async () => {
+  const cookie = await pair()
+  await joinAndConnect(cookie)
+  // A terminal that has not been updated sends no `kind` field at all.
+  link!.notify({ title: 'Build', body: 'It passed.' } as never)
+  const [message] = await until(
+    () => notified,
+    (list) => list.length === 1,
+    'the notification',
+  )
+  expect(message).toMatchObject({ kind: 'wake', title: 'Build' })
 })
 
 test('revoking a session cuts the streams it had open through the hub', async () => {

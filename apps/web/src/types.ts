@@ -264,6 +264,12 @@ export type MessageStatus = 'complete' | 'streaming' | 'pending'
 
 /** How a message sent while the agent is working joins the turn. See docs/plan/lody-m1.md, L1. */
 export type QueueDelivery = 'steer' | 'followUp'
+
+/**
+ * Why a chat is worth a notification, and what a device can narrow to (docs/plan/lody-m1.md, L2):
+ * a turn finished, an approval is waiting, a turn failed, or a chat spoke up on its own.
+ */
+export type PushKind = 'finished' | 'approval' | 'error' | 'wake'
 /**
  * pending: waiting for approval. running: executing. done / error: finished.
  * denied: the user said no, so it never ran.

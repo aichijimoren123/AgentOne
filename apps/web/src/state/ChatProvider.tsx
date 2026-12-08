@@ -29,6 +29,7 @@ import type {
 import { ChatContext, type ChatContextValue } from './chat-context'
 import { useServerEvents } from './events-context'
 import { useProjects } from './projects-store'
+import { reportViewing } from '@/lib/push'
 
 const MODEL_KEY = 'agent-desk.model'
 const THINKING_KEY = 'agent-desk.thinking-level'
@@ -183,6 +184,21 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     onSession: (session) => setSessions((list) => upsertSession(list, session)),
     onError: (error) => notify(errorMessage(error, 'Could not load this chat.')),
   })
+
+  // Tell the service worker which chat this window shows, so only its notifications stay quiet, and
+  // only while the window is in front (docs/plan/lody-m1.md, L2).
+  useEffect(() => {
+    reportViewing(activeSessionId)
+    const announce = () => reportViewing(document.visibilityState === 'visible' ? activeSessionId : null)
+    document.addEventListener('visibilitychange', announce)
+    window.addEventListener('focus', announce)
+    window.addEventListener('blur', announce)
+    return () => {
+      document.removeEventListener('visibilitychange', announce)
+      window.removeEventListener('focus', announce)
+      window.removeEventListener('blur', announce)
+    }
+  }, [activeSessionId])
 
   const hasOlder = transcript?.sessionId === activeSessionId && transcript.nextCursor !== null
   const loadingOlder = activeSessionId !== null && loadingOlderFor === activeSessionId

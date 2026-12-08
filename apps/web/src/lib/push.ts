@@ -86,6 +86,16 @@ export function listenForOpenRequests(open: (sessionId: string, terminalId: stri
   return () => navigator.serviceWorker.removeEventListener('message', onMessage)
 }
 
+/**
+ * Tells the service worker which chat this window shows, so only that chat's notifications stay quiet
+ * (docs/plan/lody-m1.md, L2). `null` for a page that shows no chat (settings, the host list).
+ */
+export function reportViewing(sessionId: string | null) {
+  const worker = navigator.serviceWorker?.controller
+  if (!worker) return
+  worker.postMessage({ type: 'viewing', sessionId })
+}
+
 function whyUnsupported() {
   if (!window.isSecureContext) {
     return 'Browsers only allow notifications over https or on this machine (localhost). Open the desk that way to turn them on.'

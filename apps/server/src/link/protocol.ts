@@ -70,7 +70,11 @@ export type TerminalFrame =
   | { t: 'res'; id: string; status: number; headers: Headers_; enc?: 'gzip' }
   | { t: 'chunk'; id: string; data: string }
   | { t: 'end'; id: string; error?: string }
-  | { t: 'notify'; title: string; body: string; sessionId?: string; tag?: string }
+  /**
+   * A chat spoke up on a terminal; the hub sends the push. `kind` is which sort (a finished turn, an
+   * approval, a failure, a wake). An older terminal leaves it out, and the hub treats that as `wake`.
+   */
+  | { t: 'notify'; kind?: string; title: string; body: string; sessionId?: string; tag?: string }
   | { t: 'ping' }
 
 export function encodeFrame(frame: HubFrame | TerminalFrame) {

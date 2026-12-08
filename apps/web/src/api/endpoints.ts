@@ -18,6 +18,7 @@ import type {
   Message,
   MessageBody,
   ModelList,
+  PushKind,
   QueueDelivery,
   Project,
   Provider,
@@ -449,9 +450,17 @@ export function cancelTask(id: string) {
   return request<unknown>(node(`/api/tasks/${encodeURIComponent(id)}/cancel`), { method: 'POST' })
 }
 
-/** The server's push key, and the endpoints this device has registered. */
+/** What this browser is told: `events: null` means every kind. */
+export type PushSubscriptionEvents = { endpoint: string; events: PushKind[] | null }
+
+/** The server's push key, and the endpoints this device has registered, with what each one sends. */
 export function getPush() {
-  return request<{ publicKey: string; endpoints: string[] }>('/api/push')
+  return request<{ publicKey: string; endpoints: string[]; subscriptions: PushSubscriptionEvents[] }>('/api/push')
+}
+
+/** Narrows what this device is told. Only this browser session's subscriptions can be changed. */
+export function setPushEvents(endpoint: string, events: PushKind[]) {
+  return request<unknown>('/api/push/subscription/events', { method: 'PUT', body: json({ endpoint, events }) })
 }
 
 export function savePushSubscription(subscription: PushSubscriptionJSON) {
