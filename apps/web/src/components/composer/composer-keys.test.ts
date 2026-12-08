@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { enterSends } from './composer-keys'
+import { enterSends, midTurnDelivery } from './composer-keys'
 
 const enter = { key: 'Enter', shiftKey: false, isComposing: false }
 
@@ -18,4 +18,18 @@ test('Return on a touch keyboard adds a line instead of sending', () => {
 
 test('other keys never send', () => {
   expect(enterSends({ ...enter, key: 'a' }, false)).toBe(false)
+})
+
+test('a message sent mid-turn says how it joins the turn', () => {
+  // Enter is the quick correction: it goes in as soon as the running step allows.
+  expect(midTurnDelivery({ key: 'Enter', shiftKey: false, isComposing: false, metaKey: false, ctrlKey: false })).toBe(
+    'steer',
+  )
+  // ⌘/Ctrl+Enter waits for the end of the turn, so it does not interrupt what is running.
+  expect(midTurnDelivery({ key: 'Enter', shiftKey: false, isComposing: false, metaKey: true, ctrlKey: false })).toBe(
+    'followUp',
+  )
+  expect(midTurnDelivery({ key: 'Enter', shiftKey: false, isComposing: false, metaKey: false, ctrlKey: true })).toBe(
+    'followUp',
+  )
 })

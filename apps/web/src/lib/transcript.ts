@@ -127,6 +127,8 @@ export function replaceProjection(
 export type LiveFrame =
   | { type: 'ready'; head: string | null; session?: Session }
   | { type: 'upsert'; message: Message }
+  /** A row taken away: a queued message withdrawn, or left unsent by a stop. */
+  | { type: 'removed'; messageId: string }
   | { type: 'token'; sessionId: string; messageId: string; delta: string }
   | { type: 'projection'; sourceId: string; messages: Message[]; retractedIds: string[] }
   | { type: 'session'; session: Session }
@@ -158,6 +160,9 @@ export function mergeRestAndLive(
         break
       case 'upsert':
         next = upsertMessage(next, frame.message)
+        break
+      case 'removed':
+        next = next.filter((message) => message.id !== frame.messageId)
         break
       case 'token':
         next = appendToken(next, frame.sessionId, frame.messageId, frame.delta)

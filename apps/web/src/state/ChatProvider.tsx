@@ -21,6 +21,7 @@ import type {
   Message,
   ModelList,
   ModelOption,
+  QueueDelivery,
   Session,
   ThinkingLevel,
   ToolDecision,
@@ -174,6 +175,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       )
     },
     onMessage: (sessionId, message) => updateMessages(sessionId, (list) => upsertMessage(list, message)),
+    onRemoved: (sessionId, messageId) =>
+      updateMessages(sessionId, (list) => list.filter((message) => message.id !== messageId)),
     onToken: (sessionId, messageId, delta) =>
       updateMessages(sessionId, (list) => appendToken(list, sessionId, messageId, delta)),
     onProjection: (sessionId, event) => updateMessages(sessionId, (list) => replaceProjection(list, event)),
@@ -296,7 +299,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const sendMessage = useCallback(
-    async (content: string, images: ImageDraft[] = []) => {
+    async (content: string, images: ImageDraft[] = [], delivery?: QueueDelivery) => {
       if (!model) throw new Error('No model is available. Add an API key in Settings → Models.')
       let sessionId = activeSessionId
       if (!sessionId) {
@@ -315,6 +318,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         model,
         images.map(({ mimeType, data, name }) => ({ mimeType, data, name })),
         selectedModel?.thinkingLevels ? thinkingLevel : undefined,
+        delivery,
       )
       setSessions((list) => upsertSession(list, session))
       updateMessages(sessionId, (list) => upsertMessage(list, userMessage))
@@ -349,13 +353,24 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   )
 
   const stop = useCallback(async () => {
-    if (!activeSessionId) return
+    if (!activeSessionId) return []
     try {
-      await api.stopSession(activeSessionId)
+      const result = await api.stopSession(activeSessionId)
+      return result.returned ?? []
     } catch (error) {
       notify(errorMessage(error, 'Could not stop the agent.'))
+      return []
     }
   }, [activeSessionId, notify])
+
+  const withdrawQueued = useCallback(
+    async (messageId: string) => {
+      if (!activeSessionId) return ''
+      const { text } = await api.withdrawQueuedMessage(activeSessionId, messageId)
+      return text
+    },
+    [activeSessionId],
+  )
 
   const compact = useCallback(async () => {
     if (!activeSessionId) throw new Error('Start the chat first.')
@@ -437,6 +452,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       sendMessage,
       decideToolCall,
       stop,
+      withdrawQueued,
       compact,
       notice,
       dismissNotice,
@@ -480,6 +496,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       sendMessage,
       decideToolCall,
       stop,
+      withdrawQueued,
       compact,
       notice,
       dismissNotice,

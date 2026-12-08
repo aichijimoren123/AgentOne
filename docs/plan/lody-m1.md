@@ -115,12 +115,16 @@ piQueueSize: { steer: number; followUp: number }
 
 **送达**（`handleEvent`）
 
-- `queue_update`：和 `piQueueSize` 比较，哪条队列短了，从 `live.queue` 对应那条头部取出 id，记为 `live.arriving`；更新 `piQueueSize`。
-- `message_start` 且 `role === 'user'` 且有 `live.arriving`：先 `flush()`（让前面的回复先落库），再 `moveMessageToEnd(id, 'complete')`、清 `queued`，`publishMessage`。这样用户行排在已写出的代理内容之后，和 pi 上下文顺序一致。
+- `queue_update`：和 `piQueue` 比较，哪条队列短了，从 `live.queue` 对应那条头部取出 id 记为 `live.arriving`。`live.requeueing` 为真时整条跳过（那是 desk 自己收回队列，不是送达）。
+- `message_start` 且 `role === 'user'`：认领 id（有 `live.arriving` 用它；没有就按文本在 `live.queuedText` 里找——队列测试证明 `queue_update` 有时赶不上），先 `flush()`，再 `moveMessageToEnd(id, 'complete')`、清 `queued`，`publishMessage`。
+- **实现后发现的两个坑**：
+  - `handToPi` 入队后要自己补 `piQueue` 计数，否则 pi 那份 `queue_update` 后到时看不出“变短”。
+  - `held` 里的多条不能靠 `streamingBehavior` 挤进同一个回合（唤醒回合结束时 pi 已停），改成 `startHeld` 一次起一条，其余留在 `held`，由 `runTurn` 的 finally 接力，回合之间不 settle。
 
 **回合尾巴**（`runTurn`）
 
-- `prompt()` 返回后，若 `live.queue` 还有 id 或 `held` 非空：`clearQueue()` 收回，按原顺序逐条发出（不拼成一条）：第一条用 `prompt()`，其余随即以 `followUp` 入队。在同一个 `running` 里继续，循环直到没有剩余。
+- `prompt()` 返回后：先 `handHeldToQueue` 把 `held` 交给 pi（此刻 pi 在流式，`streamingBehavior` 生效），再 `deliverLeftovers`——`live.queue` 里还没认领的，用 `clearQueue()` 收回并逐条重发（第一条走 `prompt()`，其余 `followUp`）。pi 在跑完前一刻才检查队列，这个窗口里的消息否则会永远躺着。
+- finally 里若有 `held` 就接力起下一回合（`startHeld`），不 settle、不释放 live。
 - 唤醒回合 / 压缩结束时：`held` 非空就照现有 `queued` 的做法，不 settle，直接开用户回合，其余以 followUp 入队。
 
 **停止**（`abort`）

@@ -104,6 +104,9 @@ test('a message sent during a wake turn waits for it, then goes below what the t
       return say('From the background.')
     },
     fauxAssistantMessage('Answer to you.'),
+    fauxAssistantMessage('Answer to the second.'),
+    fauxAssistantMessage('Answer to the second.'),
+    fauxAssistantMessage('Answer to the second.'),
   ])
   const cookie = await pair()
   const id = await newSession(cookie)
@@ -117,23 +120,32 @@ test('a message sent during a wake turn waits for it, then goes below what the t
   const body = await readJson(sent)
   expect(body.queued).toBe(true)
   expect(body.userMessage.status).toBe('pending')
-  expect((await post(`/api/sessions/${id}/messages`, { content: 'And again', model: MODEL }, cookie)).status).toBe(409)
+  // A second message while a background turn runs is taken too, not refused (docs/plan/lody-m1.md, L1).
+  const second = await post(`/api/sessions/${id}/messages`, { content: 'And again', model: MODEL }, cookie)
+  expect(second.status).toBe(202)
+  expect((await readJson(second)).queued).toBe(true)
   expect((await post(`/api/sessions/${id}/compact`, { model: MODEL }, cookie)).status).toBe(409)
 
   release()
   await desk.waker.idle()
   await waitFor(async () => {
     const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
-    return messages.some((message: MessageDTO) => message.content === 'Answer to you.')
+    return messages.some((message: MessageDTO) => message.content === 'Answer to the second.')
   })
   await waitForSettled(id, cookie)
   const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
-  const rows = messages.map((message: MessageDTO) => [message.role, message.content, message.status] as const)
-  expect(rows.filter(([, content]: readonly [string, string, string]) => content)).toEqual([
-    ['assistant', 'From the background.', 'complete'],
-    ['user', 'What is going on?', 'complete'],
-    ['assistant', 'Answer to you.', 'complete'],
+  const said = messages
+    .filter((message: MessageDTO) => message.role === 'user')
+    .map((message: MessageDTO) => [message.content, message.status] as const)
+  expect(said).toEqual([
+    ['What is going on?', 'complete'],
+    ['And again', 'complete'],
   ])
+  // The background turn's answer comes first, then the answers to the two messages.
+  const firstAnswer = messages.findIndex((message: MessageDTO) => message.content === 'From the background.')
+  const firstQuestion = messages.findIndex((message: MessageDTO) => message.content === 'What is going on?')
+  expect(firstAnswer).toBeGreaterThanOrEqual(0)
+  expect(firstQuestion).toBeGreaterThan(firstAnswer)
 })
 
 // ---------------------------------------------------------------------------------------------

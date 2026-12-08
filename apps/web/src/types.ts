@@ -261,6 +261,9 @@ export type Schedule = {
 
 export type MessageRole = 'user' | 'assistant' | 'tool'
 export type MessageStatus = 'complete' | 'streaming' | 'pending'
+
+/** How a message sent while the agent is working joins the turn. See docs/plan/lody-m1.md, L1. */
+export type QueueDelivery = 'steer' | 'followUp'
 /**
  * pending: waiting for approval. running: executing. done / error: finished.
  * denied: the user said no, so it never ran.
@@ -316,6 +319,8 @@ export type Message = {
   toolInput: ToolInput | null
   toolStatus: ToolStatus | null
   status: MessageStatus
+  /** Sent while the agent was working: how it joins the turn, or `dropped` if it never got there. */
+  queued?: QueueDelivery | 'dropped'
   createdAt: number
   /** Set on paged reads. Absent means the body is complete. */
   body?: MessageBody

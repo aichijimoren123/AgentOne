@@ -198,6 +198,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   migrateWake(db)
   migrateTurnRollup(db)
   migratePushSubscriptions(db)
+  migrateQueue(db)
   settleInterruptedWork(db)
   const { n } = db.query(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }
   if (n === 0) createProject(db, basename(defaultWorkspace) || 'Workspace', defaultWorkspace)
@@ -226,9 +227,21 @@ function settleInterruptedWork(db: Database) {
         status = 'complete',
         content = CASE WHEN content = '' THEN 'Interrupted: the server stopped before this finished.' ELSE content END
     WHERE role = 'tool' AND tool_status IN ('pending', 'running');
+    -- A message queued for a turn that never delivered it: keep the text, say it did not go.
+    UPDATE messages SET status = 'complete', queued = 'dropped'
+    WHERE queued IN ('steer', 'followUp');
     UPDATE messages SET status = 'complete' WHERE status != 'complete';
     UPDATE sessions SET status = 'settled', run_kind = NULL WHERE status = 'working';
   `)
+}
+
+/**
+ * A user message sent while the agent was working (docs/plan/lody-m1.md, L1): `steer` goes in as soon
+ * as the running tool finishes, `followUp` after the turn. Cleared when delivered; `dropped` means the
+ * server stopped before it got there.
+ */
+function migrateQueue(db: Database) {
+  addColumns(db, 'messages', [['queued', 'TEXT']])
 }
 
 /** Additive migration: never increment the historical destructive v2 migration. */

@@ -195,14 +195,23 @@ export function mountChatRoutes(
     if (thinkingLevel !== undefined && !isThinkingLevel(thinkingLevel)) {
       return c.json({ error: 'Unknown thinking level.' }, 400)
     }
+    const delivery = body?.delivery
+    if (delivery !== undefined && delivery !== 'steer' && delivery !== 'followUp') {
+      return c.json({ error: 'delivery must be steer or followUp.' }, 400)
+    }
     const saved = await attachments.save(images)
     try {
-      return c.json(agent.startTurn(session.id, raw, model, images, saved, thinkingLevel), 202)
+      return c.json(agent.startTurn(session.id, raw, model, images, saved, thinkingLevel, delivery), 202)
     } catch (error) {
       attachments.remove(saved)
       throw error
     }
   })
+
+  /** Takes back a message queued while the agent was working. 409 once pi has delivered it. */
+  app.delete('/api/sessions/:id/queued/:messageId', async (c) =>
+    c.json(await agent.withdraw(c.req.param('id'), c.req.param('messageId'))),
+  )
 
   app.get('/api/attachments/:id', (c) => {
     const found = attachments.file(c.req.param('id'))
@@ -267,7 +276,7 @@ export function mountChatRoutes(
       subscribe: (send) =>
         hub.subscribe(session.id, (event) =>
           // "message" is EventSource's default event, so named upserts use their own type.
-          send(event.type === 'message' ? 'upsert' : event.type, event),
+          send(eventNameOf(event.type), event),
         ),
     })
   })
@@ -279,6 +288,13 @@ export function mountChatRoutes(
       subscribe: (send) => hub.subscribeGlobal((event) => send(event.type, event)),
     }),
   )
+}
+
+/** The stream's event names: short, and never EventSource's default `message`. */
+function eventNameOf(type: string) {
+  if (type === 'message') return 'upsert'
+  if (type === 'message-removed') return 'removed'
+  return type
 }
 
 function historyParams(c: { req: { query: (name: string) => string | undefined } }) {

@@ -7,6 +7,7 @@ import type {
   MessageDTO,
   MessageRole,
   MessageStatus,
+  QueueDelivery,
   RunKind,
   SessionDTO,
   SessionStatus,
@@ -51,6 +52,7 @@ export type MessageRow = {
   source_entry_id: string | null
   item_key: string | null
   wake: string | null
+  queued: string | null
 }
 
 export type PiIndexedSession = {
@@ -388,6 +390,7 @@ export type InsertMessageInput = {
   order?: { group: number; position: number }
   projection?: { sourceId: string; sourceEntryId: string | null; key: string }
   wake?: WakeTag | null
+  queued?: QueueDelivery | 'dropped'
   skipPreview?: boolean
 }
 
@@ -401,7 +404,7 @@ export function insertMessage(db: Database, input: InsertMessageInput): MessageD
   const toolInput = input.toolInput ?? null
   db.query(
     `INSERT INTO messages (id, session_id, role, content, tool_name, tool_input, tool_status, attachments, status, created_at,
-      display_order, item_order, source_id, source_entry_id, item_key, wake) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      display_order, item_order, source_id, source_entry_id, item_key, wake, queued) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.sessionId,
@@ -419,8 +422,11 @@ export function insertMessage(db: Database, input: InsertMessageInput): MessageD
     input.projection?.sourceEntryId ?? null,
     input.projection?.key ?? null,
     input.wake ? JSON.stringify(input.wake) : null,
+    input.queued ?? null,
   )
-  if (!input.skipPreview && (input.role === 'user' || input.role === 'assistant'))
+  // A queued message has not been said yet: the sidebar keeps showing what came before it.
+  const skipPreview = input.skipPreview || input.queued === 'steer' || input.queued === 'followUp'
+  if (!skipPreview && (input.role === 'user' || input.role === 'assistant'))
     setSessionPreview(db, input.sessionId, content)
   return {
     id,
@@ -435,6 +441,7 @@ export function insertMessage(db: Database, input: InsertMessageInput): MessageD
     createdAt,
     order: { group, position },
     ...(input.wake ? { wake: input.wake } : {}),
+    ...(input.queued ? { queued: input.queued } : {}),
     ...(input.projection ? { projection: input.projection } : {}),
   }
 }
@@ -510,13 +517,33 @@ export function setPiSyncState(
 export function moveMessageToEnd(db: Database, id: string, status: MessageStatus) {
   const message = getMessage(db, id)
   if (!message) return null
-  db.query('UPDATE messages SET display_order = ?, status = ? WHERE id = ?').run(
+  // Delivered: it is an ordinary message from now on, shown where it was said.
+  db.query('UPDATE messages SET display_order = ?, status = ?, queued = NULL WHERE id = ?').run(
     nextDisplayOrder(db, message.sessionId),
     status,
     id,
   )
   if (message.role === 'user' || message.role === 'assistant') setSessionPreview(db, message.sessionId, message.content)
   return getMessage(db, id)
+}
+
+/** Takes a row away: a queued message its sender withdrew, or one a stop left unsent. */
+export function deleteMessage(db: Database, id: string) {
+  const message = getMessage(db, id)
+  if (!message) return null
+  db.query('DELETE FROM messages WHERE id = ?').run(id)
+  return message
+}
+
+/** The user messages that have not been delivered into a turn yet, oldest first. */
+export function listQueuedMessages(db: Database, sessionId: string): MessageDTO[] {
+  return db
+    .query<MessageRow, [string]>(
+      `SELECT * FROM messages WHERE session_id = ? AND queued IN ('steer', 'followUp')
+       ORDER BY display_order ASC, item_order ASC, rowid ASC`,
+    )
+    .all(sessionId)
+    .map(toMessageDTO)
 }
 
 export function nextDisplayOrder(db: Database, sessionId: string): number {
@@ -573,6 +600,7 @@ export function toMessageDTO(row: MessageRow): MessageDTO {
     createdAt: row.created_at,
     order: { group: row.display_order, position: row.item_order },
     ...(wake && typeof wake.batchId === 'string' && typeof wake.summary === 'string' ? { wake } : {}),
+    ...(row.queued === 'steer' || row.queued === 'followUp' || row.queued === 'dropped' ? { queued: row.queued } : {}),
     ...(row.source_id && row.item_key
       ? { projection: { sourceId: row.source_id, sourceEntryId: row.source_entry_id, key: row.item_key } }
       : {}),

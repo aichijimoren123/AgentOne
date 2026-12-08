@@ -18,6 +18,7 @@ import type {
   Message,
   MessageBody,
   ModelList,
+  QueueDelivery,
   Project,
   Provider,
   Session,
@@ -530,11 +531,12 @@ export function sendMessage(
   model: string,
   images: { mimeType: string; data: string; name: string }[] = [],
   thinkingLevel?: ThinkingLevel,
+  delivery?: QueueDelivery,
 ) {
-  return request<{ session: Session; userMessage: Message; queued?: boolean }>(`${sessionPath(sessionId)}/messages`, {
-    method: 'POST',
-    body: json({ content, model, images, thinkingLevel }),
-  })
+  return request<{ session: Session; userMessage: Message; queued?: boolean; delivery?: QueueDelivery }>(
+    `${sessionPath(sessionId)}/messages`,
+    { method: 'POST', body: json({ content, model, images, thinkingLevel, delivery }) },
+  )
 }
 
 export function attachmentUrl(id: string) {
@@ -548,8 +550,18 @@ export function decideToolCall(toolId: string, decision: ToolDecision) {
   })
 }
 
+/** Stops the turn. `returned` is what was queued and never delivered: the text goes back in the box. */
 export function stopSession(sessionId: string) {
-  return request<unknown>(`${sessionPath(sessionId)}/abort`, { method: 'POST' })
+  return request<{ ok: true; returned?: { text: string; images: number }[] }>(`${sessionPath(sessionId)}/abort`, {
+    method: 'POST',
+  })
+}
+
+/** Takes back a message queued while the agent was working. 409 once pi has delivered it. */
+export function withdrawQueuedMessage(sessionId: string, messageId: string) {
+  return request<{ ok: true; text: string }>(`${sessionPath(sessionId)}/queued/${encodeURIComponent(messageId)}`, {
+    method: 'DELETE',
+  })
 }
 
 /** `null` until pi has loaded the chat (its first turn since the server started). */

@@ -7,6 +7,8 @@ import type { HistoryPageInfo, Message, Session } from '@/types'
 export type SessionStreamHandlers = {
   onSnapshot: (sessionId: string, session: Session, messages: Message[], page?: HistoryPageInfo) => void
   onMessage: (sessionId: string, message: Message) => void
+  /** A row went away: a queued message its sender withdrew, or one a stop left unsent. */
+  onRemoved: (sessionId: string, messageId: string) => void
   onToken: (sessionId: string, messageId: string, delta: string) => void
   onProjection: (sessionId: string, event: { sourceId: string; messages: Message[]; retractedIds: string[] }) => void
   onSession: (session: Session) => void
@@ -61,6 +63,8 @@ export function useSessionStream(sessionId: string | null, handlers: SessionStre
         }
         case 'projection':
           return handlers.onProjection(id, data as { sourceId: string; messages: Message[]; retractedIds: string[] })
+        case 'removed':
+          return handlers.onRemoved(id, (data as { messageId: string }).messageId)
         case 'session':
           return handlers.onSession((data as { session: Session }).session)
       }
@@ -104,7 +108,7 @@ export function useSessionStream(sessionId: string | null, handlers: SessionStre
 
     const unsubscribe = openEventStream(
       sessionStreamUrl(id),
-      ['ready', 'snapshot', 'upsert', 'token', 'projection', 'session'],
+      ['ready', 'snapshot', 'upsert', 'token', 'projection', 'session', 'removed'],
       (type, data) => {
         if (!live) queued.push({ type, data })
         else apply(type, data)
@@ -161,6 +165,8 @@ function liveFrame(sessionId: string, type: string, data: unknown): LiveFrame | 
     }
     case 'upsert':
       return { type: 'upsert', message: (data as { message: Message }).message }
+    case 'removed':
+      return { type: 'removed', messageId: (data as { messageId: string }).messageId }
     case 'token': {
       const token = data as { messageId: string; delta: string }
       return { type: 'token', sessionId, messageId: token.messageId, delta: token.delta }
