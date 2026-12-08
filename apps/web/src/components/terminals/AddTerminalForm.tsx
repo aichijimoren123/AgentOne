@@ -122,7 +122,7 @@ export function AddTerminalForm({
           variant="outline"
           disabled={loading}
           onClick={() => void generate(label)}
-          className="shrink-0 gap-1.5"
+          className="h-8 shrink-0 gap-1.5 touch:h-11"
         >
           <RefreshCw className={loading ? 'size-3.5 animate-spin' : 'size-3.5'} aria-hidden="true" />
           New code
@@ -158,7 +158,7 @@ export function AddTerminalForm({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-6 gap-1 px-2 text-[11.5px]"
+                className="h-6 gap-1 px-2 text-[11.5px] touch:h-11 touch:px-3 touch:text-[13px]"
                 onClick={() => void copyCommand()}
               >
                 {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
