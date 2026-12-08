@@ -22,13 +22,13 @@ import { useProjects } from '@/state/projects-store'
 import type { Project } from '@/types'
 
 const chip =
-  'inline-flex h-7 min-w-0 items-center gap-1 rounded-(--radius-control) px-2.5 text-[13px] text-foreground/80 transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground'
+  'inline-flex h-7 min-w-0 items-center gap-1 rounded-(--radius-control) px-2.5 text-[15px] leading-6 text-foreground/80 transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground'
 
 const row =
   'flex min-h-8 w-full items-center gap-2 rounded-(--radius-popover-item) px-2 py-1 text-left text-sm transition-colors outline-none'
 
 /**
- * A new chat's side of the context line above the composer: which project it starts in (switchable)
+ * A new chat's side of the context line inside the composer tray: which project it starts in (switchable)
  * and that folder's current git branch. The switcher is a popover on wide screens and a bottom sheet
  * on phones. `ComposerContext` lays it out; a thread shows `ProjectLabel` in the same place.
  *
@@ -366,7 +366,7 @@ export function BranchLabel({ branch }: { branch: string }) {
   return (
     <span
       title={`Checked-out branch: ${branch}`}
-      className="inline-flex h-7 min-w-0 items-center gap-1 pr-2 pl-1.5 font-mono text-[12px] text-muted-foreground"
+      className="inline-flex h-7 min-w-0 items-center gap-1 pr-2 pl-1.5 font-mono text-[15px] leading-6 text-muted-foreground"
     >
       <GitBranch className="size-3.5 shrink-0" aria-hidden="true" />
       <span className="truncate">{branch}</span>

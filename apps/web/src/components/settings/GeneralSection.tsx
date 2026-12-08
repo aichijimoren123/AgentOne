@@ -85,8 +85,8 @@ export function GeneralSection() {
         ) : (
           <>
             {projects?.map((project) => (
-              <SettingsRow key={project.id} label={project.name} prose>
-                <Mono size="prose">{project.workspacePath}</Mono>
+              <SettingsRow key={project.id} label={project.name}>
+                <Mono size="ui">{project.workspacePath}</Mono>
               </SettingsRow>
             ))}
             {projects === null && !error ? <SettingsRow label="Loading…" /> : null}
