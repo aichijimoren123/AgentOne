@@ -15,32 +15,40 @@ import { useAuth } from '@/state/auth-context'
 import { useTerminals } from '@/state/terminal-context'
 
 /** The signed-in user at the foot of the sidebar, with navigation to Hosts, Settings, and Sign out. */
-export function UserMenu() {
+export function UserMenu({ compact = false }: { compact?: boolean }) {
   const { me, logout } = useAuth()
   const { hub, current, select } = useTerminals()
   const email = me?.user.email ?? 'Account'
 
   return (
-    <div className="shrink-0 p-2" style={{ viewTransitionName: 'user-menu' }}>
+    <div className={compact ? 'shrink-0' : 'shrink-0 p-2'} style={{ viewTransitionName: 'user-menu' }}>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
             <button
               type="button"
-              className={cn(
-                trayVesselButton,
-                'flex h-10 w-full touch:h-11 items-center gap-2.5 px-2 text-left text-[15px] md:text-sm',
-              )}
+              aria-label={compact ? email : undefined}
+              className={
+                compact
+                  ? 'flex size-11 items-center justify-center rounded-full active:bg-foreground/12'
+                  : cn(
+                      trayVesselButton,
+                      'flex h-10 w-full touch:h-11 items-center gap-2.5 px-2 text-left text-[15px] md:text-sm',
+                    )
+              }
             />
           }
         >
           <span
             aria-hidden="true"
-            className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent-blue-subtle text-xs font-semibold text-accent-blue ring-1 ring-inset ring-accent-blue/15"
+            className={cn(
+              'flex shrink-0 items-center justify-center rounded-full bg-accent-blue-subtle font-semibold text-accent-blue ring-1 ring-inset ring-accent-blue/15',
+              compact ? 'size-8 text-xs' : 'size-7 text-xs',
+            )}
           >
             {initial(email)}
           </span>
-          <span className="min-w-0 flex-1 truncate">{email}</span>
+          {compact ? null : <span className="min-w-0 flex-1 truncate">{email}</span>}
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-56">
           <DropdownMenuGroup>

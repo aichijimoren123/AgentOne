@@ -24,13 +24,15 @@ type SessionItemProps = {
   active: boolean
   /** Indents the row under a project heading, with a dot marking every row. */
   inset?: boolean
+  /** Phone session-list page: taller rows and a stronger press. */
+  stack?: boolean
   onSelect: (id: string) => void
 }
 
 const actionPopupClass =
   'z-50 max-h-(--available-height) w-52 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-(--radius-popover) bg-popover p-1.5 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none duration-240 ease-(--ease-continuity) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95'
 
-export function SessionItem({ session, now, active, inset = false, onSelect }: SessionItemProps) {
+export function SessionItem({ session, now, active, inset = false, stack = false, onSelect }: SessionItemProps) {
   const { renameSession, deleteSession, setSessionWake, unreadIds } = useChat()
   const touchUi = useTouchUi()
   const working = session.status === 'working'
@@ -88,7 +90,10 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
     return (
       <form
         onSubmit={onRenameSubmit}
-        className="flex h-8 w-full touch:h-11 items-center rounded-(--radius-input) bg-card px-2 ring-1 ring-ring/60"
+        className={cn(
+          'flex w-full items-center rounded-(--radius-input) bg-card px-2 ring-1 ring-ring/60',
+          stack ? 'h-12' : 'h-8 touch:h-11',
+        )}
       >
         <input
           ref={inputRef}
@@ -111,7 +116,8 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
   }
 
   const rowClass = cn(
-    'group/session relative flex h-8 w-full touch:h-11 items-center rounded-lg transition-colors active:bg-foreground/12 data-[popup-open]:bg-foreground/12',
+    'group/session relative flex w-full items-center rounded-lg transition-colors data-[popup-open]:bg-foreground/12',
+    stack ? 'h-12 active:bg-foreground/16' : 'h-8 touch:h-11 active:bg-foreground/12',
     active ? 'bg-sidebar-accent font-medium text-foreground md:font-normal' : 'hoverable:hover:bg-surface-hover',
   )
 
@@ -124,21 +130,30 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
         onClick={select}
         className={cn(
           'flex h-full min-w-0 flex-1 items-center gap-2 pr-12 text-left text-[15px] outline-none md:text-sm focus-visible:ring-2 focus-visible:ring-ring/40',
-          inset ? 'pl-6' : 'pl-2.5',
+          inset ? (stack ? 'pl-7' : 'pl-6') : stack ? 'pl-3' : 'pl-2.5',
         )}
       >
         {working ? (
           <>
-            <span aria-hidden="true" className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent-blue" />
+            <span
+              aria-hidden="true"
+              className={cn('shrink-0 animate-pulse rounded-full bg-accent-blue', stack ? 'size-2' : 'size-1.5')}
+            />
             <span className="sr-only">(working)</span>
           </>
         ) : unread ? (
           <>
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent-blue" />
+            <span
+              aria-hidden="true"
+              className={cn('shrink-0 rounded-full bg-accent-blue', stack ? 'size-2' : 'size-1.5')}
+            />
             <span className="sr-only">(new background update)</span>
           </>
         ) : inset ? (
-          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-muted-foreground/30" />
+          <span
+            aria-hidden="true"
+            className={cn('shrink-0 rounded-full bg-muted-foreground/30', stack ? 'size-2' : 'size-1.5')}
+          />
         ) : null}
         <span className={cn('min-w-0 flex-1 truncate', unread && 'font-medium text-foreground md:font-normal')}>
           {session.title}

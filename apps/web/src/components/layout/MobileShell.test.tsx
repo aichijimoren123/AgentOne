@@ -61,6 +61,7 @@ const me: Me = {
 
 function renderShell() {
   const openSession = mock(() => {})
+  const startNewChat = mock(() => {})
   const chat = {
     projects: [project],
     newChatProject: project,
@@ -92,7 +93,7 @@ function renderShell() {
     setThinkingLevel: () => {},
     approvalMode: 'ask',
     setApprovalMode: async () => {},
-    startNewChat: () => {},
+    startNewChat,
     openSession,
     renameSession: async () => {},
     deleteSession: async () => {},
@@ -143,7 +144,7 @@ function renderShell() {
       </AuthContext.Provider>
     </TooltipProvider>,
   )
-  return { ...view, openSession }
+  return { ...view, openSession, startNewChat }
 }
 
 afterEach(() => {
@@ -156,6 +157,8 @@ test('the session list is a full page, and opening a chat pushes one that Back p
   const { openSession } = renderShell()
 
   expect(screen.getByRole('heading', { name: 'Chats' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Host' })).toBeTruthy()
+  expect(screen.getByRole('textbox', { name: 'New chat' })).toBeTruthy()
   expect(document.querySelector('[data-mobile-screen="list"]')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Open sidebar' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Close sidebar' })).toBeNull()
@@ -166,6 +169,8 @@ test('the session list is a full page, and opening a chat pushes one that Back p
   expect(window.location.hash).toBe('#/hosts/host-1/s/s1')
   expect(await screen.findByRole('button', { name: 'Back' })).toBeTruthy()
   expect(screen.queryByRole('heading', { name: 'Chats' })).toBeNull()
+  expect(screen.queryByRole('textbox', { name: 'New chat' })).toBeNull()
+  expect(document.querySelector('[data-new-chat-bar]')).toBeNull()
   expect(document.querySelector('[data-mobile-screen="thread"]')).toBeTruthy()
 
   act(() => {
@@ -176,4 +181,36 @@ test('the session list is a full page, and opening a chat pushes one that Back p
   expect(await screen.findByRole('heading', { name: 'Chats' })).toBeTruthy()
   expect(window.location.hash).toBe('#/hosts/host-1')
   expect(document.querySelector('[data-mobile-screen="list"]')).toBeTruthy()
+})
+
+test('focusing or submitting the bottom bar starts a new chat', async () => {
+  window.history.pushState(null, '', '/#/hosts/host-1')
+  const { startNewChat } = renderShell()
+  const field = screen.getByRole('textbox', { name: 'New chat' })
+  const row = screen.getByRole('button', { name: 'Fix the login' }).closest('[data-session-row]')
+  expect(row?.className).toContain('h-12')
+
+  fireEvent.focus(field)
+  expect(startNewChat).toHaveBeenCalledTimes(1)
+  expect(window.location.hash).toBe('#/hosts/host-1/new')
+  expect(await screen.findByRole('button', { name: 'Back' })).toBeTruthy()
+  expect(screen.queryByRole('textbox', { name: 'New chat' })).toBeNull()
+})
+
+test('submitting the bottom bar starts a new chat', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1')
+  const { startNewChat } = renderShell()
+  const form = screen.getByRole('textbox', { name: 'New chat' }).closest('form')
+  if (!form) throw new Error('missing new-chat bar')
+  fireEvent.submit(form)
+  expect(startNewChat).toHaveBeenCalledTimes(1)
+  expect(window.location.hash).toBe('#/hosts/host-1/new')
+})
+
+test('tapping the bottom bar starts a new chat', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1')
+  const { startNewChat } = renderShell()
+  fireEvent.pointerDown(screen.getByRole('textbox', { name: 'New chat' }))
+  expect(startNewChat).toHaveBeenCalledTimes(1)
+  expect(window.location.hash).toBe('#/hosts/host-1/new')
 })

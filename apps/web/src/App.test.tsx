@@ -112,6 +112,8 @@ describe('hub shell without ChatProvider', () => {
     expect(screen.getByText('Studio Mac')).toBeTruthy()
     expect(screen.getByText('Dev Box')).toBeTruthy()
     expect(screen.getByText('Offline')).toBeTruthy()
+    expect(document.querySelector('[data-hosts-layout="phone"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Pair a machine' })).toBeNull()
   })
 
   test('add-host empty state renders without a chat session', () => {
@@ -141,6 +143,8 @@ describe('hub shell without ChatProvider', () => {
 
     expect(await screen.findByRole('heading', { name: 'Connect a machine' })).toBeTruthy()
     expect(screen.getByText('After the machine is online')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pair a machine' })).toBeTruthy()
+    expect(screen.getByText('No machine yet')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Settings → Hosts' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Hosts' })).toBeNull()
     expect(screen.queryByText('No hosts bound yet')).toBeNull()
@@ -152,7 +156,14 @@ describe('hub shell without ChatProvider', () => {
     renderHubShell('', [offlineHost, onlineHost])
 
     expect(screen.getByRole('heading', { name: 'Hosts' })).toBeTruthy()
+    expect(document.querySelector('[data-hosts-layout="phone"]')).toBeTruthy()
+    expect(screen.getByText('Dev Box')).toBeTruthy()
+    expect(screen.getByText('Studio Mac')).toBeTruthy()
+    expect(screen.getByText('Offline')).toBeTruthy()
+    expect(screen.getByText('Open')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pair a machine' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Connect a machine' })).toBeNull()
+    expect(screen.queryByText('No hosts bound yet')).toBeNull()
   })
 
   test('hub account settings with no host renders without a chat session', async () => {

@@ -28,12 +28,17 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { navigate } from '@/hooks/use-hash-route'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useNow } from '@/hooks/use-now'
 import { formatRelative } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/state/auth-context'
 import { useTerminals } from '@/state/terminal-context'
 import type { Terminal } from '@/types'
+
+/** Icon tile on a phone host row. */
+const phoneMachineIcon =
+  'flex size-9 shrink-0 items-center justify-center rounded-lg bg-shell text-foreground/70 ring-1 ring-inset ring-border'
 
 /**
  * Default logged-in landing page on a hub: shows bound hosts with online/offline status and last
@@ -42,6 +47,7 @@ import type { Terminal } from '@/types'
 export function HostsPage() {
   const { me, logout } = useAuth()
   const { terminals, requestedId, select, refresh } = useTerminals()
+  const isPhone = useMediaQuery('(max-width: 767px)')
   const now = useNow(30_000)
   const [adding, setAdding] = useState(false)
   const [renaming, setRenaming] = useState<Terminal | null>(null)
@@ -83,6 +89,151 @@ export function HostsPage() {
     } finally {
       setBusy(false)
     }
+  }
+
+  const dialogs = (
+    <HostDialogs
+      email={email}
+      adding={adding}
+      renaming={renaming}
+      removing={removing}
+      draftName={draftName}
+      busy={busy}
+      onAddingChange={setAdding}
+      onRenamingChange={setRenaming}
+      onRemovingChange={setRemoving}
+      onDraftNameChange={setDraftName}
+      onSaveRename={() => void saveRename()}
+      onConfirmRemove={() => void confirmRemove()}
+    />
+  )
+
+  if (isPhone) {
+    return (
+      <div data-hosts-layout="phone" className="flex h-dvh flex-col overflow-hidden bg-shell">
+        <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 px-4 pt-[env(safe-area-inset-top,0px)]">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Logo className="size-6 shrink-0" />
+            <span className="truncate text-sm font-semibold tracking-tight text-foreground">Agent Desk</span>
+          </div>
+          <AccountMenu email={email} logout={logout} />
+        </header>
+
+        <main
+          style={{ viewTransitionName: 'vessel' }}
+          className="min-h-0 flex-1 overflow-y-auto pb-[max(1.5rem,env(safe-area-inset-bottom,0px))]"
+        >
+          <div className="px-4 pt-4">
+            {missingRequested ? (
+              <div className="mb-4 flex items-center justify-between gap-3 rounded-(--radius-card) border border-warning/25 bg-warning-subtle px-4 py-3 text-[15px] text-warning">
+                <span className="flex items-center gap-2">
+                  <ServerOff className="size-4 shrink-0" aria-hidden="true" />
+                  That host is no longer on this account.
+                </span>
+                <Button type="button" variant="outline" className="h-11 shrink-0 bg-card" onClick={() => select(null)}>
+                  Dismiss
+                </Button>
+              </div>
+            ) : null}
+
+            {error ? (
+              <p role="alert" className="mb-3 px-1 text-[15px] text-destructive">
+                {error}
+              </p>
+            ) : null}
+
+            <section aria-labelledby="phone-hosts-heading">
+              <div className="flex items-center justify-between gap-3 px-1 pb-2">
+                <h1 id="phone-hosts-heading" className="text-[13px] font-medium text-muted-foreground">
+                  Hosts
+                </h1>
+                {terminals.length > 0 ? (
+                  <span className="text-[12px] text-muted-foreground tabular-nums">
+                    {terminals.filter((item) => item.online).length} online · {terminals.length} total
+                  </span>
+                ) : null}
+              </div>
+
+              {terminals.length === 0 ? (
+                <p className="px-1 pb-3 text-[15px] leading-relaxed text-muted-foreground">
+                  The agent runs on your computer. Pair one with{' '}
+                  <code className="font-mono text-[13px] text-foreground">terminal join --code</code>.
+                </p>
+              ) : null}
+
+              <ul className="divide-y divide-border overflow-hidden rounded-(--radius-card) border bg-card shadow-(--shadow-float)">
+                {terminals.map((terminal) => (
+                  <li key={terminal.id}>
+                    <div className="flex items-stretch">
+                      <button
+                        type="button"
+                        onClick={() => select(terminal.id)}
+                        className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 pr-1 pl-3.5 text-left active:bg-foreground/12"
+                      >
+                        <span className={phoneMachineIcon}>
+                          <Monitor className="size-4" aria-hidden="true" />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-foreground">
+                          {terminal.label}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+                          <OnlineDot
+                            online={terminal.online}
+                            className={terminal.online ? 'size-2.5' : 'size-2.5 bg-warning'}
+                          />
+                          {terminal.online ? <span className="sr-only">Online</span> : <span>Offline</span>}
+                        </span>
+                        {terminal.online ? (
+                          <span className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary px-3 text-[13px] font-medium text-primary-foreground">
+                            Open
+                          </span>
+                        ) : (
+                          <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+                        )}
+                      </button>
+                      <HostActions
+                        terminal={terminal}
+                        className="flex w-11 shrink-0 items-center justify-center text-muted-foreground active:bg-foreground/12 active:text-foreground"
+                        onRename={() => {
+                          setRenaming(terminal)
+                          setDraftName(terminal.label)
+                          setError(null)
+                        }}
+                        onRemove={() => {
+                          setRemoving(terminal)
+                          setError(null)
+                        }}
+                      />
+                    </div>
+                  </li>
+                ))}
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setAdding(true)}
+                    className="flex min-h-14 w-full items-center gap-3 px-3.5 py-2 text-left active:bg-foreground/12"
+                  >
+                    <span className={phoneMachineIcon}>
+                      <Plus className="size-4" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-foreground">
+                      Pair a machine
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary px-3 text-[13px] font-medium text-primary-foreground"
+                    >
+                      Pair
+                    </span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+          </div>
+        </main>
+        {dialogs}
+      </div>
+    )
   }
 
   return (
@@ -281,7 +432,110 @@ export function HostsPage() {
         </div>
       </main>
 
-      <Dialog open={adding} onOpenChange={setAdding}>
+      {dialogs}
+    </div>
+  )
+}
+
+function AccountMenu({ email, logout }: { email: string; logout: () => Promise<void> | void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label={email}
+            className="flex size-11 items-center justify-center rounded-full active:bg-foreground/12"
+          />
+        }
+      >
+        <span
+          aria-hidden="true"
+          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-blue-subtle text-xs font-semibold text-accent-blue ring-1 ring-inset ring-accent-blue/15"
+        >
+          {initial(email)}
+        </span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={6} className="w-56">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="truncate font-normal text-muted-foreground">{email}</DropdownMenuLabel>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="touch:min-h-11" onClick={() => navigate('/settings')}>
+          <Settings />
+          Settings
+        </DropdownMenuItem>
+        <DropdownMenuItem className="touch:min-h-11" variant="destructive" onClick={() => void logout()}>
+          <LogOut />
+          Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function HostActions({
+  terminal,
+  className,
+  onRename,
+  onRemove,
+}: {
+  terminal: Terminal
+  className: string
+  onRename: () => void
+  onRemove: () => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<button type="button" aria-label={`Actions for ${terminal.label}`} className={className} />}
+      >
+        <MoreHorizontal className="size-4" aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={4}>
+        <DropdownMenuItem className="touch:min-h-11" onClick={onRename}>
+          <Pencil />
+          Rename
+        </DropdownMenuItem>
+        <DropdownMenuItem className="touch:min-h-11" variant="destructive" onClick={onRemove}>
+          <Trash2 />
+          Remove host
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function HostDialogs({
+  email,
+  adding,
+  renaming,
+  removing,
+  draftName,
+  busy,
+  onAddingChange,
+  onRenamingChange,
+  onRemovingChange,
+  onDraftNameChange,
+  onSaveRename,
+  onConfirmRemove,
+}: {
+  email: string
+  adding: boolean
+  renaming: Terminal | null
+  removing: Terminal | null
+  draftName: string
+  busy: boolean
+  onAddingChange: (open: boolean) => void
+  onRenamingChange: (terminal: Terminal | null) => void
+  onRemovingChange: (terminal: Terminal | null) => void
+  onDraftNameChange: (value: string) => void
+  onSaveRename: () => void
+  onConfirmRemove: () => void
+}) {
+  return (
+    <>
+      <Dialog open={adding} onOpenChange={onAddingChange}>
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
             <DialogTitle>Add a host</DialogTitle>
@@ -289,11 +543,11 @@ export function HostsPage() {
               Run this one-time command on your machine to bind it to {email}. Its chat history stays on that host.
             </DialogDescription>
           </DialogHeader>
-          <AddTerminalForm autoFocus onAdded={() => setAdding(false)} />
+          <AddTerminalForm autoFocus onAdded={() => onAddingChange(false)} />
         </DialogContent>
       </Dialog>
 
-      <Dialog open={renaming !== null} onOpenChange={(open) => !open && setRenaming(null)}>
+      <Dialog open={renaming !== null} onOpenChange={(open) => !open && onRenamingChange(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Rename host</DialogTitle>
@@ -302,7 +556,7 @@ export function HostsPage() {
           <form
             onSubmit={(event) => {
               event.preventDefault()
-              void saveRename()
+              onSaveRename()
             }}
             className="grid gap-4"
           >
@@ -312,11 +566,11 @@ export function HostsPage() {
                 id="rename-host-input"
                 autoFocus
                 value={draftName}
-                onChange={(event) => setDraftName(event.target.value)}
+                onChange={(event) => onDraftNameChange(event.target.value)}
               />
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => setRenaming(null)}>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => onRenamingChange(null)}>
                 Cancel
               </Button>
               <Button type="submit" disabled={busy || !draftName.trim()}>
@@ -327,7 +581,7 @@ export function HostsPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
+      <Dialog open={removing !== null} onOpenChange={(open) => !open && onRemovingChange(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Remove “{removing?.label}”?</DialogTitle>
@@ -337,16 +591,16 @@ export function HostsPage() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setRemoving(null)}>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => onRemovingChange(null)}>
               Cancel
             </Button>
-            <Button type="button" variant="destructive" disabled={busy} onClick={() => void confirmRemove()}>
+            <Button type="button" variant="destructive" disabled={busy} onClick={onConfirmRemove}>
               {busy ? 'Removing…' : 'Remove host'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   )
 }
 
