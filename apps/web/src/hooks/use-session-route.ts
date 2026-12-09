@@ -74,6 +74,6 @@ export function useSessionRoute() {
       route.name === 'chat' ? route.projectId : undefined,
     )
     if ((window.location.hash || '') === hashFor(path)) return
-    navigate(path, { state: MOBILE_STACK_STATE })
+    navigate(path, { state: MOBILE_STACK_STATE, transition: false })
   }, [isPhone, route, activeSessionId])
 }

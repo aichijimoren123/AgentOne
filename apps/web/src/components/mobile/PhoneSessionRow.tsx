@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { GitBranch } from 'lucide-react'
 import { HighlightFollower } from '@/components/ui/highlight-follower'
 import {
   openActionsFromKeyboard,
@@ -8,29 +7,23 @@ import {
   SessionActionItems,
   SessionDeleteDialog,
 } from '@/components/sidebar/session-actions'
-import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import type { Session } from '@/types'
-import { sessionSubtitle } from './session-list-view'
 
 type PhoneSessionRowProps = {
   session: Session
-  now: number
-  showWorkspace: boolean
-  showUpdated: boolean
   onSelect: (id: string) => void
 }
 
 /**
- * One chat on the phone session list: a status dot, the title, and a subtitle of the workspace
- * and the updated time. Blue means working or unread. Long-press still renames, mutes, or deletes.
+ * One chat in the phone sidebar: a single-line title, 48px tall. Long-press still renames, mutes,
+ * or deletes. Working and unread stay available to assistive tech without a status dot.
  */
-export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSelect }: PhoneSessionRowProps) {
+export function PhoneSessionRow({ session, onSelect }: PhoneSessionRowProps) {
   const { renameSession, deleteSession, setSessionWake, unreadIds } = useChat()
   const working = session.status === 'working'
   const unread = !working && unreadIds.has(session.id)
   const tone = working ? 'working' : unread ? 'unread' : 'settled'
-  const subtitle = sessionSubtitle(session, now, showWorkspace, showUpdated)
   const [editing, setEditing] = useState(false)
   const [draftTitle, setDraftTitle] = useState(session.title)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -102,7 +95,7 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
         <ContextMenu.Trigger
           data-session-row=""
           data-status={tone}
-          className="flex w-full items-center active:bg-black/4"
+          className="block w-full"
           onClickCapture={(event) => {
             if (!blockSelect.current) return
             event.preventDefault()
@@ -116,27 +109,11 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
               if (blockSelect.current) return
               onSelect(session.id)
             }}
-            className="flex min-h-16 w-full items-center gap-3 px-4 py-2 text-left"
+            className="flex h-[48px] w-full items-center px-5 text-left text-[17px] leading-6 font-normal text-[#141414] active:bg-black/4"
           >
-            <span
-              aria-hidden="true"
-              className={cn(
-                'size-2.5 shrink-0 rounded-full',
-                working || unread ? 'bg-accent-blue' : 'bg-[#d0d0d4]',
-                working && 'animate-pulse',
-              )}
-            />
+            <span className="min-w-0 flex-1 truncate">{session.title}</span>
             {working ? <span className="sr-only">(working)</span> : null}
             {unread ? <span className="sr-only">(unread)</span> : null}
-            <span className="flex min-w-0 flex-1 flex-col border-b border-[#e8e8e8] py-2.5">
-              <span className="truncate text-[17px] leading-6 text-[#1a1a1a]">{session.title}</span>
-              {subtitle ? (
-                <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[13px] leading-5 text-[#8a8a8e]">
-                  <GitBranch className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{subtitle}</span>
-                </span>
-              ) : null}
-            </span>
           </button>
         </ContextMenu.Trigger>
         <ContextMenu.Portal>

@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, test } from 'bun:test'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { PHONE_SESSION_PREFS_KEY } from '@/components/mobile/phone-session-prefs'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { AuthContext, type AuthContextValue } from '@/state/auth-context'
@@ -155,82 +155,74 @@ afterEach(() => {
   localStorage.removeItem(PHONE_SESSION_PREFS_KEY)
 })
 
-test('a host opens workspaces, a workspace opens its sessions, and Back walks back up', async () => {
+function sidebarElement() {
+  const sidebar = document.querySelector('[data-phone-sidebar]')
+  if (!(sidebar instanceof HTMLElement)) throw new Error('missing phone sidebar')
+  return sidebar
+}
+
+test('a host opens its sidebar, a session closes it, and Back returns to the host list', async () => {
   window.history.pushState(null, '', '/#/hosts/host-1')
   const { openSession } = renderShell()
+  const sidebar = sidebarElement()
 
-  expect(screen.getByRole('heading', { name: 'Workspaces' })).toBeTruthy()
-  expect(screen.queryByRole('heading', { name: 'Projects' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
-  expect(screen.queryByText('In Review')).toBeNull()
-  expect(screen.getByRole('button', { name: 'Add Workspace' })).toBeTruthy()
-  const workspace = screen.getByRole('button', { name: /App/ })
-  expect(workspace.textContent).toContain('1')
-  expect(document.querySelector('[data-mobile-screen="workspaces"]')).toBeTruthy()
-
-  fireEvent.click(workspace)
-  expect(window.location.hash).toBe('#/hosts/host-1/w/p1')
-  const title = await screen.findByRole('heading', { name: 'App' })
-  expect(title.className.split(/\s+/)).toContain('font-medium')
-  expect(title.className.split(/\s+/)).not.toContain('font-semibold')
+  expect(sidebar.getAttribute('data-open')).toBe('true')
+  expect(sidebar.querySelector('aside')?.className).toContain('w-[80%]')
+  expect(sidebar.querySelector('aside')?.className).toContain('bg-[#fcfcfc]')
+  expect(within(sidebar).getByRole('button', { name: 'Close sidebar' }).className).toContain('w-[20%]')
+  const hostName = screen.getByRole('heading', { name: 'Studio Mac' })
+  expect(hostName.className.split(/\s+/)).toContain('text-[17px]')
+  expect(hostName.className.split(/\s+/)).toContain('font-normal')
+  expect(hostName.className.split(/\s+/)).not.toContain('font-medium')
+  expect(hostName.className.split(/\s+/)).not.toContain('font-bold')
   expect(screen.queryByRole('heading', { name: 'Workspaces' })).toBeNull()
-  const row = screen.getByRole('button', { name: /Fix the login/ })
+  expect(screen.queryByRole('heading', { name: 'Projects' })).toBeNull()
+  expect(screen.queryByText('In Review')).toBeNull()
+  expect(screen.getByRole('heading', { name: 'App' }).textContent).toBe('App')
+  expect(screen.queryByRole('button', { name: 'Customize' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Plan, ask, build...' })).toBeNull()
+  const row = within(sidebar).getByRole('button', { name: 'Fix the login' })
+  expect(row.className.split(/\s+/)).toContain('h-[48px]')
   expect(row.closest('[data-status]')?.getAttribute('data-status')).toBe('settled')
-  expect(document.querySelector('[data-mobile-screen="sessions"]')).toBeTruthy()
+  expect(document.querySelector('[data-mobile-screen="host"]')).toBeTruthy()
+
+  const pencil = within(sidebar).getByRole('button', { name: 'New chat' })
+  const circle = pencil.querySelector('span')
+  expect(circle?.className).toContain('rounded-full')
+  expect(circle?.className).toContain('border')
+  expect(circle?.className).toContain('bg-[#fcfcfc]')
+  expect(circle?.className).not.toContain('bg-accent-blue')
 
   fireEvent.click(row)
   expect(openSession).toHaveBeenCalledWith('s1')
   expect(window.location.hash).toBe('#/hosts/host-1/w/p1/s/s1')
+  expect(sidebarElement().getAttribute('data-open')).toBe('false')
   expect(document.querySelector('[data-mobile-screen="thread"]')).toBeTruthy()
 
-  act(() => {
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-    // happy-dom applies history.back() immediately and does not emit hashchange/popstate.
-    if (window.location.hash === '#/hosts/host-1/w/p1') window.dispatchEvent(new HashChangeEvent('hashchange'))
-  })
-  expect(await screen.findByRole('heading', { name: 'App' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Open sidebar' }))
+  expect(sidebarElement().getAttribute('data-open')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'Close sidebar' }))
+  expect(sidebarElement().getAttribute('data-open')).toBe('false')
 
-  act(() => {
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-    if (window.location.hash === '#/hosts/host-1') window.dispatchEvent(new HashChangeEvent('hashchange'))
-  })
-  expect(await screen.findByRole('heading', { name: 'Workspaces' })).toBeTruthy()
-  expect(window.location.hash).toBe('#/hosts/host-1')
+  fireEvent.click(screen.getByRole('button', { name: 'Open sidebar' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  expect(window.location.hash).toBe('')
 })
 
-test('the session-list composer expands in place into one card and sends from there', async () => {
+test('the list composer is gone and new chat opens the conversation composer', async () => {
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
-  const { startNewChat, sendMessage } = renderShell({ model: 'm1' })
-  const bar = screen.getByRole('button', { name: 'Plan, ask, build...' })
-  const shell = bar.closest('[data-phone-composer]')
-  expect(bar.tagName).toBe('BUTTON')
-  expect(shell?.className).toContain('rounded-full')
-  expect(shell?.className).toContain('bg-white')
-  expect(shell?.className).toContain('border')
-  expect(shell?.className).not.toContain('shadow-')
-
-  fireEvent.click(bar)
-  expect(startNewChat).toHaveBeenCalledTimes(1)
-  expect(window.location.hash).toBe('#/hosts/host-1/w/p1')
-  expect(document.querySelector('[data-new-chat-bar]')).toBeNull()
-  expect(document.querySelectorAll('[data-phone-composer-card]')).toHaveLength(1)
-  expect(document.querySelector('[data-slot="composer-frame"]')).toBeNull()
-  expect(document.querySelector('[data-slot="composer-context"]')).toBeNull()
-  expect(document.querySelector('[data-phone-composer-backdrop]')).toBeTruthy()
-  expect(screen.getByLabelText('Message')).toBeTruthy()
-  expect(screen.getByRole('button', { name: /Permissions/ })).toBeTruthy()
-  expect(screen.getByRole('heading', { name: 'App' })).toBeTruthy()
-
-  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } })
-  await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
-  })
-  expect(sendMessage).toHaveBeenCalledWith('Hello', [])
-  expect(window.location.hash).toBe('#/hosts/host-1/w/p1')
-
-  fireEvent.click(screen.getByRole('button', { name: 'Close composer' }))
-  expect(screen.getByRole('button', { name: 'Plan, ask, build...' })).toBeTruthy()
+  const { startNewChat } = renderShell({ model: 'm1' })
+  expect(screen.queryByRole('button', { name: 'Plan, ask, build...' })).toBeNull()
+  expect(document.querySelector('[data-phone-composer]')).toBeNull()
   expect(document.querySelector('[data-phone-composer-card]')).toBeNull()
+
+  fireEvent.click(within(sidebarElement()).getByRole('button', { name: 'New chat' }))
+  expect(startNewChat).toHaveBeenCalledTimes(1)
+  expect(window.location.hash).toBe('#/hosts/host-1/new')
+  expect(sidebarElement().getAttribute('data-open')).toBe('false')
+  expect(document.querySelector('[data-phone-composer]')).toBeNull()
+  expect(screen.getByLabelText('Message')).toBeTruthy()
+  expect(document.querySelector('[data-slot="composer-input"]')).toBeTruthy()
 })
 
 test('search filters this host by title and opens the matching session', async () => {
@@ -241,6 +233,9 @@ test('search filters this host by title and opens the matching session', async (
   fireEvent.click(screen.getByRole('button', { name: 'Search' }))
   const dialog = await screen.findByRole('dialog', { name: 'Search' })
   const field = within(dialog).getByRole('searchbox', { name: 'Search sessions' })
+  fireEvent.change(field, { target: { value: 'App' } })
+  expect(within(dialog).getByRole('button', { name: /Fix the login/ })).toBeTruthy()
+  expect(within(dialog).getByRole('button', { name: /Write the docs/ })).toBeTruthy()
   fireEvent.change(field, { target: { value: 'docs' } })
   expect(within(dialog).queryByRole('button', { name: /Fix the login/ })).toBeNull()
   fireEvent.click(within(dialog).getByRole('button', { name: /Write the docs/ }))
@@ -248,7 +243,7 @@ test('search filters this host by title and opens the matching session', async (
   expect(window.location.hash).toBe('#/hosts/host-1/w/p1/s/s2')
 })
 
-test('customize groups by status, hides row details, and remembers the choice', async () => {
+test('sessions are grouped under their workspace as plain titles', () => {
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   const working: Session = {
     ...session,
@@ -257,36 +252,43 @@ test('customize groups by status, hides row details, and remembers the choice', 
     status: 'working',
     updatedAt: session.updatedAt + 1_000,
   }
-  const view = renderShell({ sessions: [session, working] })
-  const page = document.querySelector('[data-phone-screen="sessions"]')
-  const text = page?.textContent ?? ''
-  expect(text.indexOf('Working')).toBeLessThan(text.indexOf('Settled'))
+  const otherProject: Session = {
+    ...session,
+    id: 's3',
+    projectId: 'p2',
+    projectName: 'Web',
+    title: 'Older elsewhere',
+    updatedAt: session.updatedAt - 1_000,
+  }
+  renderShell({ sessions: [session, working, otherProject] })
+  const sidebar = sidebarElement()
+  const text = sidebar.textContent ?? ''
+  expect(text.indexOf('App')).toBeLessThan(text.indexOf('Running now'))
   expect(text.indexOf('Running now')).toBeLessThan(text.indexOf('Fix the login'))
-  expect(page?.querySelector('[data-status="working"] .bg-accent-blue')).toBeTruthy()
-
-  fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
-  const dialog = await screen.findByRole('dialog', { name: 'Customize' })
-  expect(within(dialog).queryByText('Git')).toBeNull()
-  expect(within(dialog).queryByText('Runtime')).toBeNull()
-  fireEvent.click(within(dialog).getByRole('button', { name: /Group by/ }))
-  fireEvent.click(within(dialog).getByRole('radio', { name: /None/ }))
-  fireEvent.click(within(dialog).getByRole('switch', { name: 'Workspace' }))
-  fireEvent.click(within(dialog).getByRole('switch', { name: 'Updated time' }))
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
-
-  expect(screen.queryByRole('button', { name: 'Settled' })).toBeNull()
+  expect(text.indexOf('Web')).toBeGreaterThan(text.indexOf('Fix the login'))
+  expect(screen.queryByRole('button', { name: 'Customize' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Working' })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Fix the login' }).textContent).toBe('Fix the login')
-
-  view.unmount()
-  renderShell({ sessions: [session, working] })
   expect(screen.queryByRole('button', { name: 'Settled' })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Fix the login' }).textContent).toBe('Fix the login')
+  expect(within(sidebar).getByRole('button', { name: 'Fix the login' }).textContent).toBe('Fix the login')
+  expect(within(sidebar).getByRole('heading', { name: 'App' }).textContent).toBe('App')
+  expect(within(sidebar).getByRole('heading', { name: 'Web' }).textContent).toBe('Web')
+  expect(sidebar.querySelector('[data-status="working"] .bg-accent-blue')).toBeNull()
 })
 
-test('back on a deep-linked session list replaces the URL with the workspaces page', () => {
+test('add workspace on the phone sidebar opens a bottom sheet', async () => {
+  window.history.pushState(null, '', '/#/hosts/host-1')
+  renderShell()
+  fireEvent.click(screen.getByRole('button', { name: 'Add Workspace' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Add Workspace' })
+  expect(dialog.getAttribute('data-phone-sheet')).toBe('Add Workspace')
+  expect(within(dialog).getByLabelText('Folder')).toBeTruthy()
+  expect(within(dialog).getByLabelText('Name')).toBeTruthy()
+  expect(screen.queryByRole('dialog', { name: 'New project' })).toBeNull()
+})
+
+test('back on a deep-linked host screen replaces the URL with the host list', () => {
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   renderShell()
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-  expect(window.location.hash).toBe('#/hosts/host-1')
+  expect(window.location.hash).toBe('')
 })
