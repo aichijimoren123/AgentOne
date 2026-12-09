@@ -1,5 +1,35 @@
 import type { ReactNode } from 'react'
+import { GlassButton } from '@/components/liquid-glass/glass-button'
 import { cn } from '@/lib/utils'
+
+/**
+ * A 40px circle of the kit's tinted glass. The phone pages behind these controls are one flat
+ * grey, and clear glass over a flat panel reads as a grey pill, so the fill and the thin rim
+ * are the button's own colours (`material="tinted"`). `pull` stays off: a toolbar tap should
+ * not drag the circle. Drawers keep `PhoneCircleButton`.
+ */
+export function PhoneGlassCircle({
+  label,
+  onClick,
+  children,
+}: {
+  label: string
+  onClick?: () => void
+  children: ReactNode
+}) {
+  return (
+    <GlassButton
+      aria-label={label}
+      onClick={onClick}
+      size="md"
+      material="tinted"
+      pull={false}
+      className="w-10 !px-0 border border-[#e4e4e4] bg-[#fcfcfc] text-[#1a1a1a]"
+    >
+      {children}
+    </GlassButton>
+  )
+}
 
 /** A 44px hit target around a 40px opaque circle. Same fill and hairline as the Remote Control bar. */
 export function PhoneCircleButton({
