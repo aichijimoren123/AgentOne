@@ -204,9 +204,15 @@ test('the session-list composer expands in place into one card and sends from th
   const bar = screen.getByRole('button', { name: 'Plan, ask, build...' })
   const shell = bar.closest('[data-phone-composer]')
   expect(bar.tagName).toBe('BUTTON')
+  // The collapsed pill is tinted glass. The white card, its border and its shadow stay on the
+  // expanded shell only.
+  expect(bar.getAttribute('data-glass-host')).toBe('')
+  expect(bar.className).toContain('rounded-full')
+  expect(bar.className).toContain('bg-[#fcfcfc]')
+  expect(bar.className).toContain('border')
+  expect(bar.className).not.toContain('shadow-')
   expect(shell?.className).toContain('rounded-full')
-  expect(shell?.className).toContain('bg-white')
-  expect(shell?.className).toContain('border')
+  expect(shell?.className).not.toContain('bg-white')
   expect(shell?.className).not.toContain('shadow-')
 
   fireEvent.click(bar)

@@ -5,7 +5,7 @@ import { MOBILE_SESSIONS_STATE, navigate, useHashRoute, workspaceSessionsPath } 
 import { NewProjectDialog } from '@/components/projects/NewProjectDialog'
 import { useChat } from '@/state/chat-context'
 import type { Project } from '@/types'
-import { PhoneCircleButton } from './phone-controls'
+import { PhoneGlassCircle } from './phone-controls'
 import { PhoneAvatar } from './PhoneToolbar'
 import { PhoneComposer } from './PhoneComposer'
 import { PhoneSheet } from './PhoneSheet'
@@ -40,13 +40,13 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
       <div inert={composerOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-center gap-2 px-4 pt-[max(0.375rem,env(safe-area-inset-top,0px))] pb-2">
           <PhoneAvatar />
-          <div className="ml-auto flex items-center gap-1">
-            <PhoneCircleButton label="Search" onClick={() => onSearchOpenChange(true)}>
-              <Search className="size-[18px]" aria-hidden="true" />
-            </PhoneCircleButton>
-            <PhoneCircleButton label="Add workspace" onClick={() => setAdding(true)}>
-              <Plus className="size-5" aria-hidden="true" strokeWidth={2} />
-            </PhoneCircleButton>
+          <div className="ml-auto flex items-center gap-2">
+            <PhoneGlassCircle label="Search" onClick={() => onSearchOpenChange(true)}>
+              <Search aria-hidden="true" />
+            </PhoneGlassCircle>
+            <PhoneGlassCircle label="Add workspace" onClick={() => setAdding(true)}>
+              <Plus aria-hidden="true" strokeWidth={2} />
+            </PhoneGlassCircle>
           </div>
         </header>
 
