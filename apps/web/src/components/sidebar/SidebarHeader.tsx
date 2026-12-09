@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react'
+import type { RefObject } from 'react'
 import { PanelLeft, Search } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
 import { IconButton } from '@/components/common/IconButton'
@@ -11,8 +11,6 @@ type SidebarHeaderProps = {
   onToggleSearch: () => void
   /** Hidden on the mobile session-list page, which is not a drawer. */
   showCollapse?: boolean
-  /** Extra control at the right of the header, such as the account avatar on the phone list. */
-  trailing?: ReactNode
 }
 
 export function SidebarHeader({
@@ -22,7 +20,6 @@ export function SidebarHeader({
   onCollapse,
   onToggleSearch,
   showCollapse = true,
-  trailing,
 }: SidebarHeaderProps) {
   return (
     <div className="flex h-12 shrink-0 items-center justify-between pr-2.5 pl-4">
@@ -51,7 +48,6 @@ export function SidebarHeader({
         >
           <Search />
         </IconButton>
-        {trailing}
       </div>
     </div>
   )

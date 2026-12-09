@@ -11,7 +11,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { cn } from '@/lib/utils'
 import { useSidebarPrefs, type SessionGrouping } from '@/state/sidebar-prefs'
 
 const GROUPINGS: { value: SessionGrouping; label: string; icon: typeof Clock }[] = [
@@ -20,7 +19,7 @@ const GROUPINGS: { value: SessionGrouping; label: string; icon: typeof Clock }[]
 ]
 
 /** "Chats" heading above the list, with the menu that picks how chats are grouped. */
-export function SessionListHeader({ stack = false }: { stack?: boolean }) {
+export function SessionListHeader() {
   const grouping = useSidebarPrefs((state) => state.grouping)
   const setGrouping = useSidebarPrefs((state) => state.setGrouping)
   const touchUi = useTouchUi()
@@ -39,14 +38,7 @@ export function SessionListHeader({ stack = false }: { stack?: boolean }) {
 
   return (
     <div className="mt-4 flex h-7 shrink-0 touch:h-11 items-center justify-between pr-2.5 pl-4.5">
-      <h2
-        className={cn(
-          'text-[15px] font-medium text-muted-foreground md:text-sm md:font-normal',
-          stack && 'text-[13px]',
-        )}
-      >
-        Chats
-      </h2>
+      <h2 className="text-[15px] font-medium text-muted-foreground md:text-sm md:font-normal">Chats</h2>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={

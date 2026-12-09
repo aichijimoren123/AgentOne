@@ -1,22 +1,19 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { Bell, BellOff, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { BellOff, MoreHorizontal } from 'lucide-react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { HighlightFollower } from '@/components/ui/highlight-follower'
 import { useTouchUi } from '@/hooks/use-touch-ui'
 import { formatAge } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import type { Session } from '@/types'
+import {
+  openActionsFromKeyboard,
+  sessionActionPopupClass,
+  SessionActionItems,
+  SessionDeleteDialog,
+} from './session-actions'
 
 type SessionItemProps = {
   session: Session
@@ -24,15 +21,10 @@ type SessionItemProps = {
   active: boolean
   /** Indents the row under a project heading, with a dot marking every row. */
   inset?: boolean
-  /** Phone session-list page: taller rows and a stronger press. */
-  stack?: boolean
   onSelect: (id: string) => void
 }
 
-const actionPopupClass =
-  'z-50 max-h-(--available-height) w-52 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-(--radius-popover) bg-popover p-1.5 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none duration-240 ease-(--ease-continuity) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95'
-
-export function SessionItem({ session, now, active, inset = false, stack = false, onSelect }: SessionItemProps) {
+export function SessionItem({ session, now, active, inset = false, onSelect }: SessionItemProps) {
   const { renameSession, deleteSession, setSessionWake, unreadIds } = useChat()
   const touchUi = useTouchUi()
   const working = session.status === 'working'
@@ -90,10 +82,7 @@ export function SessionItem({ session, now, active, inset = false, stack = false
     return (
       <form
         onSubmit={onRenameSubmit}
-        className={cn(
-          'flex w-full items-center rounded-(--radius-input) bg-card px-2 ring-1 ring-ring/60',
-          stack ? 'h-12' : 'h-8 touch:h-11',
-        )}
+        className="flex h-8 w-full touch:h-11 items-center rounded-(--radius-input) bg-card px-2 ring-1 ring-ring/60"
       >
         <input
           ref={inputRef}
@@ -116,8 +105,7 @@ export function SessionItem({ session, now, active, inset = false, stack = false
   }
 
   const rowClass = cn(
-    'group/session relative flex w-full items-center rounded-lg transition-colors data-[popup-open]:bg-foreground/12',
-    stack ? 'min-h-14 active:bg-foreground/16' : 'h-8 touch:h-11 active:bg-foreground/12',
+    'group/session relative flex h-8 w-full touch:h-11 items-center rounded-lg transition-colors active:bg-foreground/12 data-[popup-open]:bg-foreground/12',
     active ? 'bg-sidebar-accent font-medium text-foreground md:font-normal' : 'hoverable:hover:bg-surface-hover',
   )
 
@@ -129,45 +117,25 @@ export function SessionItem({ session, now, active, inset = false, stack = false
         title={session.preview ? `${session.title}\n${session.preview}` : session.title}
         onClick={select}
         className={cn(
-          'flex h-full min-w-0 flex-1 items-center gap-2 text-left text-[15px] outline-none md:text-sm focus-visible:ring-2 focus-visible:ring-ring/40',
-          stack ? 'min-h-14 py-1.5 pr-1' : 'pr-12',
-          inset ? (stack ? 'pl-7' : 'pl-6') : stack ? 'pl-3' : 'pl-2.5',
+          'flex h-full min-w-0 flex-1 items-center gap-2 pr-12 text-left text-[15px] outline-none md:text-sm focus-visible:ring-2 focus-visible:ring-ring/40',
+          inset ? 'pl-6' : 'pl-2.5',
         )}
       >
         {working ? (
           <>
-            <span
-              aria-hidden="true"
-              className={cn('shrink-0 animate-pulse rounded-full bg-accent-blue', stack ? 'size-2' : 'size-1.5')}
-            />
+            <span aria-hidden="true" className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent-blue" />
             <span className="sr-only">(working)</span>
           </>
         ) : unread ? (
           <>
-            <span
-              aria-hidden="true"
-              className={cn('shrink-0 rounded-full bg-accent-blue', stack ? 'size-2' : 'size-1.5')}
-            />
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-accent-blue" />
             <span className="sr-only">(new background update)</span>
           </>
         ) : inset ? (
-          <span
-            aria-hidden="true"
-            className={cn('shrink-0 rounded-full bg-muted-foreground/30', stack ? 'size-2' : 'size-1.5')}
-          />
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-muted-foreground/30" />
         ) : null}
-        <span className={cn('min-w-0 flex-1', stack && 'flex flex-col')}>
-          <span className={cn('truncate', unread && 'font-medium text-foreground md:font-normal')}>
-            {session.title}
-          </span>
-          {stack ? (
-            <time
-              dateTime={new Date(session.updatedAt).toISOString()}
-              className="text-[13px] font-normal text-muted-foreground tabular-nums"
-            >
-              {formatAge(session.updatedAt, now)}
-            </time>
-          ) : null}
+        <span className={cn('min-w-0 flex-1 truncate', unread && 'font-medium text-foreground md:font-normal')}>
+          {session.title}
         </span>
         {session.wakeEnabled ? null : (
           <>
@@ -177,45 +145,19 @@ export function SessionItem({ session, now, active, inset = false, stack = false
         )}
       </button>
 
-      {stack ? null : (
-        <time
-          dateTime={new Date(session.updatedAt).toISOString()}
-          className={cn(
-            'pointer-events-none absolute right-2.5 text-xs font-normal text-muted-foreground tabular-nums transition-opacity',
-            // On touch the age stays put: focus sticks after a tap, and there is no ··· button to swap in.
-            !touchUi &&
-              'group-focus-within/session:opacity-0 group-hover/session:opacity-0 has-[~[aria-expanded=true]]:opacity-0',
-          )}
-        >
-          {formatAge(session.updatedAt, now)}
-        </time>
-      )}
+      <time
+        dateTime={new Date(session.updatedAt).toISOString()}
+        className={cn(
+          'pointer-events-none absolute right-2.5 text-xs font-normal text-muted-foreground tabular-nums transition-opacity',
+          // On touch the age stays put: focus sticks after a tap, and there is no ··· button to swap in.
+          !touchUi &&
+            'group-focus-within/session:opacity-0 group-hover/session:opacity-0 has-[~[aria-expanded=true]]:opacity-0',
+        )}
+      >
+        {formatAge(session.updatedAt, now)}
+      </time>
 
-      {stack ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <button
-                type="button"
-                data-session-overflow=""
-                aria-label={`Actions for ${session.title}`}
-                className="flex size-11 shrink-0 items-center justify-center rounded-(--radius-control) text-muted-foreground active:bg-foreground/12 active:text-foreground"
-              />
-            }
-          >
-            <MoreHorizontal className="size-4" aria-hidden="true" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" sideOffset={4} className="w-52">
-            <SessionActionItems
-              session={session}
-              itemClassName="min-h-11"
-              onRename={startRename}
-              onToggleWake={() => void setSessionWake(session.id, !session.wakeEnabled).catch(() => {})}
-              onDelete={() => setConfirmDelete(true)}
-            />
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : touchUi ? null : (
+      {touchUi ? null : (
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
@@ -265,7 +207,7 @@ export function SessionItem({ session, now, active, inset = false, stack = false
           </ContextMenu.Trigger>
           <ContextMenu.Portal>
             <ContextMenu.Positioner className="isolate z-50 outline-none" align="start" sideOffset={4}>
-              <ContextMenu.Popup className={actionPopupClass}>
+              <ContextMenu.Popup className={sessionActionPopupClass}>
                 <HighlightFollower selector="[data-highlighted]" />
                 <SessionActionItems
                   session={session}
@@ -284,76 +226,13 @@ export function SessionItem({ session, now, active, inset = false, stack = false
         </div>
       )}
 
-      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete chat?</DialogTitle>
-            <DialogDescription>
-              “{session.title}” and its transcript will be removed from Agent Desk. Workspace files are untouched.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={deleting} onClick={() => setConfirmDelete(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={deleting}
-              onClick={() => void confirmRemove()}
-              className="bg-destructive text-white hover:bg-destructive/90"
-            >
-              {deleting ? 'Deleting…' : 'Delete'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <SessionDeleteDialog
+        session={session}
+        open={confirmDelete}
+        deleting={deleting}
+        onOpenChange={setConfirmDelete}
+        onConfirm={() => void confirmRemove()}
+      />
     </>
-  )
-}
-
-function SessionActionItems({
-  session,
-  itemClassName,
-  onRename,
-  onToggleWake,
-  onDelete,
-}: {
-  session: Session
-  itemClassName?: string
-  onRename: () => void
-  onToggleWake: () => void
-  onDelete: () => void
-}) {
-  return (
-    <>
-      <DropdownMenuItem className={itemClassName} onClick={onRename}>
-        <Pencil />
-        Rename
-      </DropdownMenuItem>
-      <DropdownMenuItem className={itemClassName} onClick={onToggleWake}>
-        {session.wakeEnabled ? <BellOff /> : <Bell />}
-        {session.wakeEnabled ? 'Mute background updates' : 'Allow background updates'}
-      </DropdownMenuItem>
-      <DropdownMenuItem className={itemClassName} variant="destructive" onClick={onDelete}>
-        <Trash2 />
-        Delete chat
-      </DropdownMenuItem>
-    </>
-  )
-}
-
-/** Keyboard equivalent of the long-press, for a hardware keyboard on a phone-width window. */
-function openActionsFromKeyboard(event: KeyboardEvent<HTMLElement>) {
-  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
-  event.preventDefault()
-  const rect = event.currentTarget.getBoundingClientRect()
-  event.currentTarget.dispatchEvent(
-    new MouseEvent('contextmenu', {
-      bubbles: true,
-      cancelable: true,
-      clientX: rect.left + rect.width / 2,
-      clientY: rect.top + rect.height / 2,
-    }),
   )
 }

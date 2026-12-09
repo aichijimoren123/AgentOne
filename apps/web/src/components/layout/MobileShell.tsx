@@ -7,7 +7,7 @@ import { IconButton } from '@/components/common/IconButton'
 import { PluginsPage } from '@/components/plugins/PluginsPage'
 import { CodeReviewView } from '@/components/review/CodeReviewView'
 import { SidePanel } from '@/components/side-panel/SidePanel'
-import { Sidebar } from '@/components/sidebar/Sidebar'
+import { MobileSessionList } from '@/components/mobile/MobileSessionList'
 import { backToMobileList, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 import { useTerminals } from '@/state/terminal-context'
@@ -49,16 +49,7 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
 
   let page: ReactNode
   if (screen === 'list') {
-    page = (
-      <Sidebar
-        stack
-        className="h-full"
-        searchOpen={searchOpen}
-        onSearchOpenChange={onSearchOpenChange}
-        onCollapse={() => {}}
-        onNavigate={() => {}}
-      />
-    )
+    page = <MobileSessionList searchOpen={searchOpen} onSearchOpenChange={onSearchOpenChange} />
   } else if (screen === 'review') {
     page = (
       <MobilePage title="Code review" onBack={backToMobileList}>

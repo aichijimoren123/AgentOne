@@ -5,7 +5,6 @@ import { useNow } from '@/hooks/use-now'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { groupByProject, type ProjectGroup } from '@/lib/session-groups'
 import { groupByRecency } from '@/lib/time'
-import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { useSidebarPrefs } from '@/state/sidebar-prefs'
 import type { Session } from '@/types'
@@ -24,15 +23,13 @@ type SessionListProps = {
   onSelect: (id: string) => void
   /** Starts a new chat in a project (from a project heading). */
   onNewChat: (projectId: string) => void
-  /** Phone session-list page: clearer section spacing and taller rows. */
-  stack?: boolean
 }
 
 /** How many chats a project shows before "Show more". */
 const PROJECT_PREVIEW = 5
 
 /** Chat history, either by date (Today / Last 30 Days / Older) or nested under projects. */
-export function SessionList({ query, showActive = true, onSelect, onNewChat, stack = false }: SessionListProps) {
+export function SessionList({ query, showActive = true, onSelect, onNewChat }: SessionListProps) {
   const { sessions, sessionsLoaded, projects, activeSessionId: openSessionId } = useChat()
   const activeSessionId = showActive ? openSessionId : null
   const grouping = useSidebarPrefs((state) => state.grouping)
@@ -50,7 +47,7 @@ export function SessionList({ query, showActive = true, onSelect, onNewChat, sta
   if (grouping === 'project') {
     const groups = groupByProject(visible, projects, !needle)
     return (
-      <div ref={rootRef} className={cn('relative mt-1 flex flex-col', stack ? 'gap-1' : 'gap-px')}>
+      <div ref={rootRef} className="relative mt-1 flex flex-col gap-px">
         {groups.length === 0 ? <EmptyList query={query} /> : null}
         {groups.map((group) => (
           <ProjectSection
@@ -59,12 +56,11 @@ export function SessionList({ query, showActive = true, onSelect, onNewChat, sta
             now={now}
             searching={Boolean(needle)}
             activeSessionId={activeSessionId}
-            stack={stack}
             onSelect={onSelect}
             onNewChat={onNewChat}
           />
         ))}
-        <FilterGhosts ghosts={ghosts} now={now} activeSessionId={activeSessionId} stack={stack} onSelect={onSelect} />
+        <FilterGhosts ghosts={ghosts} now={now} activeSessionId={activeSessionId} onSelect={onSelect} />
       </div>
     )
   }
@@ -74,30 +70,17 @@ export function SessionList({ query, showActive = true, onSelect, onNewChat, sta
     <div ref={rootRef} className="relative">
       {groups.length === 0 ? <EmptyList query={query} /> : null}
       {groups.map((group) => (
-        <section
-          key={group.key}
-          aria-labelledby={`chats-${group.key}`}
-          className={stack ? 'mt-6 first:mt-2' : 'mt-5 first:mt-1'}
-        >
+        <section key={group.key} aria-labelledby={`chats-${group.key}`} className="mt-5 first:mt-1">
           <h2
             id={`chats-${group.key}`}
-            className={cn(
-              'px-2.5 pb-1 text-xs font-medium text-muted-foreground md:font-normal',
-              stack && 'px-3 pb-1.5 text-[13px]',
-            )}
+            className="px-2.5 pb-1 text-xs font-medium text-muted-foreground md:font-normal"
           >
             {group.label}
           </h2>
-          <SessionRows
-            sessions={group.items}
-            now={now}
-            activeSessionId={activeSessionId}
-            stack={stack}
-            onSelect={onSelect}
-          />
+          <SessionRows sessions={group.items} now={now} activeSessionId={activeSessionId} onSelect={onSelect} />
         </section>
       ))}
-      <FilterGhosts ghosts={ghosts} now={now} activeSessionId={activeSessionId} stack={stack} onSelect={onSelect} />
+      <FilterGhosts ghosts={ghosts} now={now} activeSessionId={activeSessionId} onSelect={onSelect} />
     </div>
   )
 }
@@ -116,13 +99,12 @@ type SessionRowsProps = {
   now: number
   activeSessionId: string | null
   inset?: boolean
-  stack?: boolean
   onSelect: (id: string) => void
 }
 
-function SessionRows({ sessions, now, activeSessionId, inset, stack, onSelect }: SessionRowsProps) {
+function SessionRows({ sessions, now, activeSessionId, inset, onSelect }: SessionRowsProps) {
   return (
-    <ul className={cn('flex flex-col', stack ? 'gap-1' : 'gap-px')}>
+    <ul className="flex flex-col gap-px">
       {sessions.map((session) => (
         <li key={session.id} data-session-id={session.id} data-inset={inset ? '' : undefined}>
           <SessionItem
@@ -130,7 +112,6 @@ function SessionRows({ sessions, now, activeSessionId, inset, stack, onSelect }:
             now={now}
             active={session.id === activeSessionId}
             inset={inset}
-            stack={stack}
             onSelect={onSelect}
           />
         </li>
@@ -145,20 +126,11 @@ type ProjectSectionProps = {
   /** While searching every match shows, folded or not. */
   searching: boolean
   activeSessionId: string | null
-  stack?: boolean
   onSelect: (id: string) => void
   onNewChat: (projectId: string) => void
 }
 
-function ProjectSection({
-  group,
-  now,
-  searching,
-  activeSessionId,
-  stack = false,
-  onSelect,
-  onNewChat,
-}: ProjectSectionProps) {
+function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNewChat }: ProjectSectionProps) {
   const collapsed = useSidebarPrefs((state) => state.collapsedProjects.has(group.projectId))
   const toggleProject = useSidebarPrefs((state) => state.toggleProject)
   const [showAll, setShowAll] = useState(false)
@@ -176,10 +148,7 @@ function ProjectSection({
     <section aria-labelledby={headingId}>
       <div
         data-sidebar-row=""
-        className={cn(
-          'group/project relative flex w-full items-center rounded-lg transition-colors hoverable:hover:bg-surface-hover',
-          stack ? 'h-12 active:bg-foreground/16' : 'h-8 touch:h-11 active:bg-foreground/12',
-        )}
+        className="group/project relative flex h-8 w-full touch:h-11 items-center rounded-lg transition-colors active:bg-foreground/12 hoverable:hover:bg-surface-hover"
       >
         <button
           type="button"
@@ -206,24 +175,14 @@ function ProjectSection({
 
       <div ref={bodyRef}>
         {open && shown.length > 0 ? (
-          <SessionRows
-            sessions={shown}
-            now={now}
-            activeSessionId={activeSessionId}
-            inset
-            stack={stack}
-            onSelect={onSelect}
-          />
+          <SessionRows sessions={shown} now={now} activeSessionId={activeSessionId} inset onSelect={onSelect} />
         ) : null}
         {open && (hidden > 0 || (showAll && group.sessions.length > PROJECT_PREVIEW)) ? (
           <button
             type="button"
             onClick={() => setShowAll(!showAll)}
             data-sidebar-row=""
-            className={cn(
-              'flex w-full items-center rounded-lg text-left text-xs text-muted-foreground transition-colors active:text-foreground hoverable:hover:bg-surface-hover hoverable:hover:text-foreground',
-              stack ? 'h-12 pl-10 active:bg-foreground/16' : 'h-7 touch:h-11 pl-[36px] active:bg-foreground/12',
-            )}
+            className="flex h-7 w-full touch:h-11 items-center rounded-lg pl-[36px] text-left text-xs text-muted-foreground transition-colors active:bg-foreground/12 active:text-foreground hoverable:hover:bg-surface-hover hoverable:hover:text-foreground"
           >
             {showAll ? 'Show less' : `Show ${hidden} more`}
           </button>
@@ -349,13 +308,11 @@ function FilterGhosts({
   ghosts,
   now,
   activeSessionId,
-  stack,
   onSelect,
 }: {
   ghosts: Ghost[]
   now: number
   activeSessionId: string | null
-  stack?: boolean
   onSelect: (id: string) => void
 }) {
   if (ghosts.length === 0) return null
@@ -373,7 +330,6 @@ function FilterGhosts({
             now={now}
             active={ghost.session.id === activeSessionId}
             inset={ghost.inset}
-            stack={stack}
             onSelect={onSelect}
           />
         </div>
