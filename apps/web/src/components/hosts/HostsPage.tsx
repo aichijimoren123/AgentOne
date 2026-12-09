@@ -112,10 +112,7 @@ export function HostsPage() {
     return (
       <div data-hosts-layout="phone" className="flex h-dvh flex-col overflow-hidden bg-shell">
         <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 px-4 pt-[env(safe-area-inset-top,0px)]">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Logo className="size-6 shrink-0" />
-            <span className="truncate text-sm font-semibold tracking-tight text-foreground">Agent Desk</span>
-          </div>
+          <Logo className="size-[22px] shrink-0" />
           <AccountMenu email={email} logout={logout} />
         </header>
 
@@ -125,10 +122,10 @@ export function HostsPage() {
         >
           <div className="px-4 pt-4">
             {missingRequested ? (
-              <div className="mb-4 flex items-center justify-between gap-3 rounded-(--radius-card) border border-warning/25 bg-warning-subtle px-4 py-3 text-[15px] text-warning">
+              <div className="mb-4 flex items-center justify-between gap-3 rounded-(--radius-card) border border-warning/25 bg-warning-subtle px-4 py-3 text-[15px]">
                 <span className="flex items-center gap-2">
-                  <ServerOff className="size-4 shrink-0" aria-hidden="true" />
-                  That host is no longer on this account.
+                  <ServerOff className="size-4 shrink-0 text-warning" aria-hidden="true" />
+                  <span className="text-warning-strong">That host is no longer on this account.</span>
                 </span>
                 <Button type="button" variant="outline" className="h-11 shrink-0 bg-card" onClick={() => select(null)}>
                   Dismiss
@@ -142,18 +139,18 @@ export function HostsPage() {
               </p>
             ) : null}
 
-            <section aria-labelledby="phone-hosts-heading">
-              <div className="flex items-center justify-between gap-3 px-1 pb-2">
-                <h1 id="phone-hosts-heading" className="text-[13px] font-medium text-muted-foreground">
-                  Hosts
-                </h1>
-                {terminals.length > 0 ? (
-                  <span className="text-[12px] text-muted-foreground tabular-nums">
-                    {terminals.filter((item) => item.online).length} online · {terminals.length} total
-                  </span>
-                ) : null}
-              </div>
+            <div className="flex items-end justify-between gap-3 px-1 pt-2 pb-3">
+              <h1 id="phone-hosts-heading" className="text-[28px] leading-none font-semibold tracking-[-0.01em]">
+                Hosts
+              </h1>
+              {terminals.length > 0 ? (
+                <span className="pb-0.5 text-[13px] text-muted-foreground tabular-nums">
+                  {terminals.filter((item) => item.online).length} online · {terminals.length} total
+                </span>
+              ) : null}
+            </div>
 
+            <section aria-labelledby="phone-hosts-heading">
               {terminals.length === 0 ? (
                 <p className="px-1 pb-3 text-[15px] leading-relaxed text-muted-foreground">
                   The agent runs on your computer. Pair one with{' '}

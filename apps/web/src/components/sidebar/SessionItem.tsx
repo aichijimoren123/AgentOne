@@ -117,7 +117,7 @@ export function SessionItem({ session, now, active, inset = false, stack = false
 
   const rowClass = cn(
     'group/session relative flex w-full items-center rounded-lg transition-colors data-[popup-open]:bg-foreground/12',
-    stack ? 'h-12 active:bg-foreground/16' : 'h-8 touch:h-11 active:bg-foreground/12',
+    stack ? 'min-h-14 active:bg-foreground/16' : 'h-8 touch:h-11 active:bg-foreground/12',
     active ? 'bg-sidebar-accent font-medium text-foreground md:font-normal' : 'hoverable:hover:bg-surface-hover',
   )
 
@@ -129,7 +129,8 @@ export function SessionItem({ session, now, active, inset = false, stack = false
         title={session.preview ? `${session.title}\n${session.preview}` : session.title}
         onClick={select}
         className={cn(
-          'flex h-full min-w-0 flex-1 items-center gap-2 pr-12 text-left text-[15px] outline-none md:text-sm focus-visible:ring-2 focus-visible:ring-ring/40',
+          'flex h-full min-w-0 flex-1 items-center gap-2 text-left text-[15px] outline-none md:text-sm focus-visible:ring-2 focus-visible:ring-ring/40',
+          stack ? 'min-h-14 py-1.5 pr-1' : 'pr-12',
           inset ? (stack ? 'pl-7' : 'pl-6') : stack ? 'pl-3' : 'pl-2.5',
         )}
       >
@@ -155,8 +156,18 @@ export function SessionItem({ session, now, active, inset = false, stack = false
             className={cn('shrink-0 rounded-full bg-muted-foreground/30', stack ? 'size-2' : 'size-1.5')}
           />
         ) : null}
-        <span className={cn('min-w-0 flex-1 truncate', unread && 'font-medium text-foreground md:font-normal')}>
-          {session.title}
+        <span className={cn('min-w-0 flex-1', stack && 'flex flex-col')}>
+          <span className={cn('truncate', unread && 'font-medium text-foreground md:font-normal')}>
+            {session.title}
+          </span>
+          {stack ? (
+            <time
+              dateTime={new Date(session.updatedAt).toISOString()}
+              className="text-[13px] font-normal text-muted-foreground tabular-nums"
+            >
+              {formatAge(session.updatedAt, now)}
+            </time>
+          ) : null}
         </span>
         {session.wakeEnabled ? null : (
           <>
@@ -166,19 +177,45 @@ export function SessionItem({ session, now, active, inset = false, stack = false
         )}
       </button>
 
-      <time
-        dateTime={new Date(session.updatedAt).toISOString()}
-        className={cn(
-          'pointer-events-none absolute right-2.5 text-xs font-normal text-muted-foreground tabular-nums transition-opacity',
-          // On touch the age stays put: focus sticks after a tap, and there is no ··· button to swap in.
-          !touchUi &&
-            'group-focus-within/session:opacity-0 group-hover/session:opacity-0 has-[~[aria-expanded=true]]:opacity-0',
-        )}
-      >
-        {formatAge(session.updatedAt, now)}
-      </time>
+      {stack ? null : (
+        <time
+          dateTime={new Date(session.updatedAt).toISOString()}
+          className={cn(
+            'pointer-events-none absolute right-2.5 text-xs font-normal text-muted-foreground tabular-nums transition-opacity',
+            // On touch the age stays put: focus sticks after a tap, and there is no ··· button to swap in.
+            !touchUi &&
+              'group-focus-within/session:opacity-0 group-hover/session:opacity-0 has-[~[aria-expanded=true]]:opacity-0',
+          )}
+        >
+          {formatAge(session.updatedAt, now)}
+        </time>
+      )}
 
-      {touchUi ? null : (
+      {stack ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <button
+                type="button"
+                data-session-overflow=""
+                aria-label={`Actions for ${session.title}`}
+                className="flex size-11 shrink-0 items-center justify-center rounded-(--radius-control) text-muted-foreground active:bg-foreground/12 active:text-foreground"
+              />
+            }
+          >
+            <MoreHorizontal className="size-4" aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" sideOffset={4} className="w-52">
+            <SessionActionItems
+              session={session}
+              itemClassName="min-h-11"
+              onRename={startRename}
+              onToggleWake={() => void setSessionWake(session.id, !session.wakeEnabled).catch(() => {})}
+              onDelete={() => setConfirmDelete(true)}
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : touchUi ? null : (
         <DropdownMenu>
           <DropdownMenuTrigger
             render={

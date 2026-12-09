@@ -27,11 +27,8 @@ export function ConnectMachinePage() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-shell">
-      <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 px-2 pt-[env(safe-area-inset-top,0px)]">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Logo className="size-6 shrink-0" />
-          <span className="truncate text-sm font-semibold tracking-tight text-foreground">Agent Desk</span>
-        </div>
+      <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 px-4 pt-[env(safe-area-inset-top,0px)]">
+        <Logo className="size-[22px] shrink-0" />
         <div className="flex shrink-0 items-center gap-1">
           <Button
             type="button"
@@ -58,7 +55,7 @@ export function ConnectMachinePage() {
         style={{ viewTransitionName: 'vessel' }}
         className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))]"
       >
-        <h1 className="px-1 text-xl font-semibold tracking-[-0.01em]">Connect a machine</h1>
+        <h1 className="px-1 pt-2 text-[28px] leading-none font-semibold tracking-[-0.01em]">Connect a machine</h1>
         <p className="mt-1.5 px-1 text-[15px] leading-relaxed text-muted-foreground">
           The agent runs on your computer. This phone is for sending tasks and following along. Bind a machine with the
           one-time <code className="font-mono text-[13px] text-foreground">terminal join</code> command below — its chat

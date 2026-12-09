@@ -63,7 +63,7 @@ function tokens(className: string | null | undefined) {
   return new Set((className ?? '').split(/\s+/).filter(Boolean))
 }
 
-function renderSession(touch: boolean) {
+function renderSession(touch: boolean, stack = false) {
   installMedia(touch)
   const onSelect = mock(() => {})
   const view = render(
@@ -77,7 +77,13 @@ function renderSession(touch: boolean) {
         } as ChatContextValue
       }
     >
-      <SessionItem session={session} now={session.updatedAt + 60_000} active={false} onSelect={onSelect} />
+      <SessionItem
+        session={session}
+        now={session.updatedAt + 60_000}
+        active={false}
+        stack={stack}
+        onSelect={onSelect}
+      />
     </ChatContext.Provider>,
   )
   return { ...view, onSelect }
@@ -140,6 +146,28 @@ test('a touch that moves, or lifts early, does not open actions and still select
 
   fireEvent.click(screen.getByRole('button', { name: 'Rename me' }))
   expect(onSelect).toHaveBeenCalledTimes(1)
+})
+
+test('the phone session list shows a 44px actions button and still long-presses', async () => {
+  const { container, onSelect } = renderSession(true, true)
+  const actions = screen.getByRole('button', { name: 'Actions for Rename me' })
+  expect(actions.hasAttribute('data-session-overflow')).toBe(true)
+  expect(tokens(actions.className).has('size-11')).toBe(true)
+  expect(rowTokens(container).has('min-h-14')).toBe(true)
+
+  fireEvent.click(actions)
+  await actWait(0)
+  expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeTruthy()
+  expect(onSelect).not.toHaveBeenCalled()
+
+  fireEvent.keyDown(document.body, { key: 'Escape' })
+  await actWait(0)
+
+  const row = container.querySelector('[data-session-row]')
+  if (!row) throw new Error('missing session row')
+  dispatchTouch(row, 'touchstart', 8, 12)
+  await actWait(560)
+  expect(screen.getByRole('menuitem', { name: 'Mute background updates' })).toBeTruthy()
 })
 
 test('a context menu on a touch row opens actions and rename', () => {

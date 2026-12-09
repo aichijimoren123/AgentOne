@@ -98,6 +98,7 @@
   --color-success-subtle: var(--success-subtle);
   --color-warning: var(--warning);
   --color-warning-subtle: var(--warning-subtle);
+  --color-warning-strong: var(--warning-strong);
 
   /* `ring-ink/6` etc.: the ink as a ring colour, so hairlines stay in the one alpha ladder. */
   --color-ink: var(--foreground);
@@ -179,6 +180,8 @@
   --success-subtle: #f0fdf4;
   --warning: #d97706;
   --warning-subtle: #fffbeb;
+  /* Amber text on the warning wash. #d97706 on #fffbeb is 3.07:1; #b45309 is 4.84:1. */
+  --warning-strong: #b45309;
 
   /* The sidebar is the tray: same fill, no border of its own. */
   --sidebar: var(--shell);

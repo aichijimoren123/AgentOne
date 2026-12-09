@@ -1,14 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type FormEvent,
-  type PointerEvent,
-  type Ref,
-  type RefObject,
-} from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref, type RefObject } from 'react'
 import { Blocks, GitPullRequestArrow, Plus, SquarePen } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -263,46 +253,22 @@ export function Sidebar({
   )
 }
 
-/**
- * Persistent new-chat field on the phone session list. A tap starts the chat without focusing
- * the field, so the soft keyboard does not flash open and shut. Keyboard focus and submit
- * start the same chat.
- */
+/** Persistent new-chat control on the phone session list. It is a button, not a field. */
 function MobileNewChatBar({ onStart }: { onStart: () => void }) {
-  function startFromPointer(event: PointerEvent<HTMLFormElement>) {
-    event.preventDefault()
-    onStart()
-  }
-
-  function startFromSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    onStart()
-  }
-
   return (
-    <form
-      data-new-chat-bar=""
-      className="shrink-0 px-3 pt-1 pb-3"
-      onPointerDown={startFromPointer}
-      onSubmit={startFromSubmit}
-    >
+    <div data-new-chat-bar="" className="shrink-0 px-3 pt-1 pb-3">
       <div className="rounded-(--radius-composer) bg-shell p-1 shadow-(--shadow-composer) ring-1 ring-ink/8">
-        <label className="flex min-h-11 items-center gap-1 rounded-[calc(var(--radius-composer)-4px)] bg-card px-1.5 shadow-(--shadow-card) ring-1 ring-ink/7">
-          <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center text-muted-foreground">
+        <button
+          type="button"
+          onClick={onStart}
+          className="flex min-h-11 w-full items-center gap-1 rounded-[calc(var(--radius-composer)-4px)] bg-card px-1.5 text-left text-[15px] text-muted-foreground shadow-(--shadow-card) ring-1 ring-ink/7 active:bg-foreground/12"
+        >
+          <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center">
             <Plus className="size-4" />
           </span>
-          <input
-            type="text"
-            name="new-chat"
-            aria-label="New chat"
-            placeholder="Ask, plan, or build something"
-            enterKeyHint="go"
-            autoComplete="off"
-            className="h-11 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground/80"
-            onFocus={onStart}
-          />
-        </label>
+          New chat
+        </button>
       </div>
-    </form>
+    </div>
   )
 }

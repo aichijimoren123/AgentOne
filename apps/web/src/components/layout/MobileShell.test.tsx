@@ -158,18 +158,21 @@ test('the session list is a full page, and opening a chat pushes one that Back p
 
   expect(screen.getByRole('heading', { name: 'Chats' })).toBeTruthy()
   expect(screen.getByRole('heading', { name: 'Host' })).toBeTruthy()
-  expect(screen.getByRole('textbox', { name: 'New chat' })).toBeTruthy()
+  const newChat = screen.getByRole('button', { name: 'New chat' })
+  expect(newChat.tagName).toBe('BUTTON')
+  expect(newChat.className).toContain('text-muted-foreground')
+  expect(newChat.className).not.toContain('placeholder:text-muted-foreground/80')
+  expect(screen.queryByRole('textbox', { name: 'New chat' })).toBeNull()
   expect(document.querySelector('[data-mobile-screen="list"]')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Open sidebar' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Close sidebar' })).toBeNull()
 
-  fireEvent.click(screen.getByRole('button', { name: 'Fix the login' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Fix the login/ }))
 
   expect(openSession).toHaveBeenCalledWith('s1')
   expect(window.location.hash).toBe('#/hosts/host-1/s/s1')
   expect(await screen.findByRole('button', { name: 'Back' })).toBeTruthy()
   expect(screen.queryByRole('heading', { name: 'Chats' })).toBeNull()
-  expect(screen.queryByRole('textbox', { name: 'New chat' })).toBeNull()
   expect(document.querySelector('[data-new-chat-bar]')).toBeNull()
   expect(document.querySelector('[data-mobile-screen="thread"]')).toBeTruthy()
 
@@ -183,34 +186,17 @@ test('the session list is a full page, and opening a chat pushes one that Back p
   expect(document.querySelector('[data-mobile-screen="list"]')).toBeTruthy()
 })
 
-test('focusing or submitting the bottom bar starts a new chat', async () => {
+test('the bottom bar is a button that starts a new chat', async () => {
   window.history.pushState(null, '', '/#/hosts/host-1')
   const { startNewChat } = renderShell()
-  const field = screen.getByRole('textbox', { name: 'New chat' })
-  const row = screen.getByRole('button', { name: 'Fix the login' }).closest('[data-session-row]')
-  expect(row?.className).toContain('h-12')
+  const bar = screen.getByRole('button', { name: 'New chat' })
+  const row = screen.getByRole('button', { name: /^Fix the login/ }).closest('[data-session-row]')
+  expect(row?.className).toContain('min-h-14')
+  expect(screen.getByRole('button', { name: 'Actions for Fix the login' }).className).toContain('size-11')
 
-  fireEvent.focus(field)
+  fireEvent.click(bar)
   expect(startNewChat).toHaveBeenCalledTimes(1)
   expect(window.location.hash).toBe('#/hosts/host-1/new')
   expect(await screen.findByRole('button', { name: 'Back' })).toBeTruthy()
-  expect(screen.queryByRole('textbox', { name: 'New chat' })).toBeNull()
-})
-
-test('submitting the bottom bar starts a new chat', () => {
-  window.history.pushState(null, '', '/#/hosts/host-1')
-  const { startNewChat } = renderShell()
-  const form = screen.getByRole('textbox', { name: 'New chat' }).closest('form')
-  if (!form) throw new Error('missing new-chat bar')
-  fireEvent.submit(form)
-  expect(startNewChat).toHaveBeenCalledTimes(1)
-  expect(window.location.hash).toBe('#/hosts/host-1/new')
-})
-
-test('tapping the bottom bar starts a new chat', () => {
-  window.history.pushState(null, '', '/#/hosts/host-1')
-  const { startNewChat } = renderShell()
-  fireEvent.pointerDown(screen.getByRole('textbox', { name: 'New chat' }))
-  expect(startNewChat).toHaveBeenCalledTimes(1)
-  expect(window.location.hash).toBe('#/hosts/host-1/new')
+  expect(document.querySelector('[data-new-chat-bar]')).toBeNull()
 })
