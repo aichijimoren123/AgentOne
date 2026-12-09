@@ -3,10 +3,8 @@ import { GlassButton } from '@/components/liquid-glass/glass-button'
 import { cn } from '@/lib/utils'
 
 /**
- * A 40px circle of the kit's tinted glass. The phone pages behind these controls are one flat
- * grey, and clear glass over a flat panel reads as a grey pill, so the fill and the thin rim
- * are the button's own colours (`material="tinted"`). `pull` stays off: a toolbar tap should
- * not drag the circle. Drawers keep `PhoneCircleButton`.
+ * A 40px circle of the kit's clear glass, with the kit's own material, tint, and pull.
+ * `w-10 !px-0` is the documented size for an icon alone. Drawers keep `PhoneCircleButton`.
  */
 export function PhoneGlassCircle({
   label,
@@ -18,14 +16,7 @@ export function PhoneGlassCircle({
   children: ReactNode
 }) {
   return (
-    <GlassButton
-      aria-label={label}
-      onClick={onClick}
-      size="md"
-      material="tinted"
-      pull={false}
-      className="w-10 !px-0 border border-[#e4e4e4] bg-[#fcfcfc] text-[#1a1a1a]"
-    >
+    <GlassButton aria-label={label} onClick={onClick} className="w-10 !px-0">
       {children}
     </GlassButton>
   )
