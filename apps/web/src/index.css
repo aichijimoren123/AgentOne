@@ -662,6 +662,73 @@ html[data-nav='back']::view-transition-new(vessel) {
   ::view-transition-new(vessel) {
     animation-duration: 360ms;
   }
+
+  /* Phone stack pages share one full-viewport snapshot (`phone-page`). The desktop vessel rules
+     above stay a 12px card shift: root, sidebar, and user-menu hold still, and only the card moves.
+     On a phone that card is the whole screen, so the same shift paints two copies. The root snapshot
+     stays at full opacity while the vessel copy slides 12px and fades on top of it, and a vessel that
+     changes height (host list below the account button, then a full-screen page) is resized by the
+     group's default animation. One opaque sheet slides instead. The other snapshot does not move or
+     fade, and the group does not morph, so nothing ghosts or drifts. */
+  ::view-transition {
+    overflow: hidden;
+  }
+
+  ::view-transition-group(phone-page) {
+    animation-duration: 0s;
+  }
+
+  ::view-transition-old(phone-page),
+  ::view-transition-new(phone-page) {
+    mix-blend-mode: normal;
+    animation: phone-page-hold 480ms var(--ease-continuity) both;
+  }
+
+  ::view-transition-new(phone-page) {
+    animation-name: phone-page-in;
+  }
+
+  html[data-nav='back']::view-transition-old(phone-page) {
+    z-index: 1;
+    animation-name: phone-page-out-back;
+  }
+
+  html[data-nav='back']::view-transition-new(phone-page) {
+    z-index: 0;
+    animation-name: phone-page-hold;
+  }
+}
+
+@keyframes phone-page-hold {
+  from,
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes phone-page-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes phone-page-out-back {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes phone-page-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes phone-page-fade-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* Respect the OS "Reduce motion" setting: strip displacement and scale from tw-animate-css
@@ -703,6 +770,18 @@ html[data-nav='back']::view-transition-new(vessel) {
   }
   ::view-transition-old(vessel),
   ::view-transition-new(vessel) {
+    animation-duration: var(--duration-reduced) !important;
+    transform: none !important;
+  }
+  ::view-transition-old(phone-page),
+  html[data-nav='back']::view-transition-old(phone-page) {
+    animation-name: phone-page-fade-out !important;
+    animation-duration: var(--duration-reduced) !important;
+    transform: none !important;
+  }
+  ::view-transition-new(phone-page),
+  html[data-nav='back']::view-transition-new(phone-page) {
+    animation-name: phone-page-fade-in !important;
     animation-duration: var(--duration-reduced) !important;
     transform: none !important;
   }

@@ -168,6 +168,16 @@ describe('hub shell without ChatProvider', () => {
     expect(screen.queryByText('No hosts bound yet')).toBeNull()
   })
 
+  test('the phone host list transitions as one full screen, account button included', () => {
+    installPhone()
+    renderHubShell('', [offlineHost, onlineHost])
+
+    const page = document.querySelector('[data-hosts-layout="phone"]') as HTMLElement
+    expect(page.style.viewTransitionName).toBe('phone-page')
+    expect(page.querySelector('header')).toBeTruthy()
+    expect((page.querySelector('main') as HTMLElement).style.viewTransitionName ?? '').toBe('')
+  })
+
   test('phone missing-host banner uses darker amber text', () => {
     installPhone()
     renderHubShell('', [offlineHost], 'missing-host')

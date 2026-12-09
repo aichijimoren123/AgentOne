@@ -20,12 +20,13 @@ export function RemoteControlPage() {
   const missingRequested = Boolean(requestedId && !terminals.some((item) => item.id === requestedId))
 
   return (
-    <div data-hosts-layout="phone" className="flex h-dvh flex-col overflow-hidden bg-[#f7f7f7]">
+    <div
+      data-hosts-layout="phone"
+      style={{ viewTransitionName: 'phone-page' }}
+      className="flex h-dvh flex-col overflow-hidden bg-[#f7f7f7]"
+    >
       <PhoneToolbar />
-      <main
-        style={{ viewTransitionName: 'vessel' }}
-        className="min-h-0 flex-1 overflow-y-auto pb-[max(1.5rem,env(safe-area-inset-bottom,0px))]"
-      >
+      <main className="min-h-0 flex-1 overflow-y-auto pb-[max(1.5rem,env(safe-area-inset-bottom,0px))]">
         {missingRequested ? (
           <div className="mx-4 mb-2 flex items-center gap-2 rounded-xl bg-warning-subtle px-3 py-3 text-[15px]">
             <ServerOff className="size-4 shrink-0 text-warning" aria-hidden="true" />

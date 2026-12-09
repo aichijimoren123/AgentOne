@@ -55,7 +55,7 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
     }
     const active = document.activeElement
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return
-    pageRef.current?.focus()
+    pageRef.current?.focus({ preventScroll: true })
   }, [screen])
 
   let page: ReactNode
@@ -94,12 +94,15 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
   }
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-shell">
+    <div
+      data-phone-page=""
+      style={{ viewTransitionName: 'phone-page' }}
+      className="flex h-dvh flex-col overflow-hidden bg-shell"
+    >
       <div
         ref={pageRef}
         tabIndex={-1}
         data-mobile-screen={screen}
-        style={{ viewTransitionName: 'vessel' }}
         className="flex min-h-0 flex-1 flex-col outline-none"
       >
         {page}

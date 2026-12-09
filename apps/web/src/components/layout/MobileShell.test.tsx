@@ -284,6 +284,22 @@ test('customize groups by status, hides row details, and remembers the choice', 
   expect(screen.getByRole('button', { name: 'Fix the login' }).textContent).toBe('Fix the login')
 })
 
+test('each phone stack page is one full-screen transition layer', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1')
+  renderShell()
+
+  const page = document.querySelector('[data-phone-page]') as HTMLElement
+  const workspaces = document.querySelector('[data-mobile-screen="workspaces"]') as HTMLElement
+  expect(page.style.viewTransitionName).toBe('phone-page')
+  expect(workspaces.parentElement).toBe(page)
+  expect(workspaces.style.viewTransitionName ?? '').toBe('')
+
+  fireEvent.click(screen.getByRole('button', { name: /App/ }))
+  const sessions = document.querySelector('[data-mobile-screen="sessions"]') as HTMLElement
+  expect(sessions.parentElement).toBe(document.querySelector('[data-phone-page]'))
+  expect((document.querySelector('[data-phone-page]') as HTMLElement).style.viewTransitionName).toBe('phone-page')
+})
+
 test('back on a deep-linked session list replaces the URL with the workspaces page', () => {
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   renderShell()
