@@ -1,4 +1,4 @@
-import { Folder, Plus, Search } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { useAuth } from '@/state/auth-context'
 
 /**
@@ -31,10 +31,9 @@ export function PhoneToolbar() {
             <Search className="size-[18px]" aria-hidden="true" />
           </span>
         </button>
-        <button type="button" aria-label="Add" className="flex size-11 items-center justify-center text-[#1a1a1a]">
-          <span className="relative flex size-10 items-center justify-center rounded-full border border-[#e4e4e4] bg-[#fcfcfc]">
-            <Folder className="size-[18px]" aria-hidden="true" />
-            <Plus className="absolute -right-0.5 -bottom-0.5 size-2.5" aria-hidden="true" strokeWidth={3} />
+        <button type="button" aria-label="Add" className="flex size-11 items-center justify-center">
+          <span className="flex size-10 items-center justify-center rounded-full border border-[#e4e4e4] bg-[#fcfcfc] text-[#38383a]">
+            <Plus className="size-5" aria-hidden="true" strokeWidth={2} />
           </span>
         </button>
       </div>

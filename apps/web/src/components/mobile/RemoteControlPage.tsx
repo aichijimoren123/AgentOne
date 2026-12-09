@@ -32,7 +32,7 @@ export function RemoteControlPage() {
         ) : null}
 
         <div className="flex items-center justify-between px-4 pt-3 pb-1">
-          <h1 className="text-[17px] font-medium text-[#6e6e72]">Remote Control</h1>
+          <h1 className="text-[17px] font-normal text-[#6f6f6f]">Remote Control</h1>
           <button
             type="button"
             aria-label="Refresh"
@@ -57,7 +57,7 @@ export function RemoteControlPage() {
                   {terminal.online ? (
                     <ChevronRight className="size-4 shrink-0 text-[#b0b0b4]" aria-hidden="true" />
                   ) : (
-                    <span className="flex shrink-0 items-center gap-1.5 text-[15px] text-[#1a1a1a]">
+                    <span className="flex shrink-0 items-center gap-1.5 text-[15px] text-[#6f6f6f]">
                       <span aria-hidden="true" className="size-2 rounded-full bg-[#d13361]" />
                       Offline
                       <ChevronRight className="size-4 text-[#b0b0b4]" aria-hidden="true" />

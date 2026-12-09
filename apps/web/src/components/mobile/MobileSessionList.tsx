@@ -28,7 +28,7 @@ export function MobileSessionList() {
       <PhoneToolbar />
       <div className="min-h-0 flex-1 overflow-y-auto pb-28">
         <section aria-labelledby="phone-projects">
-          <h2 id="phone-projects" className="px-4 pt-3 pb-1 text-[17px] font-medium text-[#6e6e72]">
+          <h2 id="phone-projects" className="px-4 pt-3 pb-1 text-[17px] font-normal text-[#6f6f6f]">
             Projects
           </h2>
           <button
@@ -44,7 +44,7 @@ export function MobileSessionList() {
         </section>
 
         <section aria-labelledby="phone-workspaces" className="mt-4">
-          <h2 id="phone-workspaces" className="px-4 pt-2 pb-1 text-[17px] font-medium text-[#6e6e72]">
+          <h2 id="phone-workspaces" className="px-4 pt-2 pb-1 text-[17px] font-normal text-[#6f6f6f]">
             Workspaces
           </h2>
           <ul>
@@ -72,11 +72,11 @@ export function MobileSessionList() {
           onClick={startChat}
           className="pointer-events-auto flex min-h-[52px] w-full items-center gap-2 rounded-full border border-[#e3e3e3] bg-white px-1.5 text-left active:bg-black/4"
         >
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#5c5c60]">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#a0a0a4]">
             <Plus className="size-5" aria-hidden="true" />
           </span>
-          <span className="min-w-0 flex-1 truncate text-[16px] text-[#76767a]">Plan, ask, build...</span>
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#5c5c60]">
+          <span className="min-w-0 flex-1 truncate text-[16px] text-[#b0b0b0]">Plan, ask, build...</span>
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#949498]">
             <Mic className="size-5" aria-hidden="true" />
           </span>
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#111111] text-white">
