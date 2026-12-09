@@ -7,7 +7,7 @@ import { IconButton } from '@/components/common/IconButton'
 import { PluginsPage } from '@/components/plugins/PluginsPage'
 import { CodeReviewView } from '@/components/review/CodeReviewView'
 import { SidePanel } from '@/components/side-panel/SidePanel'
-import { Sidebar } from '@/components/sidebar/Sidebar'
+import { MobileSessionList } from '@/components/mobile/MobileSessionList'
 import { backToMobileList, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 import { useTerminals } from '@/state/terminal-context'
@@ -25,7 +25,7 @@ type MobileShellProps = {
  * Phone layout: one full-screen page. The session list is the workspace, a chat is pushed on top
  * of it, and review, plugins, and the side panel are pages too — not a sidebar drawer over the chat.
  */
-export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanelOpenChange }: MobileShellProps) {
+export function MobileShell({ panelOpen, onPanelOpenChange }: MobileShellProps) {
   const route = useHashRoute()
   const { projects, activeSession, newChatProject } = useChat()
   const { hub, current } = useTerminals()
@@ -49,16 +49,7 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
 
   let page: ReactNode
   if (screen === 'list') {
-    page = (
-      <Sidebar
-        stack
-        className="h-full"
-        searchOpen={searchOpen}
-        onSearchOpenChange={onSearchOpenChange}
-        onCollapse={() => {}}
-        onNavigate={() => {}}
-      />
-    )
+    page = <MobileSessionList />
   } else if (screen === 'review') {
     page = (
       <MobilePage title="Code review" onBack={backToMobileList}>

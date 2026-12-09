@@ -1,22 +1,19 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { Bell, BellOff, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { BellOff, MoreHorizontal } from 'lucide-react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { HighlightFollower } from '@/components/ui/highlight-follower'
 import { useTouchUi } from '@/hooks/use-touch-ui'
 import { formatAge } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import type { Session } from '@/types'
+import {
+  openActionsFromKeyboard,
+  sessionActionPopupClass,
+  SessionActionItems,
+  SessionDeleteDialog,
+} from './session-actions'
 
 type SessionItemProps = {
   session: Session
@@ -26,9 +23,6 @@ type SessionItemProps = {
   inset?: boolean
   onSelect: (id: string) => void
 }
-
-const actionPopupClass =
-  'z-50 max-h-(--available-height) w-52 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-(--radius-popover) bg-popover p-1.5 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none duration-240 ease-(--ease-continuity) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95'
 
 export function SessionItem({ session, now, active, inset = false, onSelect }: SessionItemProps) {
   const { renameSession, deleteSession, setSessionWake, unreadIds } = useChat()
@@ -213,7 +207,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
           </ContextMenu.Trigger>
           <ContextMenu.Portal>
             <ContextMenu.Positioner className="isolate z-50 outline-none" align="start" sideOffset={4}>
-              <ContextMenu.Popup className={actionPopupClass}>
+              <ContextMenu.Popup className={sessionActionPopupClass}>
                 <HighlightFollower selector="[data-highlighted]" />
                 <SessionActionItems
                   session={session}
@@ -232,76 +226,13 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
         </div>
       )}
 
-      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete chat?</DialogTitle>
-            <DialogDescription>
-              “{session.title}” and its transcript will be removed from Agent Desk. Workspace files are untouched.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={deleting} onClick={() => setConfirmDelete(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={deleting}
-              onClick={() => void confirmRemove()}
-              className="bg-destructive text-white hover:bg-destructive/90"
-            >
-              {deleting ? 'Deleting…' : 'Delete'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <SessionDeleteDialog
+        session={session}
+        open={confirmDelete}
+        deleting={deleting}
+        onOpenChange={setConfirmDelete}
+        onConfirm={() => void confirmRemove()}
+      />
     </>
-  )
-}
-
-function SessionActionItems({
-  session,
-  itemClassName,
-  onRename,
-  onToggleWake,
-  onDelete,
-}: {
-  session: Session
-  itemClassName?: string
-  onRename: () => void
-  onToggleWake: () => void
-  onDelete: () => void
-}) {
-  return (
-    <>
-      <DropdownMenuItem className={itemClassName} onClick={onRename}>
-        <Pencil />
-        Rename
-      </DropdownMenuItem>
-      <DropdownMenuItem className={itemClassName} onClick={onToggleWake}>
-        {session.wakeEnabled ? <BellOff /> : <Bell />}
-        {session.wakeEnabled ? 'Mute background updates' : 'Allow background updates'}
-      </DropdownMenuItem>
-      <DropdownMenuItem className={itemClassName} variant="destructive" onClick={onDelete}>
-        <Trash2 />
-        Delete chat
-      </DropdownMenuItem>
-    </>
-  )
-}
-
-/** Keyboard equivalent of the long-press, for a hardware keyboard on a phone-width window. */
-function openActionsFromKeyboard(event: KeyboardEvent<HTMLElement>) {
-  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
-  event.preventDefault()
-  const rect = event.currentTarget.getBoundingClientRect()
-  event.currentTarget.dispatchEvent(
-    new MouseEvent('contextmenu', {
-      bubbles: true,
-      cancelable: true,
-      clientX: rect.left + rect.width / 2,
-      clientY: rect.top + rect.height / 2,
-    }),
   )
 }

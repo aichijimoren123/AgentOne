@@ -1,8 +1,8 @@
 import { Suspense, useEffect } from 'react'
 import { AdminConfirmProvider } from '@/components/admin/AdminConfirmProvider'
 import { AuthGate } from '@/components/auth/AuthGate'
-import { ConnectMachinePage } from '@/components/hosts/ConnectMachinePage'
 import { HostsPage } from '@/components/hosts/HostsPage'
+import { RemoteControlPage } from '@/components/mobile/RemoteControlPage'
 import { SettingsPage } from '@/components/settings/SettingsPage'
 import { useHashRoute } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -18,7 +18,7 @@ import { useTerminals } from '@/state/terminal-context'
 const AppShell = lazyNamed(() => import('@/components/layout/AppShell'), 'AppShell')
 
 export function Workspace() {
-  const { hub, current, terminals } = useTerminals()
+  const { hub, current } = useTerminals()
   const route = useHashRoute()
   const isPhone = useMediaQuery('(max-width: 767px)')
   const hubShell = hub && !current
@@ -32,8 +32,8 @@ export function Workspace() {
     if (route.name === 'settings') {
       return <SettingsPage section={route.section} />
     }
-    // No machine yet: the phone gets a full-screen connect page. Desktop keeps the host list.
-    if (isPhone && terminals.length === 0) return <ConnectMachinePage />
+    // Phone lands on Remote Control. Desktop keeps the host list.
+    if (isPhone) return <RemoteControlPage />
     return <HostsPage />
   }
 

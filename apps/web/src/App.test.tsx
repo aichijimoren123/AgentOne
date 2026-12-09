@@ -49,12 +49,12 @@ const authValue: AuthContextValue = {
 
 const eventsValue: EventsContextValue = { subscribe: () => () => {} }
 
-function hubTerminals(terminals: Terminal[]): TerminalContextValue {
+function hubTerminals(terminals: Terminal[], requestedId: string | null = null): TerminalContextValue {
   return {
     hub: true,
     terminals,
     current: null,
-    requestedId: null,
+    requestedId,
     profile: null,
     select: () => {},
     refresh: async () => {},
@@ -63,12 +63,12 @@ function hubTerminals(terminals: Terminal[]): TerminalContextValue {
 }
 
 /** The logged-in hub shell exactly as App mounts it without a host open: no ChatProvider anywhere. */
-function renderHubShell(hash: string, terminals: Terminal[]) {
+function renderHubShell(hash: string, terminals: Terminal[], requestedId: string | null = null) {
   // useHashRoute reads window.location.hash; keep pathname clean.
   window.history.pushState(null, '', hash ? `/${hash.startsWith('#') ? hash : `#${hash}`}` : '/')
   return render(
     <AuthContext.Provider value={authValue}>
-      <TerminalContext.Provider value={hubTerminals(terminals)}>
+      <TerminalContext.Provider value={hubTerminals(terminals, requestedId)}>
         <EventsContext.Provider value={eventsValue}>
           <Workspace />
         </EventsContext.Provider>
@@ -112,6 +112,8 @@ describe('hub shell without ChatProvider', () => {
     expect(screen.getByText('Studio Mac')).toBeTruthy()
     expect(screen.getByText('Dev Box')).toBeTruthy()
     expect(screen.getByText('Offline')).toBeTruthy()
+    expect(document.querySelector('[data-hosts-layout="phone"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Pair a machine' })).toBeNull()
   })
 
   test('add-host empty state renders without a chat session', () => {
@@ -135,24 +137,51 @@ describe('hub shell without ChatProvider', () => {
     expect(screen.queryByText('Background updates')).toBeNull()
   })
 
-  test('mobile hub with no hosts shows the connect page instead of the host list', async () => {
+  test('mobile hub with no hosts shows Remote Control instead of the desktop empty state', async () => {
     installPhone()
     renderHubShell('#/hosts', [])
 
-    expect(await screen.findByRole('heading', { name: 'Connect a machine' })).toBeTruthy()
-    expect(screen.getByText('After the machine is online')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Settings → Hosts' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Remote Control' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pair' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Hosts' })).toBeNull()
     expect(screen.queryByText('No hosts bound yet')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Open sidebar' })).toBeNull()
   })
 
-  test('mobile hub with hosts keeps the host list', () => {
+  test('mobile hub with hosts keeps Remote Control rows', () => {
     installPhone()
     renderHubShell('', [offlineHost, onlineHost])
 
-    expect(screen.getByRole('heading', { name: 'Hosts' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Remote Control' })).toBeTruthy()
+    expect(document.querySelector('[data-hosts-layout="phone"]')).toBeTruthy()
+    expect(screen.getByText('Dev Box')).toBeTruthy()
+    expect(screen.getByText('Studio Mac')).toBeTruthy()
+    expect(screen.getByText('Offline')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pair' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Connect a machine' })).toBeNull()
+    expect(screen.queryByText('No hosts bound yet')).toBeNull()
+  })
+
+  test('phone missing-host banner uses darker amber text', () => {
+    installPhone()
+    renderHubShell('', [offlineHost], 'missing-host')
+
+    const message = screen.getByText('That host is no longer on this account.')
+    expect(message.className.split(/\s+/)).toContain('text-warning-strong')
+    expect(message.className.split(/\s+/)).not.toContain('text-warning')
+    const icon = message.parentElement?.querySelector('svg')
+    expect(icon?.getAttribute('class')?.split(/\s+/)).toContain('text-warning')
+    expect(screen.getByRole('heading', { name: 'Remote Control' })).toBeTruthy()
+  })
+
+  test('desktop missing-host banner keeps the original warning color', () => {
+    renderHubShell('', [offlineHost], 'missing-host')
+
+    const message = screen.getByText('That host is no longer on this account.')
+    const banner = message.closest('div')
+    expect(banner?.className.split(/\s+/)).toContain('text-warning')
+    expect(banner?.className).not.toContain('text-warning-strong')
   })
 
   test('hub account settings with no host renders without a chat session', async () => {

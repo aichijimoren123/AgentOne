@@ -61,6 +61,7 @@ const me: Me = {
 
 function renderShell() {
   const openSession = mock(() => {})
+  const startNewChat = mock(() => {})
   const chat = {
     projects: [project],
     newChatProject: project,
@@ -92,7 +93,7 @@ function renderShell() {
     setThinkingLevel: () => {},
     approvalMode: 'ask',
     setApprovalMode: async () => {},
-    startNewChat: () => {},
+    startNewChat,
     openSession,
     renameSession: async () => {},
     deleteSession: async () => {},
@@ -143,7 +144,7 @@ function renderShell() {
       </AuthContext.Provider>
     </TooltipProvider>,
   )
-  return { ...view, openSession }
+  return { ...view, openSession, startNewChat }
 }
 
 afterEach(() => {
@@ -151,21 +152,31 @@ afterEach(() => {
   window.history.pushState(null, '', '/')
 })
 
-test('the session list is a full page, and opening a chat pushes one that Back pops', async () => {
+test('the projects page is a full page, and a new chat pushes one that Back pops', async () => {
   window.history.pushState(null, '', '/#/hosts/host-1')
-  const { openSession } = renderShell()
+  const { startNewChat } = renderShell()
 
-  expect(screen.getByRole('heading', { name: 'Chats' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Projects' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Workspaces' })).toBeTruthy()
+  expect(screen.getByText('App')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'New Project' })).toBeTruthy()
+  expect(screen.getByText('Add Workspace')).toBeTruthy()
+  const composer = screen.getByRole('button', { name: 'Plan, ask, build...' })
+  expect(composer.tagName).toBe('BUTTON')
+  expect(composer.className).toContain('border-[#e3e3e3]')
+  expect(composer.className).toContain('bg-white')
+  expect(composer.className).not.toContain('shadow-')
   expect(document.querySelector('[data-mobile-screen="list"]')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Open sidebar' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Close sidebar' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
 
-  fireEvent.click(screen.getByRole('button', { name: 'Fix the login' }))
+  fireEvent.click(composer)
 
-  expect(openSession).toHaveBeenCalledWith('s1')
-  expect(window.location.hash).toBe('#/hosts/host-1/s/s1')
+  expect(startNewChat).toHaveBeenCalled()
+  expect(window.location.hash).toBe('#/hosts/host-1/new')
   expect(await screen.findByRole('button', { name: 'Back' })).toBeTruthy()
-  expect(screen.queryByRole('heading', { name: 'Chats' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Workspaces' })).toBeNull()
+  expect(document.querySelector('[data-new-chat-bar]')).toBeNull()
   expect(document.querySelector('[data-mobile-screen="thread"]')).toBeTruthy()
 
   act(() => {
@@ -173,7 +184,17 @@ test('the session list is a full page, and opening a chat pushes one that Back p
     // happy-dom applies history.back() immediately and does not emit hashchange/popstate.
     if (window.location.hash === '#/hosts/host-1') window.dispatchEvent(new HashChangeEvent('hashchange'))
   })
-  expect(await screen.findByRole('heading', { name: 'Chats' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Workspaces' })).toBeTruthy()
   expect(window.location.hash).toBe('#/hosts/host-1')
   expect(document.querySelector('[data-mobile-screen="list"]')).toBeTruthy()
+})
+
+test('the projects composer is a button that starts a new chat', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1')
+  const { startNewChat } = renderShell()
+  const bar = screen.getByRole('button', { name: 'Plan, ask, build...' })
+  expect(bar.tagName).toBe('BUTTON')
+  fireEvent.click(bar)
+  expect(startNewChat).toHaveBeenCalledTimes(1)
+  expect(window.location.hash).toBe('#/hosts/host-1/new')
 })
