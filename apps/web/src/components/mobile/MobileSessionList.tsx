@@ -25,7 +25,7 @@ type MobileSessionListProps = {
  */
 export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSessionListProps) {
   const { sessions, sessionsLoaded, openSession } = useChat()
-  const { hub, current } = useTerminals()
+  const { current } = useTerminals()
   const route = useHashRoute()
   const now = useNow()
   const { prefs, update } = usePhoneSessionPrefs()
@@ -69,11 +69,9 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
     <div data-phone-screen="sessions" className="relative flex h-full min-h-0 flex-col bg-[#f7f7f7] text-[#1a1a1a]">
       <div inert={composerOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-center px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))]">
-          {hub ? (
-            <PhoneCircleButton label="Back" onClick={backToHostList}>
-              <ChevronLeft className="size-5" aria-hidden="true" />
-            </PhoneCircleButton>
-          ) : null}
+          <PhoneCircleButton label="Back" onClick={backToHostList}>
+            <ChevronLeft className="size-5" aria-hidden="true" />
+          </PhoneCircleButton>
           <div className="ml-auto flex items-center">
             <PhoneCircleButton label="Search" onClick={() => setSearchOpen(true)}>
               <Search className="size-[18px]" aria-hidden="true" />
@@ -85,7 +83,7 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto pb-32">
-          <h1 className="px-4 pt-2 pb-3 text-4xl leading-tight font-semibold tracking-tight font-stretch-normal text-[#1a1a1a]">
+          <h1 className="px-4 pt-2 pb-3 text-4xl leading-tight font-medium tracking-tight font-stretch-normal text-[#1a1a1a]">
             {title}
           </h1>
           {!sessionsLoaded && sessions.length === 0 ? (

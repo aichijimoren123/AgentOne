@@ -159,7 +159,9 @@ test('the session list is titled with the host, and opening a chat pushes one th
   window.history.pushState(null, '', '/#/hosts/host-1')
   const { openSession } = renderShell()
 
-  expect(screen.getByRole('heading', { name: 'Studio Mac' })).toBeTruthy()
+  const title = screen.getByRole('heading', { name: 'Studio Mac' })
+  expect(title.className.split(/\s+/)).toContain('font-medium')
+  expect(title.className.split(/\s+/)).not.toContain('font-semibold')
   expect(screen.queryByRole('heading', { name: 'Projects' })).toBeNull()
   expect(screen.queryByRole('heading', { name: 'Workspaces' })).toBeNull()
   expect(screen.queryByText('In Review')).toBeNull()

@@ -11,9 +11,8 @@ type PhoneSheetProps = {
 }
 
 /**
- * A tall bottom sheet for the phone session list: rounded top, circular close, centered title.
- * Dragging down dismisses it, the same gesture as the other phone drawers. Opaque fill, hairline
- * circle — not a glass surface.
+ * Search and Customize. The visible sheet is about 75% of the screen, so the dimmed page stays
+ * visible above it. Rounded top, circular close, and drag-to-dismiss. Opaque fill, hairline circle.
  */
 export function PhoneSheet({ open, onOpenChange, title, children }: PhoneSheetProps) {
   return (
@@ -24,7 +23,7 @@ export function PhoneSheet({ open, onOpenChange, title, children }: PhoneSheetPr
           <Drawer.Viewport className="fixed inset-0 z-50 flex items-end justify-center">
             <Drawer.Popup
               data-phone-sheet={title}
-              className="-mb-12 flex h-[calc(100dvh-0.5rem+3rem)] w-full flex-col rounded-t-[28px] bg-white pb-[calc(env(safe-area-inset-bottom,0px)+3rem)] text-[#1a1a1a] outline-none [transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-swiping:select-none data-starting-style:[transform:translateY(calc(100%-3rem+2px))] data-ending-style:[transform:translateY(calc(100%-3rem+2px))] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] motion-reduce:[transform:none] motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:data-starting-style:[transform:none] motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:[transform:none] motion-reduce:data-ending-style:opacity-0 motion-reduce:data-ending-style:duration-150"
+              className="-mb-12 flex h-[calc(75dvh+3rem)] w-full flex-col rounded-t-[28px] bg-white pb-[calc(env(safe-area-inset-bottom,0px)+3rem)] text-[#1a1a1a] outline-none [transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-swiping:select-none data-starting-style:[transform:translateY(calc(100%-3rem+2px))] data-ending-style:[transform:translateY(calc(100%-3rem+2px))] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] motion-reduce:[transform:none] motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:data-starting-style:[transform:none] motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:[transform:none] motion-reduce:data-ending-style:opacity-0 motion-reduce:data-ending-style:duration-150"
             >
               <div className="relative flex h-14 shrink-0 items-center px-2">
                 <PhoneCircleButton label="Close" onClick={() => onOpenChange(false)}>
