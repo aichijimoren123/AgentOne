@@ -24,27 +24,27 @@ export function MobileSessionList() {
   }
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col bg-shell text-foreground">
+    <div className="relative flex h-full min-h-0 flex-col bg-[#f7f7f7] text-[#1a1a1a]">
       <PhoneToolbar />
       <div className="min-h-0 flex-1 overflow-y-auto pb-28">
         <section aria-labelledby="phone-projects">
-          <h2 id="phone-projects" className="px-4 pt-3 pb-1 text-[17px] font-medium text-muted-foreground">
+          <h2 id="phone-projects" className="px-4 pt-3 pb-1 text-[17px] font-medium text-[#6e6e72]">
             Projects
           </h2>
           <button
             type="button"
             onClick={() => setCreating(true)}
-            className="flex w-full items-center gap-3 px-4 text-left active:bg-foreground/6"
+            className="flex w-full items-center gap-3 px-4 text-left active:bg-black/4"
           >
-            <Plus className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="flex min-h-14 flex-1 items-center border-b border-border-subtle text-[17px] text-muted-foreground">
+            <Plus className="size-5 shrink-0 text-[#c5c5c8]" aria-hidden="true" />
+            <span className="flex min-h-14 flex-1 items-center border-b border-[#e8e8e8] text-[17px] text-[#8a8a8e]">
               New Project
             </span>
           </button>
         </section>
 
         <section aria-labelledby="phone-workspaces" className="mt-4">
-          <h2 id="phone-workspaces" className="px-4 pt-2 pb-1 text-[17px] font-medium text-muted-foreground">
+          <h2 id="phone-workspaces" className="px-4 pt-2 pb-1 text-[17px] font-medium text-[#6e6e72]">
             Workspaces
           </h2>
           <ul>
@@ -57,10 +57,8 @@ export function MobileSessionList() {
             ))}
             <li>
               <div className="flex w-full items-center gap-3 px-4">
-                <FolderPlus className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="flex min-h-14 flex-1 items-center text-[17px] text-muted-foreground">
-                  Add Workspace
-                </span>
+                <FolderPlus className="size-5 shrink-0 text-[#c5c5c8]" aria-hidden="true" />
+                <span className="flex min-h-14 flex-1 items-center text-[17px] text-[#8a8a8e]">Add Workspace</span>
               </div>
             </li>
           </ul>
@@ -72,14 +70,16 @@ export function MobileSessionList() {
           type="button"
           data-new-chat-bar=""
           onClick={startChat}
-          className="pointer-events-auto flex min-h-12 w-full items-center gap-2 rounded-full bg-white px-2 text-left text-muted-foreground shadow-[0_8px_28px_-12px_rgb(10_10_12/0.35)] ring-1 ring-ink/8 active:bg-foreground/6"
+          className="pointer-events-auto flex min-h-[52px] w-full items-center gap-2 rounded-full border border-[#e3e3e3] bg-white px-1.5 text-left active:bg-black/4"
         >
-          <span className="flex size-10 items-center justify-center text-muted-foreground">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#5c5c60]">
             <Plus className="size-5" aria-hidden="true" />
           </span>
-          <span className="min-w-0 flex-1 truncate text-[16px] text-muted-foreground">Plan, ask, build...</span>
-          <Mic className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+          <span className="min-w-0 flex-1 truncate text-[16px] text-[#76767a]">Plan, ask, build...</span>
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#5c5c60]">
+            <Mic className="size-5" aria-hidden="true" />
+          </span>
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#111111] text-white">
             <Waveform />
           </span>
         </button>
@@ -96,11 +96,11 @@ function WorkspaceRow({ project, count }: { project: Project; count: number }) {
   return (
     <li>
       <div className="flex w-full items-center gap-3 px-4">
-        <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="flex min-h-14 min-w-0 flex-1 items-center gap-2 border-b border-border-subtle">
-          <span className="min-w-0 flex-1 truncate text-[17px] text-foreground">{project.name}</span>
-          {count > 0 ? <span className="text-[15px] text-muted-foreground tabular-nums">{count}</span> : null}
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+        <Icon className="size-5 shrink-0 text-[#c5c5c8]" aria-hidden="true" />
+        <span className="flex min-h-14 min-w-0 flex-1 items-center gap-2 border-b border-[#e8e8e8]">
+          <span className="min-w-0 flex-1 truncate text-[17px] text-[#1a1a1a]">{project.name}</span>
+          {count > 0 ? <span className="text-[15px] text-[#8a8a8e] tabular-nums">{count}</span> : null}
+          <ChevronRight className="size-4 shrink-0 text-[#b0b0b4]" aria-hidden="true" />
         </span>
       </div>
     </li>

@@ -18,7 +18,7 @@ export function RemoteControlPage() {
   const missingRequested = Boolean(requestedId && !terminals.some((item) => item.id === requestedId))
 
   return (
-    <div data-hosts-layout="phone" className="flex h-dvh flex-col overflow-hidden bg-shell">
+    <div data-hosts-layout="phone" className="flex h-dvh flex-col overflow-hidden bg-[#f7f7f7]">
       <PhoneToolbar />
       <main
         style={{ viewTransitionName: 'vessel' }}
@@ -32,12 +32,12 @@ export function RemoteControlPage() {
         ) : null}
 
         <div className="flex items-center justify-between px-4 pt-3 pb-1">
-          <h1 className="text-[17px] font-medium text-muted-foreground">Remote Control</h1>
+          <h1 className="text-[17px] font-medium text-[#6e6e72]">Remote Control</h1>
           <button
             type="button"
             aria-label="Refresh"
             onClick={() => void refresh()}
-            className="flex size-11 items-center justify-center text-muted-foreground active:text-foreground"
+            className="flex size-11 items-center justify-center text-[#b0b0b4] active:text-[#6e6e72]"
           >
             <RefreshCw className="size-4" aria-hidden="true" />
           </button>
@@ -49,18 +49,18 @@ export function RemoteControlPage() {
               <button
                 type="button"
                 onClick={() => select(terminal.id)}
-                className="flex w-full items-center gap-3 px-4 text-left active:bg-foreground/6"
+                className="flex w-full items-center gap-3 px-4 text-left active:bg-black/4"
               >
-                <Monitor className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="flex min-h-14 min-w-0 flex-1 items-center gap-2 border-b border-border-subtle">
-                  <span className="min-w-0 flex-1 truncate text-[17px] text-foreground">{terminal.label}</span>
+                <Monitor className="size-5 shrink-0 text-[#c5c5c8]" aria-hidden="true" />
+                <span className="flex min-h-14 min-w-0 flex-1 items-center gap-2 border-b border-[#e8e8e8]">
+                  <span className="min-w-0 flex-1 truncate text-[17px] text-[#1a1a1a]">{terminal.label}</span>
                   {terminal.online ? (
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+                    <ChevronRight className="size-4 shrink-0 text-[#b0b0b4]" aria-hidden="true" />
                   ) : (
-                    <span className="flex shrink-0 items-center gap-1.5 text-[15px] text-muted-foreground">
-                      <span aria-hidden="true" className="size-2 rounded-full bg-[#ff5a7a]" />
+                    <span className="flex shrink-0 items-center gap-1.5 text-[15px] text-[#1a1a1a]">
+                      <span aria-hidden="true" className="size-2 rounded-full bg-[#d13361]" />
                       Offline
-                      <ChevronRight className="size-4 text-muted-foreground/70" aria-hidden="true" />
+                      <ChevronRight className="size-4 text-[#b0b0b4]" aria-hidden="true" />
                     </span>
                   )}
                 </span>
@@ -69,13 +69,13 @@ export function RemoteControlPage() {
           ))}
           <li>
             <div className="flex w-full items-center gap-3 px-4">
-              <Monitor className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <Monitor className="size-5 shrink-0 text-[#c5c5c8]" aria-hidden="true" />
               <span className="flex min-h-14 min-w-0 flex-1 items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-[17px] text-muted-foreground">Pair a machine</span>
+                <span className="min-w-0 flex-1 truncate text-[17px] text-[#8a8a8e]">Pair a machine</span>
                 <button
                   type="button"
                   onClick={() => setPairing(true)}
-                  className="rounded-full bg-[#ececef] px-3.5 py-1.5 text-[15px] text-[#3f3f46] active:bg-[#e0e0e4]"
+                  className="rounded-full bg-[#e5e5e5] px-3.5 py-1.5 text-[15px] font-medium text-[#1a1a1a] active:bg-[#dadada]"
                 >
                   Pair
                 </button>
