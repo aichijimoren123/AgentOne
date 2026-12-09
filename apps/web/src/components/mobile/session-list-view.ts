@@ -15,12 +15,14 @@ export function sortSessionsByUpdated(sessions: Session[]) {
   return [...sessions].sort((a, b) => b.updatedAt - a.updatedAt || a.title.localeCompare(b.title))
 }
 
-/** This host's sessions whose title contains the query. An empty query keeps every session. */
+/** This host's sessions whose title or workspace name contains the query. An empty query keeps every session. */
 export function filterSessionsByTitle(sessions: Session[], query: string) {
   const needle = query.trim().toLowerCase()
   const sorted = sortSessionsByUpdated(sessions)
   if (!needle) return sorted
-  return sorted.filter((session) => session.title.toLowerCase().includes(needle))
+  return sorted.filter(
+    (session) => session.title.toLowerCase().includes(needle) || session.projectName.toLowerCase().includes(needle),
+  )
 }
 
 /**
