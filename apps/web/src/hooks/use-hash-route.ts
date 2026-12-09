@@ -27,6 +27,9 @@ export type Route =
 /** History state set when mobile pushes a page on top of the session list, so Back can pop it. */
 export const MOBILE_STACK_STATE = { mobileStack: 'thread' } as const
 
+/** History state set when a phone pushes a host's session list on top of Remote Control. */
+export const MOBILE_HOST_STATE = { mobileStack: 'host' } as const
+
 type NavigateOptions = { replace?: boolean; state?: unknown }
 
 /** Returns the workspace path for the current context (standalone vs inside a hub host). */
@@ -112,6 +115,19 @@ export function backToMobileList() {
     return
   }
   navigate(chatRoutePath(), { replace: true })
+}
+
+/**
+ * Leaves a host's session list for Remote Control. Browser Back does the same when the visit
+ * pushed a history entry; a deep link replaces the URL so Back does not return to that host.
+ */
+export function backToHostList() {
+  const state = history.state as { mobileStack?: string } | null
+  if (state?.mobileStack === 'host') {
+    history.back()
+    return
+  }
+  navigate('', { replace: true })
 }
 
 /** List → chat is forward; chat → list, and returning from settings or review, is back. */

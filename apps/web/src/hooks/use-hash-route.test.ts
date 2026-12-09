@@ -1,6 +1,13 @@
 import { expect, test } from 'bun:test'
 import { composeSessionAction } from './use-session-route'
-import { newChatRoutePath, paneKey, parseHashRoute, sessionRoutePath, stackDirection } from './use-hash-route'
+import {
+  backToHostList,
+  newChatRoutePath,
+  paneKey,
+  parseHashRoute,
+  sessionRoutePath,
+  stackDirection,
+} from './use-hash-route'
 
 test('hash routes keep the workspace and add a mobile thread on top', () => {
   expect(parseHashRoute('')).toEqual({ name: 'chat' })
@@ -36,6 +43,18 @@ test('list to chat is a forward pane change and chat to list is back', () => {
   expect(stackDirection(thread, list)).toBe('back')
   expect(stackDirection({ name: 'settings', section: null }, list)).toBe('back')
   expect(stackDirection(list, { name: 'review' })).toBe('forward')
+})
+
+test('backToHostList pops a phone host push and replaces a deep link', () => {
+  window.history.pushState(null, '', '/#/hosts')
+  window.history.pushState({ mobileStack: 'host' }, '', '/#/hosts/abc')
+  backToHostList()
+  expect(window.location.hash).toBe('#/hosts')
+
+  window.history.replaceState(null, '', '/#/hosts/abc')
+  backToHostList()
+  expect(window.location.hash).toBe('')
+  window.history.pushState(null, '', '/')
 })
 
 test('composing replaces the URL only after a session is created from an empty chat', () => {

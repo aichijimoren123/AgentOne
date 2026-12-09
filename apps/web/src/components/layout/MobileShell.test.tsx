@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, test } from 'bun:test'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { PHONE_SESSION_PREFS_KEY } from '@/components/mobile/phone-session-prefs'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { AuthContext, type AuthContextValue } from '@/state/auth-context'
 import { ChatContext, type ChatContextValue } from '@/state/chat-context'
@@ -59,15 +60,16 @@ const me: Me = {
   mode: 'hub',
 }
 
-function renderShell() {
+function renderShell(options?: { sessions?: Session[]; model?: string | null }) {
   const openSession = mock(() => {})
   const startNewChat = mock(() => {})
+  const sendMessage = mock(async () => {})
   const chat = {
     projects: [project],
     newChatProject: project,
     setNewChatProject: () => {},
     addProject: async () => project,
-    sessions: [session],
+    sessions: options?.sessions ?? [session],
     sessionsLoaded: true,
     activeSessionId: null,
     activeSession: null,
@@ -87,7 +89,7 @@ function renderShell() {
     allEnabled: true,
     modelsLoaded: true,
     refreshModels: async () => {},
-    model: null,
+    model: options?.model === undefined ? null : options.model,
     setModel: () => {},
     thinkingLevel: 'off',
     setThinkingLevel: () => {},
@@ -98,7 +100,7 @@ function renderShell() {
     renameSession: async () => {},
     deleteSession: async () => {},
     setSessionWake: async () => {},
-    sendMessage: async () => {},
+    sendMessage,
     decideToolCall: async () => {},
     stop: async () => {},
     compact: async () => {},
@@ -144,39 +146,37 @@ function renderShell() {
       </AuthContext.Provider>
     </TooltipProvider>,
   )
-  return { ...view, openSession, startNewChat }
+  return { ...view, openSession, startNewChat, sendMessage }
 }
 
 afterEach(() => {
   cleanup()
   window.history.pushState(null, '', '/')
+  localStorage.removeItem(PHONE_SESSION_PREFS_KEY)
 })
 
-test('the projects page is a full page, and a new chat pushes one that Back pops', async () => {
+test('the session list is titled with the host, and opening a chat pushes one that Back pops', async () => {
   window.history.pushState(null, '', '/#/hosts/host-1')
-  const { startNewChat } = renderShell()
+  const { openSession } = renderShell()
 
-  expect(screen.getByRole('heading', { name: 'Projects' })).toBeTruthy()
-  expect(screen.getByRole('heading', { name: 'Workspaces' })).toBeTruthy()
-  expect(screen.getByText('App')).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'New Project' })).toBeTruthy()
-  expect(screen.getByText('Add Workspace')).toBeTruthy()
-  const composer = screen.getByRole('button', { name: 'Plan, ask, build...' })
-  expect(composer.tagName).toBe('BUTTON')
-  expect(composer.className).toContain('border-[#e3e3e3]')
-  expect(composer.className).toContain('bg-white')
-  expect(composer.className).not.toContain('shadow-')
+  expect(screen.getByRole('heading', { name: 'Studio Mac' })).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: 'Projects' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Workspaces' })).toBeNull()
+  expect(screen.queryByText('In Review')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Search' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Customize' })).toBeTruthy()
+  const row = screen.getByRole('button', { name: /Fix the login/ })
+  expect(row.textContent).toContain('App')
+  expect(row.closest('[data-status]')?.getAttribute('data-status')).toBe('settled')
   expect(document.querySelector('[data-mobile-screen="list"]')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Open sidebar' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
 
-  fireEvent.click(composer)
-
-  expect(startNewChat).toHaveBeenCalled()
-  expect(window.location.hash).toBe('#/hosts/host-1/new')
+  fireEvent.click(row)
+  expect(openSession).toHaveBeenCalledWith('s1')
+  expect(window.location.hash).toBe('#/hosts/host-1/s/s1')
   expect(await screen.findByRole('button', { name: 'Back' })).toBeTruthy()
-  expect(screen.queryByRole('heading', { name: 'Workspaces' })).toBeNull()
-  expect(document.querySelector('[data-new-chat-bar]')).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Studio Mac' })).toBeNull()
   expect(document.querySelector('[data-mobile-screen="thread"]')).toBeTruthy()
 
   act(() => {
@@ -184,17 +184,100 @@ test('the projects page is a full page, and a new chat pushes one that Back pops
     // happy-dom applies history.back() immediately and does not emit hashchange/popstate.
     if (window.location.hash === '#/hosts/host-1') window.dispatchEvent(new HashChangeEvent('hashchange'))
   })
-  expect(await screen.findByRole('heading', { name: 'Workspaces' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Studio Mac' })).toBeTruthy()
   expect(window.location.hash).toBe('#/hosts/host-1')
   expect(document.querySelector('[data-mobile-screen="list"]')).toBeTruthy()
 })
 
-test('the projects composer is a button that starts a new chat', () => {
+test('the session-list composer expands in place into one card and sends from there', async () => {
   window.history.pushState(null, '', '/#/hosts/host-1')
-  const { startNewChat } = renderShell()
+  const { startNewChat, sendMessage } = renderShell({ model: 'm1' })
   const bar = screen.getByRole('button', { name: 'Plan, ask, build...' })
+  const shell = bar.closest('[data-phone-composer]')
   expect(bar.tagName).toBe('BUTTON')
+  expect(shell?.className).toContain('rounded-full')
+  expect(shell?.className).toContain('bg-white')
+  expect(shell?.className).toContain('border')
+  expect(shell?.className).not.toContain('shadow-')
+
   fireEvent.click(bar)
   expect(startNewChat).toHaveBeenCalledTimes(1)
-  expect(window.location.hash).toBe('#/hosts/host-1/new')
+  expect(window.location.hash).toBe('#/hosts/host-1')
+  expect(document.querySelector('[data-new-chat-bar]')).toBeNull()
+  expect(document.querySelectorAll('[data-phone-composer-card]')).toHaveLength(1)
+  expect(document.querySelector('[data-slot="composer-frame"]')).toBeNull()
+  expect(document.querySelector('[data-slot="composer-context"]')).toBeNull()
+  expect(document.querySelector('[data-phone-composer-backdrop]')).toBeTruthy()
+  expect(screen.getByLabelText('Message')).toBeTruthy()
+  expect(screen.getByRole('button', { name: /Permissions/ })).toBeTruthy()
+  expect(screen.getByText('App')).toBeTruthy()
+
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } })
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+  })
+  expect(sendMessage).toHaveBeenCalledWith('Hello', [])
+  expect(window.location.hash).toBe('#/hosts/host-1')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Close composer' }))
+  expect(screen.getByRole('button', { name: 'Plan, ask, build...' })).toBeTruthy()
+  expect(document.querySelector('[data-phone-composer-card]')).toBeNull()
+})
+
+test('search filters this host by title and opens the matching session', async () => {
+  window.history.pushState(null, '', '/#/hosts/host-1')
+  const other: Session = { ...session, id: 's2', title: 'Write the docs' }
+  const { openSession } = renderShell({ sessions: [session, other] })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Search' })
+  const field = within(dialog).getByRole('searchbox', { name: 'Search sessions' })
+  fireEvent.change(field, { target: { value: 'docs' } })
+  expect(within(dialog).queryByRole('button', { name: /Fix the login/ })).toBeNull()
+  fireEvent.click(within(dialog).getByRole('button', { name: /Write the docs/ }))
+  expect(openSession).toHaveBeenCalledWith('s2')
+  expect(window.location.hash).toBe('#/hosts/host-1/s/s2')
+})
+
+test('customize groups by status, hides row details, and remembers the choice', async () => {
+  window.history.pushState(null, '', '/#/hosts/host-1')
+  const working: Session = {
+    ...session,
+    id: 's2',
+    title: 'Running now',
+    status: 'working',
+    updatedAt: session.updatedAt + 1_000,
+  }
+  const view = renderShell({ sessions: [session, working] })
+  const page = document.querySelector('[data-phone-screen="sessions"]')
+  const text = page?.textContent ?? ''
+  expect(text.indexOf('Working')).toBeLessThan(text.indexOf('Settled'))
+  expect(text.indexOf('Running now')).toBeLessThan(text.indexOf('Fix the login'))
+  expect(page?.querySelector('[data-status="working"] .bg-accent-blue')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Customize' })
+  expect(within(dialog).queryByText('Git')).toBeNull()
+  expect(within(dialog).queryByText('Runtime')).toBeNull()
+  fireEvent.click(within(dialog).getByRole('button', { name: /Group by/ }))
+  fireEvent.click(within(dialog).getByRole('radio', { name: /None/ }))
+  fireEvent.click(within(dialog).getByRole('switch', { name: 'Workspace' }))
+  fireEvent.click(within(dialog).getByRole('switch', { name: 'Updated time' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+
+  expect(screen.queryByRole('button', { name: 'Settled' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Working' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Fix the login' }).textContent).toBe('Fix the login')
+
+  view.unmount()
+  renderShell({ sessions: [session, working] })
+  expect(screen.queryByRole('button', { name: 'Settled' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Fix the login' }).textContent).toBe('Fix the login')
+})
+
+test('back on a deep-linked session list replaces the URL with the host list', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1')
+  renderShell()
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  expect(window.location.hash).toBe('')
 })

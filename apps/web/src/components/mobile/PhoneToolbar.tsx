@@ -2,7 +2,7 @@ import { Plus, Search } from 'lucide-react'
 import { useAuth } from '@/state/auth-context'
 
 /**
- * Shared phone top bar from the Remote Control and Projects frames.
+ * Shared phone top bar for Remote Control. The session list has its own bar.
  * The four controls are visual this round: they do not navigate.
  */
 export function PhoneToolbar() {
