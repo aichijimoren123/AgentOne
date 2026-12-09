@@ -137,39 +137,33 @@ describe('hub shell without ChatProvider', () => {
     expect(screen.queryByText('Background updates')).toBeNull()
   })
 
-  test('mobile hub with no hosts shows the connect page instead of the host list', async () => {
+  test('mobile hub with no hosts shows Remote Control instead of the desktop empty state', async () => {
     installPhone()
     renderHubShell('#/hosts', [])
 
-    expect(await screen.findByRole('heading', { name: 'Connect a machine' })).toBeTruthy()
-    expect(screen.getByText('After the machine is online')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Pair a machine' })).toBeTruthy()
-    expect(screen.getByText('No machine yet')).toBeTruthy()
-    expect(screen.queryByText('Agent Desk')).toBeNull()
-    expect(screen.getByRole('heading', { name: 'Connect a machine' }).className).toContain('text-[28px]')
-    expect(screen.getByRole('button', { name: 'Settings → Hosts' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Remote Control' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pair' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Hosts' })).toBeNull()
     expect(screen.queryByText('No hosts bound yet')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Open sidebar' })).toBeNull()
   })
 
-  test('mobile hub with hosts keeps the host list', () => {
+  test('mobile hub with hosts keeps Remote Control rows', () => {
     installPhone()
     renderHubShell('', [offlineHost, onlineHost])
 
-    expect(screen.getByRole('heading', { name: 'Hosts' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Remote Control' })).toBeTruthy()
     expect(document.querySelector('[data-hosts-layout="phone"]')).toBeTruthy()
     expect(screen.getByText('Dev Box')).toBeTruthy()
     expect(screen.getByText('Studio Mac')).toBeTruthy()
     expect(screen.getByText('Offline')).toBeTruthy()
-    expect(screen.getByText('Open')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Pair a machine' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pair' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Connect a machine' })).toBeNull()
     expect(screen.queryByText('No hosts bound yet')).toBeNull()
-    expect(screen.queryByText('Agent Desk')).toBeNull()
   })
 
-  test('phone missing-host banner uses darker amber text and a large Hosts title', () => {
+  test('phone missing-host banner uses darker amber text', () => {
     installPhone()
     renderHubShell('', [offlineHost], 'missing-host')
 
@@ -178,8 +172,7 @@ describe('hub shell without ChatProvider', () => {
     expect(message.className.split(/\s+/)).not.toContain('text-warning')
     const icon = message.parentElement?.querySelector('svg')
     expect(icon?.getAttribute('class')?.split(/\s+/)).toContain('text-warning')
-    expect(screen.getByRole('heading', { name: 'Hosts' }).className).toContain('text-[28px]')
-    expect(screen.queryByText('Agent Desk')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Remote Control' })).toBeTruthy()
   })
 
   test('desktop missing-host banner keeps the original warning color', () => {

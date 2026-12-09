@@ -25,7 +25,7 @@ type MobileShellProps = {
  * Phone layout: one full-screen page. The session list is the workspace, a chat is pushed on top
  * of it, and review, plugins, and the side panel are pages too — not a sidebar drawer over the chat.
  */
-export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanelOpenChange }: MobileShellProps) {
+export function MobileShell({ panelOpen, onPanelOpenChange }: MobileShellProps) {
   const route = useHashRoute()
   const { projects, activeSession, newChatProject } = useChat()
   const { hub, current } = useTerminals()
@@ -49,7 +49,7 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
 
   let page: ReactNode
   if (screen === 'list') {
-    page = <MobileSessionList searchOpen={searchOpen} onSearchOpenChange={onSearchOpenChange} />
+    page = <MobileSessionList />
   } else if (screen === 'review') {
     page = (
       <MobilePage title="Code review" onBack={backToMobileList}>
