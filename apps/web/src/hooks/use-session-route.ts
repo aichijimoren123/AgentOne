@@ -51,7 +51,11 @@ export function useSessionRoute() {
     const composing = route.name === 'chat' && route.compose === true
     const action = composeSessionAction(previous, activeSessionId, composing)
     if (action === 'replace' && activeSessionId) {
-      const path = sessionRoutePath(activeSessionId, terminalFor(route))
+      const path = sessionRoutePath(
+        activeSessionId,
+        terminalFor(route),
+        route.name === 'chat' ? route.projectId : undefined,
+      )
       if ((window.location.hash || '') === hashFor(path)) return
       navigate(path, { replace: true, state: history.state })
     } else if (action === 'clear') {
@@ -64,7 +68,11 @@ export function useSessionRoute() {
     seenSession.current = activeSessionId
     if (!isPhone || route.name !== 'chat' || route.sessionId || route.compose) return
     if (!activeSessionId || activeSessionId === previous) return
-    const path = sessionRoutePath(activeSessionId, terminalFor(route))
+    const path = sessionRoutePath(
+      activeSessionId,
+      terminalFor(route),
+      route.name === 'chat' ? route.projectId : undefined,
+    )
     if ((window.location.hash || '') === hashFor(path)) return
     navigate(path, { state: MOBILE_STACK_STATE })
   }, [isPhone, route, activeSessionId])

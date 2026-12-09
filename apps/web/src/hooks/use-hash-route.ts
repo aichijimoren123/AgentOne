@@ -4,12 +4,15 @@ import { currentTerminal } from '@/api/endpoints'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 
 /**
- * Hash routes. Desktop keeps one workspace per host (sidebar + the open chat). Mobile treats the
- * host URL as the session list and pushes a chat on top of it:
- * - `` (no hash): standalone workspace, or the hub host list
+ * Hash routes. Desktop keeps one workspace per host (sidebar + the open chat) and ignores a
+ * workspace segment. On a phone the stack is host list, that host's workspaces, one workspace's
+ * sessions, then a chat:
+ * - `` (no hash): standalone workspaces, or the hub host list
  * - `#/hosts`: hub host list
- * - `#/hosts/<id>`: that host's workspace (mobile: its session list)
+ * - `#/hosts/<id>`: that host's workspaces on a phone (desktop: the host workspace)
+ * - `#/hosts/<id>/w/<projectId>` and `#/w/<projectId>`: that workspace's sessions
  * - `#/hosts/<id>/s/<sessionId>` and `#/s/<sessionId>`: one chat
+ * - `#/hosts/<id>/w/<projectId>/s/<sessionId>`: a chat opened from that workspace
  * - `#/hosts/<id>/new` and `#/new`: a new chat
  * - `#/review`: code review
  * - `#/plugins/<tab>`: MCP servers & skills
@@ -18,7 +21,7 @@ import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 export type PluginTab = 'mcps' | 'skills'
 
 export type Route =
-  | { name: 'chat'; hostId?: string; sessionId?: string; compose?: boolean }
+  | { name: 'chat'; hostId?: string; projectId?: string; sessionId?: string; compose?: boolean }
   | { name: 'hosts' }
   | { name: 'review' }
   | { name: 'plugins'; tab: PluginTab }
@@ -27,6 +30,12 @@ export type Route =
 /** History state set when mobile pushes a page on top of the session list, so Back can pop it. */
 export const MOBILE_STACK_STATE = { mobileStack: 'thread' } as const
 
+/** History state set when a phone pushes a host's workspaces page on top of Remote Control. */
+export const MOBILE_HOST_STATE = { mobileStack: 'host' } as const
+
+/** History state set when a phone pushes one workspace's sessions on top of the workspaces page. */
+export const MOBILE_SESSIONS_STATE = { mobileStack: 'sessions' } as const
+
 type NavigateOptions = { replace?: boolean; state?: unknown }
 
 /** Returns the workspace path for the current context (standalone vs inside a hub host). */
@@ -34,9 +43,17 @@ export function chatRoutePath(terminalId = currentTerminal()) {
   return terminalId ? `/hosts/${encodeURIComponent(terminalId)}` : ''
 }
 
-/** A single chat. Omit `terminalId` only on a standalone desk. */
-export function sessionRoutePath(sessionId: string, terminalId = currentTerminal()) {
+/** One workspace's sessions, under the host when this browser is on a hub. */
+export function workspaceSessionsPath(projectId: string, terminalId = currentTerminal()) {
+  const segment = `w/${encodeURIComponent(projectId)}`
+  const base = terminalId ? `/hosts/${encodeURIComponent(terminalId)}` : ''
+  return base ? `${base}/${segment}` : `/${segment}`
+}
+
+/** A single chat. Pass `projectId` when the chat was opened from that workspace's list. */
+export function sessionRoutePath(sessionId: string, terminalId = currentTerminal(), projectId?: string | null) {
   const segment = `s/${encodeURIComponent(sessionId)}`
+  if (projectId) return `${workspaceSessionsPath(projectId, terminalId)}/${segment}`
   const base = terminalId ? `/hosts/${encodeURIComponent(terminalId)}` : ''
   return base ? `${base}/${segment}` : `/${segment}`
 }
@@ -111,7 +128,41 @@ export function backToMobileList() {
     history.back()
     return
   }
-  navigate(chatRoutePath(), { replace: true })
+  const route = parseHashRoute(window.location.hash)
+  const hostId = route.name === 'chat' ? route.hostId : undefined
+  if (route.name === 'chat' && route.projectId) {
+    navigate(workspaceSessionsPath(route.projectId, hostId), { replace: true })
+    return
+  }
+  navigate(chatRoutePath(hostId), { replace: true })
+}
+
+/**
+ * Leaves one workspace's sessions for the workspaces page. Browser Back does the same when the
+ * visit pushed a history entry; a deep link replaces the URL.
+ */
+export function backToWorkspaces() {
+  const state = history.state as { mobileStack?: string } | null
+  if (state?.mobileStack === 'sessions') {
+    history.back()
+    return
+  }
+  const route = parseHashRoute(window.location.hash)
+  const hostId = route.name === 'chat' ? route.hostId : undefined
+  navigate(chatRoutePath(hostId), { replace: true })
+}
+
+/**
+ * Leaves a host's workspaces page for Remote Control. Browser Back does the same when the visit
+ * pushed a history entry; a deep link replaces the URL so Back does not return to that host.
+ */
+export function backToHostList() {
+  const state = history.state as { mobileStack?: string } | null
+  if (state?.mobileStack === 'host') {
+    history.back()
+    return
+  }
+  navigate('', { replace: true })
 }
 
 /** List → chat is forward; chat → list, and returning from settings or review, is back. */
@@ -121,14 +172,24 @@ export function stackDirection(from: Route, to: Route): 'back' | 'forward' {
 
 export function paneKey(route: Route) {
   if (route.name !== 'chat') return route.name
-  const thread = route.sessionId ? `s:${route.sessionId}` : route.compose ? 'new' : 'list'
+  const thread = route.sessionId
+    ? `s:${route.sessionId}`
+    : route.compose
+      ? 'new'
+      : route.projectId
+        ? `w:${route.projectId}`
+        : 'list'
   return `chat:${route.hostId ?? ''}:${thread}`
 }
 
 function depth(route: Route) {
   if (route.name === 'hosts') return 0
-  if (route.name === 'chat') return route.sessionId || route.compose ? 2 : 1
-  return 2
+  if (route.name === 'chat') {
+    if (route.sessionId || route.compose) return 3
+    if (route.projectId) return 2
+    return 1
+  }
+  return 3
 }
 
 function writeHash(path: string, options?: NavigateOptions) {
@@ -162,11 +223,12 @@ export function parseHashRoute(hash: string): Route {
   if (parts[0] === 'review') return { name: 'review' }
   if (parts[0] === 'settings') return { name: 'settings', section: parts[1] ?? null }
   if (parts[0] === 'plugins') return { name: 'plugins', tab: parts[1] === 'skills' ? 'skills' : 'mcps' }
-  if (parts[0] === 's' || parts[0] === 'new') return parseThread({}, parts)
+  if (parts[0] === 's' || parts[0] === 'new' || parts[0] === 'w') return parseThread({}, parts)
   return { name: 'chat' }
 }
 
-function parseThread(base: { hostId?: string }, rest: string[]): Route {
+function parseThread(base: { hostId?: string; projectId?: string }, rest: string[]): Route {
+  if (rest[0] === 'w' && rest[1]) return parseThread({ ...base, projectId: decodeURIComponent(rest[1]) }, rest.slice(2))
   if (rest[0] === 's' && rest[1]) return { name: 'chat', ...base, sessionId: decodeURIComponent(rest[1]) }
   if (rest[0] === 'new') return { name: 'chat', ...base, compose: true }
   return { name: 'chat', ...base }

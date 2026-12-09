@@ -4,11 +4,13 @@ import { AddTerminalForm } from '@/components/terminals/AddTerminalForm'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useAuth } from '@/state/auth-context'
 import { useTerminals } from '@/state/terminal-context'
+import type { Terminal } from '@/types'
 import { PhoneToolbar } from './PhoneToolbar'
 
 /**
- * Phone landing page after sign-in: the host list. Opening a host pushes the projects page.
- * Pair uses the existing bind dialog. There is no list of discovered-but-unpaired machines.
+ * Phone landing page after sign-in: the host list. Opening a host pushes its workspaces page.
+ * Pair sits on the first host row and opens the existing bind dialog. An empty list keeps one
+ * pair row so there is still a way to add a machine.
  */
 export function RemoteControlPage() {
   const { me } = useAuth()
@@ -31,57 +33,37 @@ export function RemoteControlPage() {
           </div>
         ) : null}
 
-        <div className="flex items-center justify-between px-4 pt-3 pb-1">
-          <h1 className="text-[17px] font-normal text-[#6f6f6f]">Remote Control</h1>
+        <div className="flex items-center pr-[22px] pl-5 pt-[22px] pb-2">
+          <h1 className="text-[15px] leading-5 font-normal text-[#6f6f6f]">Remote Control</h1>
           <button
             type="button"
             aria-label="Refresh"
             onClick={() => void refresh()}
-            className="flex size-11 items-center justify-center text-[#b0b0b4] active:text-[#6e6e72]"
+            className="relative ml-auto flex size-[18px] items-center justify-center text-[#c5c5c8] before:absolute before:-inset-[13px] before:content-[''] active:text-[#6e6e72]"
           >
-            <RefreshCw className="size-4" aria-hidden="true" />
+            <RefreshCw className="size-[18px]" aria-hidden="true" strokeWidth={1.75} />
           </button>
         </div>
 
         <ul>
-          {terminals.map((terminal) => (
-            <li key={terminal.id}>
-              <button
-                type="button"
-                onClick={() => select(terminal.id)}
-                className="flex w-full items-center gap-3 px-4 text-left active:bg-black/4"
-              >
-                <Monitor className="size-5 shrink-0 text-[#c5c5c8]" aria-hidden="true" />
-                <span className="flex min-h-14 min-w-0 flex-1 items-center gap-2 border-b border-[#e8e8e8]">
-                  <span className="min-w-0 flex-1 truncate text-[17px] text-[#1a1a1a]">{terminal.label}</span>
-                  {terminal.online ? (
-                    <ChevronRight className="size-4 shrink-0 text-[#b0b0b4]" aria-hidden="true" />
-                  ) : (
-                    <span className="flex shrink-0 items-center gap-1.5 text-[15px] text-[#6f6f6f]">
-                      <span aria-hidden="true" className="size-2 rounded-full bg-[#d13361]" />
-                      Offline
-                      <ChevronRight className="size-4 text-[#b0b0b4]" aria-hidden="true" />
-                    </span>
-                  )}
-                </span>
-              </button>
-            </li>
+          {terminals.map((terminal, index) => (
+            <HostRow
+              key={terminal.id}
+              terminal={terminal}
+              pair={index === 0}
+              onOpen={() => select(terminal.id)}
+              onPair={() => setPairing(true)}
+            />
           ))}
-          <li>
-            <div className="flex w-full items-center gap-3 px-4">
-              <Monitor className="size-5 shrink-0 text-[#c5c5c8]" aria-hidden="true" />
-              <span className="flex min-h-14 min-w-0 flex-1 items-center gap-2">
+          {terminals.length === 0 ? (
+            <li>
+              <div className="flex h-[54px] items-center gap-3 pr-4 pl-5">
+                <Monitor className="size-[22px] shrink-0 text-[#c5c5c8]" aria-hidden="true" strokeWidth={1.75} />
                 <span className="min-w-0 flex-1 truncate text-[17px] text-[#8a8a8e]">Pair a machine</span>
-                <button
-                  type="button"
-                  onClick={() => setPairing(true)}
-                  className="rounded-full bg-[#e5e5e5] px-3.5 py-1.5 text-[15px] font-medium text-[#1a1a1a] active:bg-[#dadada]"
-                >
-                  Pair
-                </button>
-              </span>
-            </div>
-          </li>
+                <PairPill onClick={() => setPairing(true)} />
+              </div>
+            </li>
+          ) : null}
         </ul>
       </main>
 
@@ -103,5 +85,59 @@ export function RemoteControlPage() {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+function HostRow({
+  terminal,
+  pair,
+  onOpen,
+  onPair,
+}: {
+  terminal: Terminal
+  /** The first row carries Pair instead of a chevron. */
+  pair: boolean
+  onOpen: () => void
+  onPair: () => void
+}) {
+  const offline = !terminal.online
+  return (
+    <li>
+      <div className="flex h-[54px] items-center pr-4 pl-5">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex h-full min-w-0 flex-1 items-center gap-3 text-left active:bg-black/4"
+        >
+          <Monitor className="size-[22px] shrink-0 text-[#c5c5c8]" aria-hidden="true" strokeWidth={1.75} />
+          <span className="min-w-0 flex-1 truncate text-[17px] font-normal text-[#141414]">{terminal.label}</span>
+          {offline ? <OfflineMark chevron={!pair} /> : null}
+        </button>
+        {pair ? <PairPill onClick={onPair} /> : null}
+      </div>
+      <div className="mr-5 ml-[54px] h-px bg-[#eee]" />
+    </li>
+  )
+}
+
+function OfflineMark({ chevron }: { chevron: boolean }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-[15px] font-normal text-[#6f6f6f]">
+      <span aria-hidden="true" className="size-2 rounded-full bg-[#d13361]" />
+      Offline
+      {chevron ? <ChevronRight className="size-[18px] text-[#c5c5c8]" aria-hidden="true" strokeWidth={1.75} /> : null}
+    </span>
+  )
+}
+
+function PairPill({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="ml-2 shrink-0 rounded-full bg-[#e5e5e5] px-3.5 py-1.5 text-[15px] font-medium text-[#141414] active:bg-[#dadada]"
+    >
+      Pair
+    </button>
   )
 }

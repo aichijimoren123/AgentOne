@@ -1,122 +1,151 @@
-import { useState } from 'react'
-import { ChevronRight, Folder, FolderPlus, Home, Mic, Plus } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ChevronDown, ChevronLeft, Search, SlidersHorizontal } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
-import { NewProjectDialog } from '@/components/projects/NewProjectDialog'
-import { MOBILE_STACK_STATE, navigate, newChatRoutePath, useHashRoute } from '@/hooks/use-hash-route'
+import { backToWorkspaces, MOBILE_STACK_STATE, navigate, sessionRoutePath, useHashRoute } from '@/hooks/use-hash-route'
+import { useNow } from '@/hooks/use-now'
+import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
-import type { Project } from '@/types'
-import { PhoneToolbar } from './PhoneToolbar'
+import { PhoneCircleButton } from './phone-controls'
+import { PhoneComposer } from './PhoneComposer'
+import { usePhoneSessionPrefs } from './phone-session-prefs'
+import { PhoneSessionCustomize } from './PhoneSessionCustomize'
+import { PhoneSessionRow } from './PhoneSessionRow'
+import { PhoneSessionSearch } from './PhoneSessionSearch'
+import { groupPhoneSessions } from './session-list-view'
+
+type MobileSessionListProps = {
+  searchOpen: boolean
+  onSearchOpenChange: (open: boolean) => void
+}
 
 /**
- * Phone page after a host is open. Projects have no separate record in AgentOne, so that section
- * only offers the existing new-project dialog. Workspaces are the host's projects; the count is
- * how many chats each one has. The composer starts a new chat on the existing thread page.
+ * One workspace's chats. The large title is the workspace name. Back returns to the workspaces
+ * page. Search and Customize are sheets. The composer is the single card at the bottom.
  */
-export function MobileSessionList() {
-  const { projects, sessions, startNewChat } = useChat()
+export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSessionListProps) {
+  const { projects, sessions, sessionsLoaded, openSession, setNewChatProject } = useChat()
   const route = useHashRoute()
-  const [creating, setCreating] = useState(false)
-  const terminalId = route.name === 'chat' ? (route.hostId ?? currentTerminal()) : currentTerminal()
+  const now = useNow()
+  const { prefs, update } = usePhoneSessionPrefs()
+  const [customizeOpen, setCustomizeOpen] = useState(false)
+  const [composerOpen, setComposerOpen] = useState(false)
+  // The shell can open search (⌘K). The sheet also opens from the button, so this page keeps the
+  // open flag and tells the shell when it changes.
+  const [searching, setSearching] = useState(searchOpen)
+  const [openedFromShell, setOpenedFromShell] = useState(searchOpen)
+  if (searchOpen !== openedFromShell) {
+    setOpenedFromShell(searchOpen)
+    if (searchOpen) setSearching(true)
+  }
 
-  function startChat() {
-    startNewChat()
-    navigate(newChatRoutePath(terminalId), { state: MOBILE_STACK_STATE })
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
+  const projectId = route.name === 'chat' ? route.projectId : undefined
+  useEffect(() => {
+    if (projectId) setNewChatProject(projectId)
+  }, [projectId, setNewChatProject])
+
+  function setSearchOpen(open: boolean) {
+    setSearching(open)
+    onSearchOpenChange(open)
+  }
+  const terminalId = route.name === 'chat' ? (route.hostId ?? currentTerminal()) : currentTerminal()
+  const project = projectId ? projects.find((item) => item.id === projectId) : undefined
+  const listed = projectId ? sessions.filter((session) => session.projectId === projectId) : sessions
+  const title = project?.name ?? listed[0]?.projectName ?? 'Chats'
+  const groups = groupPhoneSessions(listed, prefs.groupBy)
+
+  function openChat(id: string) {
+    setSearchOpen(false)
+    openSession(id)
+    navigate(sessionRoutePath(id, terminalId, projectId), { state: MOBILE_STACK_STATE })
+  }
+
+  function toggleGroup(id: string) {
+    setCollapsed((currentGroups) => {
+      const next = new Set(currentGroups)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
   }
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col bg-[#f7f7f7] text-[#1a1a1a]">
-      <PhoneToolbar />
-      <div className="min-h-0 flex-1 overflow-y-auto pb-28">
-        <section aria-labelledby="phone-projects">
-          <h2 id="phone-projects" className="px-4 pt-3 pb-1 text-[17px] font-normal text-[#6f6f6f]">
-            Projects
-          </h2>
-          <button
-            type="button"
-            onClick={() => setCreating(true)}
-            className="flex w-full items-center gap-3 px-4 text-left active:bg-black/4"
-          >
-            <Plus className="size-5 shrink-0 text-[#c5c5c8]" aria-hidden="true" />
-            <span className="flex min-h-14 flex-1 items-center border-b border-[#e8e8e8] text-[17px] text-[#8a8a8e]">
-              New Project
-            </span>
-          </button>
-        </section>
+    <div data-phone-screen="sessions" className="relative flex h-full min-h-0 flex-col bg-[#f7f7f7] text-[#1a1a1a]">
+      <div inert={composerOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
+        <header className="flex items-center px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))]">
+          <PhoneCircleButton label="Back" onClick={backToWorkspaces}>
+            <ChevronLeft className="size-5" aria-hidden="true" />
+          </PhoneCircleButton>
+          <div className="ml-auto flex items-center">
+            <PhoneCircleButton label="Search" onClick={() => setSearchOpen(true)}>
+              <Search className="size-[18px]" aria-hidden="true" />
+            </PhoneCircleButton>
+            <PhoneCircleButton label="Customize" onClick={() => setCustomizeOpen(true)}>
+              <SlidersHorizontal className="size-[18px]" aria-hidden="true" />
+            </PhoneCircleButton>
+          </div>
+        </header>
 
-        <section aria-labelledby="phone-workspaces" className="mt-4">
-          <h2 id="phone-workspaces" className="px-4 pt-2 pb-1 text-[17px] font-normal text-[#6f6f6f]">
-            Workspaces
-          </h2>
-          <ul>
-            {projects.map((project) => (
-              <WorkspaceRow
-                key={project.id}
-                project={project}
-                count={sessions.filter((session) => session.projectId === project.id).length}
-              />
-            ))}
-            <li>
-              <div className="flex w-full items-center gap-3 px-4">
-                <FolderPlus className="size-5 shrink-0 text-[#c5c5c8]" aria-hidden="true" />
-                <span className="flex min-h-14 flex-1 items-center text-[17px] text-[#8a8a8e]">Add Workspace</span>
-              </div>
-            </li>
-          </ul>
-        </section>
+        <div className="min-h-0 flex-1 overflow-y-auto pb-32">
+          <h1 className="px-4 pt-2 pb-3 text-4xl leading-tight font-medium tracking-tight font-stretch-normal text-[#1a1a1a]">
+            {title}
+          </h1>
+          {!sessionsLoaded && listed.length === 0 ? (
+            <p className="px-4 py-6 text-[15px] text-[#8a8a8e]">Loading…</p>
+          ) : null}
+          {sessionsLoaded && listed.length === 0 ? (
+            <p className="px-4 py-6 text-[15px] text-[#8a8a8e]">No chats in this workspace yet.</p>
+          ) : null}
+          {groups.map((group) => {
+            const shut = collapsed.has(group.id)
+            return (
+              <section key={group.id} aria-label={group.label || undefined}>
+                {group.label ? (
+                  <button
+                    type="button"
+                    aria-expanded={!shut}
+                    onClick={() => toggleGroup(group.id)}
+                    className="flex min-h-11 w-full items-center gap-1 px-4 text-left"
+                  >
+                    <span className="text-[17px] text-[#6f6f6f]">{group.label}</span>
+                    <ChevronDown
+                      className={cn('size-4 text-[#8a8a8e] motion-safe:transition-transform', shut && '-rotate-90')}
+                      aria-hidden="true"
+                    />
+                  </button>
+                ) : null}
+                {shut ? null : (
+                  <ul>
+                    {group.sessions.map((session) => (
+                      <li key={session.id}>
+                        <PhoneSessionRow
+                          session={session}
+                          now={now}
+                          showWorkspace={prefs.showWorkspace}
+                          showUpdated={prefs.showUpdated}
+                          onSelect={openChat}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )
+          })}
+        </div>
       </div>
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
-        <button
-          type="button"
-          data-new-chat-bar=""
-          onClick={startChat}
-          className="pointer-events-auto flex min-h-[52px] w-full items-center gap-2 rounded-full border border-[#e3e3e3] bg-white px-1.5 text-left active:bg-black/4"
-        >
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#a0a0a4]">
-            <Plus className="size-5" aria-hidden="true" />
-          </span>
-          <span className="min-w-0 flex-1 truncate text-[16px] text-[#b0b0b0]">Plan, ask, build...</span>
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#949498]">
-            <Mic className="size-5" aria-hidden="true" />
-          </span>
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#111111] text-white">
-            <Waveform />
-          </span>
-        </button>
-      </div>
-
-      <NewProjectDialog open={creating} onOpenChange={setCreating} />
-    </div>
-  )
-}
-
-function WorkspaceRow({ project, count }: { project: Project; count: number }) {
-  const repo = project.branch !== null
-  const Icon = repo ? Folder : Home
-  return (
-    <li>
-      <div className="flex w-full items-center gap-3 px-4">
-        <Icon className="size-5 shrink-0 text-[#c5c5c8]" aria-hidden="true" />
-        <span className="flex min-h-14 min-w-0 flex-1 items-center gap-2 border-b border-[#e8e8e8]">
-          <span className="min-w-0 flex-1 truncate text-[17px] text-[#1a1a1a]">{project.name}</span>
-          {count > 0 ? <span className="text-[15px] text-[#8a8a8e] tabular-nums">{count}</span> : null}
-          <ChevronRight className="size-4 shrink-0 text-[#b0b0b4]" aria-hidden="true" />
-        </span>
-      </div>
-    </li>
-  )
-}
-
-function Waveform() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
-      <path
-        d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
+      <PhoneComposer expanded={composerOpen} onExpandedChange={setComposerOpen} />
+      <PhoneSessionSearch
+        open={searching}
+        onOpenChange={setSearchOpen}
+        sessions={listed}
+        now={now}
+        showWorkspace={prefs.showWorkspace}
+        showUpdated={prefs.showUpdated}
+        onSelect={openChat}
       />
-    </svg>
+      <PhoneSessionCustomize open={customizeOpen} onOpenChange={setCustomizeOpen} prefs={prefs} onChange={update} />
+    </div>
   )
 }

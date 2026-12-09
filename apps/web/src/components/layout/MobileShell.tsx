@@ -8,6 +8,7 @@ import { PluginsPage } from '@/components/plugins/PluginsPage'
 import { CodeReviewView } from '@/components/review/CodeReviewView'
 import { SidePanel } from '@/components/side-panel/SidePanel'
 import { MobileSessionList } from '@/components/mobile/MobileSessionList'
+import { MobileWorkspaces } from '@/components/mobile/MobileWorkspaces'
 import { backToMobileList, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 import { useTerminals } from '@/state/terminal-context'
@@ -22,10 +23,10 @@ type MobileShellProps = {
 }
 
 /**
- * Phone layout: one full-screen page. The session list is the workspace, a chat is pushed on top
- * of it, and review, plugins, and the side panel are pages too — not a sidebar drawer over the chat.
+ * Phone layout: one full-screen page. A host opens its workspaces, a workspace opens its sessions,
+ * and a chat is pushed on top of those. Review, plugins, and the side panel are pages too.
  */
-export function MobileShell({ panelOpen, onPanelOpenChange }: MobileShellProps) {
+export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanelOpenChange }: MobileShellProps) {
   const route = useHashRoute()
   const { projects, activeSession, newChatProject } = useChat()
   const { hub, current } = useTerminals()
@@ -33,7 +34,17 @@ export function MobileShell({ panelOpen, onPanelOpenChange }: MobileShellProps) 
   const project =
     (activeSession ? projects.find((item) => item.id === activeSession.projectId) : null) ?? newChatProject
   const thread = route.name === 'chat' && Boolean(route.sessionId || route.compose)
-  const screen = route.name === 'review' ? 'review' : route.name === 'plugins' ? 'plugins' : thread ? 'thread' : 'list'
+  const sessions = route.name === 'chat' && Boolean(route.projectId) && !thread
+  const screen =
+    route.name === 'review'
+      ? 'review'
+      : route.name === 'plugins'
+        ? 'plugins'
+        : thread
+          ? 'thread'
+          : sessions
+            ? 'sessions'
+            : 'workspaces'
   const pageRef = useRef<HTMLDivElement>(null)
   const firstScreen = useRef(true)
 
@@ -48,8 +59,10 @@ export function MobileShell({ panelOpen, onPanelOpenChange }: MobileShellProps) 
   }, [screen])
 
   let page: ReactNode
-  if (screen === 'list') {
-    page = <MobileSessionList />
+  if (screen === 'sessions') {
+    page = <MobileSessionList searchOpen={searchOpen} onSearchOpenChange={onSearchOpenChange} />
+  } else if (screen === 'workspaces') {
+    page = <MobileWorkspaces searchOpen={searchOpen} onSearchOpenChange={onSearchOpenChange} />
   } else if (screen === 'review') {
     page = (
       <MobilePage title="Code review" onBack={backToMobileList}>

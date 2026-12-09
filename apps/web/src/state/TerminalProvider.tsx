@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as api from '@/api/endpoints'
-import { navigate, useHashRoute } from '@/hooks/use-hash-route'
+import { MOBILE_HOST_STATE, navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { openEventStream } from '@/lib/event-stream'
 import { deferOpen, listenForOpenRequests } from '@/lib/push'
 import type { Terminal, TerminalProfile } from '@/types'
@@ -80,7 +80,11 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
 
   const select = useCallback((id: string | null) => {
     setRememberedId(id)
-    navigate(id ? `/hosts/${encodeURIComponent(id)}` : '')
+    const openingHostOnPhone = id !== null && window.matchMedia('(max-width: 767px)').matches
+    navigate(
+      id ? `/hosts/${encodeURIComponent(id)}` : '',
+      openingHostOnPhone ? { state: MOBILE_HOST_STATE } : undefined,
+    )
   }, [])
 
   useEffect(() => {
