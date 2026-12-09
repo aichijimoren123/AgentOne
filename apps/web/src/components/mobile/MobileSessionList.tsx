@@ -1,11 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronLeft, Search, SlidersHorizontal } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
-import { backToHostList, MOBILE_STACK_STATE, navigate, sessionRoutePath, useHashRoute } from '@/hooks/use-hash-route'
+import { backToWorkspaces, MOBILE_STACK_STATE, navigate, sessionRoutePath, useHashRoute } from '@/hooks/use-hash-route'
 import { useNow } from '@/hooks/use-now'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
-import { useTerminals } from '@/state/terminal-context'
 import { PhoneCircleButton } from './phone-controls'
 import { PhoneComposer } from './PhoneComposer'
 import { usePhoneSessionPrefs } from './phone-session-prefs'
@@ -20,12 +19,11 @@ type MobileSessionListProps = {
 }
 
 /**
- * Phone page after a host is open: that host's chats, not its projects. The large title is the
- * host's name. Search and Customize are sheets. The composer is the single card at the bottom.
+ * One workspace's chats. The large title is the workspace name. Back returns to the workspaces
+ * page. Search and Customize are sheets. The composer is the single card at the bottom.
  */
 export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSessionListProps) {
-  const { sessions, sessionsLoaded, openSession } = useChat()
-  const { current } = useTerminals()
+  const { projects, sessions, sessionsLoaded, openSession, setNewChatProject } = useChat()
   const route = useHashRoute()
   const now = useNow()
   const { prefs, update } = usePhoneSessionPrefs()
@@ -41,19 +39,25 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
   }
 
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
+  const projectId = route.name === 'chat' ? route.projectId : undefined
+  useEffect(() => {
+    if (projectId) setNewChatProject(projectId)
+  }, [projectId, setNewChatProject])
 
   function setSearchOpen(open: boolean) {
     setSearching(open)
     onSearchOpenChange(open)
   }
   const terminalId = route.name === 'chat' ? (route.hostId ?? currentTerminal()) : currentTerminal()
-  const title = current?.label || 'Chats'
-  const groups = groupPhoneSessions(sessions, prefs.groupBy)
+  const project = projectId ? projects.find((item) => item.id === projectId) : undefined
+  const listed = projectId ? sessions.filter((session) => session.projectId === projectId) : sessions
+  const title = project?.name ?? listed[0]?.projectName ?? 'Chats'
+  const groups = groupPhoneSessions(listed, prefs.groupBy)
 
   function openChat(id: string) {
     setSearchOpen(false)
     openSession(id)
-    navigate(sessionRoutePath(id, terminalId), { state: MOBILE_STACK_STATE })
+    navigate(sessionRoutePath(id, terminalId, projectId), { state: MOBILE_STACK_STATE })
   }
 
   function toggleGroup(id: string) {
@@ -69,7 +73,7 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
     <div data-phone-screen="sessions" className="relative flex h-full min-h-0 flex-col bg-[#f7f7f7] text-[#1a1a1a]">
       <div inert={composerOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-center px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))]">
-          <PhoneCircleButton label="Back" onClick={backToHostList}>
+          <PhoneCircleButton label="Back" onClick={backToWorkspaces}>
             <ChevronLeft className="size-5" aria-hidden="true" />
           </PhoneCircleButton>
           <div className="ml-auto flex items-center">
@@ -86,11 +90,11 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
           <h1 className="px-4 pt-2 pb-3 text-4xl leading-tight font-medium tracking-tight font-stretch-normal text-[#1a1a1a]">
             {title}
           </h1>
-          {!sessionsLoaded && sessions.length === 0 ? (
+          {!sessionsLoaded && listed.length === 0 ? (
             <p className="px-4 py-6 text-[15px] text-[#8a8a8e]">Loading…</p>
           ) : null}
-          {sessionsLoaded && sessions.length === 0 ? (
-            <p className="px-4 py-6 text-[15px] text-[#8a8a8e]">No chats on this host yet.</p>
+          {sessionsLoaded && listed.length === 0 ? (
+            <p className="px-4 py-6 text-[15px] text-[#8a8a8e]">No chats in this workspace yet.</p>
           ) : null}
           {groups.map((group) => {
             const shut = collapsed.has(group.id)
@@ -135,7 +139,7 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
       <PhoneSessionSearch
         open={searching}
         onOpenChange={setSearchOpen}
-        sessions={sessions}
+        sessions={listed}
         now={now}
         showWorkspace={prefs.showWorkspace}
         showUpdated={prefs.showUpdated}

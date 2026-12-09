@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import {
   MOBILE_STACK_STATE,
   backToMobileList,
+  backToWorkspaces,
   chatRoutePath,
   navigate,
   newChatRoutePath,
@@ -334,6 +335,9 @@ export function AppShell() {
   }
 
   const mobilePushed = route.name !== 'chat' || Boolean(route.sessionId) || Boolean(route.compose)
+  const phoneProjectId = route.name === 'chat' ? route.projectId : undefined
+  const phoneSessionId = route.name === 'chat' ? route.sessionId : undefined
+  const phoneCompose = route.name === 'chat' ? route.compose : undefined
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -353,6 +357,7 @@ export function AppShell() {
       if (key === 'b' && !event.shiftKey && route.name !== 'settings') {
         event.preventDefault()
         if (isDesktop) setDesktopSidebarOpen((open) => !open, 'keyboard')
+        else if (phoneProjectId && !phoneSessionId && !phoneCompose) backToWorkspaces()
         else if (mobilePushed) backToMobileList()
         return
       }
@@ -381,7 +386,17 @@ export function AppShell() {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isDesktop, mobilePushed, route.name, setDesktopPanelOpen, setDesktopSidebarOpen, startNewChat])
+  }, [
+    isDesktop,
+    mobilePushed,
+    phoneCompose,
+    phoneProjectId,
+    phoneSessionId,
+    route.name,
+    setDesktopPanelOpen,
+    setDesktopSidebarOpen,
+    startNewChat,
+  ])
 
   if (route.name === 'settings') {
     return (

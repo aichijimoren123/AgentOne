@@ -155,44 +155,51 @@ afterEach(() => {
   localStorage.removeItem(PHONE_SESSION_PREFS_KEY)
 })
 
-test('the session list is titled with the host, and opening a chat pushes one that Back pops', async () => {
+test('a host opens workspaces, a workspace opens its sessions, and Back walks back up', async () => {
   window.history.pushState(null, '', '/#/hosts/host-1')
   const { openSession } = renderShell()
 
-  const title = screen.getByRole('heading', { name: 'Studio Mac' })
+  expect(screen.getByRole('heading', { name: 'Workspaces' })).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: 'Projects' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
+  expect(screen.getByText('In Review')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Add Workspace' })).toBeTruthy()
+  const workspace = screen.getByRole('button', { name: /App/ })
+  expect(workspace.textContent).toContain('1')
+  expect(document.querySelector('[data-mobile-screen="workspaces"]')).toBeTruthy()
+
+  fireEvent.click(workspace)
+  expect(window.location.hash).toBe('#/hosts/host-1/w/p1')
+  const title = await screen.findByRole('heading', { name: 'App' })
   expect(title.className.split(/\s+/)).toContain('font-medium')
   expect(title.className.split(/\s+/)).not.toContain('font-semibold')
-  expect(screen.queryByRole('heading', { name: 'Projects' })).toBeNull()
   expect(screen.queryByRole('heading', { name: 'Workspaces' })).toBeNull()
-  expect(screen.queryByText('In Review')).toBeNull()
-  expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Search' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Customize' })).toBeTruthy()
   const row = screen.getByRole('button', { name: /Fix the login/ })
-  expect(row.textContent).toContain('App')
   expect(row.closest('[data-status]')?.getAttribute('data-status')).toBe('settled')
-  expect(document.querySelector('[data-mobile-screen="list"]')).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Open sidebar' })).toBeNull()
+  expect(document.querySelector('[data-mobile-screen="sessions"]')).toBeTruthy()
 
   fireEvent.click(row)
   expect(openSession).toHaveBeenCalledWith('s1')
-  expect(window.location.hash).toBe('#/hosts/host-1/s/s1')
-  expect(await screen.findByRole('button', { name: 'Back' })).toBeTruthy()
-  expect(screen.queryByRole('heading', { name: 'Studio Mac' })).toBeNull()
+  expect(window.location.hash).toBe('#/hosts/host-1/w/p1/s/s1')
   expect(document.querySelector('[data-mobile-screen="thread"]')).toBeTruthy()
 
   act(() => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     // happy-dom applies history.back() immediately and does not emit hashchange/popstate.
+    if (window.location.hash === '#/hosts/host-1/w/p1') window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  expect(await screen.findByRole('heading', { name: 'App' })).toBeTruthy()
+
+  act(() => {
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     if (window.location.hash === '#/hosts/host-1') window.dispatchEvent(new HashChangeEvent('hashchange'))
   })
-  expect(await screen.findByRole('heading', { name: 'Studio Mac' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Workspaces' })).toBeTruthy()
   expect(window.location.hash).toBe('#/hosts/host-1')
-  expect(document.querySelector('[data-mobile-screen="list"]')).toBeTruthy()
 })
 
 test('the session-list composer expands in place into one card and sends from there', async () => {
-  window.history.pushState(null, '', '/#/hosts/host-1')
+  window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   const { startNewChat, sendMessage } = renderShell({ model: 'm1' })
   const bar = screen.getByRole('button', { name: 'Plan, ask, build...' })
   const shell = bar.closest('[data-phone-composer]')
@@ -204,7 +211,7 @@ test('the session-list composer expands in place into one card and sends from th
 
   fireEvent.click(bar)
   expect(startNewChat).toHaveBeenCalledTimes(1)
-  expect(window.location.hash).toBe('#/hosts/host-1')
+  expect(window.location.hash).toBe('#/hosts/host-1/w/p1')
   expect(document.querySelector('[data-new-chat-bar]')).toBeNull()
   expect(document.querySelectorAll('[data-phone-composer-card]')).toHaveLength(1)
   expect(document.querySelector('[data-slot="composer-frame"]')).toBeNull()
@@ -212,14 +219,14 @@ test('the session-list composer expands in place into one card and sends from th
   expect(document.querySelector('[data-phone-composer-backdrop]')).toBeTruthy()
   expect(screen.getByLabelText('Message')).toBeTruthy()
   expect(screen.getByRole('button', { name: /Permissions/ })).toBeTruthy()
-  expect(screen.getByText('App')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'App' })).toBeTruthy()
 
   fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } })
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
   })
   expect(sendMessage).toHaveBeenCalledWith('Hello', [])
-  expect(window.location.hash).toBe('#/hosts/host-1')
+  expect(window.location.hash).toBe('#/hosts/host-1/w/p1')
 
   fireEvent.click(screen.getByRole('button', { name: 'Close composer' }))
   expect(screen.getByRole('button', { name: 'Plan, ask, build...' })).toBeTruthy()
@@ -227,7 +234,7 @@ test('the session-list composer expands in place into one card and sends from th
 })
 
 test('search filters this host by title and opens the matching session', async () => {
-  window.history.pushState(null, '', '/#/hosts/host-1')
+  window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   const other: Session = { ...session, id: 's2', title: 'Write the docs' }
   const { openSession } = renderShell({ sessions: [session, other] })
 
@@ -238,11 +245,11 @@ test('search filters this host by title and opens the matching session', async (
   expect(within(dialog).queryByRole('button', { name: /Fix the login/ })).toBeNull()
   fireEvent.click(within(dialog).getByRole('button', { name: /Write the docs/ }))
   expect(openSession).toHaveBeenCalledWith('s2')
-  expect(window.location.hash).toBe('#/hosts/host-1/s/s2')
+  expect(window.location.hash).toBe('#/hosts/host-1/w/p1/s/s2')
 })
 
 test('customize groups by status, hides row details, and remembers the choice', async () => {
-  window.history.pushState(null, '', '/#/hosts/host-1')
+  window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   const working: Session = {
     ...session,
     id: 's2',
@@ -277,9 +284,9 @@ test('customize groups by status, hides row details, and remembers the choice', 
   expect(screen.getByRole('button', { name: 'Fix the login' }).textContent).toBe('Fix the login')
 })
 
-test('back on a deep-linked session list replaces the URL with the host list', () => {
-  window.history.pushState(null, '', '/#/hosts/host-1')
+test('back on a deep-linked session list replaces the URL with the workspaces page', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   renderShell()
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-  expect(window.location.hash).toBe('')
+  expect(window.location.hash).toBe('#/hosts/host-1')
 })

@@ -8,7 +8,7 @@ import type { Terminal } from '@/types'
 import { PhoneToolbar } from './PhoneToolbar'
 
 /**
- * Phone landing page after sign-in: the host list. Opening a host pushes its session list.
+ * Phone landing page after sign-in: the host list. Opening a host pushes its workspaces page.
  * Pair sits on the first host row and opens the existing bind dialog. An empty list keeps one
  * pair row so there is still a way to add a machine.
  */
@@ -34,12 +34,12 @@ export function RemoteControlPage() {
         ) : null}
 
         <div className="flex items-center pr-[22px] pl-5 pt-[22px] pb-2">
-          <h1 className="text-[15px] font-normal text-[#6f6f6f]">Remote Control</h1>
+          <h1 className="text-[15px] leading-5 font-normal text-[#6f6f6f]">Remote Control</h1>
           <button
             type="button"
             aria-label="Refresh"
             onClick={() => void refresh()}
-            className="ml-auto flex size-11 items-center justify-center text-[#c5c5c8] active:text-[#6e6e72]"
+            className="relative ml-auto flex size-[18px] items-center justify-center text-[#c5c5c8] before:absolute before:-inset-[13px] before:content-[''] active:text-[#6e6e72]"
           >
             <RefreshCw className="size-[18px]" aria-hidden="true" strokeWidth={1.75} />
           </button>
