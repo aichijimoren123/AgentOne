@@ -20,7 +20,7 @@ export function PhoneAvatar() {
 }
 
 /**
- * Phone homepage bar: the account only. Search, In Review, and add are on the workspaces page.
+ * Phone homepage bar: the account only. Search and add are on the workspaces page.
  */
 export function PhoneToolbar() {
   return (

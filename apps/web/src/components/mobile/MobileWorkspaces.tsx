@@ -1,13 +1,7 @@
 import { useState } from 'react'
-import { ChevronRight, Folder, Home, Plus, Search } from 'lucide-react'
+import { ChevronRight, Folder, FolderPlus, Home, Plus, Search } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
-import {
-  MOBILE_SESSIONS_STATE,
-  MOBILE_STACK_STATE,
-  navigate,
-  useHashRoute,
-  workspaceSessionsPath,
-} from '@/hooks/use-hash-route'
+import { MOBILE_SESSIONS_STATE, navigate, useHashRoute, workspaceSessionsPath } from '@/hooks/use-hash-route'
 import { NewProjectDialog } from '@/components/projects/NewProjectDialog'
 import { useChat } from '@/state/chat-context'
 import type { Project } from '@/types'
@@ -47,13 +41,6 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
         <header className="flex items-center gap-2 px-4 pt-[max(0.375rem,env(safe-area-inset-top,0px))] pb-2">
           <PhoneAvatar />
           <div className="ml-auto flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => navigate('/review', { state: MOBILE_STACK_STATE })}
-              className="flex h-10 items-center rounded-full border border-[#e4e4e4] bg-[#fcfcfc] px-3.5 text-[15px] font-medium text-[#1a1a1a] active:bg-[#f3f3f3]"
-            >
-              In Review
-            </button>
             <PhoneCircleButton label="Search" onClick={() => onSearchOpenChange(true)}>
               <Search className="size-[18px]" aria-hidden="true" />
             </PhoneCircleButton>
@@ -80,7 +67,7 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
                 onClick={() => setAdding(true)}
                 className="flex h-[54px] w-full items-center gap-3 pr-4 pl-5 text-left active:bg-black/4"
               >
-                <Plus className="size-[22px] shrink-0 text-[#c5c5c8]" aria-hidden="true" strokeWidth={1.75} />
+                <FolderPlus className="size-[22px] shrink-0 text-[#c5c5c8]" aria-hidden="true" strokeWidth={1.75} />
                 <span className="min-w-0 flex-1 truncate text-[17px] text-[#8a8a8e]">Add Workspace</span>
               </button>
             </li>
@@ -129,7 +116,9 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
             </li>
           ))}
         </ul>
-        {matches.length === 0 ? <p className="px-4 py-6 text-center text-[15px] text-[#8a8a8e]">No matching workspaces</p> : null}
+        {matches.length === 0 ? (
+          <p className="px-4 py-6 text-center text-[15px] text-[#8a8a8e]">No matching workspaces</p>
+        ) : null}
       </PhoneSheet>
       <NewProjectDialog open={adding} onOpenChange={setAdding} />
     </div>

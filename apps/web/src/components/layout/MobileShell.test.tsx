@@ -162,7 +162,7 @@ test('a host opens workspaces, a workspace opens its sessions, and Back walks ba
   expect(screen.getByRole('heading', { name: 'Workspaces' })).toBeTruthy()
   expect(screen.queryByRole('heading', { name: 'Projects' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
-  expect(screen.getByText('In Review')).toBeTruthy()
+  expect(screen.queryByText('In Review')).toBeNull()
   expect(screen.getByRole('button', { name: 'Add Workspace' })).toBeTruthy()
   const workspace = screen.getByRole('button', { name: /App/ })
   expect(workspace.textContent).toContain('1')
