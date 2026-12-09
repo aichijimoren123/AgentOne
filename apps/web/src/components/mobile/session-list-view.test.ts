@@ -29,7 +29,7 @@ const newer = session({
 })
 const middle = session({ id: 'mid', title: 'Middle chat', updatedAt: 200, projectId: 'p1', projectName: 'App' })
 
-test('sessions sort by most recently updated and filter by title or workspace', () => {
+test('sessions sort by most recently updated and filter by title', () => {
   expect(filterSessionsByTitle([older, middle, newer], '').map((item) => item.id)).toEqual(['new', 'mid', 'old'])
   expect(filterSessionsByTitle([older, middle, newer], '  CHAT  ').map((item) => item.id)).toEqual([
     'new',
@@ -37,7 +37,6 @@ test('sessions sort by most recently updated and filter by title or workspace', 
     'old',
   ])
   expect(filterSessionsByTitle([older, middle, newer], 'middle').map((item) => item.id)).toEqual(['mid'])
-  expect(filterSessionsByTitle([older, middle, newer], 'web').map((item) => item.id)).toEqual(['new'])
   expect(filterSessionsByTitle([older, middle, newer], 'missing')).toEqual([])
 })
 

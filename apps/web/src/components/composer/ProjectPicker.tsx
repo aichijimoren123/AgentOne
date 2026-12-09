@@ -13,7 +13,6 @@ import {
   Search,
 } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
-import { PhoneNewWorkspaceSheet } from '@/components/mobile/PhoneNewWorkspaceSheet'
 import { NewProjectDialog } from '@/components/projects/NewProjectDialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -106,11 +105,7 @@ export function ProjectContext() {
 
       {newChatProject?.branch ? <BranchLabel branch={newChatProject.branch} /> : null}
 
-      {isPhone ? (
-        <PhoneNewWorkspaceSheet open={adding} onOpenChange={setAdding} />
-      ) : (
-        <NewProjectDialog open={adding} onOpenChange={setAdding} />
-      )}
+      <NewProjectDialog open={adding} onOpenChange={setAdding} />
     </>
   )
 }

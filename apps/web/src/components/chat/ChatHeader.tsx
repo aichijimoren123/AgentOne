@@ -1,5 +1,5 @@
 import type { CSSProperties, RefObject } from 'react'
-import { ArrowLeft, Menu, PanelLeft, PanelRight, SquarePen } from 'lucide-react'
+import { ArrowLeft, PanelLeft, PanelRight, SquarePen } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
 import { cn } from '@/lib/utils'
 import { MOBILE_STACK_STATE, chatRoutePath, navigate, newChatRoutePath, useHashRoute } from '@/hooks/use-hash-route'
@@ -19,10 +19,6 @@ type ChatHeaderProps = {
   onTogglePanel: () => void
   /** Phone chat page: returns to the session list instead of opening a sidebar. */
   onBack?: () => void
-  /** Phone conversation: safe-area header and a menu icon that reopens the sidebar. */
-  phone?: boolean
-  /** Phone new-chat control. Desktop keeps its own route. */
-  onNewChat?: () => void
 }
 
 export function ChatHeader({
@@ -36,32 +32,16 @@ export function ChatHeader({
   panelToggleRef,
   onTogglePanel,
   onBack,
-  phone = false,
-  onNewChat,
 }: ChatHeaderProps) {
   const { activeSession: session, startNewChat } = useChat()
   // Off the chat route (e.g. code review) the header carries no chat title.
   const activeSession = useHashRoute().name === 'chat' ? session : null
 
-  function beginNewChat() {
-    if (onNewChat) {
-      onNewChat()
-      return
-    }
-    if (onBack) {
-      startNewChat()
-      navigate(newChatRoutePath(), { state: MOBILE_STACK_STATE })
-      return
-    }
-    navigate(chatRoutePath())
-    startNewChat()
-  }
-
   return (
     <header
       className={cn(
         'flex shrink-0 items-center gap-1.5 px-3',
-        onBack || phone ? 'h-[calc(3rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)]' : 'h-12',
+        onBack ? 'h-[calc(3rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)]' : 'h-12',
       )}
     >
       {onBack ? (
@@ -74,26 +54,24 @@ export function ChatHeader({
             shortcut="⌘⇧O"
             data-touch-icon=""
             className="touch:size-11"
-            onClick={beginNewChat}
+            onClick={() => {
+              startNewChat()
+              navigate(newChatRoutePath(), { state: MOBILE_STACK_STATE })
+            }}
           >
             <SquarePen />
           </IconButton>
         </div>
       ) : (
         <div
-          aria-hidden={phone ? undefined : sidebarOpen || undefined}
-          inert={phone ? undefined : sidebarOpen || undefined}
+          aria-hidden={sidebarOpen || undefined}
+          inert={sidebarOpen || undefined}
           style={{ '--sidebar-duration': sidebarDuration } as CSSProperties}
           className={cn(
-            'flex shrink-0 items-center gap-0.5',
-            phone
-              ? 'w-auto'
-              : cn(
-                  'overflow-hidden transition-[width,margin-right,opacity,transform] duration-(--sidebar-duration) ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:duration-150',
-                  sidebarOpen
-                    ? 'pointer-events-none -mr-1.5 w-0 -translate-x-2 opacity-0 motion-reduce:translate-x-0'
-                    : 'w-[58px] touch:w-[90px] translate-x-0 opacity-100',
-                ),
+            'flex shrink-0 items-center gap-0.5 overflow-hidden transition-[width,margin-right,opacity,transform] duration-(--sidebar-duration) ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:duration-150',
+            sidebarOpen
+              ? 'pointer-events-none -mr-1.5 w-0 -translate-x-2 opacity-0 motion-reduce:translate-x-0'
+              : 'w-[58px] touch:w-[90px] translate-x-0 opacity-100',
           )}
         >
           <IconButton
@@ -104,14 +82,17 @@ export function ChatHeader({
             className="touch:size-11"
             onClick={onOpenSidebar}
           >
-            {phone ? <Menu /> : <PanelLeft />}
+            <PanelLeft />
           </IconButton>
           <IconButton
             label="New chat"
             shortcut="⌘⇧O"
             data-touch-icon=""
             className="touch:size-11"
-            onClick={beginNewChat}
+            onClick={() => {
+              navigate(chatRoutePath())
+              startNewChat()
+            }}
           >
             <SquarePen />
           </IconButton>

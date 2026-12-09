@@ -9,11 +9,22 @@ type PhoneSessionSearchProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   sessions: Session[]
+  now: number
+  showWorkspace: boolean
+  showUpdated: boolean
   onSelect: (id: string) => void
 }
 
-/** Bottom sheet that filters this host's sessions by title or workspace name. A result opens that chat. */
-export function PhoneSessionSearch({ open, onOpenChange, sessions, onSelect }: PhoneSessionSearchProps) {
+/** Bottom sheet that filters this host's sessions by title. A result opens that chat. */
+export function PhoneSessionSearch({
+  open,
+  onOpenChange,
+  sessions,
+  now,
+  showWorkspace,
+  showUpdated,
+  onSelect,
+}: PhoneSessionSearchProps) {
   const [query, setQuery] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const matches = filterSessionsByTitle(sessions, query)
@@ -38,7 +49,7 @@ export function PhoneSessionSearch({ open, onOpenChange, sessions, onSelect }: P
             ref={inputRef}
             type="search"
             value={query}
-            placeholder="Sessions or workspaces..."
+            placeholder="Sessions..."
             aria-label="Search sessions"
             autoCapitalize="off"
             autoCorrect="off"
@@ -54,7 +65,13 @@ export function PhoneSessionSearch({ open, onOpenChange, sessions, onSelect }: P
         <ul>
           {matches.map((session) => (
             <li key={session.id}>
-              <PhoneSessionRow session={session} onSelect={onSelect} />
+              <PhoneSessionRow
+                session={session}
+                now={now}
+                showWorkspace={showWorkspace}
+                showUpdated={showUpdated}
+                onSelect={onSelect}
+              />
             </li>
           ))}
         </ul>
