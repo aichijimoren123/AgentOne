@@ -5,13 +5,12 @@ import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 
 /**
  * Hash routes. Desktop keeps one workspace per host (sidebar + the open chat) and ignores a
- * workspace segment. On a phone the stack is two levels: the host list, then that host. The host
- * screen is the conversation, with a sidebar over the left ~80%. Workspace names are group headers
- * in that sidebar; a session or new-chat URL is the same screen with the sidebar closed.
- * - `` (no hash): standalone chat, or the hub host list
+ * workspace segment. On a phone the stack is host list, that host's workspaces, one workspace's
+ * sessions, then a chat:
+ * - `` (no hash): standalone workspaces, or the hub host list
  * - `#/hosts`: hub host list
- * - `#/hosts/<id>`: that host on a phone (sidebar open; desktop: the host workspace)
- * - `#/hosts/<id>/w/<projectId>` and `#/w/<projectId>`: the same host screen (no workspace page)
+ * - `#/hosts/<id>`: that host's workspaces on a phone (desktop: the host workspace)
+ * - `#/hosts/<id>/w/<projectId>` and `#/w/<projectId>`: that workspace's sessions
  * - `#/hosts/<id>/s/<sessionId>` and `#/s/<sessionId>`: one chat
  * - `#/hosts/<id>/w/<projectId>/s/<sessionId>`: a chat opened from that workspace
  * - `#/hosts/<id>/new` and `#/new`: a new chat
@@ -37,7 +36,7 @@ export const MOBILE_HOST_STATE = { mobileStack: 'host' } as const
 /** History state set when a phone pushes one workspace's sessions on top of the workspaces page. */
 export const MOBILE_SESSIONS_STATE = { mobileStack: 'sessions' } as const
 
-type NavigateOptions = { replace?: boolean; state?: unknown; transition?: boolean }
+type NavigateOptions = { replace?: boolean; state?: unknown }
 
 /** Returns the workspace path for the current context (standalone vs inside a hub host). */
 export function chatRoutePath(terminalId = currentTerminal()) {
@@ -105,9 +104,7 @@ export function navigate(path: string, options?: NavigateOptions) {
   // `pushState` plus a synchronous event. Assigning `location.hash` fires `hashchange`
   // on a later task, which would start a second transition and abort the first.
   const apply = () => writeHash(path, options)
-  // Phone session changes stay on the host screen: the sidebar closes over the conversation
-  // instead of sliding the whole vessel to a new page.
-  if (samePane || options?.transition === false) {
+  if (samePane) {
     apply()
     return
   }
@@ -122,9 +119,8 @@ export function navigate(path: string, options?: NavigateOptions) {
 }
 
 /**
- * Leaves a page pushed over the phone host screen (review, plugins, or a pushed thread).
- * Browser Back does the same when the visit pushed a history entry; a deep link replaces the
- * URL with that host.
+ * Leaves a mobile page that was pushed on the session list. Browser Back does the same when the
+ * visit pushed a history entry; a deep link replaces the URL so Back does not leave the app.
  */
 export function backToMobileList() {
   const state = history.state as { mobileStack?: string } | null
@@ -134,13 +130,16 @@ export function backToMobileList() {
   }
   const route = parseHashRoute(window.location.hash)
   const hostId = route.name === 'chat' ? route.hostId : undefined
+  if (route.name === 'chat' && route.projectId) {
+    navigate(workspaceSessionsPath(route.projectId, hostId), { replace: true })
+    return
+  }
   navigate(chatRoutePath(hostId), { replace: true })
 }
 
 /**
- * Pops a pushed workspace-sessions entry. The phone UI no longer opens that page — the sidebar's
- * Back uses `backToHostList` — but a history entry written with `MOBILE_SESSIONS_STATE` can still
- * be popped.
+ * Leaves one workspace's sessions for the workspaces page. Browser Back does the same when the
+ * visit pushed a history entry; a deep link replaces the URL.
  */
 export function backToWorkspaces() {
   const state = history.state as { mobileStack?: string } | null

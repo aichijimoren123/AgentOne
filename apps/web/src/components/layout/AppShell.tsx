@@ -11,7 +11,15 @@ import { SidePanel } from '@/components/side-panel/SidePanel'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { readStored, writeStored } from '@/lib/storage'
 import { cn } from '@/lib/utils'
-import { chatRoutePath, navigate, newChatRoutePath, useHashRoute } from '@/hooks/use-hash-route'
+import {
+  MOBILE_STACK_STATE,
+  backToMobileList,
+  backToWorkspaces,
+  chatRoutePath,
+  navigate,
+  newChatRoutePath,
+  useHashRoute,
+} from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useSessionRoute } from '@/hooks/use-session-route'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
@@ -63,7 +71,7 @@ function usePanelWidths(group: HTMLElement | null) {
 /**
  * Two columns, like Settings: chat history on the tray, and one white main vessel beside it. The vessel
  * holds the conversation (its header row included) and, behind a hairline, the optional tool panel.
- * Below 768px, `MobileShell` replaces both drawers with the conversation and a sidebar over it.
+ * Below 768px, `MobileShell` replaces both drawers with one full-screen page at a time.
  */
 export function AppShell() {
   const route = useHashRoute()
@@ -326,6 +334,11 @@ export function AppShell() {
     if (!maximized) setPanelWidth(size)
   }
 
+  const mobilePushed = route.name !== 'chat' || Boolean(route.sessionId) || Boolean(route.compose)
+  const phoneProjectId = route.name === 'chat' ? route.projectId : undefined
+  const phoneSessionId = route.name === 'chat' ? route.sessionId : undefined
+  const phoneCompose = route.name === 'chat' ? route.compose : undefined
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey)) return
@@ -340,18 +353,21 @@ export function AppShell() {
       }
       if (event.altKey) return
 
-      // ⌘B / Ctrl+B: toggle the desktop sidebar. The phone sidebar toggles in MobileShell.
+      // ⌘B / Ctrl+B: toggle the desktop sidebar. On a phone, return to the session list.
       if (key === 'b' && !event.shiftKey && route.name !== 'settings') {
         event.preventDefault()
         if (isDesktop) setDesktopSidebarOpen((open) => !open, 'keyboard')
+        else if (phoneProjectId && !phoneSessionId && !phoneCompose) backToWorkspaces()
+        else if (mobilePushed) backToMobileList()
         return
       }
 
-      // ⌘K / Ctrl+K: open sidebar and focus chat search. On a phone, open the session search sheet.
+      // ⌘K / Ctrl+K: open sidebar and focus chat search. On a phone, the list is the page that searches.
       if (key === 'k' && !event.shiftKey) {
         event.preventDefault()
         if (route.name === 'settings') navigate(chatRoutePath())
         if (isDesktop) setDesktopSidebarOpen(true, 'keyboard', { focusSearch: true })
+        else if (mobilePushed) navigate(chatRoutePath())
         setSearchOpen(true)
         return
       }
@@ -363,14 +379,24 @@ export function AppShell() {
         if (isDesktop) {
           if (route.name !== 'chat') navigate(chatRoutePath())
         } else {
-          navigate(newChatRoutePath(), { replace: true, state: history.state, transition: false })
+          navigate(newChatRoutePath(), { state: MOBILE_STACK_STATE })
         }
       }
     }
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isDesktop, route.name, setDesktopPanelOpen, setDesktopSidebarOpen, startNewChat])
+  }, [
+    isDesktop,
+    mobilePushed,
+    phoneCompose,
+    phoneProjectId,
+    phoneSessionId,
+    route.name,
+    setDesktopPanelOpen,
+    setDesktopSidebarOpen,
+    startNewChat,
+  ])
 
   if (route.name === 'settings') {
     return (
