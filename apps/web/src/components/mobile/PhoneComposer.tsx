@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowUp, Mic, Plus } from 'lucide-react'
 import { errorMessage } from '@/api/client'
-import { GlassButton } from '@/components/liquid-glass/glass-button'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
 import { ApprovalModePicker } from '@/components/composer/ApprovalModePicker'
 import { enterSends, TOUCH_KEYBOARD_QUERY } from '@/components/composer/composer-keys'
@@ -168,8 +167,8 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
             data-expanded={expanded ? 'true' : 'false'}
             data-phone-composer-card={expanded ? '' : undefined}
             className={cn(
-              'motion-safe:transition-[border-radius,box-shadow] motion-safe:duration-500 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]',
-              expanded ? 'rounded-[20px] border border-[#e3e3e3] bg-white shadow-(--shadow-composer)' : 'rounded-full',
+              'border border-[#e3e3e3] bg-white motion-safe:transition-[border-radius,box-shadow] motion-safe:duration-500 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]',
+              expanded ? 'rounded-[20px] shadow-(--shadow-composer)' : 'rounded-full',
             )}
           >
             {expanded ? (
@@ -271,26 +270,24 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                 </div>
               </form>
             ) : (
-              <GlassButton
+              <button
+                type="button"
                 data-new-chat-bar=""
                 aria-expanded={false}
                 onClick={expand}
-                size="lg"
-                className="w-full !px-1.5"
+                className="flex min-h-[52px] w-full items-center gap-2 rounded-full px-1.5 text-left"
               >
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#a0a0a4]">
-                  <Plus className="!size-5" aria-hidden="true" />
+                  <Plus className="size-5" aria-hidden="true" />
                 </span>
-                <span className="min-w-0 flex-1 truncate text-left text-[16px] font-normal text-[#b0b0b0]">
-                  Plan, ask, build...
-                </span>
+                <span className="min-w-0 flex-1 truncate text-[16px] text-[#b0b0b0]">Plan, ask, build...</span>
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#949498]">
-                  <Mic className="!size-5" aria-hidden="true" />
+                  <Mic className="size-5" aria-hidden="true" />
                 </span>
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#111111] text-white">
-                  <WaveformIcon className="!size-5" />
+                  <WaveformIcon />
                 </span>
-              </GlassButton>
+              </button>
             )}
           </div>
         </div>

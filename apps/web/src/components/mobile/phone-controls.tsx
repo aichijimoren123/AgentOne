@@ -1,26 +1,5 @@
 import type { ReactNode } from 'react'
-import { GlassButton } from '@/components/liquid-glass/glass-button'
 import { cn } from '@/lib/utils'
-
-/**
- * A 40px circle of the kit's clear glass, with the kit's own material, tint, and pull.
- * `w-10 !px-0` is the documented size for an icon alone. Drawers keep `PhoneCircleButton`.
- */
-export function PhoneGlassCircle({
-  label,
-  onClick,
-  children,
-}: {
-  label: string
-  onClick?: () => void
-  children: ReactNode
-}) {
-  return (
-    <GlassButton aria-label={label} onClick={onClick} className="w-10 !px-0">
-      {children}
-    </GlassButton>
-  )
-}
 
 /** A 44px hit target around a 40px opaque circle. Same fill and hairline as the Remote Control bar. */
 export function PhoneCircleButton({

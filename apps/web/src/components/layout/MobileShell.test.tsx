@@ -204,15 +204,9 @@ test('the session-list composer expands in place into one card and sends from th
   const bar = screen.getByRole('button', { name: 'Plan, ask, build...' })
   const shell = bar.closest('[data-phone-composer]')
   expect(bar.tagName).toBe('BUTTON')
-  // The collapsed pill is the kit's clear GlassButton. Its fallback classes include the kit's
-  // own `bg-white/60` and `shadow-sm`; we do not add a fill or a rim colour.
-  expect(bar.getAttribute('data-glass-host')).toBe('')
-  expect(bar.className).toContain('rounded-full')
-  expect(bar.className).toContain('bg-white/60')
-  expect(bar.className).not.toContain('bg-[#fcfcfc]')
-  expect(bar.className).not.toContain('#e4e4e4')
   expect(shell?.className).toContain('rounded-full')
-  expect(shell?.className).not.toContain('bg-white')
+  expect(shell?.className).toContain('bg-white')
+  expect(shell?.className).toContain('border')
   expect(shell?.className).not.toContain('shadow-')
 
   fireEvent.click(bar)

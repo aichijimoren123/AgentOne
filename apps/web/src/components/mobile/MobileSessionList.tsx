@@ -5,7 +5,7 @@ import { backToWorkspaces, MOBILE_STACK_STATE, navigate, sessionRoutePath, useHa
 import { useNow } from '@/hooks/use-now'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
-import { PhoneGlassCircle } from './phone-controls'
+import { PhoneCircleButton } from './phone-controls'
 import { PhoneComposer } from './PhoneComposer'
 import { usePhoneSessionPrefs } from './phone-session-prefs'
 import { PhoneSessionCustomize } from './PhoneSessionCustomize'
@@ -73,16 +73,16 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
     <div data-phone-screen="sessions" className="relative flex h-full min-h-0 flex-col bg-[#f7f7f7] text-[#1a1a1a]">
       <div inert={composerOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-center px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))]">
-          <PhoneGlassCircle label="Back" onClick={backToWorkspaces}>
-            <ChevronLeft aria-hidden="true" />
-          </PhoneGlassCircle>
-          <div className="ml-auto flex items-center gap-2">
-            <PhoneGlassCircle label="Search" onClick={() => setSearchOpen(true)}>
-              <Search aria-hidden="true" />
-            </PhoneGlassCircle>
-            <PhoneGlassCircle label="Customize" onClick={() => setCustomizeOpen(true)}>
-              <SlidersHorizontal aria-hidden="true" />
-            </PhoneGlassCircle>
+          <PhoneCircleButton label="Back" onClick={backToWorkspaces}>
+            <ChevronLeft className="size-5" aria-hidden="true" />
+          </PhoneCircleButton>
+          <div className="ml-auto flex items-center">
+            <PhoneCircleButton label="Search" onClick={() => setSearchOpen(true)}>
+              <Search className="size-[18px]" aria-hidden="true" />
+            </PhoneCircleButton>
+            <PhoneCircleButton label="Customize" onClick={() => setCustomizeOpen(true)}>
+              <SlidersHorizontal className="size-[18px]" aria-hidden="true" />
+            </PhoneCircleButton>
           </div>
         </header>
 
