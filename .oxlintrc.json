@@ -6,7 +6,7 @@
     "node": true,
     "es2024": true
   },
-  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "data/**"],
+  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "data/**", ".agents/**", ".claude/skills/**"],
   "rules": {
     "no-unused-vars": "error",
     "typescript/no-explicit-any": "error",

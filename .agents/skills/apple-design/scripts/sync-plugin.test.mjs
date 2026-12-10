@@ -1,0 +1,370 @@
+// Run with: node --test scripts/sync-plugin.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { SKILL_DIR, diffMirror, syncMirror } from './sync-plugin.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, '..');
+const syncScript = path.join(here, 'sync-plugin.mjs');
+
+/** Run fn with a throwaway repository root that holds skill files and files the copy must leave out. */
+async function withRepo(fn) {
+  const root = await mkdtemp(path.join(tmpdir(), 'sync-plugin-'));
+  const files = {
+    'SKILL.md': '# Skill\n',
+    'references/tokens.md': '# Tokens\n',
+    'references/hig/buttons.md': '# Buttons\n\n> Source: <https://developer.apple.com/design/human-interface-guidelines/buttons>\n> Section: Components\n\nApple text.\n',
+    'references/hig/liquid-glass.md': '# Liquid Glass\n\n> Curated guide\n',
+    'references/hig-lookup.md': '# HIG reference lookup\n',
+    'assets/apple-style.css': ':root {}\n',
+    'scripts/check-refs.mjs': '// check-refs\n',
+    'scripts/contrast.mjs': '// contrast\n',
+    'scripts/pull-hig.mjs': '// pull-hig\n',
+    'scripts/sync-plugin.mjs': '// sync-plugin\n',
+    'scripts/contrast.test.mjs': '// test\n',
+    'README.md': '# Readme\n',
+    'evals/cases.json': '[]\n',
+  };
+  try {
+    for (const [rel, text] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(root, rel)), { recursive: true });
+      await writeFile(path.join(root, rel), text);
+    }
+    await fn(root);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/** Every regular file under dir, as sorted posix paths relative to dir. */
+async function listFiles(dir, rel = '') {
+  const entries = await readdir(path.join(dir, rel), { withFileTypes: true });
+  const nested = await Promise.all(
+    entries.map((e) => (e.isDirectory() ? listFiles(dir, path.posix.join(rel, e.name)) : [path.posix.join(rel, e.name)])),
+  );
+  return nested.flat().sort();
+}
+
+const clean = { missing: [], changed: [], extra: [], links: [] };
+const up = SKILL_DIR.split('/').map(() => '..').join('/');
+
+test('sync copies the skill into the plugin folder and leaves out the scripts and the rest', () =>
+  withRepo(async (root) => {
+    await syncMirror(root);
+    assert.deepEqual(await listFiles(path.join(root, SKILL_DIR)), [
+      'SKILL.md',
+      'assets/apple-style.css.md',
+      'references/hig/liquid-glass.md',
+      'references/tokens.md',
+    ]);
+    assert.equal(await readFile(path.join(root, SKILL_DIR, 'references/tokens.md'), 'utf8'), '# Tokens\n');
+  }));
+
+test('sync wraps a file the plugin directory refuses in a Markdown code block', () =>
+  withRepo(async (root) => {
+    await syncMirror(root);
+    const wrapped = await readFile(path.join(root, SKILL_DIR, 'assets/apple-style.css.md'), 'utf8');
+    assert.match(wrapped, /^# apple-style\.css\n/);
+    assert.ok(wrapped.endsWith('\n```css\n:root {}\n```\n'), wrapped);
+  }));
+
+test('the code fence is longer than any run of backticks in the code', () =>
+  withRepo(async (root) => {
+    await writeFile(path.join(root, 'assets/exemplo.html'), '<pre>```js\nx\n```</pre>');
+    await syncMirror(root);
+    const wrapped = await readFile(path.join(root, SKILL_DIR, 'assets/exemplo.html.md'), 'utf8');
+    assert.ok(wrapped.endsWith('\n````html\n<pre>```js\nx\n```</pre>\n````\n'), wrapped);
+  }));
+
+test('Markdown in the copy names the wrapped file', () =>
+  withRepo(async (root) => {
+    await writeFile(
+      path.join(root, 'SKILL.md'),
+      'Start from `assets/apple-style.css`. Edit assets/apple-style.css. Keep assets/apple-style.css.md.\n',
+    );
+    await syncMirror(root);
+    assert.equal(
+      await readFile(path.join(root, SKILL_DIR, 'SKILL.md'), 'utf8'),
+      'Start from `assets/apple-style.css.md`. Edit assets/apple-style.css.md. Keep assets/apple-style.css.md.\n',
+    );
+  }));
+
+test('Markdown in the copy keeps paths that only contain or extend a wrapped path', () =>
+  withRepo(async (root) => {
+    const text = 'See src/assets/apple-style.css, assets/apple-style.css.map, and assets/apple-style.css-dark.\n';
+    await writeFile(path.join(root, 'SKILL.md'), text);
+    await syncMirror(root);
+    assert.equal(await readFile(path.join(root, SKILL_DIR, 'SKILL.md'), 'utf8'), text);
+  }));
+
+test('a wrapped name with $ patterns is written as it is', () =>
+  withRepo(async (root) => {
+    await writeFile(path.join(root, 'assets/price$&.css'), ':root {}\n');
+    await writeFile(path.join(root, 'SKILL.md'), 'See `assets/price$&.css`.\n');
+    await syncMirror(root);
+    assert.equal(await readFile(path.join(root, SKILL_DIR, 'SKILL.md'), 'utf8'), 'See `assets/price$&.css.md`.\n');
+  }));
+
+test('Markdown with an upper-case extension also names the wrapped file', () =>
+  withRepo(async (root) => {
+    await writeFile(path.join(root, 'references/NOTES.MD'), 'Start from assets/apple-style.css.\n');
+    await syncMirror(root);
+    assert.equal(
+      await readFile(path.join(root, SKILL_DIR, 'references/NOTES.MD'), 'utf8'),
+      'Start from assets/apple-style.css.md.\n',
+    );
+  }));
+
+test('sync leaves text marked repository-only out of the copy', () =>
+  withRepo(async (root) => {
+    await writeFile(
+      path.join(root, 'references/tokens.md'),
+      'Before.\n\n<!-- repository-only -->\nRun `node scripts/contrast.mjs`.\n<!-- /repository-only -->\n\nAfter.\n',
+    );
+    await syncMirror(root);
+    assert.equal(await readFile(path.join(root, SKILL_DIR, 'references/tokens.md'), 'utf8'), 'Before.\n\nAfter.\n');
+  }));
+
+test('sync refuses marker lines that are almost right instead of shipping their text', () =>
+  withRepo(async (root) => {
+    await writeFile(path.join(root, 'SKILL.md'), 'A\n<!--repository-only-->\nRun it.\n<!--/repository-only-->\n');
+    await assert.rejects(syncMirror(root), /SKILL\.md/);
+  }));
+
+test('sync refuses a copied text file that is not UTF-8', () =>
+  withRepo(async (root) => {
+    await writeFile(path.join(root, 'references/data.json'), Buffer.from([0x7b, 0x00, 0xff, 0x7d]));
+    await assert.rejects(syncMirror(root), /references\/data\.json/);
+  }));
+
+test('sync refuses a repository-only marker that is never closed', () =>
+  withRepo(async (root) => {
+    await writeFile(path.join(root, 'SKILL.md'), '<!-- repository-only -->\nRun it.\n');
+    await assert.rejects(syncMirror(root), /SKILL\.md/);
+  }));
+
+test('sync refuses to wrap a file that is not UTF-8 text', () =>
+  withRepo(async (root) => {
+    await writeFile(path.join(root, 'assets/font.woff2'), Buffer.from([0x77, 0x4f, 0x46, 0x32, 0x00, 0xff, 0xfe]));
+    await assert.rejects(syncMirror(root), /assets\/font\.woff2/);
+  }));
+
+test('a wrapped file keeps the line endings of its code', () =>
+  withRepo(async (root) => {
+    await writeFile(path.join(root, 'assets/apple-style.css'), ':root {}\r\n');
+    await syncMirror(root);
+    const wrapped = await readFile(path.join(root, SKILL_DIR, 'assets/apple-style.css.md'), 'utf8');
+    assert.equal(wrapped.replaceAll('\r\n', '').includes('\n'), false, JSON.stringify(wrapped));
+  }));
+
+test('sync refuses a file whose wrapped name another file already has', () =>
+  withRepo(async (root) => {
+    await writeFile(path.join(root, 'assets/apple-style.css.md'), '# Notes\n');
+    await assert.rejects(syncMirror(root), /assets\/apple-style\.css\.md/);
+  }));
+
+test("the copy leaves out Apple's generated pages and the lookup table, and the check accepts that", () =>
+  withRepo(async (root) => {
+    await syncMirror(root);
+    await assert.rejects(lstat(path.join(root, SKILL_DIR, 'references/hig/buttons.md')));
+    await assert.rejects(lstat(path.join(root, SKILL_DIR, 'references/hig-lookup.md')));
+    await writeFile(path.join(root, 'references/hig/menus.md'), '# Menus\n\n> Source: <https://example.com>\n> Section: Components\n');
+    assert.deepEqual(await diffMirror(root), clean);
+  }));
+
+test('the check finds no differences right after a sync', () =>
+  withRepo(async (root) => {
+    await syncMirror(root);
+    assert.deepEqual(await diffMirror(root), clean);
+  }));
+
+test('the check reports a source edited after the sync, even at the same length', () =>
+  withRepo(async (root) => {
+    await syncMirror(root);
+    await writeFile(path.join(root, 'references/tokens.md'), '# Tokenz\n');
+    assert.deepEqual(await diffMirror(root), { ...clean, changed: ['references/tokens.md'] });
+  }));
+
+test('the check reports an asset edited after the sync under its wrapped name', () =>
+  withRepo(async (root) => {
+    await syncMirror(root);
+    await writeFile(path.join(root, 'assets/apple-style.css'), ':root{}\n\n');
+    assert.deepEqual(await diffMirror(root), { ...clean, changed: ['assets/apple-style.css.md'] });
+  }));
+
+test('the check reports a page added to the sources', () =>
+  withRepo(async (root) => {
+    await syncMirror(root);
+    await writeFile(path.join(root, 'references/hig/guide.md'), '# A curated guide\n');
+    assert.deepEqual(await diffMirror(root), { ...clean, missing: ['references/hig/guide.md'] });
+  }));
+
+test('the check reports a page left behind in the copy', () =>
+  withRepo(async (root) => {
+    await syncMirror(root);
+    await writeFile(path.join(root, SKILL_DIR, 'references/hig/retired.md'), '# Retired\n');
+    assert.deepEqual(await diffMirror(root), { ...clean, extra: ['references/hig/retired.md'] });
+  }));
+
+test('sync removes pages that left the sources', () =>
+  withRepo(async (root) => {
+    await syncMirror(root);
+    await unlink(path.join(root, 'references/tokens.md'));
+    await syncMirror(root);
+    assert.deepEqual(await diffMirror(root), clean);
+  }));
+
+test('the check flags a symlink in the copy even when it points at the same text', () =>
+  withRepo(async (root) => {
+    await syncMirror(root);
+    await unlink(path.join(root, SKILL_DIR, 'SKILL.md'));
+    await symlink(`${up}/SKILL.md`, path.join(root, SKILL_DIR, 'SKILL.md'));
+    assert.deepEqual((await diffMirror(root)).links, ['SKILL.md']);
+  }));
+
+test('sync replaces the symlinked layout with real files', () =>
+  withRepo(async (root) => {
+    await mkdir(path.join(root, SKILL_DIR), { recursive: true });
+    await symlink(`${up}/SKILL.md`, path.join(root, SKILL_DIR, 'SKILL.md'));
+    await symlink(`${up}/references`, path.join(root, SKILL_DIR, 'references'));
+    await syncMirror(root);
+    assert.deepEqual(await diffMirror(root), clean);
+    assert.ok((await lstat(path.join(root, SKILL_DIR, 'references'))).isDirectory());
+    assert.ok((await lstat(path.join(root, 'references/tokens.md'))).isFile(), 'the sources survive the sync');
+  }));
+
+test('sync refuses a symlink in the sources and leaves the copy alone', () =>
+  withRepo(async (root) => {
+    await syncMirror(root);
+    await symlink('tokens.md', path.join(root, 'references/alias.md'));
+    await assert.rejects(syncMirror(root), /symlink/i);
+    assert.ok((await lstat(path.join(root, SKILL_DIR, 'SKILL.md'))).isFile());
+  }));
+
+test('sync refuses when a copied path is missing from the root and leaves the copy alone', () =>
+  withRepo(async (root) => {
+    await syncMirror(root);
+    await rm(path.join(root, 'assets'), { recursive: true });
+    await assert.rejects(syncMirror(root), /missing/i);
+    assert.ok((await lstat(path.join(root, SKILL_DIR, 'SKILL.md'))).isFile());
+  }));
+
+test('sync refuses to delete through a symlinked parent folder', () =>
+  withRepo(async (root) => {
+    const elsewhere = await mkdtemp(path.join(tmpdir(), 'sync-plugin-elsewhere-'));
+    const [top, ...rest] = SKILL_DIR.split('/');
+    try {
+      await mkdir(path.join(elsewhere, ...rest), { recursive: true });
+      await writeFile(path.join(elsewhere, ...rest, 'keep.txt'), 'keep\n');
+      await symlink(elsewhere, path.join(root, top));
+      await assert.rejects(syncMirror(root), /symlink/i);
+      assert.equal(await readFile(path.join(elsewhere, ...rest, 'keep.txt'), 'utf8'), 'keep\n');
+    } finally {
+      await rm(elsewhere, { recursive: true, force: true });
+    }
+  }));
+
+test('the command line exits 1 on differences or a bad argument, and 0 once synced', () =>
+  withRepo(async (root) => {
+    const script = path.join(root, 'scripts/sync-plugin.mjs');
+    await copyFile(syncScript, script);
+    const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+    assert.equal(run('--check').status, 1, 'a missing copy is a difference');
+    assert.equal(run('--chek').status, 1, 'an unknown argument is refused');
+    assert.equal(run().status, 0);
+    assert.equal(run('--check').status, 0);
+  }));
+
+test('importing the module from standard input neither runs nor crashes it', () => {
+  const run = spawnSync(process.execPath, ['--input-type=module', '-'], {
+    input: `await import(${JSON.stringify(pathToFileURL(syncScript).href)});`,
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, '');
+});
+
+test('the committed plugin folder matches the repository root', async () => {
+  assert.deepEqual(await diffMirror(repoRoot), clean, 'run node scripts/sync-plugin.mjs');
+});
+
+/** What the plugin directory accepts from a publisher that is not a Verified organization. */
+const ACCEPTED = /\.(md|txt|json|ya?ml|png|jpe?g|gif|webp|ico)$/i;
+const IMAGE = /\.(png|jpe?g|gif|webp|ico)$/i;
+
+test('the committed plugin holds only file types the plugin directory accepts', async () => {
+  const pluginDir = path.join(repoRoot, SKILL_DIR.split('/')[0]);
+  const files = (await listFiles(pluginDir)).filter((rel) => path.posix.basename(rel) !== '.DS_Store');
+  assert.deepEqual(files.filter((rel) => !ACCEPTED.test(rel)), [], 'only Markdown, text, JSON, YAML, and images');
+  const texts = files.filter((rel) => !IMAGE.test(rel));
+  const contents = await Promise.all(texts.map((rel) => readFile(path.join(pluginDir, rel))));
+  assert.deepEqual(texts.filter((_, i) => contents[i].subarray(0, 2).toString() === '#!'), [], 'no file starts with #!');
+  const utf8 = new TextDecoder('utf-8', { fatal: true });
+  const isText = (bytes) => {
+    try {
+      return !utf8.decode(bytes).includes('\0');
+    } catch {
+      return false;
+    }
+  };
+  assert.deepEqual(texts.filter((_, i) => !isText(contents[i])), [], 'every text file is UTF-8 without NUL bytes');
+  const bytes = contents.reduce((sum, b) => sum + b.length, 0);
+  assert.ok(bytes <= 500 * 1024, `${bytes} bytes besides images; the directory allows 500 KiB`);
+});
+
+/**
+ * Top-level fields of the Claude manifest that the plugin directory accepts from a publisher that is not a Verified
+ * organization: the ones this plugin uses, which its check let through, and the five more its rules name. It refused
+ * network.
+ */
+const MANIFEST_FIELDS = new Set([
+  'name', 'displayName', 'version', 'description', 'author', 'homepage', 'repository', 'license',
+  'keywords', 'icon', 'supportUrl', 'skills',
+  'categories', 'tags', 'contributors', '_comment', '$comment',
+]);
+
+test('the Claude manifest has only fields the plugin directory accepts', async () => {
+  const manifestPath = path.join(repoRoot, SKILL_DIR.split('/')[0], '.claude-plugin', 'plugin.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  assert.deepEqual(
+    Object.keys(manifest).filter((field) => !MANIFEST_FIELDS.has(field)),
+    [],
+    'the directory takes other fields only from Verified organizations; confirm it accepts one before adding it here',
+  );
+});
+
+/** A command line of a shell or an interpreter, which the plugin directory reads for the files it names. */
+const COMMAND = /^(?:\$ )?(?:node|npx|python3?|bash|sh|zsh|deno|bun|ruby|perl)\s/;
+
+test("no command in the plugin's text names a file the plugin ships", async () => {
+  const skillDir = path.join(repoRoot, SKILL_DIR);
+  const files = await listFiles(skillDir);
+  const shipped = new Set(files);
+  const named = [];
+  for (const rel of files.filter((f) => /\.md$/i.test(f))) {
+    const text = await readFile(path.join(skillDir, rel), 'utf8');
+    const lines = [
+      ...[...text.matchAll(/^```(?:bash|sh|shell|zsh|console)\b[^\n]*\n([\s\S]*?)^```/gm)].flatMap((m) => m[1].split('\n')),
+      ...[...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]),
+    ];
+    for (const line of lines.map((l) => l.trim()).filter((l) => COMMAND.test(l))) {
+      named.push(...line.split(/\s+/).filter((token) => shipped.has(token)).map((token) => `${rel}: ${token}`));
+    }
+  }
+  assert.deepEqual(named, []);
+});
+
+test('check-refs passes on the committed plugin folder and names what the copy leaves out', () => {
+  const result = spawnSync(process.execPath, [path.join(here, 'check-refs.mjs'), path.join(repoRoot, SKILL_DIR)], {
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /AGENTS\.md/);
+  assert.match(result.stdout, /evals\/README\.md/);
+  assert.match(result.stdout, /scripts\/contrast\.mjs/);
+});
