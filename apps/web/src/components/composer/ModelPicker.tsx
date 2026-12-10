@@ -136,7 +136,7 @@ function groupModels(models: ModelOption[], multipleProviders: boolean): GroupBu
 }
 
 const popupSurface =
-  'rounded-(--radius-popover) bg-popover text-popover-foreground shadow-[0_10px_30px_-6px_rgb(0_0_0/0.12),0_2px_8px_-2px_rgb(0_0_0/0.05)] ring-1 ring-border'
+  'rounded-(--radius-popover) bg-popover text-popover-foreground shadow-(--shadow-picker) ring-1 ring-border'
 
 /**
  * Models come from pi on the server: whatever its credentials can reach.

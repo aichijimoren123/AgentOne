@@ -172,7 +172,7 @@ export function HostsPage() {
           ) : null}
 
           {terminals.length === 0 ? (
-            <div className="mt-6 rounded-2xl border bg-card p-6 shadow-[0_1px_2px_rgb(0_0_0/0.04)] sm:p-8">
+            <div className="mt-6 rounded-2xl border bg-card p-6 shadow-(--shadow-subtle) sm:p-8">
               <div className="flex size-10 items-center justify-center rounded-xl bg-shell text-foreground/70 ring-1 ring-inset ring-border">
                 <Monitor className="size-5" aria-hidden="true" />
               </div>

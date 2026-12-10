@@ -137,7 +137,7 @@ export function CodeReviewView() {
     <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
       <GlyphRain />
       <div className="relative flex flex-col items-center px-6 text-center">
-        <div className="mb-6 flex size-16 items-center justify-center rounded-2xl bg-background shadow-[0_1px_3px_rgba(0,0,0,0.08),0_6px_20px_rgba(0,0,0,0.06)] ring-1 ring-border/60">
+        <div className="mb-6 flex size-16 items-center justify-center rounded-2xl bg-background shadow-(--shadow-card) ring-1 ring-border/60">
           <GitPullRequestArrow className="size-8" strokeWidth={2.25} />
         </div>
         <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-foreground font-stretch-normal">
