@@ -175,3 +175,39 @@ test('pressing the shut row does not open it, so a tap on its empty end cannot l
   expect(shut.some((node) => node.textContent?.includes('Model One'))).toBe(true)
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+
+test('a message sent while the agent works shows above the phone composer and can be taken back', async () => {
+  // Queued rows are kept out of the transcript (they would split the live turn), so on a phone the
+  // strip above the composer is the only place they show (docs/plan/lody-m1.md, L1).
+  const withdrawQueued = mock(async () => 'also run the tests')
+  renderComposer({
+    activeSession: { ...session, status: 'working' },
+    isWorking: true,
+    messages: [
+      {
+        id: 'q1',
+        sessionId: 's1',
+        role: 'user',
+        content: 'also run the tests',
+        attachments: [],
+        toolName: null,
+        toolInput: null,
+        toolStatus: null,
+        status: 'pending',
+        queued: 'steer',
+        createdAt: 3,
+      },
+    ],
+    withdrawQueued,
+  } as Partial<ChatContextValue>)
+
+  const strip = screen.getByRole('list', { name: 'Messages waiting to be sent' })
+  expect(strip.textContent).toContain('also run the tests')
+  expect(strip.textContent).toContain('as soon as it can')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Take this message back' }))
+  await wait(0)
+  expect(withdrawQueued).toHaveBeenCalledWith('q1')
+  // Its text comes back into the box to edit or send again.
+  expect(message().value).toBe('also run the tests')
+})

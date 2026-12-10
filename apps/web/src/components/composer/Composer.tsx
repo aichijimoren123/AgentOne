@@ -522,6 +522,8 @@ export function Composer() {
               onExited={() => setSlashShown(false)}
             />
           ) : null}
+          {/* Sent while working, not delivered yet. The transcript leaves them out, so this is where they show. */}
+          <QueuedMessages messages={messages} onWithdraw={(message) => void withdraw(message)} />
           <PhoneComposerSurface
             formRef={formRef}
             data-slot="composer-frame"
