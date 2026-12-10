@@ -501,14 +501,14 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
             {subject ? <span className={commandLike ? 'font-mono text-[12.5px]' : undefined}>{subject}</span> : name}?
           </span>
         </ItemTitle>
-        <ItemDescription className="flex items-center gap-1.5 text-[12.5px]">
-          <span className="truncate">{copy.effect}</span>
+        <ItemDescription className="flex flex-wrap items-center gap-x-1.5 text-[12.5px] md:flex-nowrap">
+          <span className="md:truncate">{copy.effect}</span>
           {preview ? (
             <button
               type="button"
               aria-expanded={showDetails}
               onClick={() => setShowDetails((open) => !open)}
-              className="inline-flex shrink-0 items-center gap-0.5 rounded-sm text-foreground/70 transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="relative inline-flex shrink-0 items-center gap-0.5 rounded-sm text-foreground/70 transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 touch:after:absolute touch:after:-inset-x-2 touch:after:-inset-y-3"
             >
               Details
               <ChevronRight
@@ -519,7 +519,8 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
           ) : null}
         </ItemDescription>
       </ItemContent>
-      <ItemActions>
+      {/* Phones: the decision gets its own row, two 44px buttons that split the card's width (Approve trailing). */}
+      <ItemActions className="max-md:basis-full max-md:[&>button]:h-11 max-md:[&>button]:flex-1 max-md:[&>button]:text-sm">
         <Button type="button" variant="outline" size="sm" disabled={deciding} onClick={() => void decide('deny')}>
           Deny
         </Button>

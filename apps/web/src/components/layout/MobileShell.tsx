@@ -22,6 +22,13 @@ type MobileShellProps = {
   onPanelOpenChange: (open: boolean) => void
 }
 
+/** History state key for the entry the phone side panel pushes over its chat. */
+const PANEL_STATE = 'mobilePanel'
+
+function panelEntry() {
+  return Boolean((history.state as Record<string, unknown> | null)?.[PANEL_STATE])
+}
+
 /**
  * Phone layout: one full-screen page. A host opens its workspaces, a workspace opens its sessions,
  * and a chat is pushed on top of those. Review, plugins, and the side panel are pages too.
@@ -57,6 +64,32 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return
     pageRef.current?.focus({ preventScroll: true })
   }, [screen])
+
+  // The side panel is a page pushed over the chat, so it takes a history entry of its own: the system
+  // Back (an iOS edge swipe, Android's Back) closes it and leaves the chat on screen. It only belongs
+  // to a chat; on any other page it closes, so it never covers the session list.
+  useEffect(() => {
+    if (!panelOpen) return
+    if (screen !== 'thread') {
+      onPanelOpenChange(false)
+      return
+    }
+    if (!panelEntry()) history.pushState({ ...history.state, [PANEL_STATE]: true }, '', location.href)
+    const onPop = () => {
+      if (!panelEntry()) onPanelOpenChange(false)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [panelOpen, screen, onPanelOpenChange])
+
+  // Closed by its Back button or a shortcut rather than by the system Back: drop the entry it pushed.
+  const panelWasOpen = useRef(false)
+  useEffect(() => {
+    if (panelWasOpen.current && !panelOpen && panelEntry()) history.back()
+    panelWasOpen.current = panelOpen
+  }, [panelOpen])
+
+  const closePanel = () => onPanelOpenChange(false)
 
   let page: ReactNode
   if (screen === 'sessions') {
@@ -107,14 +140,9 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
       >
         {page}
       </div>
-      {panelOpen ? (
+      {panelOpen && screen === 'thread' ? (
         <div className="fixed inset-0 z-40 flex flex-col bg-shell pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
-          <SidePanel
-            className="h-full w-full"
-            project={project}
-            isDesktop={false}
-            onCollapse={() => onPanelOpenChange(false)}
-          />
+          <SidePanel className="h-full w-full" project={project} isDesktop={false} onCollapse={closePanel} />
         </div>
       ) : null}
       <Toast />
@@ -125,7 +153,7 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
 function MobilePage({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-1 px-1.5 pt-[env(safe-area-inset-top,0px)]">
+      <header className="flex h-[calc(3rem+env(safe-area-inset-top,0px))] shrink-0 items-center gap-1 px-1.5 pt-[env(safe-area-inset-top,0px)]">
         <IconButton label="Back" data-touch-icon="" className="touch:size-11" onClick={onBack}>
           <ArrowLeft />
         </IconButton>

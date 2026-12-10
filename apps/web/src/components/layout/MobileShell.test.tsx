@@ -60,7 +60,12 @@ const me: Me = {
   mode: 'hub',
 }
 
-function renderShell(options?: { sessions?: Session[]; model?: string | null }) {
+function renderShell(options?: {
+  sessions?: Session[]
+  model?: string | null
+  panelOpen?: boolean
+  onPanelOpenChange?: (open: boolean) => void
+}) {
   const openSession = mock(() => {})
   const startNewChat = mock(() => {})
   const sendMessage = mock(async () => {})
@@ -138,8 +143,8 @@ function renderShell(options?: { sessions?: Session[]; model?: string | null }) 
             <MobileShell
               searchOpen={false}
               onSearchOpenChange={() => {}}
-              panelOpen={false}
-              onPanelOpenChange={() => {}}
+              panelOpen={options?.panelOpen ?? false}
+              onPanelOpenChange={options?.onPanelOpenChange ?? (() => {})}
             />
           </ChatContext.Provider>
         </TerminalContext.Provider>
@@ -305,4 +310,34 @@ test('back on a deep-linked session list replaces the URL with the workspaces pa
   renderShell()
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(window.location.hash).toBe('#/hosts/host-1')
+})
+
+test('the side panel only opens over a chat, never over the workspaces or session list', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1')
+  const onPanelOpenChange = mock((_open: boolean) => {})
+  renderShell({ panelOpen: true, onPanelOpenChange })
+
+  expect(document.querySelector('[data-mobile-screen="workspaces"]')).toBeTruthy()
+  expect(screen.queryByRole('complementary', { name: 'Side panel' })).toBeNull()
+  expect(onPanelOpenChange).toHaveBeenCalledWith(false)
+})
+
+test('the side panel takes a history entry, so the system Back closes it and keeps the chat', async () => {
+  window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/s/s1')
+  const onPanelOpenChange = mock((_open: boolean) => {})
+  renderShell({ panelOpen: true, onPanelOpenChange })
+
+  expect(await screen.findByRole('complementary', { name: 'Side panel' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Back to chat' }).className).toContain('size-11')
+  expect(window.history.state).toEqual({ mobileStack: 'thread', mobilePanel: true })
+  expect(onPanelOpenChange).not.toHaveBeenCalled()
+
+  act(() => {
+    // What the system Back leaves behind: the chat's own entry, then popstate. happy-dom's history.back()
+    // does not restore an entry pushed for the same URL, so the test puts the chat's state back itself.
+    window.history.replaceState({ mobileStack: 'thread' }, '', window.location.href)
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
+  })
+  expect(onPanelOpenChange).toHaveBeenCalledWith(false)
+  expect(window.location.hash).toBe('#/hosts/host-1/s/s1')
 })

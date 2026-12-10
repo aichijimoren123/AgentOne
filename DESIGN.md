@@ -398,13 +398,13 @@ The composer is two tiers that dock as one object. An outer tray holds the conte
 
 ### Side Panel
 
-- **Tabs:** content-width pills (`30px` tall, `72px–200px`, title truncates), `14px` label with a `15px` file icon. On desktop the row lines up with the conversation header inside the main vessel, and the panel's own close button shows only when the panel is maximized (the header toggle closes it otherwise). On phones the panel is a full-screen page and the tab row sits at its top. Active tab gets the Active Wash and ink text; inactive tabs are muted and pick up Hover Wash. Close `×` is a `20px` pill revealed on hover/focus and always shown on the active tab.
+- **Tabs:** content-width pills (`30px` tall, `72px–200px`, title truncates), `14px` label with a `15px` file icon. On desktop the row lines up with the conversation header inside the main vessel, and the panel's own close button shows only when the panel is maximized (the header toggle closes it otherwise). On phones the panel is a full-screen page pushed over its chat and the tab row sits at its top, led by a `44px` Back (`Back to chat`) in the leading corner; with no tabs, the row is Back and the title `Tools`. Opening it pushes a history entry, so the system Back (an iOS edge swipe, Android Back) closes it and leaves the chat on screen; it never stays open over the session list. Active tab gets the Active Wash and ink text; inactive tabs are muted and pick up Hover Wash. Close `×` is a `20px` pill revealed on hover/focus and always shown on the active tab.
 - **Content:** shares the main vessel on desktop (no second frame). On phones it fills that full-screen page. The empty launcher's tool tiles are `16px` cards.
 
 ### Conversation Flow
 
 - **User Bubble:** Message Bubble fill, `18px` radius, prose type.
-- **Tool Confirmation:** `Item` outline card — `16px` radius, white, `1px` `--border`, Card Lift. Muted tool icon, one-line `14px` question (`Run <command>?`, command in mono), muted effect line with `Details ›`, right-aligned `Deny` (outline) / `Approve` (primary). Once answered it becomes a trace line.
+- **Tool Confirmation:** `Item` outline card — `16px` radius, white, `1px` `--border`, Card Lift. Muted tool icon, one-line `14px` question (`Run <command>?`, command in mono), muted effect line with `Details ›`, right-aligned `Deny` (outline) / `Approve` (primary). Below `768px` the effect line wraps instead of truncating, and `Deny` / `Approve` take their own row: two `44px` buttons at `14px` that split the card's width, Approve trailing. `Details` keeps its size but gets a larger hit area on touch. Once answered it becomes a trace line.
 - **Files Changed:** `16px` card with Card Lift; `36px` header (`14px` count, pill `Review` action), `28px` compact file rows with tabular `+/−` counts.
 - **Error Strip:** collapsed `32px` strip (`12px` radius, `1px` `--border`, Card Lift, muted alert icon), title + one-line summary; expands to the full summary and raw JSON. No red tint.
 - **Turn Trace:** text-only lines in the compact step; a live turn folds under `Working for …` → `Worked for …`, ending with a shimmering `Thinking` line between steps.

@@ -131,7 +131,8 @@ function WorkCollapsible({
 
   return (
     <TraceCollapsible open={open} onOpenChange={setUserOpen}>
-      <TraceCollapsibleTrigger>
+      {/* Stands alone above the reply, so on touch its hit area can reach past the 19px line. */}
+      <TraceCollapsibleTrigger className="relative touch:after:absolute touch:after:-inset-x-2 touch:after:-inset-y-3">
         <TraceLine status={status}>
           <TraceTitle>{headline}</TraceTitle>
         </TraceLine>
