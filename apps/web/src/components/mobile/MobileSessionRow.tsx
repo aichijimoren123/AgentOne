@@ -111,7 +111,7 @@ export function MobileSessionRow({ session, now, active, inset = false, onSelect
           data-sidebar-row=""
           data-session-row=""
           className={cn(
-            'group/session relative flex min-h-14 w-full items-center rounded-lg transition-colors active:bg-foreground/16 data-[popup-open]:bg-foreground/12',
+            'group/session relative flex min-h-14 w-full items-center rounded-lg transition-colors active:duration-0 active:bg-foreground/12 data-[popup-open]:bg-foreground/12',
             active ? 'bg-sidebar-accent font-medium text-foreground' : 'hoverable:hover:bg-surface-hover',
           )}
           onClickCapture={(event) => {
@@ -170,7 +170,7 @@ export function MobileSessionRow({ session, now, active, inset = false, onSelect
                   type="button"
                   data-session-overflow=""
                   aria-label={`Actions for ${session.title}`}
-                  className="flex size-11 shrink-0 items-center justify-center rounded-(--radius-control) text-muted-foreground active:bg-foreground/12 active:text-foreground"
+                  className="flex size-11 shrink-0 items-center justify-center rounded-(--radius-control) text-muted-foreground transition-colors active:duration-0 active:bg-foreground/12 active:text-foreground"
                 />
               }
             >

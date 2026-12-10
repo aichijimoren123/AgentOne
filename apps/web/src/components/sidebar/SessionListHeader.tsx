@@ -49,7 +49,7 @@ export function SessionListHeader() {
               aria-label="View options"
               title="View options"
               data-touch-icon=""
-              className="size-6 touch:size-11 text-muted-foreground hover:bg-surface-hover hover:text-foreground active:bg-surface-active active:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground [&_svg]:size-3.5"
+              className="size-6 touch:size-11 text-muted-foreground hover:bg-surface-hover hover:text-foreground active:bg-surface-active active:duration-0 active:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground [&_svg]:size-3.5"
             />
           }
         >

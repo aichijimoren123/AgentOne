@@ -82,7 +82,7 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
                       setOpen(false)
                       void onChange(option.value)
                     }}
-                    className="flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors active:bg-surface-active"
+                    className="flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors active:duration-0 active:bg-foreground/12"
                   >
                     <Icon
                       className={cn('size-[18px] shrink-0', option.caution ? 'text-destructive' : 'text-foreground/70')}

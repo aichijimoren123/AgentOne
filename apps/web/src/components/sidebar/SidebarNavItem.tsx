@@ -27,7 +27,7 @@ export function SidebarNavItem({
       onClick={onClick}
       data-sidebar-row=""
       className={cn(
-        'group/nav flex h-8 w-full touch:h-11 items-center gap-2.5 rounded-lg px-2.5 text-left text-[15px] transition-colors md:text-sm active:bg-foreground/12 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-foreground/70',
+        'group/nav flex h-8 w-full touch:h-11 items-center gap-2.5 rounded-lg px-2.5 text-left text-[15px] transition-colors md:text-sm active:duration-0 active:bg-foreground/12 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-foreground/70',
         vessel
           ? cn(trayVesselButton, 'mb-1 h-[34px] touch:h-11', active && 'font-medium md:font-normal')
           : active

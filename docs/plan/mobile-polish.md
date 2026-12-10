@@ -66,9 +66,9 @@
 |---|---|---|---|
 | **M1** | **iOS 左滑返回会播两次动画。** Safari 自己先播一次滑动返回动画，`popstate` 之后 `runViewTransition` 又播一遍淡入加 12px 位移，看起来像"闪一下" | `gestures.md › Best practices`："Handle gestures as responsively as possible" | 在 `use-hash-route.ts` 的 `popstate` 里读 `event.hasUAVisualTransition`，为 `true` 时直接更新页面、不播视图过渡。需要真机验证（iOS 18 Safari、Android Chrome） |
 | **M2** | **侧面板没有转场。** 列表 ↔ 聊天是推入动画，侧面板却是瞬间出现、瞬间消失，同一个栈里有两种行为 | `motion.md`：动效要一致、有目的 | 侧面板和页面共用推入/返回的转场（view transition 或 `translateX` 加 `--ease-continuity`，360ms）；开启减弱动态效果时改为 150ms 淡入淡出 |
-| **M3** | **iOS 点按时会出现灰色闪块。** 全站没有设置 `-webkit-tap-highlight-color`，系统的点按高亮和我们自己的 `active:` 按压态叠在一起 | `feedback.md`：反馈只给一种 | `index.css` 的 `@layer base` 里加 `-webkit-tap-highlight-color: transparent`，统一交给 `active:` 按压态 |
-| **M4** | **按压态有四种写法**：`active:bg-foreground/12`、`/16`、`bg-surface-active`、`bg-surface-hover` 混用 | `DESIGN.md` One Ink Rule | 新增 `--surface-pressed`（`ink / 0.10`），手机上所有可点击的行和按钮统一用它；按下立即生效，松开后 150ms 淡出（`transition-[background-color] duration-150`，按下时用 `duration-0`） |
-| **M5** | **长按会触发 iOS 的文字选择和系统菜单。** 会话行长按本该打开操作菜单，但 iOS 会先选中标题文字，或弹出链接预览 | `gestures.md › Best practices` | 会话行、主机行和所有 `[data-touch-icon]` 加 `-webkit-touch-callout: none; user-select: none`；消息正文保持可选 |
+| **M3** | **（已完成）** **iOS 点按时会出现灰色闪块。** 全站没有设置 `-webkit-tap-highlight-color`，系统的点按高亮和我们自己的 `active:` 按压态叠在一起 | `feedback.md`：反馈只给一种 | `index.css` 的 `@layer base` 里加 `-webkit-tap-highlight-color: transparent`，统一交给 `active:` 按压态 |
+| **M4** | **（已完成）** **按压态有四种写法**：`active:bg-foreground/12`、`/16`、`bg-surface-active`、`bg-surface-hover` 混用 | `DESIGN.md` One Ink Rule | 行和文字按钮统一用 `DESIGN.md` 已有的 `foreground / 0.12`（深色模式下 `foreground` 会自动翻转，不必另加 token）；图标按钮保持 `--surface-active`。按下立即生效（`active:duration-0`），松开后 150ms 淡出。 |
+| **M5** | **（已完成）** **长按会触发 iOS 的文字选择和系统菜单。** 会话行长按本该打开操作菜单，但 iOS 会先选中标题文字，或弹出链接预览 | `gestures.md › Best practices` | 会话行、主机行和所有 `[data-touch-icon]` 加 `-webkit-touch-callout: none; user-select: none`；消息正文保持可选 |
 | **M6** | **页面转场太"虚"。** 列表 ↔ 聊天是 360ms 的交叉淡化加 12px 位移，返回按钮和标题一起淡出淡入，顶栏看起来在闪 | `motion.md`；`toolbars.md › Navigation` | 给 app bar 单独设一个 `view-transition-name`，让它保持不动，只淡化标题文字；内容层位移加大到约 24px，旧页面反向移动 8px 做视差。时长不变 |
 | **M7** | **iOS 软键盘弹出时，整页被推上去，顶栏移出屏幕。** 代码里没有处理键盘（没有 `visualViewport`、`interactive-widget`） | `layout.md › Adaptability`；`virtual-keyboards.md` | viewport 加 `interactive-widget=resizes-content`（Android Chrome）；iOS 上用 `visualViewport` 监听，把外壳高度设为可视高度（`--app-height`），composer 贴在键盘上方，顶栏保持可见。**必须真机验证** |
 | **M8** | **从聊天返回列表后，那一行一直是高亮状态**，看起来像被选中了 | `lists-and-tables.md › Best practices`：导航用的行在返回后不应保留选中态 | 手机列表只在返回动画期间短暂高亮（约 300ms 后淡出），之后和其他行一样 |
@@ -122,7 +122,6 @@
 | `--bubble` | `#f1f1f2` | `#252528` | 正文 13.1 |
 | `--surface-hover` | `ink / 0.045` | `rgb(237 237 239 / 0.06)` | 容器上约 `#232325` |
 | `--surface-active` / `--sidebar-accent` | `ink / 0.07` | `rgb(237 237 239 / 0.09)` | 容器上约 `#29292b` |
-| `--surface-pressed`（§2 M4 新增） | `ink / 0.10` | `rgb(237 237 239 / 0.12)` | |
 | `--border-subtle` / `--sidebar-border` | `ink / 0.06` | `rgb(237 237 239 / 0.07)` | |
 | `--border` | `ink / 0.085` | `rgb(237 237 239 / 0.10)` | |
 | `--border-strong` | `ink / 0.14` | `rgb(237 237 239 / 0.16)` | |

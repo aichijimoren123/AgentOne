@@ -373,6 +373,13 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 - **Destructive Action:** Outline geometry with Vermilion label; `#fef2f2` wash on hover.
 - **Icon Button:** `28px` circle, muted icon at rest → ink with `--surface-hover` on hover; `--surface-active` when pressed or open. Always paired with a tooltip (with shortcut hint where one exists). Sidebar and chat-header icon buttons stay `28px` on a fine pointer and grow to `44px` on phones and coarse pointers (see Sidebar).
 
+### Touch
+
+- **One press wash.** Every row and text button that can be tapped — sidebar rows, the connect page's rows, tray-vessel buttons, and the rows in bottom sheets (model, permissions, `+`) — presses with the ink wash `foreground / 0.12` (`active:bg-foreground/12`), stronger than the current-row wash so a tap reads on a selected row too. Icon buttons press with `--surface-active`, the same as their open state. The phone stack pages under **Phone** (Remote Control, Workspaces, the session list, Customize) still use their own lighter press (`black / 0.04`, and `#f0f0f0` / `#dadada` on the circles and the Pair pill); bringing them onto this wash is open.
+- **Instant in, eased out.** The wash appears the moment a finger lands (`active:duration-0`) and fades over the control's own `150ms` color transition when it lifts.
+- **No system flash.** Below `768px` and on coarse pointers `-webkit-tap-highlight-color` is transparent, so iOS does not draw its grey tap box over our wash.
+- **Long press is ours.** Buttons, tabs, menu items, options, and session and sidebar rows set `user-select: none` and `-webkit-touch-callout: none` on touch, so a long press opens the row's actions instead of selecting its label or showing a link preview. Message text, code, and fields stay selectable.
+
 ### Sidebar (on the tray)
 
 - **Tray-vessel buttons** (`trayVesselButton` in `components/common/tray.ts`): New Chat and the terminal switcher are `34px` white buttons with a `1px` `--border-subtle`, `10px` radius, and Floating Control shadow; `14px` label on desktop, `15px` below `768px`, `16px` icon. The device footer uses the same look at `40px`. On phones and coarse pointers (`< 768px` or `pointer: coarse`) each of these is at least `44px` tall. Hover is only for a fine pointer; a press uses an ink wash (`foreground / 0.12`).

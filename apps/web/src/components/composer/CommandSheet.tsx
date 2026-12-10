@@ -132,7 +132,7 @@ function SheetRow({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'flex min-h-13 w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors active:bg-surface-active',
+        'flex min-h-13 w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors active:duration-0 active:bg-foreground/12',
         disabled ? 'opacity-45' : undefined,
       )}
     >

@@ -681,7 +681,7 @@ function ModelSheet({
                         'h-8 shrink-0 rounded-full px-3 text-[13px] transition-colors',
                         level === effort
                           ? 'bg-foreground text-background'
-                          : 'bg-surface-subtle text-foreground/80 active:bg-surface-active',
+                          : 'bg-surface-subtle text-foreground/80 transition-colors active:duration-0 active:bg-foreground/12',
                       )}
                     >
                       {thinkingLabel(level)}
@@ -726,7 +726,7 @@ function ModelSheet({
                       aria-pressed={selected}
                       onClick={() => choose(model.id)}
                       className={cn(
-                        'flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-[15px] transition-colors active:bg-surface-active',
+                        'flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-[15px] transition-colors active:duration-0 active:bg-foreground/12',
                         selected ? 'bg-surface-subtle font-medium' : undefined,
                       )}
                     >

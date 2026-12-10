@@ -338,6 +338,32 @@
     background-color: var(--surface-active);
     color: var(--foreground);
   }
+  /* The press shows at once; letting go fades it over the button's own transition. */
+  [data-touch-icon]:active {
+    transition-duration: 0ms;
+  }
+}
+
+/* Touch feedback (DESIGN.md → Interaction → Touch). iOS draws its own grey flash over a tapped element;
+   every control already has a pressed state, so that flash only doubles it. A long press on a row or a
+   control opens our actions, not the text selection and link preview iOS would add. Message text,
+   code, and fields stay selectable. */
+@media (max-width: 767px), (pointer: coarse) {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  [role='button'],
+  [role='tab'],
+  [role='menuitem'],
+  [role='menuitemradio'],
+  [role='option'],
+  [data-session-row],
+  [data-sidebar-row] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }
 
 /* Assistant replies rendered from Markdown. */
