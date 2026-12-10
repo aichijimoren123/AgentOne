@@ -64,7 +64,7 @@
 
 | 编号 | 问题 | 依据 | 方案 |
 |---|---|---|---|
-| **M1** | **iOS 左滑返回会播两次动画。** Safari 自己先播一次滑动返回动画，`popstate` 之后 `runViewTransition` 又播一遍淡入加 12px 位移，看起来像"闪一下" | `gestures.md › Best practices`："Handle gestures as responsively as possible" | 在 `use-hash-route.ts` 的 `popstate` 里读 `event.hasUAVisualTransition`，为 `true` 时直接更新页面、不播视图过渡。需要真机验证（iOS 18 Safari、Android Chrome） |
+| **M1** | **（已完成）** **iOS 左滑返回会播两次动画。** Safari 自己先播一次滑动返回动画，`popstate` 之后 `runViewTransition` 又播一遍淡入加 12px 位移，看起来像"闪一下" | `gestures.md › Best practices`："Handle gestures as responsively as possible" | 在 `use-hash-route.ts` 的 `popstate` 里读 `event.hasUAVisualTransition`，为 `true` 时直接更新页面、不播视图过渡。需要真机验证（iOS 18 Safari、Android Chrome） |
 | **M2** | **侧面板没有转场。** 列表 ↔ 聊天是推入动画，侧面板却是瞬间出现、瞬间消失，同一个栈里有两种行为 | `motion.md`：动效要一致、有目的 | 侧面板和页面共用推入/返回的转场（view transition 或 `translateX` 加 `--ease-continuity`，360ms）；开启减弱动态效果时改为 150ms 淡入淡出 |
 | **M3** | **（已完成）** **iOS 点按时会出现灰色闪块。** 全站没有设置 `-webkit-tap-highlight-color`，系统的点按高亮和我们自己的 `active:` 按压态叠在一起 | `feedback.md`：反馈只给一种 | `index.css` 的 `@layer base` 里加 `-webkit-tap-highlight-color: transparent`，统一交给 `active:` 按压态 |
 | **M4** | **（已完成）** **按压态有四种写法**：`active:bg-foreground/12`、`/16`、`bg-surface-active`、`bg-surface-hover` 混用 | `DESIGN.md` One Ink Rule | 行和文字按钮统一用 `DESIGN.md` 已有的 `foreground / 0.12`（深色模式下 `foreground` 会自动翻转，不必另加 token）；图标按钮保持 `--surface-active`。按下立即生效（`active:duration-0`），松开后 150ms 淡出。 |
