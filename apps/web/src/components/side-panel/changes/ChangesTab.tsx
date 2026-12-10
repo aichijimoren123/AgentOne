@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
+import { useColorScheme } from '@/lib/color-scheme'
 import type { CodeViewDiffItem, FileDiffMetadata, FileDiffLoadedFiles } from '@pierre/diffs'
 import { CodeView, type CodeViewHandle, type CodeViewReactOptions } from '@pierre/diffs/react'
 import { ChevronDown, ChevronRight, Ellipsis, Eye, FileWarning, GitBranch, LoaderCircle } from 'lucide-react'
@@ -151,10 +152,12 @@ export function ChangesTab({ panelKey, project, tab }: ChangesTabProps) {
     [project.id, mode],
   )
 
+  // The diff viewer takes its theme as an option, so it follows the OS appearance through this hook.
+  const scheme = useColorScheme()
   const options = useMemo<CodeViewReactOptions<undefined, undefined>>(
     () => ({
       theme: { dark: 'pierre-dark', light: 'pierre-light' },
-      themeType: 'light',
+      themeType: scheme,
       diffStyle: prefs.layout,
       overflow: prefs.wordWrap ? 'wrap' : 'scroll',
       parseDiffOptions: { ignoreWhitespace: prefs.ignoreWhitespace },
@@ -174,7 +177,7 @@ export function ChangesTab({ panelKey, project, tab }: ChangesTabProps) {
         }
       },
     }),
-    [prefs.layout, prefs.wordWrap, prefs.ignoreWhitespace, loadDiffFiles, byId],
+    [prefs.layout, prefs.wordWrap, prefs.ignoreWhitespace, loadDiffFiles, byId, scheme],
   )
 
   const openInFiles = useCallback(

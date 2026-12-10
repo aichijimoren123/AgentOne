@@ -5,6 +5,7 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { LoaderCircle, SquareTerminal } from 'lucide-react'
 import * as api from '@/api/endpoints'
+import { useColorScheme, type ColorScheme } from '@/lib/color-scheme'
 import type { Shell } from '@/types'
 
 /** Keystrokes typed within this window go out as one request: a fast typist is not one POST a key. */
@@ -21,7 +22,7 @@ const TERMINAL_FONT =
   'Menlo, Monaco, "SF Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", "Courier New", monospace'
 
 /** xterm's palette, in the workbench's graphite and semantic colours rather than its defaults. */
-const THEME = {
+const LIGHT_THEME = {
   background: '#ffffff',
   foreground: '#191919',
   cursor: '#191919',
@@ -43,6 +44,38 @@ const THEME = {
   brightMagenta: '#6d28d9',
   brightCyan: '#0e7490',
   brightWhite: '#f9f9f9',
+}
+
+/**
+ * The dark palette: the vessel (#161618) behind the ink (#ededef), the dark semantic hues (Signal Blue #5b93f7,
+ * Vermilion #f26b55, Ready Green #4cc477, Approval Amber #f2a33a), and brighter steps for the bright colors.
+ */
+const DARK_THEME = {
+  background: '#161618',
+  foreground: '#ededef',
+  cursor: '#ededef',
+  cursorAccent: '#161618',
+  selectionBackground: '#2b3c5b',
+  black: '#3f3f46',
+  red: '#f26b55',
+  green: '#4cc477',
+  yellow: '#f2a33a',
+  blue: '#5b93f7',
+  magenta: '#c084fc',
+  cyan: '#22d3ee',
+  white: '#d4d4d8',
+  brightBlack: '#8b8b94',
+  brightRed: '#ff8a75',
+  brightGreen: '#6ee7a0',
+  brightYellow: '#fbbf5a',
+  brightBlue: '#82b0ff',
+  brightMagenta: '#d8b4fe',
+  brightCyan: '#67e8f9',
+  brightWhite: '#fafafa',
+}
+
+function themeFor(scheme: ColorScheme) {
+  return scheme === 'dark' ? DARK_THEME : LIGHT_THEME
 }
 
 /** The server sends bytes base64-encoded; xterm takes them as bytes so split UTF-8 is safe. */
@@ -79,10 +112,19 @@ export function TerminalView({ shell, visible, onShell, onEnded }: TerminalViewP
   const refit = useRef<(() => void) | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const latest = useRef({ onShell, onEnded })
+  const scheme = useColorScheme()
+  const schemeRef = useRef(scheme)
+  const terminalRef = useRef<Terminal | null>(null)
 
   useEffect(() => {
     latest.current = { onShell, onEnded }
   })
+
+  // The OS appearance can change while the shell runs: repaint with the other palette, keep the session.
+  useEffect(() => {
+    schemeRef.current = scheme
+    if (terminalRef.current) terminalRef.current.options.theme = themeFor(scheme)
+  }, [scheme])
 
   useEffect(() => {
     const element = host.current
@@ -97,8 +139,9 @@ export function TerminalView({ shell, visible, onShell, onEnded }: TerminalViewP
       letterSpacing: 0,
       cursorBlink: true,
       scrollback: 10_000,
-      theme: THEME,
+      theme: themeFor(schemeRef.current),
     })
+    terminalRef.current = terminal
     const fit = new FitAddon()
     terminal.loadAddon(fit)
     terminal.loadAddon(new WebLinksAddon((_event, uri) => window.open(uri, '_blank', 'noopener')))
@@ -219,6 +262,7 @@ export function TerminalView({ shell, visible, onShell, onEnded }: TerminalViewP
 
     return () => {
       stopped = true
+      terminalRef.current = null
       flushInput()
       if (retry) clearTimeout(retry)
       if (fitTimer) clearTimeout(fitTimer)
@@ -238,7 +282,7 @@ export function TerminalView({ shell, visible, onShell, onEnded }: TerminalViewP
   }, [visible])
 
   return (
-    <div className="relative min-h-0 flex-1 bg-white">
+    <div className="relative min-h-0 flex-1 bg-background">
       <div
         ref={host}
         className="h-full w-full px-3 py-2 [&_.xterm]:h-full"
