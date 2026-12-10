@@ -448,6 +448,35 @@
   }
 }
 
+/* Phone chat page (DESIGN.md → Phone → Chat). The top bar floats over the transcript on a translucent
+   material, so messages scroll under it; the scroller pads its content by the bar's height (it already
+   subtracts that padding when it pins a message), and the top scroll fade is off so text under the bar
+   blurs instead of vanishing. The hairline appears only once there is content above. */
+[data-phone-thread] {
+  --phone-bar-height: calc(3.25rem + max(0.25rem, env(safe-area-inset-top, 0px)));
+}
+[data-phone-thread] [data-slot='message-scroller-viewport'] {
+  --scroll-fade-t-size: 0px;
+}
+[data-phone-thread] [data-slot='message-scroller-content'] {
+  padding-top: calc(var(--phone-bar-height) + 1rem);
+}
+.phone-bar-material {
+  background-color: color-mix(in srgb, var(--background) 72%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  backdrop-filter: blur(20px) saturate(1.8);
+}
+[data-phone-thread]:has([data-slot='message-scroller-viewport'][data-scrollable~='start']) .phone-bar-material {
+  border-bottom-color: var(--border-subtle);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .phone-bar-material {
+    background-color: var(--background);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 /* Touch feedback (DESIGN.md → Interaction → Touch). iOS draws its own grey flash over a tapped element;
    every control already has a pressed state, so that flash only doubles it. A long press on a row or a
    control opens our actions, not the text selection and link preview iOS would add. Message text,

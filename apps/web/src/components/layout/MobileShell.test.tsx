@@ -341,3 +341,38 @@ test('the side panel takes a history entry, so the system Back closes it and kee
   expect(onPanelOpenChange).toHaveBeenCalledWith(false)
   expect(window.location.hash).toBe('#/hosts/host-1/s/s1')
 })
+
+test('the session-list composer does not animate its radius from rounded-full', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
+  renderShell()
+  const shell = screen.getByRole('button', { name: 'Plan, ask, build...' }).closest('[data-phone-composer]')
+  // A rounded-full radius interpolated to 20px draws the expanding card as an ellipse.
+  expect(shell?.className).not.toContain('border-radius')
+})
+
+test('a session row presses from separator to separator', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
+  renderShell()
+  const button = screen.getByRole('button', { name: /^Fix the login/ })
+  const separator = button.querySelector('.border-b')
+  expect(button.className).not.toMatch(/\bpy-/)
+  expect(separator?.className).toContain('self-stretch')
+  expect(button.closest('[data-session-row]')?.className).toContain('data-popup-open:bg-foreground/12')
+})
+
+test('the chat page bar has circular Back and More, and More opens New chat and Tools', async () => {
+  window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/s/s1')
+  const onPanelOpenChange = mock((_open: boolean) => {})
+  renderShell({ onPanelOpenChange })
+
+  const bar = document.querySelector('[data-phone-chat-bar]')
+  expect(bar).toBeTruthy()
+  expect(document.querySelector('[data-phone-thread]')).toBeTruthy()
+  expect(within(bar as HTMLElement).getByRole('button', { name: 'Back' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Open side panel' })).toBeNull()
+
+  fireEvent.click(within(bar as HTMLElement).getByRole('button', { name: 'More' }))
+  expect(await screen.findByRole('menuitem', { name: 'New chat' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Tools' }))
+  expect(onPanelOpenChange).toHaveBeenCalledWith(true)
+})

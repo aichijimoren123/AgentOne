@@ -102,7 +102,7 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
         <ContextMenu.Trigger
           data-session-row=""
           data-status={tone}
-          className="flex w-full items-center transition-colors active:bg-foreground/12 active:duration-0"
+          className="flex w-full items-center transition-colors outline-none active:bg-foreground/12 active:duration-0 data-popup-open:bg-foreground/12"
           onClickCapture={(event) => {
             if (!blockSelect.current) return
             event.preventDefault()
@@ -116,7 +116,7 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
               if (blockSelect.current) return
               onSelect(session.id)
             }}
-            className="flex min-h-16 w-full items-center gap-3 px-4 py-2 text-left"
+            className="flex min-h-16 w-full items-center gap-3 px-4 text-left"
           >
             <span
               aria-hidden="true"
@@ -128,7 +128,7 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
             />
             {working ? <span className="sr-only">(working)</span> : null}
             {unread ? <span className="sr-only">(unread)</span> : null}
-            <span className="flex min-w-0 flex-1 flex-col border-b border-border-subtle py-2.5">
+            <span className="flex min-w-0 flex-1 flex-col justify-center self-stretch border-b border-border-subtle py-[18px]">
               <span className="truncate text-body text-foreground">{session.title}</span>
               {subtitle ? (
                 <span className="mt-0.5 flex min-w-0 items-center gap-1 text-footnote text-muted-foreground">

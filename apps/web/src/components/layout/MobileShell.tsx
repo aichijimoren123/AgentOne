@@ -1,6 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
-import { ChatHeader } from '@/components/chat/ChatHeader'
 import { ChatView } from '@/components/chat/ChatView'
 import { HostOfflineNotice } from '@/components/chat/HostOfflineNotice'
 import { IconButton } from '@/components/common/IconButton'
@@ -9,6 +8,7 @@ import { CodeReviewView } from '@/components/review/CodeReviewView'
 import { SidePanel } from '@/components/side-panel/SidePanel'
 import { MobileSessionList } from '@/components/mobile/MobileSessionList'
 import { MobileWorkspaces } from '@/components/mobile/MobileWorkspaces'
+import { PhoneChatBar } from '@/components/mobile/PhoneChatBar'
 import { backToMobileList, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 import { useTerminals } from '@/state/terminal-context'
@@ -110,16 +110,12 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
     )
   } else {
     page = (
-      <main className="flex h-full min-h-0 flex-col">
-        <ChatHeader
-          onBack={backToMobileList}
-          sidebarOpen={false}
-          onOpenSidebar={() => {}}
-          panelOpen={false}
-          onTogglePanel={() => onPanelOpenChange(true)}
-        />
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      // The bar floats over the transcript (DESIGN.md → Phone → Chat); index.css pads the messages by its height.
+      <main data-phone-thread="" className="relative flex h-full min-h-0 flex-col bg-background">
+        <PhoneChatBar onBack={backToMobileList} onOpenTools={() => onPanelOpenChange(true)}>
           <OfflineBanner />
+        </PhoneChatBar>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <ChatView />
         </div>
       </main>

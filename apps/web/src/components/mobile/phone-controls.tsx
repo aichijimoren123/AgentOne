@@ -1,26 +1,24 @@
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
-/** A 44px hit target around a 40px opaque circle. Same fill and hairline as the Remote Control bar. */
+/**
+ * A 44px hit target around a 40px opaque circle. Same fill and hairline as the Remote Control bar.
+ * Extra props and the ref reach the button, so it can be a menu trigger (`render={<PhoneCircleButton … />}`).
+ */
 export function PhoneCircleButton({
   label,
-  onClick,
   children,
   className,
-}: {
-  label: string
-  onClick?: () => void
-  children: ReactNode
-  className?: string
-}) {
+  ...props
+}: Omit<ComponentProps<'button'>, 'aria-label'> & { label: string; children?: ReactNode }) {
   return (
     <button
       type="button"
       aria-label={label}
-      onClick={onClick}
-      className={cn('group flex size-11 shrink-0 items-center justify-center', className)}
+      {...props}
+      className={cn('group flex size-11 shrink-0 items-center justify-center outline-none', className)}
     >
-      <span className="flex size-10 items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors group-active:bg-foreground/12 group-active:duration-0">
+      <span className="flex size-10 items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring/50 group-active:bg-foreground/12 group-active:duration-0 group-aria-expanded:bg-foreground/12">
         {children}
       </span>
     </button>

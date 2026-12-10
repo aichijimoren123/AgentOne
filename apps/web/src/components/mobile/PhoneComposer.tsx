@@ -167,7 +167,10 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
             data-expanded={expanded ? 'true' : 'false'}
             data-phone-composer-card={expanded ? '' : undefined}
             className={cn(
-              'border border-border bg-card motion-safe:transition-[border-radius,box-shadow] motion-safe:duration-500 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]',
+              // Only the shadow fades. The card's height jumps when it expands, and a rounded-full (about 3.4e7px)
+              // radius interpolated to 20px stays in the hundreds of thousands of px for most of the curve, which
+              // drew the card as an ellipse that clipped its own text.
+              'border border-border bg-card motion-safe:transition-[box-shadow] motion-safe:duration-500 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]',
               expanded ? 'rounded-[20px] shadow-(--shadow-composer)' : 'rounded-full',
             )}
           >
