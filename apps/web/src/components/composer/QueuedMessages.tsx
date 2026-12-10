@@ -1,20 +1,21 @@
-import { ArrowDownToLine, CornerDownLeft, X } from 'lucide-react'
+import { ArrowUp, Trash2 } from 'lucide-react'
+import { BottomSheet } from '@/components/common/BottomSheet'
+import { cn } from '@/lib/utils'
 import type { Message, QueueDelivery } from '@/types'
 
 /**
- * Messages sent while the agent is working, above the composer (docs/plan/lody-m1.md, L1). They are
- * not in the transcript yet (a pending user row there would cut the live turn in two), and each says
- * how it will arrive: a steer goes in as soon as the running step finishes, a follow-up after the turn.
+ * Messages sent while the agent is working (docs/plan/lody-m1.md, L1). They are not in the transcript
+ * yet (a pending user row there would cut the live turn in two): a "Queued N" button above the
+ * composer opens a sheet that lists them. Each one waits for the end of the turn; its up arrow sends it
+ * now (it goes in once the running step's tools finish), its trash deletes it.
  */
 
-/** A row the strip can show. */
-export type QueuedMessage = Pick<Message, 'id' | 'content' | 'queued'> & { images: number }
-
-const MAX_SHOWN = 3
+/** A row the sheet can show. */
+export type QueuedMessage = Pick<Message, 'id' | 'content'> & { queued: QueueDelivery; images: number }
 
 /**
- * The strip's list: steers first (they arrive sooner), then follow-ups, each in the order sent. That is
- * also the order pi delivers them in, so the list reads top to bottom like the turn will.
+ * The queue in the order pi delivers it: steers first (they go in after the running step), then
+ * follow-ups, each in the order sent. The sheet reads top to bottom like the turn will.
  */
 export function queuedFor(messages: readonly Message[]): QueuedMessage[] {
   const queued = messages.filter(
@@ -33,42 +34,107 @@ export function queuedFor(messages: readonly Message[]): QueuedMessage[] {
   return [...of('steer'), ...of('followUp')]
 }
 
-export function QueuedMessages({
-  messages,
-  onWithdraw,
-}: {
-  messages: readonly Message[]
-  onWithdraw: (message: QueuedMessage) => void
-}) {
-  const queued = queuedFor(messages)
-  if (queued.length === 0) return null
-  const shown = queued.slice(0, MAX_SHOWN)
-  const hidden = queued.length - shown.length
+/** What a row says when it has no text: the pictures it carries. */
+function labelOf(message: QueuedMessage) {
+  if (message.content) return message.content
+  return message.images === 1 ? '1 image' : `${message.images} images`
+}
 
+/** Above the composer while anything waits. Nothing is drawn when the queue is empty. */
+export function QueuedButton({ messages, onOpen }: { messages: readonly Message[]; onOpen: () => void }) {
+  const count = queuedFor(messages).length
+  if (count === 0) return null
   return (
-    <ul data-slot="queued-messages" aria-label="Messages waiting to be sent" className="mb-1.5 space-y-1">
-      {shown.map((message) => (
-        <li
-          key={message.id}
-          className="flex items-center gap-2 rounded-lg bg-muted/60 px-2.5 py-1.5 text-[12px] text-muted-foreground"
+    <button
+      type="button"
+      aria-label={`Queued, ${count} ${count === 1 ? 'message' : 'messages'}`}
+      aria-haspopup="dialog"
+      onClick={onOpen}
+      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-subhead text-foreground shadow-(--shadow-card) transition-colors select-none active:bg-foreground/12 active:duration-0 md:h-8 md:px-3 md:text-[13px]"
+    >
+      <span>Queued</span>
+      <span className="text-muted-foreground tabular-nums">{count}</span>
+    </button>
+  )
+}
+
+/** The icon buttons on a row: no border, the icon-button press wash. */
+const ROW_BUTTON =
+  'inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors select-none active:bg-surface-active active:text-foreground active:duration-0 disabled:opacity-35 md:size-8 [&_svg]:size-5 md:[&_svg]:size-4'
+
+export function QueueSheet({
+  open,
+  onOpenChange,
+  messages,
+  onSendNow,
+  onDelete,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  messages: readonly Message[]
+  onSendNow: (messageId: string) => void
+  onDelete: (messageId: string) => void
+}) {
+  const queue = queuedFor(messages)
+  return (
+    <BottomSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Queue"
+      // On a wide screen the sheet keeps to the conversation's width instead of spanning the window.
+      className="mx-auto md:max-w-[640px]"
+      action={
+        <button
+          type="button"
+          aria-label="Close queue"
+          onClick={() => onOpenChange(false)}
+          className="inline-flex h-9 items-center rounded-full bg-control-fill px-4 text-body transition-colors select-none active:bg-foreground/12 active:duration-0 md:h-8 md:text-[14px]"
         >
-          <span aria-hidden className="shrink-0 text-foreground/45 [&_svg]:size-3.5">
-            {message.queued === 'steer' ? <CornerDownLeft /> : <ArrowDownToLine />}
-          </span>
-          <span className="min-w-0 flex-1 truncate">{message.content || `${message.images} images`}</span>
-          {message.images > 0 && message.content ? <span className="shrink-0">+{message.images}</span> : null}
-          <span className="shrink-0">{message.queued === 'steer' ? 'as soon as it can' : 'after this turn'}</span>
-          <button
-            type="button"
-            aria-label="Take this message back"
-            className="shrink-0 rounded p-0.5 text-foreground/45 hover:bg-foreground/8 hover:text-foreground [&_svg]:size-3.5"
-            onClick={() => onWithdraw(message)}
-          >
-            <X />
-          </button>
-        </li>
-      ))}
-      {hidden > 0 ? <li className="px-2.5 text-[12px] text-muted-foreground">{hidden} more waiting</li> : null}
-    </ul>
+          Done
+        </button>
+      }
+    >
+      {queue.length === 0 ? (
+        // Deleting the last one keeps the sheet open: it closes only when asked to.
+        <p className="px-3 py-6 text-center text-subhead text-muted-foreground">Nothing queued</p>
+      ) : (
+        <ul aria-label="Queued messages" className="px-2">
+          {queue.map((message) => {
+            const label = labelOf(message)
+            const next = message.queued === 'steer'
+            return (
+              <li key={message.id} className="flex min-h-14 items-center gap-1 border-b border-border py-1.5">
+                <div className="min-w-0 flex-1 py-1 pl-1">
+                  <p data-slot="queued-text" className="line-clamp-3 text-body break-words whitespace-pre-wrap">
+                    {label}
+                  </p>
+                  {next ? <p className="mt-0.5 text-footnote text-muted-foreground">After this step</p> : null}
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Send “${label}” now`}
+                  title={
+                    next ? 'Goes in once the running step finishes' : 'Send now: goes in once the running step finishes'
+                  }
+                  disabled={next}
+                  onClick={() => onSendNow(message.id)}
+                  className={ROW_BUTTON}
+                >
+                  <ArrowUp />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete “${label}”`}
+                  onClick={() => onDelete(message.id)}
+                  className={cn(ROW_BUTTON)}
+                >
+                  <Trash2 />
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </BottomSheet>
   )
 }

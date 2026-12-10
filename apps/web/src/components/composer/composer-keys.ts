@@ -18,10 +18,11 @@ export function enterSends(event: EnterKey, touchKeyboard: boolean) {
 type SendKindEvent = EnterKey & { metaKey: boolean; ctrlKey: boolean }
 
 /**
- * How a message sent while the agent is working joins the turn (docs/plan/lody-m1.md, L1): Enter puts
- * it in as soon as the running tool finishes (`steer`), ⌘/Ctrl+Enter after the turn (`followUp`).
- * Idle, both just send.
+ * How a message sent while the agent is working joins the turn (docs/plan/lody-m1.md, L1): Enter queues
+ * it for the end of the turn (`followUp`, it shows under Queued); ⌘/Ctrl+Enter sends it now (`steer`,
+ * it goes in once the running step's tools finish), the same as the Queue sheet's up arrow. Idle, both
+ * just send.
  */
 export function midTurnDelivery(event: SendKindEvent): 'steer' | 'followUp' {
-  return event.metaKey || event.ctrlKey ? 'followUp' : 'steer'
+  return event.metaKey || event.ctrlKey ? 'steer' : 'followUp'
 }

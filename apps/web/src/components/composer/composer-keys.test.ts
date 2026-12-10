@@ -21,15 +21,15 @@ test('other keys never send', () => {
 })
 
 test('a message sent mid-turn says how it joins the turn', () => {
-  // Enter is the quick correction: it goes in as soon as the running step allows.
+  // Enter queues it for the end of the turn: it waits under Queued, where it can be sent now or deleted.
   expect(midTurnDelivery({ key: 'Enter', shiftKey: false, isComposing: false, metaKey: false, ctrlKey: false })).toBe(
+    'followUp',
+  )
+  // ⌘/Ctrl+Enter sends it now, as the Queue sheet's up arrow does: in once the running step finishes.
+  expect(midTurnDelivery({ key: 'Enter', shiftKey: false, isComposing: false, metaKey: true, ctrlKey: false })).toBe(
     'steer',
   )
-  // ⌘/Ctrl+Enter waits for the end of the turn, so it does not interrupt what is running.
-  expect(midTurnDelivery({ key: 'Enter', shiftKey: false, isComposing: false, metaKey: true, ctrlKey: false })).toBe(
-    'followUp',
-  )
   expect(midTurnDelivery({ key: 'Enter', shiftKey: false, isComposing: false, metaKey: false, ctrlKey: true })).toBe(
-    'followUp',
+    'steer',
   )
 })

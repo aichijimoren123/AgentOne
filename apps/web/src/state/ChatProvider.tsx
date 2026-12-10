@@ -388,6 +388,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [activeSessionId],
   )
 
+  const sendQueuedNow = useCallback(
+    async (messageId: string) => {
+      const sessionId = activeSessionId
+      if (!sessionId) return
+      const { message } = await api.sendQueuedNow(sessionId, messageId)
+      updateMessages(sessionId, (list) => upsertMessage(list, message))
+    },
+    [activeSessionId, updateMessages],
+  )
+
   const compact = useCallback(async () => {
     if (!activeSessionId) throw new Error('Start the chat first.')
     if (!model) throw new Error('No model is available. Add an API key in Settings → Models.')
@@ -469,6 +479,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       decideToolCall,
       stop,
       withdrawQueued,
+      sendQueuedNow,
       compact,
       notice,
       dismissNotice,
@@ -513,6 +524,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       decideToolCall,
       stop,
       withdrawQueued,
+      sendQueuedNow,
       compact,
       notice,
       dismissNotice,

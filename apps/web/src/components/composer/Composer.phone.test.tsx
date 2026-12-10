@@ -176,38 +176,57 @@ test('pressing the shut row does not open it, so a tap on its empty end cannot l
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
+function queuedRow(id: string, content: string) {
+  return {
+    id,
+    sessionId: 's1',
+    role: 'user' as const,
+    content,
+    attachments: [],
+    toolName: null,
+    toolInput: null,
+    toolStatus: null,
+    status: 'pending' as const,
+    queued: 'followUp' as const,
+    createdAt: 3,
+  }
+}
+
 test('a message sent while the agent works shows above the phone composer and can be taken back', async () => {
-  // Queued rows are kept out of the transcript (they would split the live turn), so on a phone the
-  // strip above the composer is the only place they show (docs/plan/lody-m1.md, L1).
+  // Queued rows are kept out of the transcript (they would split the live turn), so the Queued button
+  // above the composer is where they show (docs/plan/lody-m1.md, L1). Its sheet deletes one with the
+  // trash; the text is gone, not put back in the box.
   const withdrawQueued = mock(async () => 'also run the tests')
   renderComposer({
     activeSession: { ...session, status: 'working' },
     isWorking: true,
-    messages: [
-      {
-        id: 'q1',
-        sessionId: 's1',
-        role: 'user',
-        content: 'also run the tests',
-        attachments: [],
-        toolName: null,
-        toolInput: null,
-        toolStatus: null,
-        status: 'pending',
-        queued: 'steer',
-        createdAt: 3,
-      },
-    ],
+    messages: [queuedRow('q1', 'also run the tests')],
     withdrawQueued,
   } as Partial<ChatContextValue>)
 
-  const strip = screen.getByRole('list', { name: 'Messages waiting to be sent' })
-  expect(strip.textContent).toContain('also run the tests')
-  expect(strip.textContent).toContain('as soon as it can')
+  fireEvent.click(screen.getByRole('button', { name: 'Queued, 1 message' }))
+  expect(screen.getByText('Queue')).toBeTruthy()
+  expect(screen.getByText('also run the tests')).toBeTruthy()
 
-  fireEvent.click(screen.getByRole('button', { name: 'Take this message back' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Delete “also run the tests”' }))
   await wait(0)
   expect(withdrawQueued).toHaveBeenCalledWith('q1')
-  // Its text comes back into the box to edit or send again.
-  expect(message().value).toBe('also run the tests')
+  expect(message().value).toBe('')
+  // Deleting does not close the sheet.
+  expect(screen.getByText('Queue')).toBeTruthy()
+})
+
+test('the Queue sheet sends a waiting message now', async () => {
+  const sendQueuedNow = mock(async () => {})
+  renderComposer({
+    activeSession: { ...session, status: 'working' },
+    isWorking: true,
+    messages: [queuedRow('q1', 'also run the tests')],
+    sendQueuedNow,
+  } as Partial<ChatContextValue>)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Queued, 1 message' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Send “also run the tests” now' }))
+  await wait(0)
+  expect(sendQueuedNow).toHaveBeenCalledWith('q1')
 })

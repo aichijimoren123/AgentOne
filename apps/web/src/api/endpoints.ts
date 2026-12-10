@@ -566,6 +566,14 @@ export function stopSession(sessionId: string) {
   })
 }
 
+/** Sends a queued message now: it goes in once the running step's tools finish. 409 once delivered. */
+export function sendQueuedNow(sessionId: string, messageId: string) {
+  return request<{ ok: true; message: Message }>(
+    `${sessionPath(sessionId)}/queued/${encodeURIComponent(messageId)}/steer`,
+    { method: 'POST' },
+  )
+}
+
 /** Takes back a message queued while the agent was working. 409 once pi has delivered it. */
 export function withdrawQueuedMessage(sessionId: string, messageId: string) {
   return request<{ ok: true; text: string }>(`${sessionPath(sessionId)}/queued/${encodeURIComponent(messageId)}`, {

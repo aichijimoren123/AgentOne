@@ -86,6 +86,8 @@ export type ChatContextValue = {
   stop: () => Promise<{ text: string; images: number }[]>
   /** Takes back one message queued while the agent was working. Resolves with its text. */
   withdrawQueued: (messageId: string) => Promise<string>
+  /** Sends a queued message now: it goes in once the running step's tools finish. */
+  sendQueuedNow: (messageId: string) => Promise<void>
   /** Summarizes older turns of the active chat so it fits the context window again. Throws on refusal. */
   compact: () => Promise<void>
 

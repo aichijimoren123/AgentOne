@@ -19,6 +19,7 @@ import {
 } from '@earendil-works/pi-coding-agent'
 import {
   deleteMessage,
+  setMessageQueued,
   getMaxDisplayOrder,
   getMessage,
   getPiSessionFile,
@@ -251,8 +252,11 @@ type Live = {
   requeueing: boolean
   /** The desk row whose delivery pi is starting; claimed at `message_start`. */
   arriving: string | null
-  /** What was queued, by row id: pi's `message_start` text is what it queued, expanded or not. */
-  queuedText: Map<string, string>
+  /**
+   * What was handed to pi, by row id: the text (pi's `message_start` carries the same text) and the
+   * images, so a queue cleared to withdraw or promote one message can be put back whole.
+   */
+  queuedInput: Map<string, HeldInput>
 }
 
 /** Every call in the step is a message (and there is at least one). */
@@ -733,10 +737,10 @@ export function createAgent({
   /** The queued row whose text is exactly this one, if any. */
   function firstQueuedWithText(live: Live, text: string) {
     for (const delivery of ['steer', 'followUp'] as QueueDelivery[]) {
-      const id = live.queue[delivery].find((item) => live.queuedText.get(item) === text)
+      const id = live.queue[delivery].find((item) => live.queuedInput.get(item)?.text === text)
       if (id) {
         live.queue[delivery] = live.queue[delivery].filter((item) => item !== id)
-        live.queuedText.delete(id)
+        live.queuedInput.delete(id)
         return id
       }
     }
@@ -748,7 +752,7 @@ export function createAgent({
     const id = live.queue[delivery].shift()
     if (!id) return
     live.arriving = id
-    live.queuedText.delete(id)
+    live.queuedInput.delete(id)
   }
 
   /** The queued message pi just started is now an ordinary message in the transcript. */
@@ -891,7 +895,7 @@ export function createAgent({
       piQueue: { steer: 0, followUp: 0 },
       requeueing: false,
       arriving: null,
-      queuedText: new Map(),
+      queuedInput: new Map(),
       dispose: async () => {
         unsubscribe()
         if (current.flushTimer) clearTimeout(current.flushTimer)
@@ -924,8 +928,12 @@ export function createAgent({
     return current
   }
 
+  /**
+   * While the agent works a message waits for the end of the turn unless it is asked in sooner: the
+   * Queue sheet's up arrow (or ⌘/Ctrl+Enter) promotes it to a steer.
+   */
   function deliveryOf(value: unknown): QueueDelivery {
-    return value === 'followUp' ? 'followUp' : 'steer'
+    return value === 'steer' ? 'steer' : 'followUp'
   }
 
   /**
@@ -946,7 +954,7 @@ export function createAgent({
   /** Hands a queued message to pi's queue. `isStreaming` is the only moment pi accepts one. */
   async function handToPi(live: Live, input: HeldInput) {
     live.queue[input.delivery].push(input.id)
-    live.queuedText.set(input.id, input.text)
+    live.queuedInput.set(input.id, input)
     await live.session.prompt(input.text, {
       ...toPiImages(input.images),
       streamingBehavior: input.delivery,
@@ -1028,9 +1036,9 @@ export function createAgent({
       // What pi still holds, by the rows desk kept for them. pi checked its queues a moment before the
       // run ended, so a message in this gap would sit there forever: take them back and send them again.
       if (!live.queue.steer.length && !live.queue.followUp.length) return
-      const rows = [...live.queue.steer, ...live.queue.followUp]
-        .map((id) => ({ id, row: getMessage(db, id) }))
-        .filter((item) => item.row)
+      const inputs = [...live.queue.steer, ...live.queue.followUp]
+        .map((id) => live.queuedInput.get(id))
+        .filter((input): input is HeldInput => Boolean(input))
       live.requeueing = true
       try {
         live.session.clearQueue()
@@ -1039,14 +1047,14 @@ export function createAgent({
       }
       live.queue = { steer: [], followUp: [] }
       live.piQueue = { steer: 0, followUp: 0 }
+      live.queuedInput.clear()
       live.arriving = null
-      if (!rows.length) return
-      // Re-queued one at a time, first as a new run (pi has stopped), the rest into that run.
-      const [first, ...rest] = rows
-      await live.session.prompt(first!.row!.content)
-      for (const item of rest) {
-        live.queue[item.row!.queued === 'steer' ? 'steer' : 'followUp'].push(item.id)
-        await live.session.prompt(item.row!.content, { streamingBehavior: 'followUp' })
+      if (!inputs.length) return
+      // pi has stopped, so none of them can join a run: each starts one of its own, in order, with its
+      // row moved below what came before, as any turn's is.
+      for (const input of inputs) {
+        publishMessage(moveMessageToEnd(db, input.id, 'complete'))
+        await live.session.prompt(input.text, toPiImages(input.images))
       }
     }
   }
@@ -1097,33 +1105,29 @@ export function createAgent({
   }
 
   /**
-   * Takes one message out of pi's queue: pi cannot drop a single one, so the queue is cleared and the
-   * rest put back in the same order. A live session pi is streaming into takes the rest right away.
+   * Rewrites pi's queue: pi cannot drop or reorder a single message, so it is cleared and `change`
+   * decides what goes back, in what order and how. Images go back too (`queuedInput` kept them).
+   * Steers are handed over first, as pi delivers them first.
    */
-  async function removeFromQueue(sessionId: string, live: Live, messageId: string) {
-    const inQueue = live.queue.steer.includes(messageId) || live.queue.followUp.includes(messageId)
-    if (!inQueue) return
+  async function requeue(sessionId: string, live: Live, change: (inputs: HeldInput[]) => HeldInput[]) {
+    const current = [...live.queue.steer, ...live.queue.followUp]
+      .map((id) => live.queuedInput.get(id))
+      .filter((input): input is HeldInput => Boolean(input))
     live.requeueing = true
-    let cleared: { steering: string[]; followUp: string[] }
     try {
-      cleared = live.session.clearQueue()
+      live.session.clearQueue()
     } finally {
       live.requeueing = false
     }
-    const rest: HeldInput[] = []
-    for (const delivery of ['steer', 'followUp'] as QueueDelivery[]) {
-      const texts = delivery === 'steer' ? cleared.steering : cleared.followUp
-      for (const id of live.queue[delivery]) {
-        if (id === messageId) continue
-        const row = getMessage(db, id)
-        const text = texts[live.queue[delivery].indexOf(id)] ?? row?.content ?? ''
-        if (text) rest.push({ id, text, images: [], delivery })
-      }
-    }
     live.queue = { steer: [], followUp: [] }
     live.piQueue = { steer: 0, followUp: 0 }
-    if (live.arriving === messageId) live.arriving = null
-    for (const input of rest) {
+    live.queuedInput.clear()
+    const next = change(current)
+    const ordered = [
+      ...next.filter((input) => input.delivery === 'steer'),
+      ...next.filter((input) => input.delivery === 'followUp'),
+    ]
+    for (const input of ordered) {
       try {
         await handToPi(live, input)
       } catch (error) {
@@ -1131,6 +1135,13 @@ export function createAgent({
         held.set(sessionId, [...(held.get(sessionId) ?? []), input])
       }
     }
+  }
+
+  /** Takes one message out of pi's queue; the rest go back in the same order. */
+  async function removeFromQueue(sessionId: string, live: Live, messageId: string) {
+    if (!live.queue.steer.includes(messageId) && !live.queue.followUp.includes(messageId)) return
+    if (live.arriving === messageId) live.arriving = null
+    await requeue(sessionId, live, (inputs) => inputs.filter((input) => input.id !== messageId))
   }
 
   function failTurn(sessionId: string, error: unknown) {
@@ -1541,6 +1552,37 @@ export function createAgent({
       const unsent = live ? takeUnsent(sessionId, live) : dropHeld(sessionId)
       if (live) await live.session.abort()
       return { ok: true as const, returned: unsent }
+    },
+
+    /**
+     * Sends a queued message now: a follow-up waiting for the end of the turn becomes a steer, which pi
+     * reads once the running step's tool calls have finished. Nothing running is interrupted. 409 once
+     * pi has delivered it.
+     */
+    async promote(sessionId: string, messageId: string) {
+      const message = getMessage(db, messageId)
+      if (!message || message.sessionId !== sessionId) throw new HttpError(404, 'Message not found.')
+      if (message.queued !== 'steer' && message.queued !== 'followUp') {
+        throw new HttpError(409, 'That message was already delivered.')
+      }
+      if (message.queued === 'steer') return { ok: true as const, message }
+      const list = held.get(sessionId)
+      const waiting = list?.find((input) => input.id === messageId)
+      if (waiting && list) {
+        // Not in pi yet: it goes first, as a steer if the turn can take one when it is handed over.
+        held.set(sessionId, [{ ...waiting, delivery: 'steer' }, ...list.filter((input) => input !== waiting)])
+      } else {
+        const pending = lives.get(sessionId)
+        const live = pending ? await pending.catch(() => null) : null
+        if (live?.queue.followUp.includes(messageId)) {
+          await requeue(sessionId, live, (inputs) =>
+            inputs.map((input) => (input.id === messageId ? { ...input, delivery: 'steer' } : input)),
+          )
+        }
+      }
+      const updated = setMessageQueued(db, messageId, 'steer')
+      publishMessage(updated)
+      return { ok: true as const, message: updated ?? message }
     },
 
     /** Takes one queued message back out. 409 when pi already delivered it. */

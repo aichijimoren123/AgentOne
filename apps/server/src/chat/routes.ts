@@ -208,6 +208,11 @@ export function mountChatRoutes(
     }
   })
 
+  /** Sends a queued message now: it goes in once the running step's tools finish. 409 once delivered. */
+  app.post('/api/sessions/:id/queued/:messageId/steer', async (c) =>
+    c.json(await agent.promote(c.req.param('id'), c.req.param('messageId'))),
+  )
+
   /** Takes back a message queued while the agent was working. 409 once pi has delivered it. */
   app.delete('/api/sessions/:id/queued/:messageId', async (c) =>
     c.json(await agent.withdraw(c.req.param('id'), c.req.param('messageId'))),

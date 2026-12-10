@@ -527,6 +527,12 @@ export function moveMessageToEnd(db: Database, id: string, status: MessageStatus
   return getMessage(db, id)
 }
 
+/** Changes how a queued message will be delivered, while it still waits (a follow-up sent now). */
+export function setMessageQueued(db: Database, id: string, queued: QueueDelivery) {
+  db.query(`UPDATE messages SET queued = ? WHERE id = ? AND queued IN ('steer', 'followUp')`).run(queued, id)
+  return getMessage(db, id)
+}
+
 /** Takes a row away: a queued message its sender withdrew, or one a stop left unsent. */
 export function deleteMessage(db: Database, id: string) {
   const message = getMessage(db, id)

@@ -37,7 +37,7 @@ import { ModelPicker } from './ModelPicker'
 import { PHONE_MESSAGE_CLASS, phoneMessageA11y } from './phone-composer'
 import { PhoneComposerSurface, PhonePlusButton } from './PhoneComposerSurface'
 import { ComposerContext, ProjectLabel } from './ComposerContext'
-import { QueuedMessages, type QueuedMessage } from './QueuedMessages'
+import { QueuedButton, QueueSheet } from './QueuedMessages'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
 import { SlashMenu } from './SlashMenu'
 import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type SlashItem } from './slash-commands'
@@ -72,6 +72,7 @@ export function Composer() {
     sendMessage,
     stop,
     withdrawQueued,
+    sendQueuedNow,
     compact,
     startNewChat,
   } = useChat()
@@ -84,6 +85,13 @@ export function Composer() {
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null)
   const [slashIndex, setSlashIndex] = useState(0)
   const [sheetOpen, setSheetOpen] = useState(false)
+  /** The Queue sheet. It stays open when its last message goes; it closes when asked to, or on a chat switch. */
+  const [queueOpen, setQueueOpen] = useState(false)
+  const [queueFor, setQueueFor] = useState(activeSessionId)
+  if (queueFor !== activeSessionId) {
+    setQueueFor(activeSessionId)
+    setQueueOpen(false)
+  }
   const [modelRequest, setModelRequest] = useState(0)
   const [approvalRequest, setApprovalRequest] = useState(0)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -314,14 +322,34 @@ export function Composer() {
   }
 
   /** Takes one queued message back; its text returns to the box, after whatever is already there. */
-  async function withdraw(message: QueuedMessage) {
+  /** The Queue sheet's trash: the message is deleted, not put back in the box. */
+  async function deleteQueued(messageId: string) {
     try {
-      const text = await withdrawQueued(message.id)
-      if (text) setDraft((current) => (current.trim() ? `${current}\n\n${text}` : text))
+      await withdrawQueued(messageId)
     } catch (reason) {
-      setError(errorMessage(reason, 'Could not take that message back.'))
+      setError(errorMessage(reason, 'Could not delete that message.'))
     }
   }
+
+  /** The Queue sheet's up arrow: it goes in once the running step's tools finish. */
+  async function sendNow(messageId: string) {
+    try {
+      await sendQueuedNow(messageId)
+    } catch (reason) {
+      setError(errorMessage(reason, 'Could not send that message now.'))
+    }
+  }
+
+  const queueButton = <QueuedButton messages={messages} onOpen={() => setQueueOpen(true)} />
+  const queueSheet = (
+    <QueueSheet
+      open={queueOpen}
+      onOpenChange={setQueueOpen}
+      messages={messages}
+      onSendNow={(id) => void sendNow(id)}
+      onDelete={(id) => void deleteQueued(id)}
+    />
+  )
 
   async function onStop() {
     setStopping(true)
@@ -523,7 +551,7 @@ export function Composer() {
             />
           ) : null}
           {/* Sent while working, not delivered yet. The transcript leaves them out, so this is where they show. */}
-          <QueuedMessages messages={messages} onWithdraw={(message) => void withdraw(message)} />
+          <div className="mb-2 flex empty:hidden">{queueButton}</div>
           <PhoneComposerSurface
             formRef={formRef}
             data-slot="composer-frame"
@@ -630,6 +658,7 @@ export function Composer() {
         </div>
         {fileInput}
         {commandSheet}
+        {queueSheet}
         {/* Phones have no permissions control in the composer: the chat page's More menu opens this sheet, and so does /permissions. */}
         <ApprovalModeSheet
           open={permissionsOpen}
@@ -660,7 +689,7 @@ export function Composer() {
         ) : null}
 
         {/* Sent while working, not delivered yet: they wait here rather than in the transcript. */}
-        <QueuedMessages messages={messages} onWithdraw={(message) => void withdraw(message)} />
+        <div className="mb-2 flex empty:hidden">{queueButton}</div>
 
         {/* Two tiers, one object. The dock measures this tray: context and card stay inside it in both states. */}
         <div
@@ -828,6 +857,7 @@ export function Composer() {
       </div>
 
       {commandSheet}
+      {queueSheet}
     </div>
   )
 }

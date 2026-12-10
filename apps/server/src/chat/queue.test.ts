@@ -446,3 +446,91 @@ function insertQueued(db: ReturnType<typeof createApp>['db'], sessionId: string,
   ).run(id, sessionId, content, Date.now(), Date.now())
   return id
 }
+
+test(
+  'a queued message sent "now" goes in after the running step, before the model answers',
+  async () => {
+    // The Queue sheet's up arrow (docs/plan/lody-m1.md, L1): a follow-up waiting for the end of the turn
+    // becomes a steer. pi reads steers once a step's tool calls have all finished, so the running command
+    // is not interrupted, and the model sees the message before its next reply.
+    const contexts: string[][] = []
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('bash', { command: 'sleep 0.6' })], { stopReason: 'toolUse' }),
+      (context) => {
+        contexts.push(usersIn(context))
+        return fauxAssistantMessage('Done, with the tests.')
+      },
+      fauxAssistantMessage('Unused.'),
+    ])
+    const cookie = await pair()
+    const sessionId = await newSession(cookie)
+    await post(`/api/sessions/${sessionId}/messages`, { content: 'Build it.', model: MODEL }, cookie)
+    await waitFor(
+      async () => (await messagesOf(sessionId, cookie)).some((m) => m.role === 'tool' && m.toolStatus === 'running'),
+      'the tool did not start',
+    )
+
+    // No `delivery`: while the agent works, a message waits for the end of the turn.
+    const sent = await post(
+      `/api/sessions/${sessionId}/messages`,
+      { content: 'and run the tests', model: MODEL },
+      cookie,
+    )
+    const body = (await sent.json()) as any
+    expect(body.delivery).toBe('followUp')
+
+    const now = await post(`/api/sessions/${sessionId}/queued/${body.userMessage.id}/steer`, {}, cookie)
+    expect(now.status).toBe(200)
+    const promoted = (await messagesOf(sessionId, cookie)).find((m) => m.id === body.userMessage.id)
+    expect(promoted?.queued).toBe('steer')
+
+    await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+    // Seen in the reply right after the tool, not in a turn of its own after "Done".
+    expect(contexts[0]).toEqual(['Build it.', 'and run the tests'])
+    const delivered = (await messagesOf(sessionId, cookie)).find((m) => m.id === body.userMessage.id)
+    expect(delivered).toMatchObject({ status: 'complete' })
+    expect(delivered?.queued).toBeUndefined()
+
+    // Delivered: there is nothing left to send now.
+    const late = await post(`/api/sessions/${sessionId}/queued/${body.userMessage.id}/steer`, {}, cookie)
+    expect(late.status).toBe(409)
+  },
+  TURN_TIMEOUT_MS,
+)
+
+test(
+  'sending one queued message now keeps the others where they were',
+  async () => {
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('bash', { command: 'sleep 0.6' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Answered the urgent one.'),
+      fauxAssistantMessage('Answered the rest.'),
+      fauxAssistantMessage('Unused.'),
+    ])
+    const cookie = await pair()
+    const sessionId = await newSession(cookie)
+    await post(`/api/sessions/${sessionId}/messages`, { content: 'Build it.', model: MODEL }, cookie)
+    await waitFor(
+      async () => (await messagesOf(sessionId, cookie)).some((m) => m.role === 'tool' && m.toolStatus === 'running'),
+      'the tool did not start',
+    )
+    const first = (
+      (await (
+        await post(`/api/sessions/${sessionId}/messages`, { content: 'later one', model: MODEL }, cookie)
+      ).json()) as any
+    ).userMessage
+    const second = (
+      (await (
+        await post(`/api/sessions/${sessionId}/messages`, { content: 'urgent one', model: MODEL }, cookie)
+      ).json()) as any
+    ).userMessage
+    expect((await post(`/api/sessions/${sessionId}/queued/${second.id}/steer`, {}, cookie)).status).toBe(200)
+
+    await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+    const said = (await messagesOf(sessionId, cookie)).filter((m) => m.role === 'user').map((m) => m.content)
+    // The urgent one jumps ahead; the other still arrives, after the turn.
+    expect(said).toEqual(['Build it.', 'urgent one', 'later one'])
+    expect((await messagesOf(sessionId, cookie)).find((m) => m.id === first.id)?.queued).toBeUndefined()
+  },
+  TURN_TIMEOUT_MS,
+)
