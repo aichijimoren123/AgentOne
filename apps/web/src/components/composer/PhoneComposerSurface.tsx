@@ -24,7 +24,8 @@ type PhoneComposerSurfaceProps = Omit<ComponentProps<'form'>, 'children'> & {
  * Every phone composer's one surface (DESIGN.md → Phone → Composer). Shut, it is a single 48px row: the leading
  * circle, a stand-in for the message, and send. Open, the card grows upward: the message area opens above
  * the row (grid row 0fr → 1fr), the stand-in fades out, and the picker slides in beside send. The circles
- * never move, and the radius is half the row in both states, so nothing but height and opacity animates.
+ * never move. The radius steps from 25px (half the pill) to 24px (concentric with the circles); both are real
+ * lengths, so it eases with the shadow and never draws an ellipse.
  */
 export function PhoneComposerSurface({
   formRef,
@@ -45,8 +46,10 @@ export function PhoneComposerSurface({
       data-expanded={expanded ? 'true' : 'false'}
       {...form}
       className={cn(
-        'relative overflow-hidden rounded-[25px] border border-border bg-card transition-shadow duration-300 ease-(--ease-continuity)',
-        expanded && 'shadow-(--shadow-composer)',
+        // Shut, the radius is half the 50px pill; open, 24px, concentric with the 32px circles 8px in (16 + 8).
+        // Both are real lengths, so the 1px step eases with the shadow instead of drawing an ellipse.
+        'relative overflow-hidden border border-border bg-card transition-[box-shadow,border-radius] duration-300 ease-(--ease-continuity)',
+        expanded ? 'rounded-[24px] shadow-(--shadow-composer)' : 'rounded-[25px]',
         className,
       )}
     >

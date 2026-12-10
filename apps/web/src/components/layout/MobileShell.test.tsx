@@ -348,8 +348,10 @@ test('the session-list composer does not animate its radius from rounded-full', 
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   renderShell()
   const shell = screen.getByRole('button', { name: 'Plan, ask, build...' }).closest('[data-phone-composer]')
-  // A rounded-full radius interpolated to 20px draws the expanding card as an ellipse.
-  expect(shell?.className).not.toContain('border-radius')
+  // A rounded-full radius interpolated to 20px draws the expanding card as an ellipse. Any radius it eases
+  // between must be a real length.
+  expect(shell?.className).not.toContain('rounded-full')
+  expect(shell?.className).toContain('rounded-[25px]')
 })
 
 test('a session row presses from separator to separator', () => {

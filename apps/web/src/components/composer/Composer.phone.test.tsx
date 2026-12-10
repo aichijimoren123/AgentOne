@@ -104,9 +104,9 @@ test('in a thread the phone composer rests as one row: +, a stand-in for the mes
   renderComposer()
   expect(frame().dataset.expanded).toBe('false')
   expect(frame().getAttribute('data-slot')).toBe('composer-frame')
-  // The radius is half the 50px row in both states, so nothing animates it.
+  // Shut, the radius is half the 50px pill: a real length, never rounded-full, so easing it cannot draw an ellipse.
   expect(frame().className).toContain('rounded-[25px]')
-  expect(frame().className).not.toContain('border-radius')
+  expect(frame().className).not.toContain('rounded-full')
   expect(screen.getByRole('button', { name: 'Attach images or run a command' }).className).toContain('size-8')
   expect(screen.getByRole('button', { name: 'Send message' }).className).toContain('size-8')
   // Shut, the row's stand-in is the control; the real message stays mounted but out of reach.
@@ -127,6 +127,8 @@ test('tapping the stand-in opens the card and focuses the message in the same ta
   expect(screen.getByRole('combobox', { name: 'Message' })).toBe(message())
   expect(screen.getByRole('button', { name: /^Model: Model One/ })).toBeTruthy()
   expect(frame().querySelector('[inert]')).toBeNull()
+  // Open, 24px: concentric with the 32px circles 8px in.
+  expect(frame().className).toContain('rounded-[24px]')
 
   act(() => message().blur())
   await wait(200)
