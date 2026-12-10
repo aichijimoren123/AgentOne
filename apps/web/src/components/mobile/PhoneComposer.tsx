@@ -1,26 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { flushSync } from 'react-dom'
 import { ArrowUp, Mic, Plus } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
 import { ApprovalModePicker } from '@/components/composer/ApprovalModePicker'
 import { enterSends, TOUCH_KEYBOARD_QUERY } from '@/components/composer/composer-keys'
 import { ProjectContext } from '@/components/composer/ProjectPicker'
-import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { useMediaQuery } from '@/hooks/use-media-query'
-import { prefersReducedMotion, useReducedMotion } from '@/hooks/use-reduced-motion'
+import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { finishImage, startImage } from '@/lib/images'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import type { ApprovalMode, ImageDraft } from '@/types'
 import { WaveformIcon } from './phone-controls'
-import {
-  morphFromHeights,
-  playPhoneComposerMotion,
-  type Box,
-  type ComposerFlight,
-  type PhoneComposerMotionSpec,
-} from './phone-composer-motion'
+import { playPhoneComposerFade, type ComposerFlight } from './phone-composer-motion'
 
 const MAX_IMAGES = 6
 
@@ -32,12 +24,11 @@ type PhoneComposerProps = {
 type FlightDirection = 'open' | 'close'
 
 /**
- * The session-list composer. One surface: a bottom pill that grows in place into a single card.
- * Project, branch, and approval are the existing controls, inside the card. There is no outer tray.
+ * The phone composer. One bar at the bottom of the project list and the session list.
+ * Collapsed, it is a capsule. Open, the same bar is a single-line field of the same height
+ * and width: plus, the field, permissions, microphone, and voice stay on that one row.
+ * The project and its branch sit above the border, outside the bar.
  * The desktop composer is a different component and is not used here.
- *
- * The shell is the same element in both states. While it moves, layout stays the card and a
- * transform scales that box between the two measured rects (see phone-composer-motion).
  */
 export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps) {
   const { model, models, approvalMode, setApprovalMode, sendMessage, startNewChat } = useChat()
@@ -46,36 +37,23 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [motion, setMotion] = useState<FlightDirection | 'idle'>('idle')
-  const [pillContentHeight, setPillContentHeight] = useState(0)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const imagesRef = useRef(images)
-  const shellRef = useRef<HTMLDivElement>(null)
-  const innerRef = useRef<HTMLDivElement>(null)
-  const pillRef = useRef<HTMLDivElement>(null)
-  const pillButtonRef = useRef<HTMLButtonElement>(null)
-  const cardRef = useRef<HTMLDivElement>(null)
+  const contextRef = useRef<HTMLDivElement>(null)
+  const labelRef = useRef<HTMLButtonElement>(null)
+  const fieldRef = useRef<HTMLDivElement>(null)
   const backdropRef = useRef<HTMLButtonElement>(null)
-  const strokeRef = useRef<HTMLDivElement>(null)
-  const fromBox = useRef<Box | null>(null)
-  const pillHeightRef = useRef(52)
-  const cardHeightRef = useRef(0)
-  const interruptingRef = useRef(false)
   const flightRef = useRef<ComposerFlight | null>(null)
   const generationRef = useRef(0)
-  const reduced = useReducedMotion()
   const moving = motion !== 'idle'
-  // Reduced motion snaps the box and only fades, so the layout can jump to the destination.
-  // Otherwise the shell stays the card until the scale has landed on the pill.
-  const cardLayout = expanded || (moving && !reduced)
-  const showPill = !expanded || moving
-  const showCard = expanded || moving
-  const showStroke = moving && !reduced
+  const showLabel = !expanded || moving
+  const showField = expanded || motion === 'close'
+  const showContext = expanded || moving
   const keyboardActive = expanded && motion === 'idle'
   const keyboardInset = useKeyboardInset(keyboardActive)
   const lift = keyboardActive ? keyboardInset : 0
   const touchKeyboard = useMediaQuery(TOUCH_KEYBOARD_QUERY)
-  useAutosizeTextarea(textareaRef, draft)
 
   const selected = models.find((item) => item.id === model)
   const canAttach = Boolean(selected?.images)
@@ -100,65 +78,15 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
       flightRef.current = null
       return
     }
-    const shell = shellRef.current
-    const inner = innerRef.current
-    const from = fromBox.current
-    if (!shell || !inner || !from || from.width < 1 || from.height < 1) {
-      setMotion('idle')
-      return
-    }
-    flightRef.current?.cancel()
-    const layout = readBox(shell)
-    if (layout.width < 1 || layout.height < 1) {
-      setMotion('idle')
-      return
-    }
-
-    const interrupting = interruptingRef.current
-    if (!interrupting && motion === 'open') pillHeightRef.current = from.height
-    cardHeightRef.current = layout.height
-    const pillHeight = pillHeightRef.current
-    const cardHeight = cardHeightRef.current
-    const toMorph = motion === 'open' ? 1 : 0
-    const fromMorph = interrupting ? morphFromHeights(from.height, pillHeight, cardHeight) : motion === 'open' ? 0 : 1
-    const pillBox: Box = {
-      left: layout.left,
-      width: layout.width,
-      height: pillHeight,
-      top: layout.top + layout.height - pillHeight,
-    }
-    const to = motion === 'open' ? layout : pillBox
-    const reducedMotion = prefersReducedMotion()
-    const spec: PhoneComposerMotionSpec = {
-      layout,
-      from,
-      to,
-      fromMorph,
-      toMorph,
-      pillHeight,
-      reduced: reducedMotion,
-    }
-    if (
-      !reducedMotion &&
-      Math.abs(from.height - to.height) < 1 &&
-      Math.abs(from.top - to.top) < 1 &&
-      Math.abs(from.width - to.width) < 1
-    ) {
-      setMotion('idle')
-      return
-    }
-
     const generation = ++generationRef.current
-    const flight = playPhoneComposerMotion(
+    const flight = playPhoneComposerFade(
       {
-        shell,
-        inner,
-        pill: pillRef.current,
-        card: cardRef.current,
+        context: contextRef.current,
+        label: labelRef.current,
+        field: fieldRef.current,
         backdrop: backdropRef.current,
-        stroke: strokeRef.current,
       },
-      spec,
+      { from: motion === 'open' ? 0 : 1, to: motion === 'open' ? 1 : 0, reduced: prefersReducedMotion() },
     )
     flightRef.current = flight
     if (!flight.running) {
@@ -167,9 +95,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
     }
     void flight.finished.then(() => {
       if (generationRef.current !== generation) return
-      const closing = motion === 'close'
-      flushSync(() => setMotion('idle'))
-      if (closing) requestAnimationFrame(() => pillButtonRef.current?.focus({ preventScroll: true }))
+      setMotion('idle')
     })
     return () => {
       generationRef.current += 1
@@ -189,23 +115,10 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
 
   const begin = useCallback(
     (direction: FlightDirection) => {
-      const shell = shellRef.current
-      if (!shell) {
-        onExpandedChange(direction === 'open')
-        return
-      }
-      const box = readBox(shell)
-      fromBox.current = box
-      interruptingRef.current = motion !== 'idle'
-      if (!interruptingRef.current && direction === 'open') {
-        pillHeightRef.current = box.height
-        const content = pillButtonRef.current?.getBoundingClientRect().height ?? 0
-        if (content > 0) setPillContentHeight(content)
-      }
       setMotion(direction)
       onExpandedChange(direction === 'open')
     },
-    [motion, onExpandedChange],
+    [onExpandedChange],
   )
 
   const expand = useCallback(() => {
@@ -291,9 +204,11 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
     }
   }
 
+  const labelAlone = showLabel && !showField
+
   return (
     <>
-      {expanded || moving ? (
+      {showContext ? (
         <button
           ref={backdropRef}
           type="button"
@@ -311,196 +226,163 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
         }}
       >
         <div className={cn('pointer-events-auto', lift === 0 && 'pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]')}>
-          <div
-            ref={shellRef}
+          {showContext ? (
+            <div ref={contextRef} className="mb-[8px] flex min-w-0 items-center gap-1 overflow-visible px-1">
+              <ProjectContext />
+            </div>
+          ) : null}
+          {error ? (
+            <p role="alert" className="mb-[4px] px-3 text-[12px] leading-5 text-destructive">
+              {error}
+            </p>
+          ) : null}
+          {images.length > 0 ? (
+            <div className="mb-[8px] px-1">
+              <DraftAttachments images={images} onRemove={removeImage} />
+            </div>
+          ) : null}
+          <form
             data-phone-composer=""
             data-expanded={expanded ? 'true' : 'false'}
             data-phone-composer-card={expanded ? '' : undefined}
-            data-motion={moving ? motion : undefined}
-            className={cn(
-              'border border-[#e3e3e3] bg-white',
-              cardLayout ? 'rounded-[20px] shadow-(--shadow-composer)' : 'rounded-full',
-              moving && 'overflow-clip',
-              showStroke && '[overflow-clip-margin:1px]',
-            )}
+            className="flex min-h-[52px] items-center gap-2 rounded-full border border-[#e3e3e3] bg-white px-1.5"
+            onSubmit={(event: FormEvent) => {
+              event.preventDefault()
+              void submit()
+            }}
           >
-            <div ref={innerRef} className="relative">
-              {showCard ? (
-                <div
-                  ref={cardRef}
-                  aria-hidden={expanded ? undefined : true}
-                  className={cn(!cardLayout && 'absolute inset-x-0 bottom-0')}
+            <input
+              ref={fileRef}
+              type="file"
+              name="images"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              multiple
+              hidden
+              onChange={(event) => {
+                if (event.target.files) void addFiles([...event.target.files])
+                event.target.value = ''
+              }}
+            />
+            <RoundIcon
+              label={expanded ? 'Attach images' : 'Add'}
+              tone="muted"
+              onClick={expanded ? () => fileRef.current?.click() : expand}
+            >
+              <Plus className="size-5" aria-hidden="true" />
+            </RoundIcon>
+            <div className="relative flex min-h-[24px] min-w-0 flex-1 items-center">
+              {showLabel ? (
+                <button
+                  ref={labelRef}
+                  type="button"
+                  data-new-chat-bar={expanded ? undefined : ''}
+                  aria-expanded={expanded ? undefined : false}
+                  aria-hidden={expanded ? true : undefined}
+                  tabIndex={expanded ? -1 : undefined}
+                  onClick={expand}
+                  className={cn(
+                    'truncate text-left text-[16px] text-[#b0b0b0]',
+                    labelAlone ? 'min-w-0 flex-1' : 'absolute inset-0',
+                  )}
                 >
-                  <form
-                    onSubmit={(event: FormEvent) => {
-                      event.preventDefault()
-                      void submit()
+                  Plan, ask, build...
+                </button>
+              ) : null}
+              {showField ? (
+                <div ref={fieldRef} className="flex min-w-0 flex-1 items-center gap-1">
+                  <textarea
+                    ref={textareaRef}
+                    rows={1}
+                    value={draft}
+                    name="message"
+                    aria-label="Message"
+                    placeholder="Plan, ask, build..."
+                    enterKeyHint={touchKeyboard ? 'enter' : 'send'}
+                    className="block h-[24px] max-h-[24px] min-h-0 min-w-0 flex-1 resize-none overflow-hidden bg-transparent text-[16px] leading-[24px] text-[#1a1a1a] outline-none placeholder:text-[#b0b0b0]"
+                    onChange={(event) => {
+                      setDraft(event.target.value)
+                      if (error) setError(null)
                     }}
-                  >
-                    <div className="flex min-h-11 min-w-0 items-center px-2 pt-1.5 [&>button]:max-w-[58%] [&>button]:shrink-0 [&>span]:min-w-0 [&>span]:flex-1">
-                      <ProjectContext />
-                    </div>
-                    {error ? (
-                      <p role="alert" className="px-4 text-[12px] leading-5 text-destructive">
-                        {error}
-                      </p>
-                    ) : null}
-                    <div className="px-4 pt-1">
-                      <DraftAttachments images={images} onRemove={removeImage} />
-                      <textarea
-                        ref={textareaRef}
-                        rows={3}
-                        value={draft}
-                        name="message"
-                        aria-label="Message"
-                        placeholder="Plan, ask, build..."
-                        enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-                        className="block max-h-[240px] min-h-[72px] w-full resize-none bg-transparent text-[16px] leading-6 text-[#1a1a1a] outline-none placeholder:text-[#b0b0b0]"
-                        onChange={(event) => {
-                          setDraft(event.target.value)
-                          if (error) setError(null)
-                        }}
-                        onKeyDown={(event) => {
-                          if (
-                            enterSends(
-                              {
-                                key: event.key,
-                                shiftKey: event.shiftKey,
-                                isComposing: event.nativeEvent.isComposing,
-                              },
-                              touchKeyboard,
-                            )
-                          ) {
-                            event.preventDefault()
-                            void submit()
-                          }
-                        }}
-                        onPaste={(event) => {
-                          const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'))
-                          if (files.length === 0) return
-                          event.preventDefault()
-                          void addFiles(files)
-                        }}
-                      />
-                    </div>
-                    <div data-slot="composer-toolbar" className="flex items-center gap-0.5 px-1.5 pb-1.5">
-                      <input
-                        ref={fileRef}
-                        type="file"
-                        name="images"
-                        accept="image/png,image/jpeg,image/webp,image/gif"
-                        multiple
-                        hidden
-                        onChange={(event) => {
-                          if (event.target.files) void addFiles([...event.target.files])
-                          event.target.value = ''
-                        }}
-                      />
-                      <IconHit label="Attach images" onClick={() => fileRef.current?.click()}>
-                        <Plus className="size-6" aria-hidden="true" />
-                      </IconHit>
-                      <ApprovalModePicker
-                        value={approvalMode}
-                        onChange={changeApprovalMode}
-                        returnFocus={textareaRef}
-                      />
-                      <div className="min-w-0 flex-1" />
-                      <IconHit label="Microphone" onClick={focusMessage}>
-                        <Mic className="size-5" aria-hidden="true" />
-                      </IconHit>
-                      {canSend ? (
-                        <button
-                          type="submit"
-                          aria-label="Send message"
-                          className="flex size-11 items-center justify-center"
-                        >
-                          <span className="flex size-9 items-center justify-center rounded-full bg-[#111111] text-white">
-                            <ArrowUp className="size-5" aria-hidden="true" />
-                          </span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          aria-label="Voice"
-                          onClick={focusMessage}
-                          className="flex size-11 items-center justify-center"
-                        >
-                          <span className="flex size-9 items-center justify-center rounded-full bg-[#111111] text-white">
-                            <WaveformIcon />
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  </form>
+                    onKeyDown={(event) => {
+                      if (
+                        enterSends(
+                          {
+                            key: event.key,
+                            shiftKey: event.shiftKey,
+                            isComposing: event.nativeEvent.isComposing,
+                          },
+                          touchKeyboard,
+                        )
+                      ) {
+                        event.preventDefault()
+                        void submit()
+                      }
+                    }}
+                    onPaste={(event) => {
+                      const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'))
+                      if (files.length === 0) return
+                      event.preventDefault()
+                      void addFiles(files)
+                    }}
+                  />
+                  <ApprovalModePicker value={approvalMode} onChange={changeApprovalMode} returnFocus={textareaRef} />
                 </div>
-              ) : null}
-              {showPill ? (
-                <div
-                  ref={pillRef}
-                  className={cn(!cardLayout ? undefined : 'pointer-events-none absolute inset-x-0 bottom-0')}
-                  style={!cardLayout || pillContentHeight <= 0 ? undefined : { height: pillContentHeight }}
-                >
-                  <button
-                    ref={pillButtonRef}
-                    type="button"
-                    data-new-chat-bar={expanded ? undefined : ''}
-                    aria-expanded={expanded ? undefined : false}
-                    aria-hidden={expanded ? true : undefined}
-                    tabIndex={expanded ? -1 : undefined}
-                    onClick={expanded ? undefined : expand}
-                    className={cn(
-                      'flex min-h-[52px] w-full items-center gap-2 rounded-full px-1.5 text-left',
-                      cardLayout && 'h-full',
-                    )}
-                  >
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#a0a0a4]">
-                      <Plus className="size-5" aria-hidden="true" />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-[16px] text-[#b0b0b0]">Plan, ask, build...</span>
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#949498]">
-                      <Mic className="size-5" aria-hidden="true" />
-                    </span>
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#111111] text-white">
-                      <WaveformIcon />
-                    </span>
-                  </button>
-                </div>
-              ) : null}
-              {showStroke ? (
-                <div
-                  ref={strokeRef}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute box-border border border-[#e3e3e3]"
-                  style={{ inset: -1 }}
-                />
               ) : null}
             </div>
-          </div>
+            <RoundIcon
+              label={expanded ? 'Microphone' : 'Voice input'}
+              tone="muted"
+              onClick={expanded ? focusMessage : expand}
+            >
+              <Mic className="size-5" aria-hidden="true" />
+            </RoundIcon>
+            {expanded && canSend ? (
+              <button
+                type="submit"
+                aria-label="Send message"
+                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#111111] text-white"
+              >
+                <ArrowUp className="size-5" aria-hidden="true" />
+              </button>
+            ) : (
+              <RoundIcon label={expanded ? 'Voice' : 'Speak'} tone="solid" onClick={expanded ? focusMessage : expand}>
+                <WaveformIcon />
+              </RoundIcon>
+            )}
+          </form>
         </div>
       </div>
     </>
   )
 }
 
-function IconHit({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+function RoundIcon({
+  label,
+  tone,
+  onClick,
+  children,
+}: {
+  label: string
+  tone: 'muted' | 'solid'
+  onClick: () => void
+  children: ReactNode
+}) {
   return (
     <button
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="flex size-11 items-center justify-center text-[#1a1a1a]"
+      className={cn(
+        'flex size-9 shrink-0 items-center justify-center rounded-full',
+        tone === 'solid' ? 'bg-[#111111] text-white' : 'bg-[#e8e8e8] text-[#949498]',
+      )}
     >
       {children}
     </button>
   )
 }
 
-function readBox(node: HTMLElement): Box {
-  const rect = node.getBoundingClientRect()
-  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
-}
-
-/** How far the on-screen keyboard covers the layout viewport, so the card sits above it. */
+/** How far the on-screen keyboard covers the layout viewport, so the bar sits above it. */
 function useKeyboardInset(active: boolean) {
   const [inset, setInset] = useState(0)
   useEffect(() => {
