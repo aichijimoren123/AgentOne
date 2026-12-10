@@ -1,6 +1,6 @@
-/** The message field inside the surface: Callout (16px, so iOS does not zoom), two lines open, up to 240px. */
+/** The message field inside the surface: Body (17px, the conversation's size; iOS does not zoom at 16px and up), two lines open, up to 240px. */
 export const PHONE_MESSAGE_CLASS =
-  'block field-sizing-content max-h-[240px] min-h-[42px] w-full resize-none overflow-y-auto bg-transparent text-callout text-foreground outline-none placeholder:text-muted-foreground'
+  'block field-sizing-content max-h-[240px] min-h-[44px] w-full resize-none overflow-y-auto bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground'
 
 /**
  * While the surface is shut the message sits in a 0px row: out of the tab order and hidden from assistive tech,

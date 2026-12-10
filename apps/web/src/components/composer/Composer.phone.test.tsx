@@ -163,3 +163,13 @@ test('Full access puts a warning on the model button', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))
   expect(screen.getByRole('button', { name: /^Model: Model One/ }).getAttribute('aria-label')).toContain('Full access')
 })
+
+test('pressing the shut row does not open it, so a tap on its empty end cannot land on the model picker', () => {
+  renderComposer()
+  // The press begins on the row; only the stand-in's click opens the card.
+  fireEvent.pointerDown(frame())
+  expect(frame().dataset.expanded).toBe('false')
+  const shut = [...frame().querySelectorAll('[inert]')]
+  expect(shut.some((node) => node.textContent?.includes('Model One'))).toBe(true)
+  expect(screen.queryByRole('dialog')).toBeNull()
+})

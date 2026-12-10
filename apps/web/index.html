@@ -44,6 +44,12 @@
           sans-serif;
         -webkit-font-smoothing: antialiased;
       }
+      /* Phones use the system font (index.css → --family-ui), so the boot card matches what follows. */
+      @media (max-width: 767px) {
+        body:has(> #root > .boot) {
+          font-family: -apple-system, BlinkMacSystemFont, system-ui, 'PingFang SC', sans-serif;
+        }
+      }
       .boot {
         display: flex;
         min-height: 100%;

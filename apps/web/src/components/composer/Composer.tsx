@@ -496,9 +496,11 @@ export function Composer() {
               setPhoneOpen(true)
               textareaRef.current?.focus()
             }}
+            // Only remember the press. Opening here would slide the model picker in under the finger before the
+            // tap's click lands, so a tap on the empty end of the row opened the model sheet. The stand-in's
+            // click (onOpen) and the message's focus open the card instead.
             onPointerDown={() => {
               pressingInside.current = true
-              setPhoneOpen(true)
             }}
             onPointerUp={() => window.setTimeout(() => (pressingInside.current = false), 200)}
             onPointerCancel={() => (pressingInside.current = false)}

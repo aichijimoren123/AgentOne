@@ -85,7 +85,7 @@ export function PhoneComposerSurface({
             aria-hidden={expanded || undefined}
             onClick={onOpen}
             className={cn(
-              'absolute inset-0 truncate px-1.5 text-left text-callout text-muted-foreground outline-none transition-opacity duration-200 ease-(--ease-continuity)',
+              'absolute inset-0 truncate px-1.5 text-left text-body text-muted-foreground outline-none transition-opacity duration-200 ease-(--ease-continuity)',
               expanded ? 'pointer-events-none opacity-0' : 'opacity-100',
             )}
           >
