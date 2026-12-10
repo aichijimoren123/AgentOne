@@ -39,7 +39,7 @@ export function HostOfflineNotice({ compact = false }: { compact?: boolean }) {
 
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center px-4 py-10">
-      <div className="w-full max-w-[440px] rounded-2xl border bg-card p-6 shadow-[0_1px_2px_rgb(0_0_0/0.04)]">
+      <div className="w-full max-w-[440px] rounded-2xl border bg-card p-6 shadow-(--shadow-subtle)">
         <div className="flex size-10 items-center justify-center rounded-xl bg-warning-subtle text-warning ring-1 ring-inset ring-warning/20">
           <ServerOff className="size-5" aria-hidden="true" />
         </div>

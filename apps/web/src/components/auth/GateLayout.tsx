@@ -17,10 +17,7 @@ export function GateLayout({
   return (
     <div className="flex min-h-full items-center justify-center px-4 py-10">
       <section
-        className={cn(
-          'w-full max-w-[380px] rounded-2xl border bg-card p-7 shadow-[0_1px_2px_rgb(0_0_0/0.04)]',
-          className,
-        )}
+        className={cn('w-full max-w-[380px] rounded-2xl border bg-card p-7 shadow-(--shadow-subtle)', className)}
       >
         <Logo className="size-8" />
         <h1 className="mt-5 text-lg font-semibold tracking-tight">{title}</h1>

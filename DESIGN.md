@@ -204,7 +204,7 @@ Pure, slightly cool neutrals carry the structure; four semantic hues mark links,
 
 ### Secondary
 
-- **Vermilion Delete** (`#d4402b`): Destructive actions (Unpair, Revoke, Remove key, Delete chat), failed tool traces, removed diff lines (`#fef2f2` wash).
+- **Vermilion Delete** (`#d4402b`): Destructive actions (Unpair, Revoke, Remove key, Delete chat), failed tool traces, removed diff lines (`#fef2f2` wash). Text on a solid Vermilion fill uses `--destructive-foreground` (white; the dark ink in dark mode, where white on `#f26b55` is only 3.0:1).
 - **Ready Green** (`#16a34a`): Online/configured dots and added diff lines (`#f0fdf4` wash).
 - **Approval Amber** (`#d97706`): Pending tool-approval dots, the offline/warning icon, and admin verification badges (`#fffbeb` wash). Text on that wash uses **Amber Strong** (`#b45309`, `--warning-strong`): `#d97706` on `#fffbeb` is 3.07:1, and `#b45309` is 4.84:1, so a 15px warning sentence stays readable.
 
@@ -360,8 +360,11 @@ Tokens in `apps/web/src/index.css`, used as `shadow-(--shadow-card)`:
 - **Card Lift** (`--shadow-card`: `0 1px 2px rgb(10 10 12 / 0.04), 0 4px 12px -6px rgb(10 10 12 / 0.08)`): In-flow cards in the conversation — tool confirmation, files changed, error strips. Paired with a `1px` `--border`; the shadow is tight (negative spread) so it reads as lift, never as a glow.
 - **Composer Lift** (`--shadow-composer`: `0 2px 6px -1px rgb(10 10 12 / 0.05), 0 12px 28px -10px rgb(10 10 12 / 0.12)`): The outer composer tray, with an ink `/8` ring that sharpens to `/14` on focus. It is heavier than Card Lift because the tray sits on the white vessel. The white card inside uses Card Lift and its own ink `/7` ring.
 - **Floating Control** (`--shadow-float`: `0 1px 2px rgb(10 10 12 / 0.06)`): Tray-vessel buttons in the sidebar, scroll-to-bottom pill, switch thumb.
-- **Popover & Menu** (`0 8px 24px -4px rgb(10 10 12 / 0.08), 0 2px 6px -1px rgb(10 10 12 / 0.04)`): Menus, pickers, hover cards — always with a `1px` ring.
-- **Modal & Toast** (`0 16px 40px -8px rgb(10 10 12 / 0.14)`): Dialogs, mobile drawers, status toast.
+- **Popover & Menu** (`--shadow-popover`: `0 8px 24px -4px rgb(10 10 12 / 0.08), 0 2px 6px -1px rgb(10 10 12 / 0.04)`): Menus, hover cards, the slash menu — always with a `1px` ring.
+- **Picker** (`--shadow-picker`: `0 10px 30px -6px rgb(10 10 12 / 0.12), 0 2px 8px -2px rgb(10 10 12 / 0.05)`): The project and model pickers, popovers that hold a list.
+- **Modal & Toast** (`--shadow-modal`: `0 16px 40px -8px rgb(10 10 12 / 0.14)`): Dialogs and the status toast. Bottom sheets carry no shadow; they sit on a scrim.
+- **Subtle** (`--shadow-subtle`: `0 1px 2px rgb(10 10 12 / 0.04)`): A centered card on the tray — sign-in, host offline, pairing.
+- **In dark mode** every shadow token switches to black at higher alphas (see Colors → Dark); a shadow carries little there, and the lighter surface and the hairline do the lifting. Never write a shadow color into a component — use a token.
 
 ### Named Rules
 
