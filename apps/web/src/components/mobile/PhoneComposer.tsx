@@ -6,6 +6,7 @@ import { ApprovalModePicker } from '@/components/composer/ApprovalModePicker'
 import { enterSends, TOUCH_KEYBOARD_QUERY } from '@/components/composer/composer-keys'
 import { ProjectContext } from '@/components/composer/ProjectPicker'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
+import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
 import { cn } from '@/lib/utils'
@@ -310,27 +311,4 @@ function IconHit({ label, onClick, children }: { label: string; onClick: () => v
       {children}
     </button>
   )
-}
-
-/** How far the on-screen keyboard covers the layout viewport, so the card sits above it. */
-function useKeyboardInset(active: boolean) {
-  const [inset, setInset] = useState(0)
-  useEffect(() => {
-    if (!active) return
-    const viewport = window.visualViewport
-    if (!viewport) return
-    const update = () => {
-      const overlap = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
-      setInset(overlap > 80 ? Math.round(overlap) : 0)
-    }
-    const frame = requestAnimationFrame(update)
-    viewport.addEventListener('resize', update)
-    viewport.addEventListener('scroll', update)
-    return () => {
-      cancelAnimationFrame(frame)
-      viewport.removeEventListener('resize', update)
-      viewport.removeEventListener('scroll', update)
-    }
-  }, [active])
-  return inset
 }

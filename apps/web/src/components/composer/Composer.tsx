@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from 'react'
 import { Cpu, FileText, FoldVertical, ImagePlus, Shield, Slash, Sparkles, Square, SquarePen } from 'lucide-react'
 import { errorMessage } from '@/api/client'
@@ -20,6 +21,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { clearMessagePinKeyboard, markMessagePinFromKeyboard } from '@/components/ui/pin-scroll'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
+import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
 import { cn } from '@/lib/utils'
@@ -113,6 +115,20 @@ export function Composer() {
     : images.length >= MAX_IMAGES
       ? `Attach at most ${MAX_IMAGES} images`
       : null
+
+  // Phones: a pill that opens in place (DESIGN.md → Phone → Chat). It stays open while there is anything to
+  // send, an error to read, or a new chat to place; otherwise it closes when focus has really left.
+  const [phoneOpen, setPhoneOpen] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
+  const pressingInside = useRef(false)
+  const phoneExpanded = isNew || phoneOpen || hasContent || images.length > 0 || error !== null
+  // Read by the delayed close, which runs after this render's values may have changed.
+  const keepOpen = useRef(false)
+  const mustStayOpen = isNew || hasContent || images.length > 0 || error !== null
+  useEffect(() => {
+    keepOpen.current = mustStayOpen
+  }, [mustStayOpen])
+  const keyboardInset = useKeyboardInset(isPhone && phoneExpanded)
 
   const query = slashQuery(draft)
   const slashOpen = query !== null && draft !== slashDismissed
@@ -385,10 +401,198 @@ export function Composer() {
     void addFiles(files)
   }
 
+  /**
+   * Closes the phone pill once focus has left it for good. A tap on a control inside it blurs the message on
+   * iOS before the click lands, so a press that started inside keeps it open, and so does any open sheet
+   * (the model, permissions, and + sheets render outside the card).
+   */
+  function settlePhone(delay = 120) {
+    window.setTimeout(() => {
+      if (pressingInside.current || keepOpen.current) return
+      if (document.querySelector('[role="dialog"]')) return
+      if (formRef.current?.contains(document.activeElement)) return
+      setPhoneOpen(false)
+    }, delay)
+  }
+
+  useEffect(() => {
+    if (!isPhone || !phoneOpen) return
+    // A tap outside (the transcript, the bar) lets the keyboard go, and the pill closes if it is empty.
+    function onPointerDown(event: PointerEvent) {
+      if (formRef.current?.contains(event.target as Node)) return
+      if (document.querySelector('[role="dialog"]')) return
+      textareaRef.current?.blur()
+      settlePhone(0)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    return () => document.removeEventListener('pointerdown', onPointerDown, true)
+  }, [isPhone, phoneOpen])
+
   // Clicking the padding or the row's gaps should still focus the text.
   function onBoxClick(event: MouseEvent<HTMLFormElement>) {
     const target = event.target as HTMLElement
     if (target === event.currentTarget || target.dataset.focusText !== undefined) textareaRef.current?.focus()
+  }
+
+  const fileInput = (
+    <input
+      ref={fileRef}
+      type="file"
+      name="images"
+      accept="image/png,image/jpeg,image/webp,image/gif"
+      multiple
+      hidden
+      onChange={(event) => {
+        if (event.target.files) void addFiles(event.target.files)
+        event.target.value = ''
+      }}
+    />
+  )
+
+  const commandSheet = isPhone ? (
+    <CommandSheet
+      open={sheetOpen}
+      onOpenChange={setSheetOpen}
+      items={slashItems}
+      loading={commandsLoading}
+      attachDisabledReason={attachDisabledReason}
+      onAttach={() => fileRef.current?.click()}
+      onChoose={(item) => void chooseCommand(item)}
+    />
+  ) : null
+
+  if (isPhone) {
+    return (
+      <div style={keyboardInset ? { paddingBottom: keyboardInset } : undefined}>
+        <div data-slot="composer" className="relative">
+          {slashShown ? (
+            <SlashMenu
+              open={slashOpen}
+              side={isNew ? 'bottom' : 'top'}
+              items={visibleSlash}
+              activeIndex={activeSlash}
+              query={query ?? ''}
+              loading={commandsLoading}
+              onHover={setSlashIndex}
+              onChoose={(item) => void chooseCommand(item)}
+              onExited={() => setSlashShown(false)}
+            />
+          ) : null}
+          {/* One surface. The middle row never moves; the project line above it and the pickers below it open
+              in place. The radius is half the pill's height in both states, so nothing morphs. */}
+          <form
+            ref={formRef}
+            data-slot="composer-frame"
+            data-phone-composer=""
+            data-expanded={phoneExpanded ? 'true' : 'false'}
+            onPointerDown={() => {
+              pressingInside.current = true
+              setPhoneOpen(true)
+            }}
+            onPointerUp={() => window.setTimeout(() => (pressingInside.current = false), 200)}
+            onPointerCancel={() => (pressingInside.current = false)}
+            onClick={onBoxClick}
+            onSubmit={(event: FormEvent) => {
+              event.preventDefault()
+              void submit()
+            }}
+            className={cn(
+              'relative overflow-hidden rounded-[27px] border border-border bg-card transition-shadow duration-300 ease-(--ease-continuity)',
+              phoneExpanded && 'shadow-(--shadow-composer)',
+            )}
+          >
+            <PhoneReveal open={phoneExpanded}>
+              <div className="px-2.5 pt-2">
+                <ComposerContext notice={notice}>
+                  {isNew ? (
+                    <ProjectContext />
+                  ) : project ? (
+                    <>
+                      <ProjectLabel name={project.name} path={project.workspacePath} />
+                      {project.branch ? <BranchLabel branch={project.branch} /> : null}
+                    </>
+                  ) : null}
+                </ComposerContext>
+              </div>
+            </PhoneReveal>
+            {images.length ? (
+              <div data-focus-text className="px-3 pt-2">
+                <DraftAttachments images={images} onRemove={removeImage} />
+              </div>
+            ) : null}
+            <div data-focus-text className="flex items-end gap-1 p-1.5">
+              <button
+                type="button"
+                aria-label="Attach images or run a command"
+                aria-haspopup="dialog"
+                aria-expanded={sheetOpen}
+                onClick={() => setSheetOpen(true)}
+                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-control-fill text-muted-foreground transition-colors active:bg-foreground/12 active:duration-0 aria-expanded:bg-foreground/12"
+              >
+                <PlusLarge className="size-[18px]" strokeWidth={2} />
+              </button>
+              <textarea
+                ref={textareaRef}
+                rows={1}
+                value={draft}
+                placeholder={isNew ? 'Ask, plan, or build something' : 'Follow up…'}
+                aria-label="Message"
+                name="message"
+                data-slot="composer-input"
+                role="combobox"
+                aria-expanded={slashOpen}
+                aria-controls={slashOpen ? 'slash-menu' : undefined}
+                aria-activedescendant={
+                  slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined
+                }
+                aria-autocomplete="list"
+                enterKeyHint={touchKeyboard ? 'enter' : 'send'}
+                // Callout (16px), like the session-list composer; at 16px iOS does not zoom into the field.
+                className="block field-sizing-content max-h-[240px] min-h-10 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-1.5 py-[9.5px] text-callout text-foreground outline-none placeholder:text-muted-foreground"
+                onFocus={() => setPhoneOpen(true)}
+                onBlur={() => settlePhone()}
+                onChange={(event) => {
+                  setDraft(event.target.value)
+                  setSlashIndex(0)
+                  if (slashDismissed !== null) setSlashDismissed(null)
+                  if (error) setError(null)
+                }}
+                onKeyDown={onKeyDown}
+                onPaste={onPaste}
+              />
+              <SendStopButton
+                showStop={showStop}
+                canSend={canSend}
+                stopping={stopping}
+                onStop={() => void onStop()}
+                className="size-10 rounded-full border-0"
+              />
+            </div>
+            <PhoneReveal open={phoneExpanded}>
+              <div data-slot="composer-toolbar" data-focus-text className="flex items-center gap-1.5 px-2 pb-2">
+                <ApprovalModePicker
+                  value={approvalMode}
+                  onChange={changeApprovalMode}
+                  returnFocus={textareaRef}
+                  openRequest={approvalRequest}
+                />
+                <div data-focus-text className="min-w-0 flex-1" />
+                <ModelPicker
+                  models={models}
+                  value={model}
+                  onChange={setModel}
+                  thinkingLevel={thinkingLevel}
+                  onThinkingLevelChange={setThinkingLevel}
+                  openRequest={modelRequest}
+                />
+              </div>
+            </PhoneReveal>
+          </form>
+        </div>
+        {fileInput}
+        {commandSheet}
+      </div>
+    )
   }
 
   return (
@@ -486,18 +690,7 @@ export function Composer() {
 
             {/* Block two, the controls: 8px on every side. */}
             <div data-slot="composer-toolbar" data-focus-text className="flex items-center gap-1.5 p-2">
-              <input
-                ref={fileRef}
-                type="file"
-                name="images"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                multiple
-                hidden
-                onChange={(event) => {
-                  if (event.target.files) void addFiles(event.target.files)
-                  event.target.value = ''
-                }}
-              />
+              {fileInput}
               {isPhone ? (
                 <Button
                   type="button"
@@ -585,17 +778,25 @@ export function Composer() {
         </div>
       </div>
 
-      {isPhone ? (
-        <CommandSheet
-          open={sheetOpen}
-          onOpenChange={setSheetOpen}
-          items={slashItems}
-          loading={commandsLoading}
-          attachDisabledReason={attachDisabledReason}
-          onAttach={() => fileRef.current?.click()}
-          onChoose={(item) => void chooseCommand(item)}
-        />
-      ) : null}
+      {commandSheet}
+    </div>
+  )
+}
+
+/**
+ * A row of the phone composer that opens in place: the grid row grows from 0fr to 1fr, so the card's height
+ * follows its content with no measuring, and nothing inside it can be reached while it is shut.
+ */
+function PhoneReveal({ open, children }: { open: boolean; children: ReactNode }) {
+  return (
+    <div
+      inert={open ? undefined : true}
+      className={cn(
+        'grid transition-[grid-template-rows,opacity] duration-300 ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:duration-150',
+        open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+      )}
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
     </div>
   )
 }
