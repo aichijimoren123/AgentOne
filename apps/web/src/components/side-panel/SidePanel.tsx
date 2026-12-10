@@ -1,5 +1,5 @@
 import { Suspense, useState, type Ref, type RefObject } from 'react'
-import { FolderOpen, PanelRight } from 'lucide-react'
+import { ArrowLeft, FolderOpen, PanelRight } from 'lucide-react'
 import * as api from '@/api/endpoints'
 import { IconButton } from '@/components/common/IconButton'
 import { useOpenTerminal } from '@/hooks/use-open-terminal'
@@ -119,19 +119,13 @@ export function SidePanel({
     >
       {hostOffline ? (
         <>
-          <div className="flex h-12 shrink-0 items-center gap-1.5 px-3">
-            {showClose ? (
-              <IconButton
-                ref={closeButtonRef}
-                label="Close side panel"
-                shortcut="⌘⌥B"
-                className="ml-auto"
-                onClick={onCollapse}
-              >
-                <PanelRight />
-              </IconButton>
-            ) : null}
-          </div>
+          <PanelBar
+            title={isDesktop ? null : 'Tools'}
+            isDesktop={isDesktop}
+            showClose={showClose}
+            closeButtonRef={closeButtonRef}
+            onCollapse={onCollapse}
+          />
           <div className={CONTENT}>
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
               <FolderOpen className="size-6 text-foreground/40" />
@@ -149,7 +143,8 @@ export function SidePanel({
             onOpenTool={(picked) => openFromMenu(project.id, picked)}
             maximized={maximized}
             onToggleMaximize={onToggleMaximize}
-            showClose={showClose}
+            showClose={isDesktop && showClose}
+            leading={isDesktop ? null : <PanelBack ref={closeButtonRef} onClick={onCollapse} />}
             closeButtonRef={closeButtonRef}
             onCollapse={onCollapse}
           />
@@ -187,19 +182,13 @@ export function SidePanel({
         </>
       ) : (
         <>
-          <div className="flex h-12 shrink-0 items-center gap-1.5 px-3">
-            {showClose ? (
-              <IconButton
-                ref={closeButtonRef}
-                label="Close side panel"
-                shortcut="⌘⌥B"
-                className="ml-auto"
-                onClick={onCollapse}
-              >
-                <PanelRight />
-              </IconButton>
-            ) : null}
-          </div>
+          <PanelBar
+            title={isDesktop ? null : 'Tools'}
+            isDesktop={isDesktop}
+            showClose={showClose}
+            closeButtonRef={closeButtonRef}
+            onCollapse={onCollapse}
+          />
           <div className={CONTENT}>
             {project ? (
               <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6">
@@ -241,5 +230,57 @@ export function SidePanel({
         }}
       />
     </aside>
+  )
+}
+
+/**
+ * The top row when there are no tabs. On desktop: the close toggle at the right, only when maximized.
+ * On a phone the panel is a page pushed over the chat, so it leads with Back and names itself, like
+ * the chat's own app bar.
+ */
+function PanelBar({
+  title,
+  isDesktop,
+  showClose,
+  closeButtonRef,
+  onCollapse,
+}: {
+  title: string | null
+  isDesktop: boolean
+  showClose: boolean
+  closeButtonRef?: RefObject<HTMLButtonElement | null>
+  onCollapse: () => void
+}) {
+  if (!isDesktop) {
+    return (
+      <div className="flex h-12 shrink-0 items-center gap-1 px-1.5">
+        <PanelBack ref={closeButtonRef} onClick={onCollapse} />
+        {title ? <h2 className="min-w-0 truncate px-1 text-headline text-foreground">{title}</h2> : null}
+      </div>
+    )
+  }
+  return (
+    <div className="flex h-12 shrink-0 items-center gap-1.5 px-3">
+      {showClose ? (
+        <IconButton
+          ref={closeButtonRef}
+          label="Close side panel"
+          shortcut="⌘⌥B"
+          className="ml-auto"
+          onClick={onCollapse}
+        >
+          <PanelRight />
+        </IconButton>
+      ) : null}
+    </div>
+  )
+}
+
+/** Phone only: the panel's way back to the chat, in the leading corner where Back always is (44px). */
+function PanelBack({ ref, onClick }: { ref?: Ref<HTMLButtonElement>; onClick: () => void }) {
+  return (
+    <IconButton ref={ref} label="Back to chat" data-touch-icon="" className="shrink-0 touch:size-11" onClick={onClick}>
+      <ArrowLeft />
+    </IconButton>
   )
 }

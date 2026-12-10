@@ -26,7 +26,9 @@
         height: 100%;
         margin: 0;
       }
-      body {
+      /* Only while the boot card is on screen: these rules are unlayered, so on <body> itself they would
+         beat index.css's @layer base for good (weight, width, colors) after React mounts. */
+      body:has(> #root > .boot) {
         background: #fafafa;
         color: #0a0a0c;
         font:
@@ -41,6 +43,12 @@
           Roboto,
           sans-serif;
         -webkit-font-smoothing: antialiased;
+      }
+      /* Phones use the system font (index.css → --family-ui), so the boot card matches what follows. */
+      @media (max-width: 767px) {
+        body:has(> #root > .boot) {
+          font-family: -apple-system, BlinkMacSystemFont, system-ui, 'PingFang SC', sans-serif;
+        }
       }
       .boot {
         display: flex;

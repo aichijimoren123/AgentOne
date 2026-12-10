@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
-import { Check, ChevronDown, ChevronRight, Search } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Search, ShieldAlert } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
@@ -20,6 +20,8 @@ type ModelPickerProps = {
   onThinkingLevelChange?: (level: ThinkingLevel) => void
   /** Bump to open the picker from elsewhere (the `/model` command). */
   openRequest?: number
+  /** Phones only: the chat runs with Full access, so the trigger carries the warning the permissions control used to. */
+  fullAccess?: boolean
 }
 
 // Let the model name give up space before the permission state or send action does.
@@ -149,13 +151,14 @@ export function ModelPicker({
   thinkingLevel,
   onThinkingLevelChange,
   openRequest = 0,
+  fullAccess,
 }: ModelPickerProps) {
   const isPhone = useMediaQuery('(max-width: 767px)')
   const current = models.find((model) => model.id === value)
   if (!current) return null
 
   const props = { models, current, onChange, thinkingLevel, onThinkingLevelChange, openRequest }
-  if (isPhone) return <ModelSheet {...props} />
+  if (isPhone) return <ModelSheet {...props} fullAccess={fullAccess} />
   return <ModelPopover {...props} />
 }
 
@@ -616,7 +619,8 @@ function ModelSheet({
   thinkingLevel,
   onThinkingLevelChange,
   openRequest,
-}: PickerInnerProps) {
+  fullAccess,
+}: PickerInnerProps & { fullAccess?: boolean }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
 
@@ -645,12 +649,13 @@ function ModelSheet({
         type="button"
         variant="ghost"
         size="xs"
-        aria-label={`Model: ${current.name}${effort ? `, effort ${thinkingLabel(effort)}` : ''}`}
+        aria-label={`Model: ${current.name}${effort ? `, effort ${thinkingLabel(effort)}` : ''}${fullAccess ? ', Full access' : ''}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         className={triggerClass}
         onClick={() => setOpen(true)}
       >
+        {fullAccess ? <ShieldAlert className="size-3.5 shrink-0 text-destructive" aria-hidden="true" /> : null}
         <span className="truncate">
           {currentDisplay.base}
           {effort ? <span className="ml-1 text-xs text-muted-foreground">{thinkingLabel(effort)}</span> : null}
@@ -678,10 +683,10 @@ function ModelSheet({
                       aria-checked={level === effort}
                       onClick={() => onThinkingLevelChange?.(level)}
                       className={cn(
-                        'h-8 shrink-0 rounded-full px-3 text-[13px] transition-colors',
+                        'h-8 shrink-0 rounded-full px-3 text-footnote transition-colors',
                         level === effort
                           ? 'bg-foreground text-background'
-                          : 'bg-surface-subtle text-foreground/80 active:bg-surface-active',
+                          : 'bg-surface-subtle text-foreground/80 transition-colors active:duration-0 active:bg-foreground/12',
                       )}
                     >
                       {thinkingLabel(level)}
@@ -710,7 +715,7 @@ function ModelSheet({
       >
         {groups.map((group) => (
           <section key={group.label} aria-label={group.label}>
-            <h3 className="sticky top-0 z-1 bg-card px-3 pt-3 pb-1.5 text-[11.5px] font-medium text-muted-foreground">
+            <h3 className="sticky top-0 z-1 bg-card px-3 pt-3 pb-1.5 text-subhead text-muted-foreground">
               {group.label}
             </h3>
             <ul>
@@ -726,20 +731,16 @@ function ModelSheet({
                       aria-pressed={selected}
                       onClick={() => choose(model.id)}
                       className={cn(
-                        'flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-[15px] transition-colors active:bg-surface-active',
-                        selected ? 'bg-surface-subtle font-medium' : undefined,
+                        'flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-body transition-colors active:duration-0 active:bg-foreground/12',
+                        selected ? 'bg-surface-subtle' : undefined,
                       )}
                     >
                       <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
                         <span className="truncate">{display.base}</span>
                         {display.descriptor ? (
-                          <span className="shrink-0 text-[13px] font-normal text-muted-foreground">
-                            {display.descriptor}
-                          </span>
+                          <span className="shrink-0 text-footnote text-muted-foreground">{display.descriptor}</span>
                         ) : ctx ? (
-                          <span className="shrink-0 text-[12px] font-normal text-muted-foreground tabular-nums">
-                            {ctx}
-                          </span>
+                          <span className="shrink-0 text-footnote text-muted-foreground tabular-nums">{ctx}</span>
                         ) : null}
                       </span>
                       {selected ? <Check className="size-4 shrink-0 text-foreground" aria-hidden="true" /> : null}
@@ -751,7 +752,7 @@ function ModelSheet({
           </section>
         ))}
         {groups.length === 0 ? (
-          <p className="px-3 py-8 text-center text-[13px] text-muted-foreground">No models match “{query.trim()}”.</p>
+          <p className="px-3 py-8 text-center text-subhead text-muted-foreground">No models match “{query.trim()}”.</p>
         ) : null}
       </BottomSheet>
     </>

@@ -125,7 +125,8 @@ export function ChatView() {
         <ChatColumn
           ref={columnRef}
           className={cn(
-            'shrink-0',
+            // Phones: 12px either side, the same as the list pages' composer; the messages keep the column's 16px.
+            'shrink-0 max-md:px-3',
             // Desktop: centered under the header row, which puts the card a little below the vessel's middle.
             // Phones keep the lift, so the keyboard does not cover it.
             isEmpty ? 'my-auto pb-[10vh] md:pb-0' : 'pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]',

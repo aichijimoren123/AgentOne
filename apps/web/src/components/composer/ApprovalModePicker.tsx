@@ -69,55 +69,7 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
         >
           {label}
         </Button>
-        <BottomSheet open={open} onOpenChange={setOpen} title="How should actions be approved?">
-          <ul className="space-y-1 py-1">
-            {APPROVAL_MODE_OPTIONS.map((option) => {
-              const Icon = option.icon
-              const selected = option.value === value
-              return (
-                <li key={option.value}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpen(false)
-                      void onChange(option.value)
-                    }}
-                    className="flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors active:bg-surface-active"
-                  >
-                    <Icon
-                      className={cn('size-[18px] shrink-0', option.caution ? 'text-destructive' : 'text-foreground/70')}
-                      aria-hidden="true"
-                    />
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span
-                        className={cn(
-                          'text-[15px] font-medium',
-                          option.caution ? 'text-destructive' : 'text-foreground',
-                        )}
-                      >
-                        {option.title}
-                      </span>
-                      <span
-                        className={cn(
-                          'text-[13px] leading-snug',
-                          option.caution ? 'text-destructive/80' : 'text-muted-foreground',
-                        )}
-                      >
-                        {option.description}
-                      </span>
-                    </span>
-                    {selected ? (
-                      <Check
-                        className={cn('size-4 shrink-0', option.caution ? 'text-destructive' : 'text-foreground')}
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </BottomSheet>
+        <ApprovalModeSheet open={open} onOpenChange={setOpen} value={value} onChange={onChange} />
       </>
     )
   }
@@ -186,5 +138,61 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/**
+ * The phone's permissions sheet: the three modes with their descriptions, a check on the current one. On a phone
+ * it opens from the chat page's More menu and from `/permissions`; the composer has no permissions control there.
+ */
+export function ApprovalModeSheet({
+  open,
+  onOpenChange,
+  value,
+  onChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  value: ApprovalMode
+  onChange: (mode: ApprovalMode) => void | Promise<void>
+}) {
+  return (
+    <BottomSheet open={open} onOpenChange={onOpenChange} title="Permissions">
+      <ul className="space-y-1 py-1">
+        {APPROVAL_MODE_OPTIONS.map((option) => {
+          const Icon = option.icon
+          const selected = option.value === value
+          return (
+            <li key={option.value}>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenChange(false)
+                  void onChange(option.value)
+                }}
+                className="flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors active:duration-0 active:bg-foreground/12"
+              >
+                <Icon
+                  className={cn('size-[18px] shrink-0', option.caution ? 'text-destructive' : 'text-foreground/70')}
+                  aria-hidden="true"
+                />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className={cn('text-body', option.caution ? 'text-destructive' : 'text-foreground')}>
+                    {option.title}
+                  </span>
+                  <span className={cn('text-footnote text-muted-foreground')}>{option.description}</span>
+                </span>
+                {selected ? (
+                  <Check
+                    className={cn('size-4 shrink-0', option.caution ? 'text-destructive' : 'text-foreground')}
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </BottomSheet>
   )
 }

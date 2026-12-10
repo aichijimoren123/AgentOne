@@ -10,9 +10,9 @@ export function PhoneAvatar() {
     <button
       type="button"
       aria-label={email}
-      className="flex size-11 shrink-0 items-center justify-center rounded-full border border-[#e4e4e4] bg-[#fcfcfc]"
+      className="flex size-11 shrink-0 items-center justify-center rounded-full border border-border bg-card"
     >
-      <span className="flex size-9 items-center justify-center rounded-full bg-[#e6e6e6] text-[15px] font-medium text-[#3a3a3a]">
+      <span className="flex size-9 items-center justify-center rounded-full bg-control-fill text-subhead font-medium text-secondary-foreground">
         {initial}
       </span>
     </button>

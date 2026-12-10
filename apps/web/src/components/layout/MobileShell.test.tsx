@@ -60,7 +60,12 @@ const me: Me = {
   mode: 'hub',
 }
 
-function renderShell(options?: { sessions?: Session[]; model?: string | null }) {
+function renderShell(options?: {
+  sessions?: Session[]
+  model?: string | null
+  panelOpen?: boolean
+  onPanelOpenChange?: (open: boolean) => void
+}) {
   const openSession = mock(() => {})
   const startNewChat = mock(() => {})
   const sendMessage = mock(async () => {})
@@ -138,8 +143,8 @@ function renderShell(options?: { sessions?: Session[]; model?: string | null }) 
             <MobileShell
               searchOpen={false}
               onSearchOpenChange={() => {}}
-              panelOpen={false}
-              onPanelOpenChange={() => {}}
+              panelOpen={options?.panelOpen ?? false}
+              onPanelOpenChange={options?.onPanelOpenChange ?? (() => {})}
             />
           </ChatContext.Provider>
         </TerminalContext.Provider>
@@ -204,8 +209,9 @@ test('the session-list composer expands in place into one card and sends from th
   const bar = screen.getByRole('button', { name: 'Plan, ask, build...' })
   const shell = bar.closest('[data-phone-composer]')
   expect(bar.tagName).toBe('BUTTON')
-  expect(shell?.className).toContain('rounded-full')
-  expect(shell?.className).toContain('bg-white')
+  // Same surface as the chat page: the pill's radius is half its 50px height, not rounded-full.
+  expect(shell?.className).toContain('rounded-[25px]')
+  expect(shell?.className).toContain('bg-card')
   expect(shell?.className).toContain('border')
   expect(shell?.className).not.toContain('shadow-')
 
@@ -218,7 +224,8 @@ test('the session-list composer expands in place into one card and sends from th
   expect(document.querySelector('[data-slot="composer-context"]')).toBeNull()
   expect(document.querySelector('[data-phone-composer-backdrop]')).toBeTruthy()
   expect(screen.getByLabelText('Message')).toBeTruthy()
-  expect(screen.getByRole('button', { name: /Permissions/ })).toBeTruthy()
+  // Permissions belong to a chat and live in its More menu; the composer has none.
+  expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
   expect(screen.getByRole('heading', { name: 'App' })).toBeTruthy()
 
   fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } })
@@ -305,4 +312,83 @@ test('back on a deep-linked session list replaces the URL with the workspaces pa
   renderShell()
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(window.location.hash).toBe('#/hosts/host-1')
+})
+
+test('the side panel only opens over a chat, never over the workspaces or session list', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1')
+  const onPanelOpenChange = mock((_open: boolean) => {})
+  renderShell({ panelOpen: true, onPanelOpenChange })
+
+  expect(document.querySelector('[data-mobile-screen="workspaces"]')).toBeTruthy()
+  expect(screen.queryByRole('complementary', { name: 'Side panel' })).toBeNull()
+  expect(onPanelOpenChange).toHaveBeenCalledWith(false)
+})
+
+test('the side panel takes a history entry, so the system Back closes it and keeps the chat', async () => {
+  window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/s/s1')
+  const onPanelOpenChange = mock((_open: boolean) => {})
+  renderShell({ panelOpen: true, onPanelOpenChange })
+
+  expect(await screen.findByRole('complementary', { name: 'Side panel' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Back to chat' }).className).toContain('size-11')
+  expect(window.history.state).toEqual({ mobileStack: 'thread', mobilePanel: true })
+  expect(onPanelOpenChange).not.toHaveBeenCalled()
+
+  act(() => {
+    // What the system Back leaves behind: the chat's own entry, then popstate. happy-dom's history.back()
+    // does not restore an entry pushed for the same URL, so the test puts the chat's state back itself.
+    window.history.replaceState({ mobileStack: 'thread' }, '', window.location.href)
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
+  })
+  expect(onPanelOpenChange).toHaveBeenCalledWith(false)
+  expect(window.location.hash).toBe('#/hosts/host-1/s/s1')
+})
+
+test('the session-list composer does not animate its radius from rounded-full', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
+  renderShell()
+  const shell = screen.getByRole('button', { name: 'Plan, ask, build...' }).closest('[data-phone-composer]')
+  // A rounded-full radius interpolated to 20px draws the expanding card as an ellipse. Any radius it eases
+  // between must be a real length.
+  expect(shell?.className).not.toContain('rounded-full')
+  expect(shell?.className).toContain('rounded-[25px]')
+})
+
+test('a session row presses from separator to separator', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
+  renderShell()
+  const button = screen.getByRole('button', { name: /^Fix the login/ })
+  const separator = button.querySelector('.border-b')
+  expect(button.className).not.toMatch(/\bpy-/)
+  expect(separator?.className).toContain('self-stretch')
+  expect(button.closest('[data-session-row]')?.className).toContain('data-popup-open:bg-foreground/12')
+})
+
+test('the chat page bar has circular Back and More, and More opens New chat and Tools', async () => {
+  window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/s/s1')
+  const onPanelOpenChange = mock((_open: boolean) => {})
+  renderShell({ onPanelOpenChange })
+
+  const bar = document.querySelector('[data-phone-chat-bar]')
+  expect(bar).toBeTruthy()
+  expect(document.querySelector('[data-phone-thread]')).toBeTruthy()
+  expect(within(bar as HTMLElement).getByRole('button', { name: 'Back' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Open side panel' })).toBeNull()
+
+  fireEvent.click(within(bar as HTMLElement).getByRole('button', { name: 'More' }))
+  expect(await screen.findByRole('menuitem', { name: 'New chat' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Tools' }))
+  expect(onPanelOpenChange).toHaveBeenCalledWith(true)
+})
+
+test('the chat page More menu sets this chat’s permissions', async () => {
+  window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/s/s1')
+  renderShell()
+  const bar = document.querySelector('[data-phone-chat-bar]') as HTMLElement
+  fireEvent.click(within(bar).getByRole('button', { name: 'More' }))
+  const item = await screen.findByRole('menuitem', { name: /Permissions/ })
+  expect(item.textContent).toContain('Ask')
+  fireEvent.click(item)
+  const sheet = await screen.findByRole('dialog', { name: 'Permissions' })
+  expect(within(sheet).getByRole('button', { name: /Full access/ })).toBeTruthy()
 })

@@ -30,7 +30,7 @@ export function IconButton({
             size="icon-sm"
             aria-label={label}
             className={cn(
-              'text-muted-foreground hover:bg-surface-hover hover:text-foreground active:bg-surface-active active:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground aria-pressed:bg-surface-active aria-pressed:text-foreground',
+              'text-muted-foreground hover:bg-surface-hover hover:text-foreground active:bg-surface-active active:duration-0 active:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground aria-pressed:bg-surface-active aria-pressed:text-foreground',
               className,
             )}
             {...props}

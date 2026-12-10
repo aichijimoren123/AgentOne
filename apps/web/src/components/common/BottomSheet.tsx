@@ -25,7 +25,7 @@ export function BottomSheet({ open, onOpenChange, title, header, children }: Bot
             <Drawer.Popup className="-mb-12 flex max-h-[calc(85dvh+3rem)] w-full flex-col rounded-t-[20px] bg-card pb-[calc(env(safe-area-inset-bottom,0px)+3rem)] text-foreground outline-none [transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-swiping:select-none data-starting-style:[transform:translateY(calc(100%-3rem+2px))] data-ending-style:[transform:translateY(calc(100%-3rem+2px))] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] motion-reduce:[transform:none] motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:data-starting-style:[transform:none] motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:[transform:none] motion-reduce:data-ending-style:opacity-0 motion-reduce:data-ending-style:duration-150">
               <div className="shrink-0 px-4 pt-2.5 pb-2 select-none">
                 <div aria-hidden="true" className="mx-auto h-1 w-9 rounded-full bg-border-strong" />
-                <Drawer.Title className="mt-3 text-center text-[15px] font-medium">{title}</Drawer.Title>
+                <Drawer.Title className="mt-3 text-center text-headline">{title}</Drawer.Title>
                 {header ? <div className="mt-3">{header}</div> : null}
               </div>
               <Drawer.Content className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">

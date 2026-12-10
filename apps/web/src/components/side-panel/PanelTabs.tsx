@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type MouseEvent, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { Maximize2, Minimize2, PanelRight, Plus, X } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -22,6 +22,8 @@ type PanelTabsProps = {
   showClose?: boolean
   closeButtonRef?: RefObject<HTMLButtonElement | null>
   onCollapse: () => void
+  /** Phone only: Back to the chat, ahead of the tabs. The row's icon controls grow to 44px with it. */
+  leading?: ReactNode
 }
 
 /** The side panel's top row: its tabs, a + menu of tools to open, and maximize / close on the right. */
@@ -36,6 +38,7 @@ export function PanelTabs({
   showClose = true,
   closeButtonRef,
   onCollapse,
+  leading,
 }: PanelTabsProps) {
   const listRef = useRef<HTMLDivElement>(null)
   const tabPositions = useRef(new Map<string, number>())
@@ -104,7 +107,8 @@ export function PanelTabs({
   }, [activeTabId, tabs.length])
 
   return (
-    <div className="flex h-12 shrink-0 items-center gap-1 pr-3 pl-2">
+    <div className={cn('flex h-12 shrink-0 items-center gap-1 pr-3', leading ? 'pl-1.5' : 'pl-2')}>
+      {leading}
       <div
         ref={listRef}
         role="tablist"
@@ -163,6 +167,7 @@ export function PanelTabs({
           render={
             <IconButton
               label="New tab"
+              data-touch-icon={leading ? '' : undefined}
               className="shrink-0 aria-expanded:bg-surface-active aria-expanded:text-foreground"
             />
           }

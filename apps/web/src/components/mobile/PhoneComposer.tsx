@@ -1,17 +1,19 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowUp, Mic, Plus } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { errorMessage } from '@/api/client'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
-import { ApprovalModePicker } from '@/components/composer/ApprovalModePicker'
 import { enterSends, TOUCH_KEYBOARD_QUERY } from '@/components/composer/composer-keys'
+import { ModelPicker } from '@/components/composer/ModelPicker'
+import { PHONE_MESSAGE_CLASS, phoneMessageA11y } from '@/components/composer/phone-composer'
+import { PhoneComposerSurface, PhonePlusButton } from '@/components/composer/PhoneComposerSurface'
 import { ProjectContext } from '@/components/composer/ProjectPicker'
+import { SendStopButton } from '@/components/composer/SendStopButton'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
+import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
-import type { ApprovalMode, ImageDraft } from '@/types'
-import { WaveformIcon } from './phone-controls'
+import type { ImageDraft } from '@/types'
 
 const MAX_IMAGES = 6
 
@@ -21,12 +23,14 @@ type PhoneComposerProps = {
 }
 
 /**
- * The session-list composer. One surface: a bottom pill that grows in place into a single card.
- * Project, branch, and approval are the existing controls, inside the card. There is no outer tray.
- * The desktop composer is a different component and is not used here.
+ * The workspaces and session-list composer: the same surface as the chat page's (`PhoneComposerSurface`),
+ * floating over the list. Opening it starts a new chat in this workspace and dims the list; the card shows the
+ * project, the message, and the model. Permissions are the chat's, set from its More menu, so a new chat starts
+ * with the current default. Sending stays on the list.
  */
 export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps) {
-  const { model, models, approvalMode, setApprovalMode, sendMessage, startNewChat } = useChat()
+  const { model, models, setModel, thinkingLevel, setThinkingLevel, approvalMode, sendMessage, startNewChat } =
+    useChat()
   const [draft, setDraft] = useState('')
   const [images, setImages] = useState<ImageDraft[]>([])
   const [sending, setSending] = useState(false)
@@ -77,10 +81,6 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
     onExpandedChange(true)
   }
 
-  function focusMessage() {
-    textareaRef.current?.focus()
-  }
-
   async function addFiles(files: File[]) {
     const list = [...files].filter((file) => file.type.startsWith('image/'))
     if (list.length === 0) return
@@ -129,13 +129,9 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
     }
   }
 
-  async function changeApprovalMode(next: ApprovalMode) {
-    setError(null)
-    try {
-      await setApprovalMode(next)
-    } catch (reason) {
-      setError(errorMessage(reason, 'Could not change permissions.'))
-    }
+  function open() {
+    if (!expanded) expand()
+    textareaRef.current?.focus()
   }
 
   return (
@@ -162,172 +158,106 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
             (!expanded || keyboardInset === 0) && 'pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]',
           )}
         >
-          <div
+          <PhoneComposerSurface
             data-phone-composer=""
-            data-expanded={expanded ? 'true' : 'false'}
             data-phone-composer-card={expanded ? '' : undefined}
-            className={cn(
-              'border border-[#e3e3e3] bg-white motion-safe:transition-[border-radius,box-shadow] motion-safe:duration-500 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]',
-              expanded ? 'rounded-[20px] shadow-(--shadow-composer)' : 'rounded-full',
-            )}
-          >
-            {expanded ? (
-              <form
-                onSubmit={(event: FormEvent) => {
-                  event.preventDefault()
-                  void submit()
-                }}
-              >
-                <div className="flex min-h-11 min-w-0 items-center px-2 pt-1.5 [&>button]:max-w-[58%] [&>button]:shrink-0 [&>span]:min-w-0 [&>span]:flex-1">
+            expanded={expanded}
+            placeholder="Plan, ask, build..."
+            onOpen={open}
+            onSubmit={(event: FormEvent) => {
+              event.preventDefault()
+              void submit()
+            }}
+            top={
+              <>
+                <div className="-mx-1.5 -mt-1 flex min-h-7 min-w-0 items-center pb-1.5 [&>button]:max-w-[58%] [&>button]:shrink-0 [&>span]:min-w-0 [&>span]:flex-1">
                   <ProjectContext />
                 </div>
                 {error ? (
-                  <p role="alert" className="px-4 text-[12px] leading-5 text-destructive">
+                  <p role="alert" className="pb-1.5 text-footnote text-destructive">
                     {error}
                   </p>
                 ) : null}
-                <div className="px-4 pt-1">
-                  <DraftAttachments images={images} onRemove={removeImage} />
-                  <textarea
-                    ref={textareaRef}
-                    rows={3}
-                    value={draft}
-                    name="message"
-                    aria-label="Message"
-                    placeholder="Plan, ask, build..."
-                    enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-                    className="block max-h-[240px] min-h-[72px] w-full resize-none bg-transparent text-[16px] leading-6 text-[#1a1a1a] outline-none placeholder:text-[#b0b0b0]"
-                    onChange={(event) => {
-                      setDraft(event.target.value)
-                      if (error) setError(null)
-                    }}
-                    onKeyDown={(event) => {
-                      if (
-                        enterSends(
-                          {
-                            key: event.key,
-                            shiftKey: event.shiftKey,
-                            isComposing: event.nativeEvent.isComposing,
-                          },
-                          touchKeyboard,
-                        )
-                      ) {
-                        event.preventDefault()
-                        void submit()
-                      }
-                    }}
-                    onPaste={(event) => {
-                      const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'))
-                      if (files.length === 0) return
-                      event.preventDefault()
-                      void addFiles(files)
-                    }}
-                  />
-                </div>
-                <div data-slot="composer-toolbar" className="flex items-center gap-0.5 px-1.5 pb-1.5">
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    name="images"
-                    accept="image/png,image/jpeg,image/webp,image/gif"
-                    multiple
-                    hidden
-                    onChange={(event) => {
-                      if (event.target.files) void addFiles([...event.target.files])
-                      event.target.value = ''
-                    }}
-                  />
-                  <IconHit label="Attach images" onClick={() => fileRef.current?.click()}>
-                    <Plus className="size-6" aria-hidden="true" />
-                  </IconHit>
-                  <ApprovalModePicker value={approvalMode} onChange={changeApprovalMode} returnFocus={textareaRef} />
-                  <div className="min-w-0 flex-1" />
-                  <IconHit label="Microphone" onClick={focusMessage}>
-                    <Mic className="size-5" aria-hidden="true" />
-                  </IconHit>
-                  {canSend ? (
-                    <button
-                      type="submit"
-                      aria-label="Send message"
-                      className="flex size-11 items-center justify-center"
-                    >
-                      <span className="flex size-9 items-center justify-center rounded-full bg-[#111111] text-white">
-                        <ArrowUp className="size-5" aria-hidden="true" />
-                      </span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      aria-label="Voice"
-                      onClick={focusMessage}
-                      className="flex size-11 items-center justify-center"
-                    >
-                      <span className="flex size-9 items-center justify-center rounded-full bg-[#111111] text-white">
-                        <WaveformIcon />
-                      </span>
-                    </button>
-                  )}
-                </div>
-              </form>
-            ) : (
-              <button
-                type="button"
-                data-new-chat-bar=""
-                aria-expanded={false}
-                onClick={expand}
-                className="flex min-h-[52px] w-full items-center gap-2 rounded-full px-1.5 text-left"
-              >
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#a0a0a4]">
-                  <Plus className="size-5" aria-hidden="true" />
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[16px] text-[#b0b0b0]">Plan, ask, build...</span>
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#949498]">
-                  <Mic className="size-5" aria-hidden="true" />
-                </span>
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#111111] text-white">
-                  <WaveformIcon />
-                </span>
-              </button>
-            )}
-          </div>
+                {images.length ? (
+                  <div className="pb-2">
+                    <DraftAttachments images={images} onRemove={removeImage} />
+                  </div>
+                ) : null}
+              </>
+            }
+            message={
+              <textarea
+                ref={textareaRef}
+                rows={2}
+                value={draft}
+                name="message"
+                aria-label="Message"
+                placeholder="Plan, ask, build..."
+                enterKeyHint={touchKeyboard ? 'enter' : 'send'}
+                {...phoneMessageA11y(expanded)}
+                className={PHONE_MESSAGE_CLASS}
+                onChange={(event) => {
+                  setDraft(event.target.value)
+                  if (error) setError(null)
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    enterSends(
+                      {
+                        key: event.key,
+                        shiftKey: event.shiftKey,
+                        isComposing: event.nativeEvent.isComposing,
+                      },
+                      touchKeyboard,
+                    )
+                  ) {
+                    event.preventDefault()
+                    void submit()
+                  }
+                }}
+                onPaste={(event) => {
+                  const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'))
+                  if (files.length === 0) return
+                  event.preventDefault()
+                  void addFiles(files)
+                }}
+              />
+            }
+            plus={<PhonePlusButton label="Attach images" onClick={() => fileRef.current?.click()} />}
+            picker={
+              <ModelPicker
+                models={models}
+                value={model}
+                onChange={setModel}
+                thinkingLevel={thinkingLevel}
+                onThinkingLevelChange={setThinkingLevel}
+                fullAccess={approvalMode === 'full'}
+              />
+            }
+            sendButton={
+              <SendStopButton
+                showStop={false}
+                canSend={canSend}
+                stopping={false}
+                onStop={() => {}}
+                className="size-8 rounded-full border-0"
+              />
+            }
+          />
+          <input
+            ref={fileRef}
+            type="file"
+            name="images"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            multiple
+            hidden
+            onChange={(event) => {
+              if (event.target.files) void addFiles([...event.target.files])
+              event.target.value = ''
+            }}
+          />
         </div>
       </div>
     </>
   )
-}
-
-function IconHit({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      className="flex size-11 items-center justify-center text-[#1a1a1a]"
-    >
-      {children}
-    </button>
-  )
-}
-
-/** How far the on-screen keyboard covers the layout viewport, so the card sits above it. */
-function useKeyboardInset(active: boolean) {
-  const [inset, setInset] = useState(0)
-  useEffect(() => {
-    if (!active) return
-    const viewport = window.visualViewport
-    if (!viewport) return
-    const update = () => {
-      const overlap = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
-      setInset(overlap > 80 ? Math.round(overlap) : 0)
-    }
-    const frame = requestAnimationFrame(update)
-    viewport.addEventListener('resize', update)
-    viewport.addEventListener('scroll', update)
-    return () => {
-      cancelAnimationFrame(frame)
-      viewport.removeEventListener('resize', update)
-      viewport.removeEventListener('scroll', update)
-    }
-  }, [active])
-  return inset
 }

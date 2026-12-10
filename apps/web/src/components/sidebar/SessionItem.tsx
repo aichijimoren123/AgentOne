@@ -105,7 +105,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
   }
 
   const rowClass = cn(
-    'group/session relative flex h-8 w-full touch:h-11 items-center rounded-lg transition-colors active:bg-foreground/12 data-[popup-open]:bg-foreground/12',
+    'group/session relative flex h-8 w-full touch:h-11 items-center rounded-lg transition-colors active:duration-0 active:bg-foreground/12 data-[popup-open]:bg-foreground/12',
     active ? 'bg-sidebar-accent font-medium text-foreground md:font-normal' : 'hoverable:hover:bg-surface-hover',
   )
 

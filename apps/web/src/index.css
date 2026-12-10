@@ -25,8 +25,9 @@
   scrollbar-color: auto transparent;
 }
 
-/* Light only for now. Scoping `dark:` to a `.dark` class (never set) keeps the shadcn
-   primitives from switching to dark styles when the OS is in dark mode. */
+/* Dark is a class on <html> (`.dark`): the token block below swaps every color at once. Nothing sets it yet,
+   so the app stays light; following the OS (DESIGN.md → Dark) is the last step. Scoping `dark:` to the class
+   also keeps the shadcn primitives from switching on their own when the OS is in dark mode. */
 @custom-variant dark (&:is(.dark *));
 
 /* Phones and coarse pointers. Keep in sync with TOUCH_UI_QUERY in hooks/use-touch-ui.ts. */
@@ -44,27 +45,50 @@
 }
 
 @theme inline {
-  /* Google Sans Flex for Latin; Chinese falls through to PingFang SC (and its Windows/Linux peers) at the
-     same numeric weights. Google Sans Code for code, so UI and code share one family voice. */
-  --font-sans:
-    'Google Sans Flex Variable', 'Google Sans Flex', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
-    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono:
-    'Google Sans Code Variable', 'Google Sans Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    'Liberation Mono', 'PingFang SC', monospace;
+  /* The families live in :root as --family-* so phones can switch to the system font (DESIGN.md → Typography);
+     `@theme inline` would otherwise write the stacks straight into `font-sans` / `font-mono`. */
+  --font-sans: var(--family-ui);
+  --font-mono: var(--family-code);
 
-  /* The weight ladder (DESIGN.md → Typography), each step +50 on Google's 250/350/450/550/650, so the body
-     keeps the steadier 450. PingFang SC only has Light, Regular, Medium and Semibold: 450 lands on Medium,
-     550 and up on Semibold, and nothing asks for a face the browser would have to synthesize. */
-  --font-weight-light: 350;
-  --font-weight-normal: 450;
-  --font-weight-medium: 550;
-  --font-weight-semibold: 650;
-  --font-weight-bold: 750;
+  /* The weight ladder (DESIGN.md → Typography). The values live in :root as --weight-*, so phones can step
+     the whole ladder down; `@theme inline` would otherwise write the numbers straight into `font-*`. */
+  --font-weight-light: var(--weight-light);
+  --font-weight-normal: var(--weight-normal);
+  --font-weight-medium: var(--weight-medium);
+  --font-weight-semibold: var(--weight-semibold);
+  --font-weight-bold: var(--weight-bold);
 
   /* The chat column (`max-w-chat`): 760px of content plus 16px padding a side, shared by the messages and
      the composer so their edges line up. px like every other size here, so it keeps step with the px type. */
   --container-chat: 792px;
+
+  /* Phone text styles (DESIGN.md → Typography → Phone): Apple's iOS text styles at the default (Large) size,
+     in px. Phone-only surfaces use them as `text-body` etc.; shared components switch below 768px with
+     `max-md:text-*`. Weight comes from the ladder, so Headline is the phone semibold (600). Registered with
+     `cn` in lib/utils.ts. */
+  --text-large-title: 34px;
+  --text-large-title--line-height: 41px;
+  --text-title-1: 28px;
+  --text-title-1--line-height: 34px;
+  --text-title-2: 22px;
+  --text-title-2--line-height: 28px;
+  --text-title-3: 20px;
+  --text-title-3--line-height: 25px;
+  --text-headline: 17px;
+  --text-headline--line-height: 22px;
+  --text-headline--font-weight: var(--weight-semibold);
+  --text-body: 17px;
+  --text-body--line-height: 22px;
+  --text-callout: 16px;
+  --text-callout--line-height: 21px;
+  --text-subhead: 15px;
+  --text-subhead--line-height: 20px;
+  --text-footnote: 13px;
+  --text-footnote--line-height: 18px;
+  --text-caption-1: 12px;
+  --text-caption-1--line-height: 16px;
+  --text-caption-2: 11px;
+  --text-caption-2--line-height: 13px;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -110,6 +134,11 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-bubble: var(--bubble);
 
+  --color-grouped: var(--grouped);
+  --color-control-fill: var(--control-fill);
+  --color-faint: var(--faint);
+  --color-status-offline: var(--status-offline);
+
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -118,6 +147,25 @@
 }
 
 :root {
+  /* Desktop: each step +50 on Google's 250/350/450/550/650, so the body keeps the steadier 450. PingFang SC
+     only has Light, Regular, Medium and Semibold: 450 lands on Medium, 550 and up on Semibold, and nothing
+     asks for a face the browser would have to synthesize. */
+  --weight-light: 350;
+  --weight-normal: 450;
+  --weight-medium: 550;
+  --weight-semibold: 650;
+  --weight-bold: 750;
+  /* Desktop: Google Sans Flex for Latin; Chinese falls through to PingFang SC (and its Windows/Linux peers) at
+     the same numeric weights. Google Sans Code for code, so UI and code share one family voice. */
+  --family-ui:
+    'Google Sans Flex Variable', 'Google Sans Flex', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --family-code:
+    'Google Sans Code Variable', 'Google Sans Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    'Liberation Mono', 'PingFang SC', monospace;
+  /* The UI's width axis: condensed on desktop for density. */
+  --stretch-ui: 94%;
+
   --radius: 0.625rem;
 
   /* Two radius families (DESIGN.md → Shapes). Use as `rounded-(--radius-card)` etc. so `cn` can still merge overrides. */
@@ -189,6 +237,98 @@
   --sidebar-accent: rgb(10 10 12 / 0.07);
   --sidebar-border: rgb(10 10 12 / 0.06);
   --bubble: #f1f1f2;
+
+  /* Phone stack pages (DESIGN.md → Phone). Text on them uses --foreground / --muted-foreground, lines use
+     the --border steps, and circles and sheets use --card / --popover, like everywhere else. */
+  --grouped: #f7f7f7; /* The page behind grouped rows, a step under the tray. */
+  --control-fill: rgb(
+    10 10 12 / 0.08
+  ); /* Filled pills and circles: Pair, the avatar, idle composer circles, a switch that is off. */
+  --faint: rgb(
+    10 10 12 / 0.28
+  ); /* Decorative glyphs only: leading row icons, chevrons, the idle status dot. Never text, never a control's only mark. */
+  --status-offline: #d13361; /* The offline dot beside a host. */
+}
+
+/* Dark tokens (DESIGN.md → Dark). Not switched on yet; add `class="dark"` to <html> to preview. Layers read by
+   lightness, as on iOS: tray darkest, then vessels, then fills inside them, then floating surfaces. Neutrals over
+   more than one surface flip the ink to rgb(237 237 239 / α). Contrast is in DESIGN.md. */
+.dark {
+  color-scheme: dark;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 12px -6px rgb(0 0 0 / 0.5);
+  --shadow-composer: 0 2px 6px -1px rgb(0 0 0 / 0.4), 0 12px 28px -10px rgb(0 0 0 / 0.6);
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-popover: 0 8px 24px -4px rgb(0 0 0 / 0.5), 0 2px 6px -1px rgb(0 0 0 / 0.3);
+
+  --shell: #0c0c0e;
+  --background: #161618;
+  --foreground: #ededef;
+  --card: #161618;
+  --card-foreground: #ededef;
+  --popover: #1e1e21;
+  --popover-foreground: #ededef;
+  --primary: #ededef;
+  --primary-foreground: #0c0c0e;
+  --secondary: #27272a;
+  --secondary-foreground: #d4d4d8;
+  --muted: #222225;
+  --muted-foreground: #9d9da6;
+  --accent: #232326;
+  --accent-foreground: #ededef;
+
+  --surface-subtle: #1c1c1f;
+  --surface-hover: rgb(237 237 239 / 0.06);
+  --surface-active: rgb(237 237 239 / 0.09);
+
+  --border-subtle: rgb(237 237 239 / 0.07);
+  --border: rgb(237 237 239 / 0.1);
+  --border-strong: rgb(237 237 239 / 0.16);
+  --input: rgb(237 237 239 / 0.14);
+  --ring: #5b93f7;
+
+  --accent-blue: #5b93f7;
+  --accent-blue-subtle: #202837;
+  --selection: #2b3c5b;
+  --destructive: #f26b55;
+  --destructive-subtle: #30201f;
+  --success: #4cc477;
+  --success-subtle: #1c2b23;
+  --warning: #f2a33a;
+  --warning-subtle: #30271c;
+  --warning-strong: #f5b453;
+
+  --sidebar-foreground: #ededef;
+  --sidebar-accent: rgb(237 237 239 / 0.09);
+  --sidebar-border: rgb(237 237 239 / 0.07);
+  --bubble: #252528;
+
+  --grouped: #0c0c0e;
+  --control-fill: rgb(237 237 239 / 0.1);
+  --faint: rgb(237 237 239 / 0.28);
+  --status-offline: #f0628a;
+}
+
+/* Phones: the whole ladder one step lighter (400 / 500 / 600), the way iOS sets body text. Phone sizes are
+   already larger (15px rows, 16px fields), so the desktop's 450 read heavy there. The gaps between steps stay
+   the same; PingFang SC lands on Regular, Medium and Semibold. */
+@media (max-width: 767px) {
+  :root {
+    --weight-light: 300;
+    --weight-normal: 400;
+    --weight-medium: 500;
+    --weight-semibold: 600;
+    --weight-bold: 700;
+    /* Phone columns are narrow but the type is larger; the full width reads more evenly than 94%. */
+    --stretch-ui: 100%;
+    /* Phones use the system font, as iOS text styles are drawn for it: SF Pro (and SF Mono) on Apple devices,
+       Roboto on Android. Chinese still lands on PingFang SC. The Google Sans webfonts are never requested. */
+    --family-ui:
+      -apple-system, BlinkMacSystemFont, system-ui, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI',
+      Roboto, sans-serif;
+    --family-code:
+      ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'PingFang SC', monospace;
+  }
 }
 
 @layer base {
@@ -203,9 +343,10 @@
   html {
     @apply font-sans;
     color-scheme: light;
-    /* Slightly condensed Google Sans Flex, so 14px controls fit where 13px system type used to. Headings
-       return to 100% (`font-stretch-normal`). Fonts without a width axis ignore it. */
-    font-stretch: 94%;
+    /* Slightly condensed Google Sans Flex on desktop, so 14px controls fit where 13px system type used to;
+       phones keep the full width (`--stretch-ui`). Headings return to 100% (`font-stretch-normal`). Fonts
+       without a width axis ignore it. */
+    font-stretch: var(--stretch-ui);
   }
   body {
     @apply m-0 bg-shell text-foreground antialiased;
@@ -228,7 +369,7 @@
     @apply font-sans;
     font-size: 14px;
     font-weight: var(--font-weight-normal);
-    font-stretch: 94%;
+    font-stretch: var(--stretch-ui);
     font-synthesis-weight: none;
   }
   button:not(:disabled),
@@ -312,6 +453,61 @@
     background-color: var(--surface-active);
     color: var(--foreground);
   }
+  /* The press shows at once; letting go fades it over the button's own transition. */
+  [data-touch-icon]:active {
+    transition-duration: 0ms;
+  }
+}
+
+/* Phone chat page (DESIGN.md → Phone → Chat). The top bar floats over the transcript on a translucent
+   material, so messages scroll under it; the scroller pads its content by the bar's height (it already
+   subtracts that padding when it pins a message), and the top scroll fade is off so text under the bar
+   blurs instead of vanishing. The hairline appears only once there is content above. */
+[data-phone-thread] {
+  --phone-bar-height: calc(3.25rem + max(0.25rem, env(safe-area-inset-top, 0px)));
+}
+[data-phone-thread] [data-slot='message-scroller-viewport'] {
+  --scroll-fade-t-size: 0px;
+}
+[data-phone-thread] [data-slot='message-scroller-content'] {
+  padding-top: calc(var(--phone-bar-height) + 1rem);
+}
+.phone-bar-material {
+  background-color: color-mix(in srgb, var(--background) 72%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  backdrop-filter: blur(20px) saturate(1.8);
+}
+[data-phone-thread]:has([data-slot='message-scroller-viewport'][data-scrollable~='start']) .phone-bar-material {
+  border-bottom-color: var(--border-subtle);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .phone-bar-material {
+    background-color: var(--background);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Touch feedback (DESIGN.md → Interaction → Touch). iOS draws its own grey flash over a tapped element;
+   every control already has a pressed state, so that flash only doubles it. A long press on a row or a
+   control opens our actions, not the text selection and link preview iOS would add. Message text,
+   code, and fields stay selectable. */
+@media (max-width: 767px), (pointer: coarse) {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  [role='button'],
+  [role='tab'],
+  [role='menuitem'],
+  [role='menuitemradio'],
+  [role='option'],
+  [data-session-row],
+  [data-sidebar-row] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }
 
 /* Assistant replies rendered from Markdown. */
@@ -319,6 +515,11 @@
   .markdown {
     font-size: 15px;
     line-height: 1.65;
+    /* Phones: Body (17px), with a reading leading rather than Body's 22px, for long replies. */
+    @media (max-width: 767px) {
+      font-size: var(--text-body);
+      line-height: 1.5;
+    }
     overflow-wrap: anywhere;
   }
   .markdown > :first-child {
@@ -406,6 +607,9 @@
     border-collapse: separate;
     border-spacing: 0;
     font-size: 13.5px;
+    @media (max-width: 767px) {
+      font-size: var(--text-subhead);
+    }
   }
   .markdown :is(th, td) {
     padding: 7px 12px;

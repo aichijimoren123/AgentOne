@@ -127,7 +127,7 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
           </p>
         )}
         <TranscriptOutline entries={outline.entries} ownerOf={outline.ownerOf} />
-        <MessageScrollerButton className="size-8 rounded-full border border-border-strong bg-card shadow-[0_2px_8px_rgb(0_0_0/0.06)] hover:bg-surface-subtle" />
+        <MessageScrollerButton className="size-8 rounded-full touch:after:absolute touch:after:-inset-1.5 border border-border-strong bg-card shadow-[0_2px_8px_rgb(0_0_0/0.06)] hover:bg-surface-subtle" />
       </MessageScroller>
     </MessageScrollerProvider>
   )

@@ -10,3 +10,8 @@ bun.lock
 
 # Local design-hook cache
 .impeccable
+
+# Agent skills installed with `npx skills add` (third-party, pinned in skills-lock.json)
+.agents
+.claude/skills
+skills-lock.json

@@ -78,7 +78,7 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
           value={draftTitle}
           maxLength={120}
           aria-label="Session title"
-          className="w-full min-w-0 border-b border-[#e8e8e8] bg-transparent py-3 text-[17px] text-[#1a1a1a] outline-none"
+          className="w-full min-w-0 border-b border-border-subtle bg-transparent py-3 text-body text-foreground outline-none"
           onChange={(event) => setDraftTitle(event.target.value)}
           onBlur={() => void commitRename()}
           onKeyDown={(event) => {
@@ -102,7 +102,7 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
         <ContextMenu.Trigger
           data-session-row=""
           data-status={tone}
-          className="flex w-full items-center active:bg-black/4"
+          className="flex w-full items-center transition-colors outline-none active:bg-foreground/12 active:duration-0 data-popup-open:bg-foreground/12"
           onClickCapture={(event) => {
             if (!blockSelect.current) return
             event.preventDefault()
@@ -116,22 +116,22 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
               if (blockSelect.current) return
               onSelect(session.id)
             }}
-            className="flex min-h-16 w-full items-center gap-3 px-4 py-2 text-left"
+            className="flex min-h-16 w-full items-center gap-3 px-4 text-left"
           >
             <span
               aria-hidden="true"
               className={cn(
                 'size-2.5 shrink-0 rounded-full',
-                working || unread ? 'bg-accent-blue' : 'bg-[#d0d0d4]',
+                working || unread ? 'bg-accent-blue' : 'bg-faint',
                 working && 'animate-pulse',
               )}
             />
             {working ? <span className="sr-only">(working)</span> : null}
             {unread ? <span className="sr-only">(unread)</span> : null}
-            <span className="flex min-w-0 flex-1 flex-col border-b border-[#e8e8e8] py-2.5">
-              <span className="truncate text-[17px] leading-6 text-[#1a1a1a]">{session.title}</span>
+            <span className="flex min-w-0 flex-1 flex-col justify-center self-stretch border-b border-border-subtle py-[18px]">
+              <span className="truncate text-body text-foreground">{session.title}</span>
               {subtitle ? (
-                <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[13px] leading-5 text-[#8a8a8e]">
+                <span className="mt-0.5 flex min-w-0 items-center gap-1 text-footnote text-muted-foreground">
                   <GitBranch className="size-3.5 shrink-0" aria-hidden="true" />
                   <span className="truncate">{subtitle}</span>
                 </span>

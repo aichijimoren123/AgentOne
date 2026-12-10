@@ -188,7 +188,7 @@ Practical tells, in order of how much they matter:
 
 - **Tray + vessels:** `#fafafa` tray, `#ffffff` vessels with a `1px` hairline and `12px` corners; the sidebar shares the tray.
 - **One ink, one alpha ladder:** every neutral border, hover, and active wash is `rgb(10 10 12 / α)`, so surfaces stay in tune on tray and vessel alike.
-- **Google Sans Flex + Google Sans Code:** one family voice for UI and code, slightly condensed (`94%` width) for density; Chinese falls back to PingFang SC at the same weights.
+- **Google Sans Flex + Google Sans Code:** one family voice for UI and code, slightly condensed (`94%` width) for density on desktop and full width on phones; Chinese falls back to PingFang SC at the same weights.
 - **Two radius families:** small controls are pills; containers step `12 → 16 → 20`.
 - **Lift only what floats in the flow:** in-flow cards (tool confirmation, files changed, error strips) and the composer carry a faint, tight shadow; layout surfaces stay flat.
 
@@ -220,6 +220,14 @@ Pure, slightly cool neutrals carry the structure; four semantic hues mark links,
 - **Slate Secondary** (`#3f3f46`): Secondary control labels and icons at rest.
 - **Muted Stone** (`#66666d`): Timestamps, section labels, placeholders, hints. Holds ≥4.6:1 on white, tray, bubble, and the active-row wash.
 - **Hairlines** (`ink / 0.06`, `0.085`, `0.14`): `--border-subtle` for dividers inside a vessel and tray-vessel button edges, `--border` for vessel and card edges, `--border-strong` for outlines that must read at a glance (focused composer, outline buttons).
+- **Grouped** (`#f7f7f7`, `--grouped`, `bg-grouped`): the phone stack pages' background, a step under the tray, behind grouped rows.
+- **Control Fill** (`ink / 0.08`, `--control-fill`): filled pills and circles — Pair, the avatar's inner circle, the idle composer circles, a switch that is off.
+- **Faint** (`ink / 0.28`, `--faint`): decorative glyphs only — leading row icons, chevrons, the idle status dot. About `1.9:1`, like iOS's tertiary label; never text, and never the only mark on a control (those use Muted Stone).
+- **Offline** (`#d13361`, `--status-offline`): the dot beside an offline host.
+
+### Dark
+
+Every color above has a dark value in the `.dark` block of `index.css`, so dark mode is one class on `<html>`. Nothing sets that class yet; following the OS (`prefers-color-scheme`, no in-app switch) comes once the remaining hard-coded colors are gone (terminal theme, file-type icons, a few shadows, the boot screen; see `docs/plan/mobile-polish.md` §4). Layers read by lightness, as on iOS: tray `#0c0c0e` (and Grouped), vessel `#161618`, fills inside it (`#1c1c1f`–`#252528`), popovers `#1e1e21`. The ink flips to `rgb(237 237 239 / α)` with slightly higher alphas, text is `#ededef`, Muted Stone is `#9d9da6` (≥5.4:1 on every dark surface), and the primary button inverts (`#ededef` fill, `#0c0c0e` label). Signal Blue `#5b93f7`, Vermilion `#f26b55`, Ready Green `#4cc477`, Approval Amber `#f2a33a`. Shadows stay in the tokens but carry little; the surface step and the hairline do the lifting.
 
 ### Named Rules
 
@@ -231,18 +239,18 @@ Pure, slightly cool neutrals carry the structure; four semantic hues mark links,
 
 ## Typography
 
-**UI / Body Font:** Google Sans Flex (self-hosted variable, `@fontsource-variable/google-sans-flex/wdth.css`: width + weight axes), falling back to `PingFang SC` / `Hiragino Sans GB` / `Microsoft YaHei` for Chinese.
+**UI / Body Font:** Google Sans Flex (self-hosted variable, `@fontsource-variable/google-sans-flex/wdth.css`: width + weight axes), falling back to `PingFang SC` / `Hiragino Sans GB` / `Microsoft YaHei` for Chinese. Below `768px` the app uses the system font instead — SF Pro and SF Mono on Apple devices (Roboto on Android), PingFang SC for Chinese — because the iOS text styles are drawn for it; the webfonts are then never requested. The stacks are `--family-ui` / `--family-code` in `:root`, switched by a media query.
 **Code Font:** Google Sans Code (self-hosted variable, `@fontsource-variable/google-sans-code/wght.css`).
 
 Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight never renders as smeared fake bold.
 
-**Character:** Stable, ordered, and a little condensed. The whole UI runs at `font-stretch: 94%` (set on `html`), which lets controls use `14px` without getting wider than the old `13px` system type; headings return to `100%` width (`font-stretch-normal`) so they read as a different voice, not just a bigger size. Weight is a steady `450` for running text — never thinner — so long reading feels grounded.
+**Character:** Stable, ordered, and a little condensed. On desktop the whole UI runs at `font-stretch: 94%` (`--stretch-ui`, set on `html`; phones use `100%`, see Mobile), which lets controls use `14px` without getting wider than the old `13px` system type; headings return to `100%` width (`font-stretch-normal`) so they read as a different voice, not just a bigger size. Weight is a steady `450` for running text on desktop — never thinner — so long reading feels grounded. Phones step the whole ladder down to `400` (see Weight & CJK).
 
 ### Hierarchy
 
 - **Headline** (`650`, `20px`, `1.4`, `-0.01em`, `100%` width): Page titles (`General`, `Plugins`); dialog titles use the same voice at `18px`.
 - **Title** (`650`, `14px`, `20px`): Group titles above settings cards, card titles, Markdown `h3`.
-- **Prose** (`450`, `15px`, `1.65`, on every screen): Assistant Markdown, user bubbles, and the composer textarea. The conversation reads and is written at one size.
+- **Prose** (`450`, `15px`, `1.65` on desktop; Body `17px`, `1.5`, at `400` on phones): Assistant Markdown, user bubbles, and the composer textarea. The conversation reads and is written at one size.
 - **Input** (`16px` on phones and touch screens, the role's own size on desktop): Text typed into form fields — `Input`, `Textarea`, search fields, inline rename. The composer is Prose, not Input.
 - **UI** (`450`, `14px`, `20px`): Every control that holds a label — sidebar rows and nav items, buttons, menu rows, tabs, inputs, settings row labels (`550` there, so each row has a clear head). This is also the `body` default.
 - **Compact** (`450`, `13px`, `18px`): Dense content only — tool-trace lines, file trees, change lists, files-changed rows, error strips — the composer context line (project and branch, in a new chat and in a thread; `13px` on every screen), and the desktop composer toolbar labels (on phones these step up to `14px`).
@@ -250,7 +258,7 @@ Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight nev
 - **Label** (`550`, `12px`, `16px`, muted; `450` in the desktop sidebar): Sidebar group headings (`Today`). Distinctly smaller than the rows below it. The `Chats` heading is the exception: `14px` on desktop and `15px` below `768px`, muted, so it reads as the list's title rather than one of its groups.
 - **Mono** (`450`, `13px` / `12px` in small blocks, `1.55`): Code, shell commands, branches, paths, pairing codes. The composer context branch is mono at this size (`13px`), with the project name, on every screen. A project's path in Settings is `14px` mono, with the row label; other paths stay the small mono size.
 
-Form controls (`button`, `input`, `select`, `optgroup`, `textarea`, and the file picker button) set the family, `--font-weight-normal` (450), the UI size (`14px`), and `font-stretch: 94%` themselves in `index.css`. Preflight's `font: inherit` does not reliably apply the variable font's width axis or the 450 weight, so a control that only inherited body type looked lighter than neighboring UI text. A `text-*` or `font-*` utility still overrides. The composer textarea is Prose (`15px`), not this UI size.
+Form controls (`button`, `input`, `select`, `optgroup`, `textarea`, and the file picker button) set the family, `--font-weight-normal`, the UI size (`14px`), and `--stretch-ui` themselves in `index.css`. Preflight's `font: inherit` does not reliably apply the variable font's width axis or the 450 weight, so a control that only inherited body type looked lighter than neighboring UI text. A `text-*` or `font-*` utility still overrides. The composer textarea is Prose (`15px`), not this UI size.
 
 ### Tailwind classes
 
@@ -269,12 +277,12 @@ The roles map onto Tailwind's built-in steps so `cn` can merge them (it does not
 
 ### Mobile
 
-Phones are read closer and at arm's length in one hand; desktop sizes that feel filled at a desk feel cramped there. Below `768px` form fields step up to `16px`, following platform guidance (Material text fields `16sp`). The conversation does not: Markdown, bubbles and the composer textarea stay `15px`, so a chat reads the same on a phone as at a desk, and the `760px` column bounds the line length on wide screens instead. Desktop stays as it is — macOS body text is `13pt`, and our `14px` / `15px` already sit above it.
+Phones are read closer and at arm's length in one hand; desktop sizes that feel filled at a desk feel cramped there. Below `768px` everything follows the iOS text styles (see **Phone text styles**), the conversation included: Markdown and bubbles are Body (`17px`) with a reading leading of `1.5`, and the phone composer types at Body too. Desktop stays as it is — macOS body text is `13pt`, and our `14px` / `15px` already sit above it.
 
 | Role | Desktop | Phone (`< 768px`) |
 |---|---|---|
 | Input (form fields) | `13px`–`14px` | `16px` |
-| Prose (Markdown, bubbles, composer textarea) | `15px` / `24px` (Markdown `1.65`) | the same |
+| Prose (Markdown, bubbles, composer message) | `15px` / `24px` (Markdown `1.65`) | Body `17px` / `1.5`; tables `15px` |
 | Sidebar primary labels | `14px` | `15px` |
 | UI, Compact, Meta, Label, Mono | unchanged | unchanged, except those sidebar labels |
 
@@ -285,19 +293,39 @@ Phones are read closer and at arm's length in one hand; desktop sizes that feel 
 - **Composer context** (project name and branch, in a new chat and in a thread) is compact `13px` below `768px`, the same size as on desktop.
 - The rest of UI (`14px`) moving to `15px` on phones is still pending a pass on row heights and touch targets on real devices.
 
+#### Phone text styles
+
+Phone surfaces use one scale: Apple's iOS text styles at the default (Large) size (`typography.md › Specifications`), as `--text-*` tokens in `index.css`. Phone-only components write them directly (`text-body`); shared components switch below `768px` with `max-md:text-*`. Weight comes from the phone ladder (`400` / `500` / `600`). The styles are registered with `cn` in `lib/utils.ts`, so `text-body text-muted-foreground` keeps both — import `cn` from `@/lib/utils`, not from `cn` directly.
+
+| Style | Size / leading | Used for |
+|---|---|---|
+| `text-large-title` | `34` / `41` | The session list's workspace title (`font-medium`) |
+| `text-title-1` · `-2` · `-3` | `28/34` · `22/28` · `20/25` | Reserved |
+| `text-headline` | `17` / `22`, semibold | App bar titles (chat, Code review, Plugins, the side panel's Tools), bottom-sheet titles |
+| `text-body` | `17` / `22` | Rows: hosts, workspaces, sessions, Customize, the model / permissions / `+` sheets, menu items; search fields; the approval card's Deny and Approve; the conversation's Markdown and bubbles (with a `1.5` leading); the phone composer's message and its stand-in |
+| `text-callout` | `16` / `21` | Reserved |
+| `text-subhead` | `15` / `20` | Section labels and group headers (Workspaces, Settled, Grouping, a sheet's sections), row values, empty states, the composer's permission and model pickers |
+| `text-footnote` | `13` / `18` | Row subtitles and hints, option descriptions, menu labels, inline errors, effort chips |
+| `text-caption-1` · `-2` | `12/16` · `11/13` | Reserved |
+
+- **The conversation is on this scale too.** Markdown and bubbles are Body with a `1.5` leading (`25.5px`; Body's own `22px` is set for UI rows and is tight for long replies), Markdown tables are Subhead, and inline code is `0.86em` of the text. Code blocks, trace lines, and tool cards stay Compact or Mono (`13px`): on a narrow column, bigger code wraps more and reads worse.
+- **One section-label style.** Every list or sheet section on a phone is Subhead in Muted Stone, `400` — not `11.5px` labels in sheets and `17px` group headers in lists.
+- **Selection is a check, not weight.** A chosen row in a sheet keeps the body weight and shows a check; only the warning option (Full access) colors its title and icon red, and its description stays Muted Stone.
+
 ### Weight & CJK
 
-The ladder lives in `index.css` as Tailwind's own weight tokens, each `+50` on Google's `250/350/450/550/650`, so `font-normal` / `font-medium` / `font-semibold` and `.markdown` all follow it:
+The ladder lives in `index.css` as Tailwind's own weight tokens, so `font-normal` / `font-medium` / `font-semibold` and `.markdown` all follow it. On desktop each step is `+50` on Google's `250/350/450/550/650`. Below `768px` the whole ladder steps down `50` to `300/400/500/600/700`, the way iOS sets body text: phone sizes are already larger, and `450` read heavy there. The numbers are `--weight-*` in `:root` (switched by a media query) and `--font-weight-*` point at them, because `@theme inline` would otherwise write the numbers straight into the utilities:
 
 | Token | Value | Google Sans Flex | PingFang SC |
 |---|---|---|---|
 | `--font-weight-light` | `350` | 350 | Light |
-| `--font-weight-normal` | `450` (body default) | 450 | Medium |
-| `--font-weight-medium` | `550` | 550 | Semibold |
-| `--font-weight-semibold` | `650` | 650 | Semibold |
+| `--font-weight-normal` | `450` (body default) · phones `400` | 450 · 400 | Medium · Regular |
+| `--font-weight-medium` | `550` · phones `500` | 550 · 500 | Semibold · Medium |
+| `--font-weight-semibold` | `650` · phones `600` | 650 · 600 | Semibold · Semibold |
 | `--font-weight-bold` | `750` | 750 | Semibold |
 
-- Roles in use: `450` (text), `550` (row heads, active rows, labels), `650` (titles, headlines, `strong`).
+- Roles in use: `450` (text), `550` (row heads, active rows, labels), `650` (titles, headlines, `strong`); one step lighter each on phones.
+- `index.html`'s boot-screen styles apply only while the boot card is on screen (`body:has(> #root > .boot)`). They are unlayered, so on `body` itself they used to beat `@layer base` and left inherited text at `400` and `100%` width beside `450` / `94%` controls.
 - PingFang only has Light, Regular, Medium and Semibold; measured in Chromium, `450` renders Medium and `550` and up render Semibold, so every step lands on a real face. Never write a raw weight number in a component — use the tokens.
 - The family name is `'Google Sans Flex Variable'` on purpose: it is fontsource's name for the variable webfont (its internal name is `Google Sans Flex 18pt`), kept apart from a locally installed static `Google Sans Flex`, which has no width axis. The static name follows it in the stack as a fallback.
 
@@ -313,13 +341,13 @@ The ladder lives in `index.css` as Tailwind's own weight tokens, each `+50` on G
 
 The window is the tray (`100dvh`, `overflow-hidden`, `bg-shell`):
 
-- **Sidebar (`272px`, on the tray):** No border, no fill of its own. From top: brand header, the terminal switcher (on a hub) and **New Chat** as white tray-vessel buttons, Code review / Plugins nav rows, the recency-grouped chat list, and the device footer as a white tray-vessel button. `⌘B` collapses it. Below `768px` the desktop sidebar is not shown. After sign-in the phone opens **Remote Control** (the host list). Opening a host pushes that host's workspaces page. See **Phone**. The chat page itself stays as it is.
+- **Sidebar (`272px`, on the tray):** No border, no fill of its own. From top: brand header, the terminal switcher (on a hub) and **New Chat** as white tray-vessel buttons, Code review / Plugins nav rows, the recency-grouped chat list, and the device footer as a white tray-vessel button. `⌘B` collapses it. Below `768px` the desktop sidebar is not shown. After sign-in the phone opens **Remote Control** (the host list). Opening a host pushes that host's workspaces page. See **Phone**.
 - **Main vessel:** two columns, like Settings — the sidebar on the tray, and beside it one white **main vessel** (`1px` `--border`, `12px` corners, `8px` from the window's top, bottom and right edges, and from the left when the sidebar is collapsed). Everything else lives inside it: the conversation with its `48px` header row (conversation title, side-panel toggle), and the side panel when it is open. Opening or closing the panel never moves the vessel's edges, so nothing around it shifts. Code review and Plugins render in the conversation's place.
   - **Active Thread:** reading column `760px` of content (`max-w-chat`: `--container-chat: 792px` with `16px` side padding; about 50 CJK characters a line at `15px`). Wider than a book's measure on purpose: a coding chat is full of code, paths and tables, and a wider column shows more of the conversation at once. In px, like every other size, so it keeps step with the px type; `28px` between turns, composer docked at the bottom of the vessel on the same edges as the messages.
   - **Empty New Chat:** the composer centered below the header row (so the tray sits a little under the vessel's middle) in the same `760px` column; phones lift it `10vh` to clear the keyboard. The column is the thread's, so the composer keeps its width when the first message docks it; the context line stays inside the tray, above the white card, when the first message docks it.
 - **Side panel:** inside the main vessel, to the right of the conversation; its `48px` tab row lines up with the conversation's header row. A `1px` hairline separates the two and doubles as the resize handle (`8px` hit area; darker on hover, Signal Blue while dragging).
 - **Settings:** the settings nav sits on the tray like the sidebar; the content column (`max-width: 760px`) scrolls inside a vessel.
-- **Below `768px`:** the phone is a stack of pages, described under **Phone**. Remote Control lists bound hosts. Its top bar is only the account avatar. Offline rows use a pink dot, the word Offline, and a chevron; the first row shows Pair instead of a chevron. Pair opens the existing bind command. The chat page's header row stays on the tray as an app bar with Back. The side panel covers the screen. Settings stays the settings page. Desktop layout is unchanged.
+- **Below `768px`:** the phone is a stack of pages, described under **Phone**. Remote Control lists bound hosts. Its top bar is only the account avatar. Offline rows use a pink dot, the word Offline, and a chevron; the first row shows Pair instead of a chevron. Pair opens the existing bind command. The chat page has the phone bar described under **Phone → Chat**. The side panel covers the screen. Settings stays the settings page. Desktop layout is unchanged.
 
 ## Elevation & Depth
 
@@ -372,11 +400,18 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 - **Destructive Action:** Outline geometry with Vermilion label; `#fef2f2` wash on hover.
 - **Icon Button:** `28px` circle, muted icon at rest → ink with `--surface-hover` on hover; `--surface-active` when pressed or open. Always paired with a tooltip (with shortcut hint where one exists). Sidebar and chat-header icon buttons stay `28px` on a fine pointer and grow to `44px` on phones and coarse pointers (see Sidebar).
 
+### Touch
+
+- **One press wash.** Every row and text button that can be tapped — sidebar rows, the phone stack pages' rows, the connect page's rows, tray-vessel buttons, and the rows in bottom sheets (model, permissions, `+`) — presses with the ink wash `foreground / 0.12` (`active:bg-foreground/12`), stronger than the current-row wash so a tap reads on a selected row too. The phone stack pages under **Phone** use the same wash on their rows, the toolbar circles, and the Pair pill. Icon buttons press with `--surface-active`, the same as their open state.
+- **Instant in, eased out.** The wash appears the moment a finger lands (`active:duration-0`) and fades over the control's own `150ms` color transition when it lifts.
+- **No system flash.** Below `768px` and on coarse pointers `-webkit-tap-highlight-color` is transparent, so iOS does not draw its grey tap box over our wash.
+- **Long press is ours.** Buttons, tabs, menu items, options, and session and sidebar rows set `user-select: none` and `-webkit-touch-callout: none` on touch, so a long press opens the row's actions instead of selecting its label or showing a link preview. Message text, code, and fields stay selectable.
+
 ### Sidebar (on the tray)
 
 - **Tray-vessel buttons** (`trayVesselButton` in `components/common/tray.ts`): New Chat and the terminal switcher are `34px` white buttons with a `1px` `--border-subtle`, `10px` radius, and Floating Control shadow; `14px` label on desktop, `15px` below `768px`, `16px` icon. The device footer uses the same look at `40px`. On phones and coarse pointers (`< 768px` or `pointer: coarse`) each of these is at least `44px` tall. Hover is only for a fine pointer; a press uses an ink wash (`foreground / 0.12`).
-- **Nav rows** (Code review, Plugins): `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, transparent at rest, `--surface-hover` on hover (fine pointer only), `--sidebar-accent` (ink `0.07`) when current; the weight stays at `450` on desktop (`550` on phones) and the label is `14px` on desktop, `15px` below `768px`. A press uses the same ink wash as the tray buttons, stronger than the current-row wash, so the tap reads on a selected row too.
-- **Desktop weight:** everything in the sidebar is `450`, the body weight. Current and unread rows are marked by the wash and the dot, not by weight. Phones keep `550` for those.
+- **Nav rows** (Code review, Plugins): `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, transparent at rest, `--surface-hover` on hover (fine pointer only), `--sidebar-accent` (ink `0.07`) when current; the weight stays at `450` on desktop (`500` on phones) and the label is `14px` on desktop, `15px` below `768px`. A press uses the same ink wash as the tray buttons, stronger than the current-row wash, so the tap reads on a selected row too.
+- **Desktop weight:** everything in the sidebar is `450`, the body weight. Current and unread rows are marked by the wash and the dot, not by weight. Phones keep `500` (the phone medium step) for those.
 - **Section labels:** `Chats` is `14px` on desktop and `15px` below `768px`; group headings stay `12px`. Muted Stone, `450` on desktop, aligned to the rows' text edge (`18px` from the sidebar edge). The "Chats" row's view-options button and the search field are `44px` on phones and coarse pointers. On those devices the grouping choices sit in the menu itself; a fine pointer keeps the Grouping flyout.
 - **Session rows:** `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, `14px` title on desktop and `15px` below `768px`, with tabular `12px` age on the right. Working sessions show a pulsing Signal Blue dot. On a fine pointer, hover swaps the age for a `···` menu (rename, background updates, delete). On a coarse pointer the `···` menu stays hidden and a long-press (or a context-menu key) opens the same actions. The phone session list uses a different row, described under **Phone**. The row shows the press wash instead of hover, so a tap does not leave the row highlighted.
 - **Right edge:** every row — tray buttons, nav rows, project and session rows — ends `8px` from the sidebar's right edge. The chat list scrolls under an overlay scrollbar (a `4px` thumb in that `8px`, shown on hover or while scrolling) so a native scrollbar never takes width from the rows.
@@ -398,13 +433,13 @@ The composer is two tiers that dock as one object. An outer tray holds the conte
 
 ### Side Panel
 
-- **Tabs:** content-width pills (`30px` tall, `72px–200px`, title truncates), `14px` label with a `15px` file icon. On desktop the row lines up with the conversation header inside the main vessel, and the panel's own close button shows only when the panel is maximized (the header toggle closes it otherwise). On phones the panel is a full-screen page and the tab row sits at its top. Active tab gets the Active Wash and ink text; inactive tabs are muted and pick up Hover Wash. Close `×` is a `20px` pill revealed on hover/focus and always shown on the active tab.
+- **Tabs:** content-width pills (`30px` tall, `72px–200px`, title truncates), `14px` label with a `15px` file icon. On desktop the row lines up with the conversation header inside the main vessel, and the panel's own close button shows only when the panel is maximized (the header toggle closes it otherwise). On phones the panel is a full-screen page pushed over its chat and the tab row sits at its top, led by a `44px` Back (`Back to chat`) in the leading corner; with no tabs, the row is Back and the title `Tools`. Opening it pushes a history entry, so the system Back (an iOS edge swipe, Android Back) closes it and leaves the chat on screen; it never stays open over the session list. Active tab gets the Active Wash and ink text; inactive tabs are muted and pick up Hover Wash. Close `×` is a `20px` pill revealed on hover/focus and always shown on the active tab.
 - **Content:** shares the main vessel on desktop (no second frame). On phones it fills that full-screen page. The empty launcher's tool tiles are `16px` cards.
 
 ### Conversation Flow
 
 - **User Bubble:** Message Bubble fill, `18px` radius, prose type.
-- **Tool Confirmation:** `Item` outline card — `16px` radius, white, `1px` `--border`, Card Lift. Muted tool icon, one-line `14px` question (`Run <command>?`, command in mono), muted effect line with `Details ›`, right-aligned `Deny` (outline) / `Approve` (primary). Once answered it becomes a trace line.
+- **Tool Confirmation:** `Item` outline card — `16px` radius, white, `1px` `--border`, Card Lift. Muted tool icon, one-line `14px` question (`Run <command>?`, command in mono), muted effect line with `Details ›`, right-aligned `Deny` (outline) / `Approve` (primary). Below `768px` the effect line wraps instead of truncating, and `Deny` / `Approve` take their own row: two `44px` buttons at `14px` that split the card's width, Approve trailing. `Details` keeps its size but gets a larger hit area on touch. Once answered it becomes a trace line.
 - **Files Changed:** `16px` card with Card Lift; `36px` header (`14px` count, pill `Review` action), `28px` compact file rows with tabular `+/−` counts.
 - **Error Strip:** collapsed `32px` strip (`12px` radius, `1px` `--border`, Card Lift, muted alert icon), title + one-line summary; expands to the full summary and raw JSON. No red tint.
 - **Turn Trace:** text-only lines in the compact step; a live turn folds under `Working for …` → `Worked for …`, ending with a shimmering `Thinking` line between steps.
@@ -428,15 +463,18 @@ The composer is two tiers that dock as one object. An outer tray holds the conte
 
 ## Phone
 
-Below `768px` the app is a stack of full-screen pages. These pages take Apple's Human Interface Guidelines as their design principles: a large title, an explicit Back control next to the system Back gesture, bottom sheets for search and customize, and hit targets of at least `44px` (the web stand-in for 44pt). They do not use Liquid Glass. Fills stay opaque and edges stay hairlines — the same circles as Remote Control (`#fcfcfc` fill, `1px` `#e4e4e4` border).
+Below `768px` the app is a stack of full-screen pages. These pages take Apple's Human Interface Guidelines as their design principles: a large title, an explicit Back control next to the system Back gesture, bottom sheets for search and customize, and hit targets of at least `44px` (the web stand-in for 44pt). They do not use Liquid Glass. Fills stay opaque and edges stay hairlines; the one translucent surface is the chat page's top bar (below) — the same circles as Remote Control (`--card` fill, `1px` `--border`). Every color on these pages is a token (Grouped, Control Fill, Faint, Offline, plus the shared text and hairline tokens), so they follow dark mode with the rest of the app.
 
-- **Remote Control** top bar is only the account avatar (a `44px` circle, `#fcfcfc` fill, `#e4e4e4` hairline, `36px` `#e6e6e6` inner circle, the email's first letter). In Review, search, and add are not on this page. The section label is `15px` `#6f6f6f` with an `18px` refresh icon. Host rows are `54px`: a `22px` monitor icon, `17px` `#141414` name, and a divider inset `54px` (`#eee`). The first row's right side is a Pair pill (`#e5e5e5`, `15px`) that opens the existing bind dialog; the rest of the row opens that host. An online host has no chevron. An offline host shows an `8px` pink dot, "Offline" in `15px` `#6f6f6f`, and an `18px` chevron (Pair replaces the chevron on the first row). An empty list keeps one pair row. The "Remote Control" label sits under `8px` of bar padding and `22px` of section padding; the refresh mark is `18px` and does not stretch that row to `44px`. Tapping a host pushes the workspaces page and records a history entry, so the system Back gesture pops back to the host list. The page background is `#f7f7f7`. The phone status bar is system chrome and is not drawn.
+- **Remote Control** top bar is only the account avatar (a `44px` circle, `--card` fill, `--border` hairline, `36px` Control Fill inner circle, the email's first letter). In Review, search, and add are not on this page. The section label is `15px` Muted Stone with an `18px` refresh icon, also Muted Stone (it is a control, so it is not Faint). Host rows are `54px`: a `22px` Faint monitor icon, `17px` ink name, and a `--border-subtle` divider inset `54px`. The first row's right side is a Pair pill (Control Fill, `15px`) that opens the existing bind dialog; the rest of the row opens that host. An online host has no chevron. An offline host shows an `8px` Offline dot, "Offline" in `15px` Muted Stone, and an `18px` Faint chevron (Pair replaces the chevron on the first row). An empty list keeps one pair row. The "Remote Control" label sits under `8px` of bar padding and `22px` of section padding; the refresh mark is `18px` and does not stretch that row to `44px`. Tapping a host pushes the workspaces page and records a history entry, so the system Back gesture pops back to the host list. The page background is Grouped. The phone status bar is system chrome and is not drawn.
 - **Workspaces.** Tapping a host pushes `#/hosts/<id>`, the workspaces page. Its top bar is the account avatar and circular search and add. In Review is not on this page. The section label is "Workspaces". A repo row uses a folder icon; a folder that is not a repository uses a home icon. A session count shows when the workspace has chats. "Add Workspace" uses a folder-plus icon in the same gray as the other folder icons and opens the existing new-project dialog. There is no back chevron: browser Back returns to the host list. The same bottom composer pill sits on this page.
-- **Session list.** Tapping a workspace pushes `#/hosts/<id>/w/<projectId>`. On the left, a circular Back returns to the workspaces page (a pushed visit uses history Back; a deep link replaces the URL). On the right, circular Search and Customize. The large title is the workspace name. It is `text-4xl` at `font-medium` (550), normal width. Row titles stay at the body weight. A session opens the existing chat. Back from that chat returns to this list.
-- **Rows.** A status dot, then the session title (`17px`), then a subtitle. The dot is Signal Blue while the session is `working` (it pulses) or unread, and a neutral gray otherwise. The subtitle is the workspace name and the updated time, led by a small branch icon. Customize can hide either part. There is no Merged, Draft, In Review, Git, Source, or runtime label — a session does not have those fields. A tap opens the chat on the existing thread page. A long-press still renames, mutes, or deletes. The row is at least `64px` tall.
+- **Session list.** Tapping a workspace pushes `#/hosts/<id>/w/<projectId>`. On the left, a circular Back returns to the workspaces page (a pushed visit uses history Back; a deep link replaces the URL). On the right, circular Search and Customize. The large title is the workspace name. It is Large Title (`text-large-title`, `34px`) at `font-medium` (the phone medium step, `500`), normal width. Row titles stay at the body weight. A session opens the existing chat. Back from that chat returns to this list.
+- **Rows.** A status dot, then the session title (Body, `17px`), then a subtitle (Footnote). The dot is Signal Blue while the session is `working` (it pulses) or unread, and a neutral gray otherwise. The subtitle is the workspace name and the updated time, led by a small branch icon. Customize can hide either part. There is no Merged, Draft, In Review, Git, Source, or runtime label — a session does not have those fields. A tap opens the chat on the existing thread page. A long-press still renames, mutes, or deletes. The row is at least `64px` tall.
 - **Grouping.** Customize is a bottom sheet. Group by Status (Working, then Settled), Workspace, or nothing. Sort is recently updated, the only order this data supports. The choice is remembered in `localStorage` on this browser (`agent-desk.phone.session-list`). It is not a settings page.
 - **Search** is a bottom sheet about `75%` of the screen, so the dimmed page stays visible above it, with a circular Close, a centered title, and a field that filters this host's sessions by title. A result opens that session. Close with the X or by dragging the sheet down. Customize uses the same sheet.
-- **Composer.** The session list's composer is its own component. Collapsed, it is one bottom pill: plus, the placeholder "Plan, ask, build...", a microphone, and a black waveform circle. Tapping the pill expands that same surface in place into one white card over the dimmed list, and the card sits above the keyboard. Inside the card: the existing project and branch controls, the message, then plus (attach images), the existing approval control, the microphone, and the waveform. Project and branch live inside this one card. There is no outer tray and no second frame. Once the message has text or an image, the black circle sends, using the same new-chat and send path as the desktop composer. This app has no voice input, so the microphone and the empty waveform focus the message instead of recording. The desktop composer and the conversation page stay the tray-and-card composer.
+- **Composer.** Every phone composer is one surface, `PhoneComposerSurface`: on the workspaces and session-list pages (`PhoneComposer`, which starts a new chat in that workspace) and on the chat page (the thread's `Composer`). Shut, it is one `48px` row inside a `1px` hairline with a `25px` radius (half the `50px` pill); open, the radius is `24px`, concentric with the `32px` circles `8px` in. Both are real lengths, so the `1px` step eases with the shadow — a `rounded-full` radius would draw the card as an ellipse while it grows. On every page it sits `12px` from each side (the chat page's messages keep their `16px`): `+`, a stand-in for the message, and the send / stop circle; both circles are `32px` with a `44px` hit area. Tapping the stand-in — anywhere on the empty part of the row — grows the card upward (only a click opens it: opening on press would slide the model picker in under the finger before the click lands): a message area opens above the row (Body, `17px`, two lines at rest, up to `240px`), its grid row going from `0fr` to `1fr` over `300ms` on `--ease-continuity` while its content fades up `8px`, and the Composer Lift shadow fades in. `+` and send never move; the stand-in fades out and the model picker slides in beside send. The message is one element in both states — shut, it sits in the `0px` row, out of the tab order and hidden from assistive tech, so the stand-in can focus it inside the same tap and iOS opens the keyboard at once. Above the message, the open card shows what the page needs: the project switcher for a new chat (the list pages, and the chat page's new chat), a notice, attached images. On the list pages the open card floats over the dimmed list (tap outside, Escape, or Close composer shuts it) and sending stays on the list. On the chat page it stays open while there is a draft, an image, an error, a sheet open from it, or a new chat, and otherwise closes when focus leaves it — at once for a tap outside (which also lets the keyboard go), `120ms` after a blur, so a tap on the model picker is not mistaken for leaving. Both lift above the on-screen keyboard (`useKeyboardInset`). There is no microphone: the app has no voice input.
+- **Permissions** are a chat's setting, not a composer control, on the phone. The chat page's More menu has a Permissions row showing the current mode (Full access in red); it opens the permissions sheet, and so does `/permissions`. A new chat from the list pages starts with the current default. Full access also puts a red shield on the model button, so the state is visible where people send.
+- **Chat.** The chat page's top bar matches the session list: a circular Back on the left, the chat's title in Headline, and a circular More on the right (New chat, Tools, which opens the side panel, and Permissions). The circles are the same opaque `PhoneCircleButton`s. The bar floats over the transcript on a translucent material (`.phone-bar-material`: the vessel at `72%` with a `20px` blur), so messages scroll under it; the transcript is padded by the bar's height, which the scroller also uses when it pins a message, and the top scroll fade is off so text under the bar blurs instead of vanishing. A `--border-subtle` hairline appears under the bar only when there is content above. With Reduce Transparency the bar is opaque. The offline banner sits under the bar.
+- **Pressing a row.** The wash covers the row from the separator above to its own separator: the separator is the row's bottom edge, never inside the row's padding. A row whose actions menu is open keeps the wash.
 - **Sheets.** Search and Customize use a `28px` top radius so the corner matches a tall phone sheet. Picker sheets (project, permissions, model) stay at `20px`.
 - **Not on the phone:** no bottom tab bar, no four-grid, and no second copy of the desktop sidebar.
 
@@ -445,7 +483,7 @@ Below `768px` the app is a stack of full-screen pages. These pages take Apple's 
 ### Do:
 
 - **Do** put new work surfaces on the tray as white vessels (`bg-background`, `1px` `--border`, `--radius-surface`), not as tinted panes.
-- **Do** keep the desktop composer's controls inside its white card and its context on the one line inside the tray, above that card, aligned to the card's text; do not scatter pickers or labels anywhere else around the box. The phone session-list composer is the exception in **Phone**: one card, project and branch inside it, no tray.
+- **Do** keep the desktop composer's controls inside its white card and its context on the one line inside the tray, above that card, aligned to the card's text; do not scatter pickers or labels anywhere else around the box. The phone composers are the exception in **Phone**: one card, project and branch inside it, no tray.
 - **Do** make small controls pills and keep verb buttons as `10px` rectangles.
 - **Do** keep controls at the `ui` step (`14px`) and reserve `13px` for dense content, the composer context line, and `24px` toolbar controls.
 - **Do** route neutrals through the ink alpha tokens, and keep `tabular-nums` on every counter.
@@ -456,8 +494,8 @@ Below `768px` the app is a stack of full-screen pages. These pages take Apple's 
 - **Don't** let an element float outside a container that owns it (a picker above the box, a hint below it), and don't give a single row a block's padding — it makes the whole surface hover.
 - **Don't** recess the sidebar or give it its own fill or border; it is the tray.
 - **Don't** put shadows on layout vessels, settings cards, code blocks, or the sidebar.
-- **Don't** write raw weight numbers in components, or set text below the `450` body weight.
+- **Don't** write raw weight numbers in components, or set text below the body weight (`450` on desktop, `400` on phones).
 - **Don't** mix radius families on one element (a pill tab with a `10px` close button, a rectangular icon button).
-- **Don't** use custom `text-*` size names; `cn` drops them next to color classes. Use the Tailwind steps in the table above.
+- **Don't** invent `text-*` size names outside the phone text styles; `cn` only knows the ones registered in `lib/utils.ts` and drops unknown names next to color classes. Use the Tailwind steps in the table above, or a phone text style.
 - **Don't** tint a single starter suggestion or give avatars arbitrary colors.
 - **Don't** dump raw JSON inline; summarize and fold details.

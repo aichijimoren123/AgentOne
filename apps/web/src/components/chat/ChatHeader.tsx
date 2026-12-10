@@ -100,7 +100,9 @@ export function ChatHeader({
       )}
       {activeSession ? (
         <div className="flex min-w-0 items-baseline gap-2 px-1.5">
-          <h1 className="min-w-0 truncate text-sm font-medium text-foreground">{activeSession.title}</h1>
+          <h1 className="min-w-0 truncate text-sm font-medium text-foreground max-md:text-headline max-md:font-semibold">
+            {activeSession.title}
+          </h1>
           <span className="hidden shrink-0 text-[12px] text-muted-foreground sm:inline">
             {activeSession.projectName}
           </span>

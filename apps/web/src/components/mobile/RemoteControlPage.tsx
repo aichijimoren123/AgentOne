@@ -23,24 +23,24 @@ export function RemoteControlPage() {
     <div
       data-hosts-layout="phone"
       style={{ viewTransitionName: 'phone-page' }}
-      className="flex h-dvh flex-col overflow-hidden bg-[#f7f7f7]"
+      className="flex h-dvh flex-col overflow-hidden bg-grouped"
     >
       <PhoneToolbar />
       <main className="min-h-0 flex-1 overflow-y-auto pb-[max(1.5rem,env(safe-area-inset-bottom,0px))]">
         {missingRequested ? (
-          <div className="mx-4 mb-2 flex items-center gap-2 rounded-xl bg-warning-subtle px-3 py-3 text-[15px]">
+          <div className="mx-4 mb-2 flex items-center gap-2 rounded-xl bg-warning-subtle px-3 py-3 text-subhead">
             <ServerOff className="size-4 shrink-0 text-warning" aria-hidden="true" />
             <span className="text-warning-strong">That host is no longer on this account.</span>
           </div>
         ) : null}
 
         <div className="flex items-center pr-[22px] pl-5 pt-[22px] pb-2">
-          <h1 className="text-[15px] leading-5 font-normal text-[#6f6f6f]">Remote Control</h1>
+          <h1 className="text-subhead font-normal text-muted-foreground">Remote Control</h1>
           <button
             type="button"
             aria-label="Refresh"
             onClick={() => void refresh()}
-            className="relative ml-auto flex size-[18px] items-center justify-center text-[#c5c5c8] before:absolute before:-inset-[13px] before:content-[''] active:text-[#6e6e72]"
+            className="relative ml-auto flex size-[18px] items-center justify-center text-muted-foreground before:absolute before:-inset-[13px] before:content-[''] transition-colors active:text-foreground active:duration-0"
           >
             <RefreshCw className="size-[18px]" aria-hidden="true" strokeWidth={1.75} />
           </button>
@@ -59,8 +59,8 @@ export function RemoteControlPage() {
           {terminals.length === 0 ? (
             <li>
               <div className="flex h-[54px] items-center gap-3 pr-4 pl-5">
-                <Monitor className="size-[22px] shrink-0 text-[#c5c5c8]" aria-hidden="true" strokeWidth={1.75} />
-                <span className="min-w-0 flex-1 truncate text-[17px] text-[#8a8a8e]">Pair a machine</span>
+                <Monitor className="size-[22px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
+                <span className="min-w-0 flex-1 truncate text-body text-muted-foreground">Pair a machine</span>
                 <PairPill onClick={() => setPairing(true)} />
               </div>
             </li>
@@ -108,25 +108,25 @@ function HostRow({
         <button
           type="button"
           onClick={onOpen}
-          className="flex h-full min-w-0 flex-1 items-center gap-3 text-left active:bg-black/4"
+          className="flex h-full min-w-0 flex-1 items-center gap-3 text-left transition-colors active:bg-foreground/12 active:duration-0"
         >
-          <Monitor className="size-[22px] shrink-0 text-[#c5c5c8]" aria-hidden="true" strokeWidth={1.75} />
-          <span className="min-w-0 flex-1 truncate text-[17px] font-normal text-[#141414]">{terminal.label}</span>
+          <Monitor className="size-[22px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
+          <span className="min-w-0 flex-1 truncate text-body font-normal text-foreground">{terminal.label}</span>
           {offline ? <OfflineMark chevron={!pair} /> : null}
         </button>
         {pair ? <PairPill onClick={onPair} /> : null}
       </div>
-      <div className="mr-5 ml-[54px] h-px bg-[#eee]" />
+      <div className="mr-5 ml-[54px] h-px bg-border-subtle" />
     </li>
   )
 }
 
 function OfflineMark({ chevron }: { chevron: boolean }) {
   return (
-    <span className="flex shrink-0 items-center gap-1.5 text-[15px] font-normal text-[#6f6f6f]">
-      <span aria-hidden="true" className="size-2 rounded-full bg-[#d13361]" />
+    <span className="flex shrink-0 items-center gap-1.5 text-subhead font-normal text-muted-foreground">
+      <span aria-hidden="true" className="size-2 rounded-full bg-status-offline" />
       Offline
-      {chevron ? <ChevronRight className="size-[18px] text-[#c5c5c8]" aria-hidden="true" strokeWidth={1.75} /> : null}
+      {chevron ? <ChevronRight className="size-[18px] text-faint" aria-hidden="true" strokeWidth={1.75} /> : null}
     </span>
   )
 }
@@ -136,7 +136,7 @@ function PairPill({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="ml-2 shrink-0 rounded-full bg-[#e5e5e5] px-3.5 py-1.5 text-[15px] font-medium text-[#141414] active:bg-[#dadada]"
+      className="ml-2 shrink-0 rounded-full bg-control-fill px-3.5 py-1.5 text-subhead font-medium text-foreground transition-colors active:bg-foreground/12 active:duration-0"
     >
       Pair
     </button>

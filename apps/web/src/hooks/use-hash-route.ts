@@ -67,13 +67,15 @@ export function newChatRoutePath(terminalId = currentTerminal()) {
 export function useHashRoute(): Route {
   const [hash, setHash] = useState(() => window.location.hash)
   useEffect(() => {
-    const onChange = () => {
+    const onChange = (event: Event) => {
       const next = parseHashRoute(window.location.hash)
       const changedPane = paneKey(next) !== paneKey(currentRoute)
       currentRoute = next
       const update = () => flushSync(() => setHash(window.location.hash))
-      // `navigate` dispatches this event itself, inside the transition it already started.
-      if (transitionDepth > 0 || !changedPane) {
+      // `navigate` dispatches this event itself, inside the transition it already started. After an iOS
+      // edge swipe (or Android's predictive Back) the browser has already animated the page away, so a
+      // second slide would play the same move twice.
+      if (transitionDepth > 0 || !changedPane || browserAnimated(event)) {
         update()
         return
       }
@@ -94,6 +96,11 @@ export function useHashRoute(): Route {
 
 let transitionDepth = 0
 let currentRoute: Route = typeof window === 'undefined' ? { name: 'chat' } : parseHashRoute(window.location.hash)
+
+/** True when the browser played its own Back/Forward animation for this history change (`hasUAVisualTransition`). */
+export function browserAnimated(event: Event) {
+  return 'hasUAVisualTransition' in event && event.hasUAVisualTransition === true
+}
 
 export function navigate(path: string, options?: NavigateOptions) {
   const next = parseHashRoute(path ? `#${path.replace(/^#/, '')}` : '')

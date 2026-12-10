@@ -70,7 +70,7 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
   }
 
   return (
-    <div data-phone-screen="sessions" className="relative flex h-full min-h-0 flex-col bg-[#f7f7f7] text-[#1a1a1a]">
+    <div data-phone-screen="sessions" className="relative flex h-full min-h-0 flex-col bg-grouped text-foreground">
       <div inert={composerOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-center px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))]">
           <PhoneCircleButton label="Back" onClick={backToWorkspaces}>
@@ -87,14 +87,14 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto pb-32">
-          <h1 className="px-4 pt-2 pb-3 text-4xl leading-tight font-medium tracking-tight font-stretch-normal text-[#1a1a1a]">
+          <h1 className="px-4 pt-2 pb-3 text-large-title font-medium tracking-tight font-stretch-normal text-foreground">
             {title}
           </h1>
           {!sessionsLoaded && listed.length === 0 ? (
-            <p className="px-4 py-6 text-[15px] text-[#8a8a8e]">Loading…</p>
+            <p className="px-4 py-6 text-subhead text-muted-foreground">Loading…</p>
           ) : null}
           {sessionsLoaded && listed.length === 0 ? (
-            <p className="px-4 py-6 text-[15px] text-[#8a8a8e]">No chats in this workspace yet.</p>
+            <p className="px-4 py-6 text-subhead text-muted-foreground">No chats in this workspace yet.</p>
           ) : null}
           {groups.map((group) => {
             const shut = collapsed.has(group.id)
@@ -107,9 +107,12 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
                     onClick={() => toggleGroup(group.id)}
                     className="flex min-h-11 w-full items-center gap-1 px-4 text-left"
                   >
-                    <span className="text-[17px] text-[#6f6f6f]">{group.label}</span>
+                    <span className="text-subhead text-muted-foreground">{group.label}</span>
                     <ChevronDown
-                      className={cn('size-4 text-[#8a8a8e] motion-safe:transition-transform', shut && '-rotate-90')}
+                      className={cn(
+                        'size-4 text-muted-foreground motion-safe:transition-transform',
+                        shut && '-rotate-90',
+                      )}
                       aria-hidden="true"
                     />
                   </button>

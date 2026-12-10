@@ -79,7 +79,7 @@ export function CommandSheet({
 
       {groups.map((group) => (
         <section key={group.label} aria-label={group.label}>
-          <h3 className="sticky top-0 z-1 bg-card px-3 pt-3 pb-1.5 text-[11.5px] font-medium text-muted-foreground">
+          <h3 className="sticky top-0 z-1 bg-card px-3 pt-3 pb-1.5 text-subhead text-muted-foreground">
             {group.label}
           </h3>
           <ul>
@@ -103,7 +103,7 @@ export function CommandSheet({
       ))}
 
       {groups.length === 0 ? (
-        <p className="px-3 py-8 text-center text-[13px] text-muted-foreground">
+        <p className="px-3 py-8 text-center text-subhead text-muted-foreground">
           {loading ? 'Loading commands…' : `No commands match “${query.trim()}”.`}
         </p>
       ) : null}
@@ -132,17 +132,17 @@ function SheetRow({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'flex min-h-13 w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors active:bg-surface-active',
+        'flex min-h-13 w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors active:duration-0 active:bg-foreground/12',
         disabled ? 'opacity-45' : undefined,
       )}
     >
       <Icon className="size-[18px] shrink-0 text-foreground/70" aria-hidden="true" />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="flex items-baseline gap-1.5 text-[15px]">
+        <span className="flex items-baseline gap-1.5 text-body">
           <span className="truncate">{label}</span>
-          {hint ? <span className="shrink-0 font-mono text-[12px] text-muted-foreground">{hint}</span> : null}
+          {hint ? <span className="shrink-0 font-mono text-footnote text-muted-foreground">{hint}</span> : null}
         </span>
-        <span className="truncate text-[13px] text-muted-foreground">{description}</span>
+        <span className="truncate text-footnote text-muted-foreground">{description}</span>
       </span>
     </button>
   )

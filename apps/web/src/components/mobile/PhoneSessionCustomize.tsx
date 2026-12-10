@@ -66,7 +66,7 @@ export function PhoneSessionCustomize({ open, onOpenChange, prefs, onChange }: P
 function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
     <section className="pb-2" aria-labelledby={`phone-customize-${label}`}>
-      <h3 id={`phone-customize-${label}`} className="px-4 pt-4 pb-1 text-[15px] font-normal text-[#8a8a8e]">
+      <h3 id={`phone-customize-${label}`} className="px-4 pt-4 pb-1 text-subhead font-normal text-muted-foreground">
         {label}
       </h3>
       {children}
@@ -91,17 +91,17 @@ function ChoiceRow({
 }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="border-b border-[#ececec]">
+    <div className="border-b border-border-subtle">
       <button
         type="button"
         aria-expanded={open}
         className="flex min-h-14 w-full items-center gap-3 px-4 text-left"
         onClick={() => setOpen((current) => !current)}
       >
-        <Icon className="size-5 shrink-0 text-[#8a8a8e]" aria-hidden="true" />
-        <span className="min-w-0 flex-1 text-[17px] text-[#1a1a1a]">{label}</span>
-        <span className="text-[15px] text-[#8a8a8e]">{valueLabel}</span>
-        <ChevronsUpDown className="size-4 shrink-0 text-[#b0b0b4]" aria-hidden="true" />
+        <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="min-w-0 flex-1 text-body text-foreground">{label}</span>
+        <span className="text-subhead text-muted-foreground">{valueLabel}</span>
+        <ChevronsUpDown className="size-4 shrink-0 text-faint" aria-hidden="true" />
       </button>
       {open ? (
         <div role="radiogroup" aria-label={label} className="px-2 pb-2">
@@ -117,11 +117,13 @@ function ChoiceRow({
                   onChange(option.id)
                   setOpen(false)
                 }}
-                className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left active:bg-black/4"
+                className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left transition-colors active:bg-foreground/12 active:duration-0"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[16px] text-[#1a1a1a]">{option.label}</span>
-                  {option.hint ? <span className="block text-[13px] text-[#8a8a8e]">{option.hint}</span> : null}
+                  <span className="block text-body text-foreground">{option.label}</span>
+                  {option.hint ? (
+                    <span className="block text-footnote text-muted-foreground">{option.hint}</span>
+                  ) : null}
                 </span>
                 {selected ? <Check className="size-4 shrink-0 text-accent-blue" aria-hidden="true" /> : null}
               </button>
@@ -151,15 +153,15 @@ function ToggleRow({
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className="flex min-h-14 w-full items-center gap-3 border-b border-[#ececec] px-4 text-left"
+      className="flex min-h-14 w-full items-center gap-3 border-b border-border-subtle px-4 text-left"
     >
-      <Icon className="size-5 shrink-0 text-[#8a8a8e]" aria-hidden="true" />
-      <span className="min-w-0 flex-1 text-[17px] text-[#1a1a1a]">{label}</span>
+      <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="min-w-0 flex-1 text-body text-foreground">{label}</span>
       <span
         aria-hidden="true"
         className={cn(
           'relative h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors motion-reduce:transition-none',
-          checked ? 'bg-accent-blue' : 'bg-[#e5e5e5]',
+          checked ? 'bg-accent-blue' : 'bg-control-fill',
         )}
       >
         <span

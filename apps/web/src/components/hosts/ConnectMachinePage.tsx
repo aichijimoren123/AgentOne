@@ -69,7 +69,7 @@ export function ConnectMachinePage() {
                 type="button"
                 aria-label="Pair a machine"
                 onClick={focusPairForm}
-                className="flex min-h-14 w-full items-center gap-3 px-3.5 py-2 text-left active:bg-foreground/12"
+                className="flex min-h-14 w-full items-center gap-3 px-3.5 py-2 text-left transition-colors active:duration-0 active:bg-foreground/12"
               >
                 <span className={machineIcon}>
                   <Monitor className="size-4" aria-hidden="true" />

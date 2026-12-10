@@ -1,6 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
-import { ChatHeader } from '@/components/chat/ChatHeader'
 import { ChatView } from '@/components/chat/ChatView'
 import { HostOfflineNotice } from '@/components/chat/HostOfflineNotice'
 import { IconButton } from '@/components/common/IconButton'
@@ -9,6 +8,7 @@ import { CodeReviewView } from '@/components/review/CodeReviewView'
 import { SidePanel } from '@/components/side-panel/SidePanel'
 import { MobileSessionList } from '@/components/mobile/MobileSessionList'
 import { MobileWorkspaces } from '@/components/mobile/MobileWorkspaces'
+import { PhoneChatBar } from '@/components/mobile/PhoneChatBar'
 import { backToMobileList, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 import { useTerminals } from '@/state/terminal-context'
@@ -20,6 +20,13 @@ type MobileShellProps = {
   onSearchOpenChange: (open: boolean) => void
   panelOpen: boolean
   onPanelOpenChange: (open: boolean) => void
+}
+
+/** History state key for the entry the phone side panel pushes over its chat. */
+const PANEL_STATE = 'mobilePanel'
+
+function panelEntry() {
+  return Boolean((history.state as Record<string, unknown> | null)?.[PANEL_STATE])
 }
 
 /**
@@ -58,6 +65,32 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
     pageRef.current?.focus({ preventScroll: true })
   }, [screen])
 
+  // The side panel is a page pushed over the chat, so it takes a history entry of its own: the system
+  // Back (an iOS edge swipe, Android's Back) closes it and leaves the chat on screen. It only belongs
+  // to a chat; on any other page it closes, so it never covers the session list.
+  useEffect(() => {
+    if (!panelOpen) return
+    if (screen !== 'thread') {
+      onPanelOpenChange(false)
+      return
+    }
+    if (!panelEntry()) history.pushState({ ...history.state, [PANEL_STATE]: true }, '', location.href)
+    const onPop = () => {
+      if (!panelEntry()) onPanelOpenChange(false)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [panelOpen, screen, onPanelOpenChange])
+
+  // Closed by its Back button or a shortcut rather than by the system Back: drop the entry it pushed.
+  const panelWasOpen = useRef(false)
+  useEffect(() => {
+    if (panelWasOpen.current && !panelOpen && panelEntry()) history.back()
+    panelWasOpen.current = panelOpen
+  }, [panelOpen])
+
+  const closePanel = () => onPanelOpenChange(false)
+
   let page: ReactNode
   if (screen === 'sessions') {
     page = <MobileSessionList searchOpen={searchOpen} onSearchOpenChange={onSearchOpenChange} />
@@ -77,16 +110,12 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
     )
   } else {
     page = (
-      <main className="flex h-full min-h-0 flex-col">
-        <ChatHeader
-          onBack={backToMobileList}
-          sidebarOpen={false}
-          onOpenSidebar={() => {}}
-          panelOpen={false}
-          onTogglePanel={() => onPanelOpenChange(true)}
-        />
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      // The bar floats over the transcript (DESIGN.md → Phone → Chat); index.css pads the messages by its height.
+      <main data-phone-thread="" className="relative flex h-full min-h-0 flex-col bg-background">
+        <PhoneChatBar onBack={backToMobileList} onOpenTools={() => onPanelOpenChange(true)}>
           <OfflineBanner />
+        </PhoneChatBar>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <ChatView />
         </div>
       </main>
@@ -107,14 +136,9 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
       >
         {page}
       </div>
-      {panelOpen ? (
+      {panelOpen && screen === 'thread' ? (
         <div className="fixed inset-0 z-40 flex flex-col bg-shell pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
-          <SidePanel
-            className="h-full w-full"
-            project={project}
-            isDesktop={false}
-            onCollapse={() => onPanelOpenChange(false)}
-          />
+          <SidePanel className="h-full w-full" project={project} isDesktop={false} onCollapse={closePanel} />
         </div>
       ) : null}
       <Toast />
@@ -125,11 +149,11 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
 function MobilePage({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-1 px-1.5 pt-[env(safe-area-inset-top,0px)]">
+      <header className="flex h-[calc(3rem+env(safe-area-inset-top,0px))] shrink-0 items-center gap-1 px-1.5 pt-[env(safe-area-inset-top,0px)]">
         <IconButton label="Back" data-touch-icon="" className="touch:size-11" onClick={onBack}>
           <ArrowLeft />
         </IconButton>
-        <span className="min-w-0 truncate px-1 text-sm font-medium text-foreground">{title}</span>
+        <h1 className="min-w-0 truncate px-1 text-headline text-foreground">{title}</h1>
       </header>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">{children}</div>
     </div>

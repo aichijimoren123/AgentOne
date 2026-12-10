@@ -1,12 +1,15 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, mock, test } from 'bun:test'
+import { act, renderHook } from '@testing-library/react'
 import { composeSessionAction } from './use-session-route'
 import {
   backToHostList,
+  browserAnimated,
   newChatRoutePath,
   paneKey,
   parseHashRoute,
   sessionRoutePath,
   stackDirection,
+  useHashRoute,
   workspaceSessionsPath,
 } from './use-hash-route'
 
@@ -82,4 +85,46 @@ test('composing replaces the URL only after a session is created from an empty c
   expect(composeSessionAction('open', 'open', true)).toBe('clear')
   expect(composeSessionAction('open', 'other', true)).toBe('none')
   expect(composeSessionAction(null, 'created', false)).toBe('none')
+})
+
+afterEach(() => {
+  delete (document as { startViewTransition?: unknown }).startViewTransition
+  window.history.replaceState(null, '', '/')
+})
+
+/** A popstate as the browser sends it, with or without its own Back animation. */
+function popstate(hasUAVisualTransition: boolean) {
+  const event = new PopStateEvent('popstate', { state: null })
+  Object.defineProperty(event, 'hasUAVisualTransition', { value: hasUAVisualTransition })
+  return event
+}
+
+test('browserAnimated reads hasUAVisualTransition, and is false where browsers do not send it', () => {
+  expect(browserAnimated(popstate(true))).toBe(true)
+  expect(browserAnimated(popstate(false))).toBe(false)
+  expect(browserAnimated(new PopStateEvent('popstate'))).toBe(false)
+  expect(browserAnimated(new HashChangeEvent('hashchange'))).toBe(false)
+})
+
+test('a Back the browser already animated (iOS edge swipe) changes the page without a second slide', () => {
+  const start = mock((update: () => void) => update())
+  ;(document as { startViewTransition?: unknown }).startViewTransition = start
+  window.history.replaceState(null, '', '/')
+  const { result } = renderHook(() => useHashRoute())
+
+  // Forward into a chat with no browser animation: our slide plays.
+  act(() => {
+    window.history.replaceState(null, '', '/#/s/s1')
+    window.dispatchEvent(popstate(false))
+  })
+  expect(result.current).toEqual({ name: 'chat', sessionId: 's1' })
+  expect(start).toHaveBeenCalledTimes(1)
+
+  // Back to the list after an edge swipe the browser animated: the page changes, no second slide.
+  act(() => {
+    window.history.replaceState(null, '', '/')
+    window.dispatchEvent(popstate(true))
+  })
+  expect(result.current).toEqual({ name: 'chat' })
+  expect(start).toHaveBeenCalledTimes(1)
 })

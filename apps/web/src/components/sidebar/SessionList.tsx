@@ -148,7 +148,7 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
     <section aria-labelledby={headingId}>
       <div
         data-sidebar-row=""
-        className="group/project relative flex h-8 w-full touch:h-11 items-center rounded-lg transition-colors active:bg-foreground/12 hoverable:hover:bg-surface-hover"
+        className="group/project relative flex h-8 w-full touch:h-11 items-center rounded-lg transition-colors active:duration-0 active:bg-foreground/12 hoverable:hover:bg-surface-hover"
       >
         <button
           type="button"
@@ -182,7 +182,7 @@ function ProjectSection({ group, now, searching, activeSessionId, onSelect, onNe
             type="button"
             onClick={() => setShowAll(!showAll)}
             data-sidebar-row=""
-            className="flex h-7 w-full touch:h-11 items-center rounded-lg pl-[36px] text-left text-xs text-muted-foreground transition-colors active:bg-foreground/12 active:text-foreground hoverable:hover:bg-surface-hover hoverable:hover:text-foreground"
+            className="flex h-7 w-full touch:h-11 items-center rounded-lg pl-[36px] text-left text-xs text-muted-foreground transition-colors active:duration-0 active:bg-foreground/12 active:text-foreground hoverable:hover:bg-surface-hover hoverable:hover:text-foreground"
           >
             {showAll ? 'Show less' : `Show ${hidden} more`}
           </button>
