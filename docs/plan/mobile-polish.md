@@ -174,9 +174,9 @@
 ### 4.4 提交拆分
 
 1. **（已完成）** token 与 `.dark` 色值块（`index.css`），手机页面全部走 token，`DESIGN.md` 增加 Dark 小节。给 `<html>` 加 `class="dark"` 即可预览；还没有跟随系统
-2. 硬编码阴影和颜色换成 token（上表），新增 `--destructive-foreground`
-3. 终端、文件图标、Logo
-4. 跟随系统：`prefers-color-scheme` 切换 `.dark`，`index.html` 的启动画面与 `theme-color`；`apps/web/.impeccable/design.json` 同步更新
+2. **（已完成）** 硬编码阴影和颜色换成 token（上表），新增 `--destructive-foreground`
+3. **（已完成）** 终端（深色配色，随系统即时切换）、diff 视图、Logo；文件图标在深色底上都 ≥3.2:1，不用改
+4. **（已完成）** 跟随系统：`prefers-color-scheme` 切换 `.dark`，`index.html` 的启动画面与 `theme-color`（分支 `design/dark-mode`）。`apps/web/.impeccable/design.json` 还没同步
 
 验收：浅色、深色各截一遍全部页面；macOS 开启"增强对比度"时再看一次（`dark-mode.md`：同时测试 Increase Contrast）。
 
