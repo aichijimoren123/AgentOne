@@ -66,6 +66,34 @@
      the composer so their edges line up. px like every other size here, so it keeps step with the px type. */
   --container-chat: 792px;
 
+  /* Phone text styles (DESIGN.md → Typography → Phone): Apple's iOS text styles at the default (Large) size,
+     in px. Phone-only surfaces use them as `text-body` etc.; shared components switch below 768px with
+     `max-md:text-*`. Weight comes from the ladder, so Headline is the phone semibold (600). Registered with
+     `cn` in lib/utils.ts. */
+  --text-large-title: 34px;
+  --text-large-title--line-height: 41px;
+  --text-title-1: 28px;
+  --text-title-1--line-height: 34px;
+  --text-title-2: 22px;
+  --text-title-2--line-height: 28px;
+  --text-title-3: 20px;
+  --text-title-3--line-height: 25px;
+  --text-headline: 17px;
+  --text-headline--line-height: 22px;
+  --text-headline--font-weight: var(--weight-semibold);
+  --text-body: 17px;
+  --text-body--line-height: 22px;
+  --text-callout: 16px;
+  --text-callout--line-height: 21px;
+  --text-subhead: 15px;
+  --text-subhead--line-height: 20px;
+  --text-footnote: 13px;
+  --text-footnote--line-height: 18px;
+  --text-caption-1: 12px;
+  --text-caption-1--line-height: 16px;
+  --text-caption-2: 11px;
+  --text-caption-2--line-height: 13px;
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
