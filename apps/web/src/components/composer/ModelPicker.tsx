@@ -9,8 +9,7 @@ import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { thinkingLabel, thinkingLevelsOf } from '@/lib/thinking'
 import { cn } from '@/lib/utils'
 import { pickerClass } from './toolbar-styles'
-import type { ApprovalMode, ModelOption, ThinkingLevel } from '@/types'
-import { APPROVAL_MODE_OPTIONS } from './approval-modes'
+import type { ModelOption, ThinkingLevel } from '@/types'
 
 type ModelPickerProps = {
   models: ModelOption[]
@@ -21,11 +20,8 @@ type ModelPickerProps = {
   onThinkingLevelChange?: (level: ThinkingLevel) => void
   /** Bump to open the picker from elsewhere (the `/model` command). */
   openRequest?: number
-  /**
-   * Phones only: permissions live in the model sheet instead of their own control, so the composer keeps
-   * one picker. Full access still marks the trigger.
-   */
-  approval?: { value: ApprovalMode; onChange: (mode: ApprovalMode) => void }
+  /** Phones only: the chat runs with Full access, so the trigger carries the warning the permissions control used to. */
+  fullAccess?: boolean
 }
 
 // Let the model name give up space before the permission state or send action does.
@@ -155,14 +151,14 @@ export function ModelPicker({
   thinkingLevel,
   onThinkingLevelChange,
   openRequest = 0,
-  approval,
+  fullAccess,
 }: ModelPickerProps) {
   const isPhone = useMediaQuery('(max-width: 767px)')
   const current = models.find((model) => model.id === value)
   if (!current) return null
 
   const props = { models, current, onChange, thinkingLevel, onThinkingLevelChange, openRequest }
-  if (isPhone) return <ModelSheet {...props} approval={approval} />
+  if (isPhone) return <ModelSheet {...props} fullAccess={fullAccess} />
   return <ModelPopover {...props} />
 }
 
@@ -623,8 +619,8 @@ function ModelSheet({
   thinkingLevel,
   onThinkingLevelChange,
   openRequest,
-  approval,
-}: PickerInnerProps & { approval?: ModelPickerProps['approval'] }) {
+  fullAccess,
+}: PickerInnerProps & { fullAccess?: boolean }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
 
@@ -641,7 +637,6 @@ function ModelSheet({
   const currentDisplay = parseModelDisplay(current, multipleProviders)
   const levels = onThinkingLevelChange ? thinkingLevelsOf(current) : []
   const effort = levels.length > 0 && thinkingLevel ? thinkingLevel : null
-  const fullAccess = approval?.value === 'full'
 
   function choose(id: string) {
     onChange(id)
@@ -676,49 +671,8 @@ function ModelSheet({
         }}
         title="Model"
         header={
-          approval || effort || models.length > 5 ? (
+          effort || models.length > 5 ? (
             <div className="flex flex-col gap-3">
-              {approval ? (
-                <div>
-                  <p id="model-sheet-permissions" className="px-1 pb-1.5 text-subhead text-muted-foreground">
-                    Permissions
-                  </p>
-                  <div
-                    role="radiogroup"
-                    aria-labelledby="model-sheet-permissions"
-                    className="flex scrollbar-none gap-1.5 overflow-x-auto"
-                  >
-                    {APPROVAL_MODE_OPTIONS.map((option) => {
-                      const selected = option.value === approval.value
-                      const Icon = option.icon
-                      return (
-                        <button
-                          key={option.value}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          aria-label={option.title}
-                          onClick={() => approval.onChange(option.value)}
-                          className={cn(
-                            'flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-footnote transition-colors [&_svg]:size-3.5',
-                            selected
-                              ? option.caution
-                                ? 'bg-destructive-subtle text-destructive ring-1 ring-destructive/30'
-                                : 'bg-foreground text-background'
-                              : 'bg-surface-subtle text-foreground/80 active:bg-foreground/12 active:duration-0',
-                          )}
-                        >
-                          <Icon aria-hidden="true" />
-                          {option.pillLabel}
-                        </button>
-                      )
-                    })}
-                  </div>
-                  <p className="px-1 pt-1.5 text-footnote text-muted-foreground">
-                    {APPROVAL_MODE_OPTIONS.find((option) => option.value === approval.value)?.description}
-                  </p>
-                </div>
-              ) : null}
               {effort ? (
                 <div role="radiogroup" aria-label="Effort" className="flex scrollbar-none gap-1.5 overflow-x-auto">
                   {levels.map((level) => (

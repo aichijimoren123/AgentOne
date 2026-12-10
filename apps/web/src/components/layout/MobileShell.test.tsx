@@ -209,7 +209,8 @@ test('the session-list composer expands in place into one card and sends from th
   const bar = screen.getByRole('button', { name: 'Plan, ask, build...' })
   const shell = bar.closest('[data-phone-composer]')
   expect(bar.tagName).toBe('BUTTON')
-  expect(shell?.className).toContain('rounded-full')
+  // Same surface as the chat page: the pill's radius is half its 50px height, not rounded-full.
+  expect(shell?.className).toContain('rounded-[25px]')
   expect(shell?.className).toContain('bg-card')
   expect(shell?.className).toContain('border')
   expect(shell?.className).not.toContain('shadow-')
@@ -223,7 +224,8 @@ test('the session-list composer expands in place into one card and sends from th
   expect(document.querySelector('[data-slot="composer-context"]')).toBeNull()
   expect(document.querySelector('[data-phone-composer-backdrop]')).toBeTruthy()
   expect(screen.getByLabelText('Message')).toBeTruthy()
-  expect(screen.getByRole('button', { name: /Permissions/ })).toBeTruthy()
+  // Permissions belong to a chat and live in its More menu; the composer has none.
+  expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
   expect(screen.getByRole('heading', { name: 'App' })).toBeTruthy()
 
   fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } })
@@ -375,4 +377,16 @@ test('the chat page bar has circular Back and More, and More opens New chat and 
   expect(await screen.findByRole('menuitem', { name: 'New chat' })).toBeTruthy()
   fireEvent.click(screen.getByRole('menuitem', { name: 'Tools' }))
   expect(onPanelOpenChange).toHaveBeenCalledWith(true)
+})
+
+test('the chat page More menu sets this chat’s permissions', async () => {
+  window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/s/s1')
+  renderShell()
+  const bar = document.querySelector('[data-phone-chat-bar]') as HTMLElement
+  fireEvent.click(within(bar).getByRole('button', { name: 'More' }))
+  const item = await screen.findByRole('menuitem', { name: /Permissions/ })
+  expect(item.textContent).toContain('Ask')
+  fireEvent.click(item)
+  const sheet = await screen.findByRole('dialog', { name: 'Permissions' })
+  expect(within(sheet).getByRole('button', { name: /Full access/ })).toBeTruthy()
 })

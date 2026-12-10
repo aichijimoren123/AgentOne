@@ -24,18 +24,3 @@ export function PhoneCircleButton({
     </button>
   )
 }
-
-/** The black circle's waveform mark. It is a voice affordance, not a recording control. */
-export function WaveformIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={cn('size-5', className)} aria-hidden="true">
-      <path
-        d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-    </svg>
-  )
-}

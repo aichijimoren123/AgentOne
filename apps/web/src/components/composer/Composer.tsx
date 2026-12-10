@@ -28,12 +28,14 @@ import { useChat } from '@/state/chat-context'
 import type { ApprovalMode, ImageDraft } from '@/types'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
 import { PlusLarge } from '@/components/common/icons'
-import { ApprovalModePicker } from './ApprovalModePicker'
+import { ApprovalModePicker, ApprovalModeSheet } from './ApprovalModePicker'
 import { SendStopButton } from './SendStopButton'
 import { approvalModeTitle } from './approval-modes'
 import { CommandSheet } from './CommandSheet'
 import { enterSends, TOUCH_KEYBOARD_QUERY } from './composer-keys'
 import { ModelPicker } from './ModelPicker'
+import { PHONE_MESSAGE_CLASS, phoneMessageA11y } from './phone-composer'
+import { PhoneComposerSurface, PhonePlusButton } from './PhoneComposerSurface'
 import { ComposerContext, ProjectLabel } from './ComposerContext'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
 import { SlashMenu } from './SlashMenu'
@@ -128,6 +130,12 @@ export function Composer() {
     keepOpen.current = mustStayOpen
   }, [mustStayOpen])
   const keyboardInset = useKeyboardInset(isPhone && phoneExpanded)
+  const [permissionsOpen, setPermissionsOpen] = useState(false)
+  const [lastApprovalRequest, setLastApprovalRequest] = useState(approvalRequest)
+  if (approvalRequest !== lastApprovalRequest) {
+    setLastApprovalRequest(approvalRequest)
+    if (isPhone && approvalRequest) setPermissionsOpen(true)
+  }
 
   const query = slashQuery(draft)
   const slashOpen = query !== null && draft !== slashDismissed
@@ -478,13 +486,16 @@ export function Composer() {
               onExited={() => setSlashShown(false)}
             />
           ) : null}
-          {/* One surface (DESIGN.md → Phone → Chat composer). Shut, it is one row. Open, the card grows upward:
-              the message area appears above the row, while + and send stay where they were. */}
-          <form
-            ref={formRef}
+          <PhoneComposerSurface
+            formRef={formRef}
             data-slot="composer-frame"
             data-phone-composer=""
-            data-expanded={phoneExpanded ? 'true' : 'false'}
+            expanded={phoneExpanded}
+            placeholder={placeholder}
+            onOpen={() => {
+              setPhoneOpen(true)
+              textareaRef.current?.focus()
+            }}
             onPointerDown={() => {
               pressingInside.current = true
               setPhoneOpen(true)
@@ -496,124 +507,77 @@ export function Composer() {
               event.preventDefault()
               void submit()
             }}
-            className={cn(
-              'relative overflow-hidden rounded-[25px] border border-border bg-card transition-shadow duration-300 ease-(--ease-continuity)',
-              phoneExpanded && 'shadow-(--shadow-composer)',
-            )}
-          >
-            {/* The message lives up here in both states, so focus never moves to another node; shut, the row is
-                0fr tall. A grid row from 0fr to 1fr lets the card's height follow the text with no measuring. */}
-            <div
-              className={cn(
-                'grid transition-[grid-template-rows] duration-300 ease-(--ease-continuity) motion-reduce:transition-none',
-                phoneExpanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
-              )}
-            >
-              <div className="min-h-0 overflow-hidden">
-                <div
-                  data-focus-text
-                  className={cn(
-                    'px-3.5 pt-3 transition-[opacity,translate] duration-300 ease-(--ease-continuity) motion-reduce:translate-y-0',
-                    phoneExpanded ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0',
-                  )}
-                >
-                  {isNew ? (
-                    <div className="-mx-1.5 -mt-1">
-                      <ComposerContext notice={notice}>
-                        <ProjectContext />
-                      </ComposerContext>
-                    </div>
-                  ) : notice ? (
-                    <p role="alert" className="pb-1.5 text-footnote text-destructive">
-                      {notice}
-                    </p>
-                  ) : null}
-                  {images.length ? (
-                    <div className="pb-2">
-                      <DraftAttachments images={images} onRemove={removeImage} />
-                    </div>
-                  ) : null}
-                  <textarea
-                    ref={textareaRef}
-                    rows={2}
-                    value={draft}
-                    placeholder={placeholder}
-                    aria-label="Message"
-                    name="message"
-                    data-slot="composer-input"
-                    role="combobox"
-                    aria-expanded={slashOpen}
-                    aria-controls={slashOpen ? 'slash-menu' : undefined}
-                    aria-activedescendant={
-                      slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined
-                    }
-                    aria-autocomplete="list"
-                    enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-                    // Callout (16px); two lines open, growing to 240px. At 16px iOS does not zoom into the field.
-                    className="block field-sizing-content max-h-[240px] min-h-[42px] w-full resize-none overflow-y-auto bg-transparent text-callout text-foreground outline-none placeholder:text-muted-foreground"
-                    onFocus={() => setPhoneOpen(true)}
-                    onBlur={() => settlePhone()}
-                    onChange={(event) => {
-                      setDraft(event.target.value)
-                      setSlashIndex(0)
-                      if (slashDismissed !== null) setSlashDismissed(null)
-                      if (error) setError(null)
-                    }}
-                    onKeyDown={onKeyDown}
-                    onPaste={onPaste}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* The row. + and send never move. Shut, the placeholder stands in for the message (a tap focuses the
-                real one above, inside the same gesture, so iOS opens the keyboard); open, the model picker takes
-                its place beside send. Permissions are inside the model sheet on phones. */}
-            <div data-slot="composer-toolbar" className="flex h-12 items-center gap-1 px-2">
-              <button
-                type="button"
-                aria-label="Attach images or run a command"
+            top={
+              <>
+                {isNew ? (
+                  <div className="-mx-1.5 -mt-1">
+                    <ComposerContext notice={notice}>
+                      <ProjectContext />
+                    </ComposerContext>
+                  </div>
+                ) : notice ? (
+                  <p role="alert" className="pb-1.5 text-footnote text-destructive">
+                    {notice}
+                  </p>
+                ) : null}
+                {images.length ? (
+                  <div className="pb-2">
+                    <DraftAttachments images={images} onRemove={removeImage} />
+                  </div>
+                ) : null}
+              </>
+            }
+            message={
+              <textarea
+                ref={textareaRef}
+                rows={2}
+                value={draft}
+                placeholder={placeholder}
+                aria-label="Message"
+                name="message"
+                data-slot="composer-input"
+                role="combobox"
+                aria-expanded={slashOpen}
+                aria-controls={slashOpen ? 'slash-menu' : undefined}
+                aria-activedescendant={
+                  slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined
+                }
+                aria-autocomplete="list"
+                enterKeyHint={touchKeyboard ? 'enter' : 'send'}
+                {...phoneMessageA11y(phoneExpanded)}
+                className={PHONE_MESSAGE_CLASS}
+                onFocus={() => setPhoneOpen(true)}
+                onBlur={() => settlePhone()}
+                onChange={(event) => {
+                  setDraft(event.target.value)
+                  setSlashIndex(0)
+                  if (slashDismissed !== null) setSlashDismissed(null)
+                  if (error) setError(null)
+                }}
+                onKeyDown={onKeyDown}
+                onPaste={onPaste}
+              />
+            }
+            plus={
+              <PhonePlusButton
+                label="Attach images or run a command"
                 aria-haspopup="dialog"
                 aria-expanded={sheetOpen}
                 onClick={() => setSheetOpen(true)}
-                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-control-fill text-muted-foreground transition-colors active:bg-foreground/12 active:duration-0 aria-expanded:bg-foreground/12 relative after:absolute after:-inset-1.5"
-              >
-                <PlusLarge className="size-4" strokeWidth={2} />
-              </button>
-              <div className="relative flex min-w-0 flex-1 items-center self-stretch">
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-hidden="true"
-                  onClick={() => {
-                    setPhoneOpen(true)
-                    textareaRef.current?.focus()
-                  }}
-                  className={cn(
-                    'absolute inset-0 truncate px-1.5 text-left text-callout text-muted-foreground transition-opacity duration-200 ease-(--ease-continuity)',
-                    phoneExpanded ? 'pointer-events-none opacity-0' : 'opacity-100',
-                  )}
-                >
-                  {placeholder}
-                </button>
-                <div
-                  inert={phoneExpanded ? undefined : true}
-                  className={cn(
-                    'ml-auto flex min-w-0 transition-[opacity,translate] duration-300 ease-(--ease-continuity) motion-reduce:translate-x-0',
-                    phoneExpanded ? 'translate-x-0 opacity-100' : 'pointer-events-none translate-x-2 opacity-0',
-                  )}
-                >
-                  <ModelPicker
-                    models={models}
-                    value={model}
-                    onChange={setModel}
-                    thinkingLevel={thinkingLevel}
-                    onThinkingLevelChange={setThinkingLevel}
-                    openRequest={modelRequest + approvalRequest}
-                    approval={{ value: approvalMode, onChange: (mode) => void changeApprovalMode(mode) }}
-                  />
-                </div>
-              </div>
+              />
+            }
+            picker={
+              <ModelPicker
+                models={models}
+                value={model}
+                onChange={setModel}
+                thinkingLevel={thinkingLevel}
+                onThinkingLevelChange={setThinkingLevel}
+                openRequest={modelRequest}
+                fullAccess={approvalMode === 'full'}
+              />
+            }
+            sendButton={
               <SendStopButton
                 showStop={showStop}
                 canSend={canSend}
@@ -621,11 +585,18 @@ export function Composer() {
                 onStop={() => void onStop()}
                 className="size-8 rounded-full border-0"
               />
-            </div>
-          </form>
+            }
+          />
         </div>
         {fileInput}
         {commandSheet}
+        {/* Phones have no permissions control in the composer: the chat page's More menu opens this sheet, and so does /permissions. */}
+        <ApprovalModeSheet
+          open={permissionsOpen}
+          onOpenChange={setPermissionsOpen}
+          value={approvalMode}
+          onChange={changeApprovalMode}
+        />
       </div>
     )
   }
