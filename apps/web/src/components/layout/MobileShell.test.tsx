@@ -224,7 +224,7 @@ test('the session-list composer expands in place into one card and sends from th
   expect(document.querySelector('[data-slot="composer-context"]')).toBeNull()
   expect(document.querySelector('[data-phone-composer-backdrop]')).toBeTruthy()
   expect(screen.getByLabelText('Message')).toBeTruthy()
-  // Permissions belong to a chat and live in its More menu; the composer has none.
+  // Permissions are a row in the composer's "+" sheet, not a control on the composer itself.
   expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
   expect(screen.getByRole('heading', { name: 'App' })).toBeTruthy()
 
@@ -377,18 +377,37 @@ test('the chat page bar has circular Back and More, and More opens New chat and 
 
   fireEvent.click(within(bar as HTMLElement).getByRole('button', { name: 'More' }))
   expect(await screen.findByRole('menuitem', { name: 'New chat' })).toBeTruthy()
+  // Permissions moved to the composer's "+" sheet.
+  expect(screen.queryByRole('menuitem', { name: /Permissions/ })).toBeNull()
   fireEvent.click(screen.getByRole('menuitem', { name: 'Tools' }))
   expect(onPanelOpenChange).toHaveBeenCalledWith(true)
 })
 
-test('the chat page More menu sets this chat’s permissions', async () => {
+test('the chat page composer’s + sheet sets this chat’s permissions', async () => {
+  // Permissions moved from the More menu into the "+" sheet, beside Photos, Skills and MCP Servers.
   window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/s/s1')
-  renderShell()
-  const bar = document.querySelector('[data-phone-chat-bar]') as HTMLElement
-  fireEvent.click(within(bar).getByRole('button', { name: 'More' }))
-  const item = await screen.findByRole('menuitem', { name: /Permissions/ })
-  expect(item.textContent).toContain('Ask')
-  fireEvent.click(item)
-  const sheet = await screen.findByRole('dialog', { name: 'Permissions' })
-  expect(within(sheet).getByRole('button', { name: /Full access/ })).toBeTruthy()
+  // A phone-wide screen: the thread's composer is the phone one, whose "+" opens the sheet.
+  const realMatchMedia = window.matchMedia
+  window.matchMedia = (query: string) =>
+    ({
+      matches: query.includes('max-width: 767px') || query.includes('coarse') || query.includes('hover: none'),
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }) as MediaQueryList
+  try {
+    renderShell()
+    fireEvent.click(screen.getByRole('button', { name: 'Add photos, skills, and more' }))
+    const item = await screen.findByRole('button', { name: /^Permissions/ })
+    expect(item.textContent).toContain('Ask')
+    fireEvent.click(item)
+    const sheet = await screen.findByRole('dialog', { name: 'Permissions' })
+    expect(within(sheet).getByRole('button', { name: /Full access/ })).toBeTruthy()
+  } finally {
+    window.matchMedia = realMatchMedia
+  }
 })

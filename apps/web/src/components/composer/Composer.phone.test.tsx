@@ -107,7 +107,7 @@ test('in a thread the phone composer rests as one row: +, a stand-in for the mes
   // Shut, the radius is half the 50px pill: a real length, never rounded-full, so easing it cannot draw an ellipse.
   expect(frame().className).toContain('rounded-[25px]')
   expect(frame().className).not.toContain('rounded-full')
-  expect(screen.getByRole('button', { name: 'Attach images or run a command' }).className).toContain('size-8')
+  expect(screen.getByRole('button', { name: 'Add photos, skills, and more' }).className).toContain('size-8')
   expect(screen.getByRole('button', { name: 'Send message' }).className).toContain('size-8')
   // Shut, the row's stand-in is the control; the real message stays mounted but out of reach.
   expect(screen.getByRole('button', { name: 'Follow up…' })).toBeTruthy()
@@ -115,7 +115,7 @@ test('in a thread the phone composer rests as one row: +, a stand-in for the mes
   expect(message().tabIndex).toBe(-1)
   const shut = [...frame().querySelectorAll('[inert]')]
   expect(shut.some((node) => node.textContent?.includes('Model One'))).toBe(true)
-  // Permissions are the chat's (its More menu), not a composer control.
+  // Permissions are a row in the "+" sheet, not a control on the composer.
   expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
 })
 

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -25,13 +26,15 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
-import type { ApprovalMode, ImageDraft, QueueDelivery } from '@/types'
+import * as api from '@/api/endpoints'
+import { navigate } from '@/hooks/use-hash-route'
+import type { ApprovalMode, ImageDraft, McpServer, QueueDelivery } from '@/types'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
 import { PlusLarge } from '@/components/common/icons'
-import { ApprovalModePicker, ApprovalModeSheet } from './ApprovalModePicker'
+import { ApprovalModePicker } from './ApprovalModePicker'
 import { SendStopButton } from './SendStopButton'
 import { approvalModeTitle } from './approval-modes'
-import { CommandSheet } from './CommandSheet'
+import { ContextSheet, type ContextPage, type ContextSkill } from './ContextSheet'
 import { enterSends, midTurnDelivery, TOUCH_KEYBOARD_QUERY } from './composer-keys'
 import { ModelPicker } from './ModelPicker'
 import { PHONE_MESSAGE_CLASS, phoneMessageA11y } from './phone-composer'
@@ -148,11 +151,15 @@ export function Composer() {
     keepOpen.current = mustStayOpen
   }, [mustStayOpen])
   const keyboardInset = useKeyboardInset(isPhone && phoneExpanded)
-  const [permissionsOpen, setPermissionsOpen] = useState(false)
+  /** The page the "+" sheet opens on: its list, or Permissions for `/permissions`. */
+  const [contextPage, setContextPage] = useState<ContextPage>('root')
   const [lastApprovalRequest, setLastApprovalRequest] = useState(approvalRequest)
   if (approvalRequest !== lastApprovalRequest) {
     setLastApprovalRequest(approvalRequest)
-    if (isPhone && approvalRequest) setPermissionsOpen(true)
+    if (isPhone && approvalRequest) {
+      setContextPage('permissions')
+      setSheetOpen(true)
+    }
   }
 
   const query = slashQuery(draft)
@@ -162,6 +169,29 @@ export function Composer() {
   const catalogOpen = slashOpen || sheetOpen
   const projectId = activeSession?.projectId ?? newChatProject?.id ?? null
   const { commands: piCommands, loading: commandsLoading } = usePiCommands(projectId, catalogOpen)
+  // The "+" sheet's Skills page: every skill pi would expand for this project.
+  const contextSkills = useMemo<ContextSkill[]>(
+    () =>
+      piCommands
+        .filter((command) => command.kind === 'skill')
+        .map((command) => ({
+          name: command.name.slice('skill:'.length),
+          description: command.description,
+          scope: command.scope,
+        })),
+    [piCommands],
+  )
+  const loadMcpServers = useCallback(
+    async () => (projectId ? (await api.listMcpServers(projectId)).servers : []),
+    [projectId],
+  )
+  const setMcpServerEnabled = useCallback(
+    async (server: McpServer, enabled: boolean) => {
+      if (!projectId) return []
+      return (await api.setMcpServerEnabled(projectId, server.name, server.scope, enabled)).servers
+    },
+    [projectId],
+  )
   const usage = useContextUsage(activeSessionId, catalogOpen)
 
   const slashItems = useMemo<SlashItem[]>(() => {
@@ -521,14 +551,29 @@ export function Composer() {
   )
 
   const commandSheet = isPhone ? (
-    <CommandSheet
+    <ContextSheet
       open={sheetOpen}
-      onOpenChange={setSheetOpen}
-      items={slashItems}
-      loading={commandsLoading}
+      onOpenChange={(next) => {
+        setSheetOpen(next)
+        if (!next) setContextPage('root')
+      }}
+      initialPage={contextPage}
       attachDisabledReason={attachDisabledReason}
       onAttach={() => fileRef.current?.click()}
-      onChoose={(item) => void chooseCommand(item)}
+      skills={contextSkills}
+      skillsLoading={commandsLoading}
+      onChooseSkill={(name) => {
+        // pi only expands a skill at the start of the message, so it goes in front of the draft.
+        const text = `/skill:${name} ${draft.trimStart()}`
+        setDraft(text)
+        focusText(text.length)
+      }}
+      loadMcpServers={loadMcpServers}
+      setMcpServerEnabled={setMcpServerEnabled}
+      // Signing in needs the Plugins page's flow (open the provider, paste the address back).
+      onConnectMcp={() => navigate('/plugins/mcps')}
+      approvalMode={approvalMode}
+      onApprovalModeChange={(mode) => void changeApprovalMode(mode)}
     />
   ) : null
 
@@ -628,7 +673,7 @@ export function Composer() {
             }
             plus={
               <PhonePlusButton
-                label="Attach images or run a command"
+                label="Add photos, skills, and more"
                 aria-haspopup="dialog"
                 aria-expanded={sheetOpen}
                 onClick={() => setSheetOpen(true)}
@@ -659,13 +704,6 @@ export function Composer() {
         {fileInput}
         {commandSheet}
         {queueSheet}
-        {/* Phones have no permissions control in the composer: the chat page's More menu opens this sheet, and so does /permissions. */}
-        <ApprovalModeSheet
-          open={permissionsOpen}
-          onOpenChange={setPermissionsOpen}
-          value={approvalMode}
-          onChange={changeApprovalMode}
-        />
       </div>
     )
   }
