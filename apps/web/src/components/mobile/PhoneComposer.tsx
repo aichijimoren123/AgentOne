@@ -276,9 +276,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                 aria-expanded={false}
                 onClick={expand}
                 size="lg"
-                material="tinted"
-                pull={false}
-                className="w-full !px-1.5 border border-[#e4e4e4] bg-[#fcfcfc] !font-normal text-[#1a1a1a]"
+                className="w-full !px-1.5"
               >
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#a0a0a4]">
                   <Plus className="!size-5" aria-hidden="true" />
