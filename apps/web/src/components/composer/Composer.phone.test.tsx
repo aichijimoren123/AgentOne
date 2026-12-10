@@ -96,21 +96,20 @@ function frame() {
   return document.querySelector('[data-phone-composer]') as HTMLElement
 }
 
-test('in a thread the phone composer rests as one pill row, with project and pickers shut', () => {
+test('in a thread the phone composer rests as one row: +, the placeholder, and send', () => {
   renderComposer()
   expect(frame().dataset.expanded).toBe('false')
   expect(frame().getAttribute('data-slot')).toBe('composer-frame')
-  // The radius is half the pill in both states, so nothing animates it.
-  expect(frame().className).toContain('rounded-[27px]')
+  // The radius is half the 50px row in both states, so nothing animates it.
+  expect(frame().className).toContain('rounded-[25px]')
   expect(frame().className).not.toContain('border-radius')
-  const shut = [...frame().querySelectorAll('[inert]')]
-  expect(shut).toHaveLength(2)
-  expect(shut[0]?.textContent).toContain('App')
-  expect(shut[1]?.querySelector('[data-slot="composer-toolbar"]')).toBeTruthy()
-  // The middle row: +, the message, and send are always there.
-  expect(screen.getByRole('button', { name: 'Attach images or run a command' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Attach images or run a command' }).className).toContain('size-8')
+  expect(screen.getByRole('button', { name: 'Send message' }).className).toContain('size-8')
+  // The message is one node in both states; shut, the model picker beside send cannot be reached.
   expect(screen.getByRole('combobox', { name: 'Message' }).getAttribute('placeholder')).toBe('Follow up…')
-  expect(screen.getByRole('button', { name: 'Send message' })).toBeTruthy()
+  expect(frame().querySelector('[inert]')?.textContent).toContain('Model One')
+  // Permissions are inside the model sheet on phones, not their own control.
+  expect(screen.queryByRole('button', { name: /^Permissions/ })).toBeNull()
 })
 
 test('focusing the message opens the card in place, and an empty card closes when focus leaves', async () => {
@@ -119,6 +118,7 @@ test('focusing the message opens the card in place, and an empty card closes whe
   fireEvent.focus(message)
   expect(frame().dataset.expanded).toBe('true')
   expect(frame().querySelectorAll('[inert]')).toHaveLength(0)
+  expect(screen.getByRole('button', { name: /^Model: Model One/ })).toBeTruthy()
 
   fireEvent.blur(message)
   await wait(200)
@@ -147,4 +147,17 @@ test('a new chat keeps the card open, with the project switcher showing', () => 
   expect(screen.getByRole('combobox', { name: 'Message' }).getAttribute('placeholder')).toBe(
     'Ask, plan, or build something',
   )
+})
+
+test('the model sheet holds permissions on phones, and Full access marks the trigger', async () => {
+  const setApprovalMode = mock(async () => {})
+  renderComposer({ approvalMode: 'full', setApprovalMode } as Partial<ChatContextValue>)
+  fireEvent.focus(screen.getByRole('combobox', { name: 'Message' }))
+  const trigger = screen.getByRole('button', { name: /^Model: Model One/ })
+  expect(trigger.getAttribute('aria-label')).toContain('Full access')
+  fireEvent.click(trigger)
+  const group = await screen.findByRole('radiogroup', { name: 'Permissions' })
+  expect(group.querySelector('[aria-checked="true"]')?.textContent).toBe('Full access')
+  fireEvent.click(screen.getByRole('radio', { name: 'Ask for approval' }))
+  expect(setApprovalMode).toHaveBeenCalledWith('ask')
 })
