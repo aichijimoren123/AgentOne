@@ -66,7 +66,7 @@ export function PhoneSessionCustomize({ open, onOpenChange, prefs, onChange }: P
 function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
     <section className="pb-2" aria-labelledby={`phone-customize-${label}`}>
-      <h3 id={`phone-customize-${label}`} className="px-4 pt-4 pb-1 text-[15px] font-normal text-muted-foreground">
+      <h3 id={`phone-customize-${label}`} className="px-4 pt-4 pb-1 text-subhead font-normal text-muted-foreground">
         {label}
       </h3>
       {children}
@@ -99,8 +99,8 @@ function ChoiceRow({
         onClick={() => setOpen((current) => !current)}
       >
         <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="min-w-0 flex-1 text-[17px] text-foreground">{label}</span>
-        <span className="text-[15px] text-muted-foreground">{valueLabel}</span>
+        <span className="min-w-0 flex-1 text-body text-foreground">{label}</span>
+        <span className="text-subhead text-muted-foreground">{valueLabel}</span>
         <ChevronsUpDown className="size-4 shrink-0 text-faint" aria-hidden="true" />
       </button>
       {open ? (
@@ -120,8 +120,10 @@ function ChoiceRow({
                 className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left transition-colors active:bg-foreground/12 active:duration-0"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[16px] text-foreground">{option.label}</span>
-                  {option.hint ? <span className="block text-[13px] text-muted-foreground">{option.hint}</span> : null}
+                  <span className="block text-body text-foreground">{option.label}</span>
+                  {option.hint ? (
+                    <span className="block text-footnote text-muted-foreground">{option.hint}</span>
+                  ) : null}
                 </span>
                 {selected ? <Check className="size-4 shrink-0 text-accent-blue" aria-hidden="true" /> : null}
               </button>
@@ -154,7 +156,7 @@ function ToggleRow({
       className="flex min-h-14 w-full items-center gap-3 border-b border-border-subtle px-4 text-left"
     >
       <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="min-w-0 flex-1 text-[17px] text-foreground">{label}</span>
+      <span className="min-w-0 flex-1 text-body text-foreground">{label}</span>
       <span
         aria-hidden="true"
         className={cn(

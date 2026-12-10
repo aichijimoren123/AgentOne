@@ -51,7 +51,7 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto pb-32">
-          <h1 className="px-5 pt-[22px] pb-2 text-[15px] leading-5 font-normal text-muted-foreground">Workspaces</h1>
+          <h1 className="px-5 pt-[22px] pb-2 text-subhead font-normal text-muted-foreground">Workspaces</h1>
           <ul>
             {projects.map((project) => (
               <WorkspaceRow
@@ -68,12 +68,12 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
                 className="flex h-[54px] w-full items-center gap-3 pr-4 pl-5 text-left transition-colors active:bg-foreground/12 active:duration-0"
               >
                 <FolderPlus className="size-[22px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
-                <span className="min-w-0 flex-1 truncate text-[17px] text-muted-foreground">Add Workspace</span>
+                <span className="min-w-0 flex-1 truncate text-body text-muted-foreground">Add Workspace</span>
               </button>
             </li>
           </ul>
           {projects.length === 0 ? (
-            <p className="px-5 py-6 text-[15px] text-muted-foreground">No workspaces on this host yet.</p>
+            <p className="px-5 py-6 text-subhead text-muted-foreground">No workspaces on this host yet.</p>
           ) : null}
         </div>
       </div>
@@ -98,7 +98,7 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
               autoCapitalize="off"
               autoCorrect="off"
               spellCheck={false}
-              className="min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+              className="min-w-0 flex-1 bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
@@ -109,7 +109,7 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
               <button
                 type="button"
                 onClick={() => openWorkspace(project.id)}
-                className="flex min-h-14 w-full items-center px-4 text-left text-[17px] text-foreground transition-colors active:bg-foreground/12 active:duration-0"
+                className="flex min-h-14 w-full items-center px-4 text-left text-body text-foreground transition-colors active:bg-foreground/12 active:duration-0"
               >
                 <span className="truncate">{project.name}</span>
               </button>
@@ -117,7 +117,7 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
           ))}
         </ul>
         {matches.length === 0 ? (
-          <p className="px-4 py-6 text-center text-[15px] text-muted-foreground">No matching workspaces</p>
+          <p className="px-4 py-6 text-center text-subhead text-muted-foreground">No matching workspaces</p>
         ) : null}
       </PhoneSheet>
       <NewProjectDialog open={adding} onOpenChange={setAdding} />
@@ -135,8 +135,8 @@ function WorkspaceRow({ project, count, onOpen }: { project: Project; count: num
         className="flex h-[54px] w-full items-center gap-3 pr-4 pl-5 text-left transition-colors active:bg-foreground/12 active:duration-0"
       >
         <Icon className="size-[22px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
-        <span className="min-w-0 flex-1 truncate text-[17px] font-normal text-foreground">{project.name}</span>
-        {count > 0 ? <span className="shrink-0 text-[15px] text-muted-foreground tabular-nums">{count}</span> : null}
+        <span className="min-w-0 flex-1 truncate text-body font-normal text-foreground">{project.name}</span>
+        {count > 0 ? <span className="shrink-0 text-subhead text-muted-foreground tabular-nums">{count}</span> : null}
         <ChevronRight className="size-[18px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
       </button>
       <div className="mr-5 ml-[54px] h-px bg-border-subtle" />

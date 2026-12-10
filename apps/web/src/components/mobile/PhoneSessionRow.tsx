@@ -78,7 +78,7 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
           value={draftTitle}
           maxLength={120}
           aria-label="Session title"
-          className="w-full min-w-0 border-b border-border-subtle bg-transparent py-3 text-[17px] text-foreground outline-none"
+          className="w-full min-w-0 border-b border-border-subtle bg-transparent py-3 text-body text-foreground outline-none"
           onChange={(event) => setDraftTitle(event.target.value)}
           onBlur={() => void commitRename()}
           onKeyDown={(event) => {
@@ -129,9 +129,9 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
             {working ? <span className="sr-only">(working)</span> : null}
             {unread ? <span className="sr-only">(unread)</span> : null}
             <span className="flex min-w-0 flex-1 flex-col border-b border-border-subtle py-2.5">
-              <span className="truncate text-[17px] leading-6 text-foreground">{session.title}</span>
+              <span className="truncate text-body text-foreground">{session.title}</span>
               {subtitle ? (
-                <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[13px] leading-5 text-muted-foreground">
+                <span className="mt-0.5 flex min-w-0 items-center gap-1 text-footnote text-muted-foreground">
                   <GitBranch className="size-3.5 shrink-0" aria-hidden="true" />
                   <span className="truncate">{subtitle}</span>
                 </span>

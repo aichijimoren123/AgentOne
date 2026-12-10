@@ -678,7 +678,7 @@ function ModelSheet({
                       aria-checked={level === effort}
                       onClick={() => onThinkingLevelChange?.(level)}
                       className={cn(
-                        'h-8 shrink-0 rounded-full px-3 text-[13px] transition-colors',
+                        'h-8 shrink-0 rounded-full px-3 text-footnote transition-colors',
                         level === effort
                           ? 'bg-foreground text-background'
                           : 'bg-surface-subtle text-foreground/80 transition-colors active:duration-0 active:bg-foreground/12',
@@ -710,7 +710,7 @@ function ModelSheet({
       >
         {groups.map((group) => (
           <section key={group.label} aria-label={group.label}>
-            <h3 className="sticky top-0 z-1 bg-card px-3 pt-3 pb-1.5 text-[11.5px] font-medium text-muted-foreground">
+            <h3 className="sticky top-0 z-1 bg-card px-3 pt-3 pb-1.5 text-subhead text-muted-foreground">
               {group.label}
             </h3>
             <ul>
@@ -726,20 +726,16 @@ function ModelSheet({
                       aria-pressed={selected}
                       onClick={() => choose(model.id)}
                       className={cn(
-                        'flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-[15px] transition-colors active:duration-0 active:bg-foreground/12',
-                        selected ? 'bg-surface-subtle font-medium' : undefined,
+                        'flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-body transition-colors active:duration-0 active:bg-foreground/12',
+                        selected ? 'bg-surface-subtle' : undefined,
                       )}
                     >
                       <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
                         <span className="truncate">{display.base}</span>
                         {display.descriptor ? (
-                          <span className="shrink-0 text-[13px] font-normal text-muted-foreground">
-                            {display.descriptor}
-                          </span>
+                          <span className="shrink-0 text-footnote text-muted-foreground">{display.descriptor}</span>
                         ) : ctx ? (
-                          <span className="shrink-0 text-[12px] font-normal text-muted-foreground tabular-nums">
-                            {ctx}
-                          </span>
+                          <span className="shrink-0 text-footnote text-muted-foreground tabular-nums">{ctx}</span>
                         ) : null}
                       </span>
                       {selected ? <Check className="size-4 shrink-0 text-foreground" aria-hidden="true" /> : null}
@@ -751,7 +747,7 @@ function ModelSheet({
           </section>
         ))}
         {groups.length === 0 ? (
-          <p className="px-3 py-8 text-center text-[13px] text-muted-foreground">No models match “{query.trim()}”.</p>
+          <p className="px-3 py-8 text-center text-subhead text-muted-foreground">No models match “{query.trim()}”.</p>
         ) : null}
       </BottomSheet>
     </>

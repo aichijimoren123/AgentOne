@@ -182,7 +182,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                   <ProjectContext />
                 </div>
                 {error ? (
-                  <p role="alert" className="px-4 text-[12px] leading-5 text-destructive">
+                  <p role="alert" className="px-4 text-footnote text-destructive">
                     {error}
                   </p>
                 ) : null}
@@ -196,7 +196,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                     aria-label="Message"
                     placeholder="Plan, ask, build..."
                     enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-                    className="block max-h-[240px] min-h-[72px] w-full resize-none bg-transparent text-[16px] leading-6 text-foreground outline-none placeholder:text-muted-foreground"
+                    className="block max-h-[240px] min-h-[72px] w-full resize-none bg-transparent text-callout text-foreground outline-none placeholder:text-muted-foreground"
                     onChange={(event) => {
                       setDraft(event.target.value)
                       if (error) setError(null)
@@ -280,7 +280,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-control-fill text-muted-foreground">
                   <Plus className="size-5" aria-hidden="true" />
                 </span>
-                <span className="min-w-0 flex-1 truncate text-[16px] text-muted-foreground">Plan, ask, build...</span>
+                <span className="min-w-0 flex-1 truncate text-callout text-muted-foreground">Plan, ask, build...</span>
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-control-fill text-muted-foreground">
                   <Mic className="size-5" aria-hidden="true" />
                 </span>

@@ -255,7 +255,7 @@ function PanelBar({
     return (
       <div className="flex h-12 shrink-0 items-center gap-1 px-1.5">
         <PanelBack ref={closeButtonRef} onClick={onCollapse} />
-        {title ? <h2 className="min-w-0 truncate px-1 text-sm font-medium text-foreground">{title}</h2> : null}
+        {title ? <h2 className="min-w-0 truncate px-1 text-headline text-foreground">{title}</h2> : null}
       </div>
     )
   }

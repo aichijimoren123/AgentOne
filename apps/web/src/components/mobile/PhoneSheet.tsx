@@ -29,7 +29,7 @@ export function PhoneSheet({ open, onOpenChange, title, children }: PhoneSheetPr
                 <PhoneCircleButton label="Close" onClick={() => onOpenChange(false)}>
                   <X className="size-5" aria-hidden="true" />
                 </PhoneCircleButton>
-                <Drawer.Title className="pointer-events-none absolute inset-x-14 truncate text-center text-[17px] font-semibold">
+                <Drawer.Title className="pointer-events-none absolute inset-x-14 truncate text-center text-headline">
                   {title}
                 </Drawer.Title>
               </div>

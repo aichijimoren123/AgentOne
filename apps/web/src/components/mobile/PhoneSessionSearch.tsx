@@ -54,13 +54,13 @@ export function PhoneSessionSearch({
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+            className="min-w-0 flex-1 bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
       </div>
       {matches.length === 0 ? (
-        <p className="px-4 py-8 text-center text-[15px] text-muted-foreground">No matching sessions</p>
+        <p className="px-4 py-8 text-center text-subhead text-muted-foreground">No matching sessions</p>
       ) : (
         <ul>
           {matches.map((session) => (

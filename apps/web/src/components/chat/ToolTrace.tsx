@@ -520,7 +520,7 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
         </ItemDescription>
       </ItemContent>
       {/* Phones: the decision gets its own row, two 44px buttons that split the card's width (Approve trailing). */}
-      <ItemActions className="max-md:basis-full max-md:[&>button]:h-11 max-md:[&>button]:flex-1 max-md:[&>button]:text-sm">
+      <ItemActions className="max-md:basis-full max-md:[&>button]:h-11 max-md:[&>button]:flex-1 max-md:[&>button]:text-body">
         <Button type="button" variant="outline" size="sm" disabled={deciding} onClick={() => void decide('deny')}>
           Deny
         </Button>

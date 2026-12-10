@@ -87,14 +87,14 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto pb-32">
-          <h1 className="px-4 pt-2 pb-3 text-4xl leading-tight font-medium tracking-tight font-stretch-normal text-foreground">
+          <h1 className="px-4 pt-2 pb-3 text-large-title font-medium tracking-tight font-stretch-normal text-foreground">
             {title}
           </h1>
           {!sessionsLoaded && listed.length === 0 ? (
-            <p className="px-4 py-6 text-[15px] text-muted-foreground">Loading…</p>
+            <p className="px-4 py-6 text-subhead text-muted-foreground">Loading…</p>
           ) : null}
           {sessionsLoaded && listed.length === 0 ? (
-            <p className="px-4 py-6 text-[15px] text-muted-foreground">No chats in this workspace yet.</p>
+            <p className="px-4 py-6 text-subhead text-muted-foreground">No chats in this workspace yet.</p>
           ) : null}
           {groups.map((group) => {
             const shut = collapsed.has(group.id)
@@ -107,7 +107,7 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
                     onClick={() => toggleGroup(group.id)}
                     className="flex min-h-11 w-full items-center gap-1 px-4 text-left"
                   >
-                    <span className="text-[17px] text-muted-foreground">{group.label}</span>
+                    <span className="text-subhead text-muted-foreground">{group.label}</span>
                     <ChevronDown
                       className={cn(
                         'size-4 text-muted-foreground motion-safe:transition-transform',

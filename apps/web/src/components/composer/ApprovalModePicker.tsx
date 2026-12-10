@@ -69,7 +69,7 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
         >
           {label}
         </Button>
-        <BottomSheet open={open} onOpenChange={setOpen} title="How should actions be approved?">
+        <BottomSheet open={open} onOpenChange={setOpen} title="Permissions">
           <ul className="space-y-1 py-1">
             {APPROVAL_MODE_OPTIONS.map((option) => {
               const Icon = option.icon
@@ -89,22 +89,10 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
                       aria-hidden="true"
                     />
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span
-                        className={cn(
-                          'text-[15px] font-medium',
-                          option.caution ? 'text-destructive' : 'text-foreground',
-                        )}
-                      >
+                      <span className={cn('text-body', option.caution ? 'text-destructive' : 'text-foreground')}>
                         {option.title}
                       </span>
-                      <span
-                        className={cn(
-                          'text-[13px] leading-snug',
-                          option.caution ? 'text-destructive/80' : 'text-muted-foreground',
-                        )}
-                      >
-                        {option.description}
-                      </span>
+                      <span className={cn('text-footnote text-muted-foreground')}>{option.description}</span>
                     </span>
                     {selected ? (
                       <Check

@@ -97,7 +97,7 @@
 | **V3** | **页面头部写法不统一。** 聊天页和代码审查页是"图标 Back"，设置页是"← Back"文字按钮，侧面板（已修）是图标 Back 加标题，主机页是 Logo 加 28px 标题 | `toolbars.md › Navigation`："don't use a text label that says Back" | 抽一个 `MobileAppBar`（Back 图标、标题、右侧操作），四类页面共用；设置页改成标准 Back 图标 |
 | **V4** | **设置页的分区导航是横向滚动的胶囊**，一屏只能看到两个半 | `settings.md`；`lists-and-tables.md` | 手机改成两级页面：第一级是分组列表（General / Models / Background updates / Activity / Account），点击后推入详情页，复用 V3 的 app bar 和 M2 的转场 |
 | **V5** | **侧面板的工具页**是 4 个大卡片在屏幕中间垂直居中，上下大面积留白 | `lists-and-tables.md › Best practices` | 手机改成靠顶部的分组列表行（图标、名称、一行说明），和主机列表同一种样式 |
-| **V6** | **底部面板的标题和强调不统一。** 标题有 "Model"（名词）、"How should actions be approved?"（问句）、"Add to message"、"Start in"；Full access 选项连说明文字整段都是红色 | `writing.md`；`color.md`：一种颜色只表达一种含义 | 标题统一用简短名词（Model / Permissions / Add / Project）；Full access 只把标题和图标标红，说明文字用 muted；当前选中项统一用右侧对勾 |
+| **V6** | **（已完成）** **底部面板的标题和强调不统一。** 标题有 "Model"（名词）、"How should actions be approved?"（问句）、"Add to message"、"Start in"；Full access 选项连说明文字整段都是红色 | `writing.md`；`color.md`：一种颜色只表达一种含义 | 标题统一用简短名词（Model / Permissions / Add / Project）；Full access 只把标题和图标标红，说明文字用 muted；当前选中项统一用右侧对勾 |
 
 可选（先截图评估再决定是否做）：composer 在手机上同时有托盘、白卡片和 `--shadow-composer` 三层，底部偏重，可以考虑把阴影降到 Card Lift。
 
@@ -200,6 +200,12 @@
 验收：iOS 真机 Safari 标签页和主屏幕独立窗口，竖屏、横屏各检查一次。
 
 ---
+
+## 5.5 （已完成）手机字号统一为 iOS 文本样式
+
+手机上原来同时有两套字号：列表页按 iOS（17 / 15 / 13 / 36），聊天页和底部面板沿用桌面（14 / 15 / 13 / 11.5），同样是底部面板，选项一个 17、一个 15。现在新增 `--text-large-title` 到 `--text-caption-2` 共 11 个 token，数值取 HIG `typography.md › Specifications` 的 Large（默认）档；`cn` 注册了这些名字，`text-body text-muted-foreground` 不会再被合并掉一个。手机专用组件直接用，共享组件用 `max-md:text-*`。对话正文、轨迹行、代码不在此列，保持 15px / 13px。细节见 `DESIGN.md` → Typography → Phone text styles。
+
+§6 的第 1 步（收敛零碎字号）在手机端已经完成；桌面端的 `11.5 / 12.5` 等零碎值还在。
 
 ## 6. P3：字号随系统缩放（只做规划）
 

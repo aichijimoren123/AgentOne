@@ -157,7 +157,7 @@ function MobilePage({ title, onBack, children }: { title: string; onBack: () => 
         <IconButton label="Back" data-touch-icon="" className="touch:size-11" onClick={onBack}>
           <ArrowLeft />
         </IconButton>
-        <span className="min-w-0 truncate px-1 text-sm font-medium text-foreground">{title}</span>
+        <h1 className="min-w-0 truncate px-1 text-headline text-foreground">{title}</h1>
       </header>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">{children}</div>
     </div>
