@@ -20,7 +20,7 @@ export function PhoneCircleButton({
       onClick={onClick}
       className={cn('group flex size-11 shrink-0 items-center justify-center', className)}
     >
-      <span className="flex size-10 items-center justify-center rounded-full border border-[#e4e4e4] bg-[#fcfcfc] text-[#1a1a1a] group-active:bg-[#f0f0f0]">
+      <span className="flex size-10 items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors group-active:bg-foreground/12 group-active:duration-0">
         {children}
       </span>
     </button>

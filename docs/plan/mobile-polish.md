@@ -161,21 +161,22 @@
 
 | 位置 | 内容 | 处理 |
 |---|---|---|
+| **（已完成）** 主分支的手机页面（`components/mobile/*`） | 二十多种写死的 Figma 灰（约 100 处），其中 `#8a8a8e` 文字 3.2:1、`#b0b0b0` 占位 2.0:1、`#c5c5c8` 刷新按钮 1.6:1 | 新增 4 个 token（`--grouped`、`--control-fill`、`--faint`、`--status-offline`），其余映射到现有 token；对比度修到 ≥5.1:1；按压统一为 `foreground / 0.12` |
 | `index.html` | 启动画面写死 `#fafafa`；没有 `theme-color` | 启动画面加 `@media (prefers-color-scheme: dark)`；加两个 `<meta name="theme-color" media=…>` |
 | `index.css` | 滚动条 `rgb(10 10 12 / 0.16 / 0.28)`；`color-scheme: light` | 改成 token；`color-scheme: light dark` |
 | `TerminalView.tsx` | xterm 主题 22 个硬编码色 | 补一套深色 ANSI 主题，跟随系统切换 |
 | `lib/file-icons.tsx` | 19 个文件类型颜色 | 逐个检查在 `#161618` 上的可见度，太暗的提亮 |
 | `CodeReviewView.tsx`、`ProjectPicker.tsx`、`ModelPicker.tsx`、`MessageList.tsx`、`HostsPage.tsx`、`HostOfflineNotice.tsx`、`GateLayout.tsx`、`ui/switch.tsx`、`ui/dialog.tsx` | 写死的 `shadow-[…rgb(0 0 0/…)]` 和 `bg-black/10` | 换成 `--shadow-*` token |
-| `ImageLightbox.tsx`、`session-actions.tsx` | `text-white`、`bg-white/xx`、`bg-black/80` | 灯箱本来就是黑底，保留；`session-actions` 的 `text-white` 改成 `text-primary-foreground` |
+| `ImageLightbox.tsx`、`session-actions.tsx` | `text-white`、`bg-white/xx`、`bg-black/80` | 灯箱本来就是黑底，保留；`session-actions` 的删除按钮是白字配 `--destructive`，深色 `#f26b55` 上白字只有 3.0:1，需要新增 `--destructive-foreground`（深色用 `#0c0c0e`） |
 | `Logo.tsx` | 2 处写死颜色 | 深色下反色 |
 | 代码高亮（shiki）/ diff（pierre） | 已经有 `github-dark`、`pierre-dark` | 只需要确认切换条件改成跟随系统 |
 
 ### 4.4 提交拆分
 
-1. token 与 `dark` 变体（`index.css`、`index.html`）
-2. 硬编码阴影和颜色换成 token（上表）
+1. **（已完成）** token 与 `.dark` 色值块（`index.css`），手机页面全部走 token，`DESIGN.md` 增加 Dark 小节。给 `<html>` 加 `class="dark"` 即可预览；还没有跟随系统
+2. 硬编码阴影和颜色换成 token（上表），新增 `--destructive-foreground`
 3. 终端、文件图标、Logo
-4. `DESIGN.md` 增加 Dark 小节，`apps/web/.impeccable/design.json` 同步更新
+4. 跟随系统：`prefers-color-scheme` 切换 `.dark`，`index.html` 的启动画面与 `theme-color`；`apps/web/.impeccable/design.json` 同步更新
 
 验收：浅色、深色各截一遍全部页面；macOS 开启"增强对比度"时再看一次（`dark-mode.md`：同时测试 Increase Contrast）。
 

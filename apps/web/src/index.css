@@ -25,8 +25,9 @@
   scrollbar-color: auto transparent;
 }
 
-/* Light only for now. Scoping `dark:` to a `.dark` class (never set) keeps the shadcn
-   primitives from switching to dark styles when the OS is in dark mode. */
+/* Dark is a class on <html> (`.dark`): the token block below swaps every color at once. Nothing sets it yet,
+   so the app stays light; following the OS (DESIGN.md → Dark) is the last step. Scoping `dark:` to the class
+   also keeps the shadcn primitives from switching on their own when the OS is in dark mode. */
 @custom-variant dark (&:is(.dark *));
 
 /* Phones and coarse pointers. Keep in sync with TOUCH_UI_QUERY in hooks/use-touch-ui.ts. */
@@ -108,6 +109,11 @@
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-border: var(--sidebar-border);
   --color-bubble: var(--bubble);
+
+  --color-grouped: var(--grouped);
+  --color-control-fill: var(--control-fill);
+  --color-faint: var(--faint);
+  --color-status-offline: var(--status-offline);
 
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
@@ -199,6 +205,76 @@
   --sidebar-accent: rgb(10 10 12 / 0.07);
   --sidebar-border: rgb(10 10 12 / 0.06);
   --bubble: #f1f1f2;
+
+  /* Phone stack pages (DESIGN.md → Phone). Text on them uses --foreground / --muted-foreground, lines use
+     the --border steps, and circles and sheets use --card / --popover, like everywhere else. */
+  --grouped: #f7f7f7; /* The page behind grouped rows, a step under the tray. */
+  --control-fill: rgb(
+    10 10 12 / 0.08
+  ); /* Filled pills and circles: Pair, the avatar, idle composer circles, a switch that is off. */
+  --faint: rgb(
+    10 10 12 / 0.28
+  ); /* Decorative glyphs only: leading row icons, chevrons, the idle status dot. Never text, never a control's only mark. */
+  --status-offline: #d13361; /* The offline dot beside a host. */
+}
+
+/* Dark tokens (DESIGN.md → Dark). Not switched on yet; add `class="dark"` to <html> to preview. Layers read by
+   lightness, as on iOS: tray darkest, then vessels, then fills inside them, then floating surfaces. Neutrals over
+   more than one surface flip the ink to rgb(237 237 239 / α). Contrast is in DESIGN.md. */
+.dark {
+  color-scheme: dark;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 12px -6px rgb(0 0 0 / 0.5);
+  --shadow-composer: 0 2px 6px -1px rgb(0 0 0 / 0.4), 0 12px 28px -10px rgb(0 0 0 / 0.6);
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-popover: 0 8px 24px -4px rgb(0 0 0 / 0.5), 0 2px 6px -1px rgb(0 0 0 / 0.3);
+
+  --shell: #0c0c0e;
+  --background: #161618;
+  --foreground: #ededef;
+  --card: #161618;
+  --card-foreground: #ededef;
+  --popover: #1e1e21;
+  --popover-foreground: #ededef;
+  --primary: #ededef;
+  --primary-foreground: #0c0c0e;
+  --secondary: #27272a;
+  --secondary-foreground: #d4d4d8;
+  --muted: #222225;
+  --muted-foreground: #9d9da6;
+  --accent: #232326;
+  --accent-foreground: #ededef;
+
+  --surface-subtle: #1c1c1f;
+  --surface-hover: rgb(237 237 239 / 0.06);
+  --surface-active: rgb(237 237 239 / 0.09);
+
+  --border-subtle: rgb(237 237 239 / 0.07);
+  --border: rgb(237 237 239 / 0.1);
+  --border-strong: rgb(237 237 239 / 0.16);
+  --input: rgb(237 237 239 / 0.14);
+  --ring: #5b93f7;
+
+  --accent-blue: #5b93f7;
+  --accent-blue-subtle: #202837;
+  --selection: #2b3c5b;
+  --destructive: #f26b55;
+  --destructive-subtle: #30201f;
+  --success: #4cc477;
+  --success-subtle: #1c2b23;
+  --warning: #f2a33a;
+  --warning-subtle: #30271c;
+  --warning-strong: #f5b453;
+
+  --sidebar-foreground: #ededef;
+  --sidebar-accent: rgb(237 237 239 / 0.09);
+  --sidebar-border: rgb(237 237 239 / 0.07);
+  --bubble: #252528;
+
+  --grouped: #0c0c0e;
+  --control-fill: rgb(237 237 239 / 0.1);
+  --faint: rgb(237 237 239 / 0.28);
+  --status-offline: #f0628a;
 }
 
 /* Phones: the whole ladder one step lighter (400 / 500 / 600), the way iOS sets body text. Phone sizes are

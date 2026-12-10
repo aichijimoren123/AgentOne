@@ -167,7 +167,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
             data-expanded={expanded ? 'true' : 'false'}
             data-phone-composer-card={expanded ? '' : undefined}
             className={cn(
-              'border border-[#e3e3e3] bg-white motion-safe:transition-[border-radius,box-shadow] motion-safe:duration-500 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]',
+              'border border-border bg-card motion-safe:transition-[border-radius,box-shadow] motion-safe:duration-500 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]',
               expanded ? 'rounded-[20px] shadow-(--shadow-composer)' : 'rounded-full',
             )}
           >
@@ -196,7 +196,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                     aria-label="Message"
                     placeholder="Plan, ask, build..."
                     enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-                    className="block max-h-[240px] min-h-[72px] w-full resize-none bg-transparent text-[16px] leading-6 text-[#1a1a1a] outline-none placeholder:text-[#b0b0b0]"
+                    className="block max-h-[240px] min-h-[72px] w-full resize-none bg-transparent text-[16px] leading-6 text-foreground outline-none placeholder:text-muted-foreground"
                     onChange={(event) => {
                       setDraft(event.target.value)
                       if (error) setError(null)
@@ -251,7 +251,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                       aria-label="Send message"
                       className="flex size-11 items-center justify-center"
                     >
-                      <span className="flex size-9 items-center justify-center rounded-full bg-[#111111] text-white">
+                      <span className="flex size-9 items-center justify-center rounded-full bg-primary text-primary-foreground">
                         <ArrowUp className="size-5" aria-hidden="true" />
                       </span>
                     </button>
@@ -262,7 +262,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                       onClick={focusMessage}
                       className="flex size-11 items-center justify-center"
                     >
-                      <span className="flex size-9 items-center justify-center rounded-full bg-[#111111] text-white">
+                      <span className="flex size-9 items-center justify-center rounded-full bg-primary text-primary-foreground">
                         <WaveformIcon />
                       </span>
                     </button>
@@ -277,14 +277,14 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                 onClick={expand}
                 className="flex min-h-[52px] w-full items-center gap-2 rounded-full px-1.5 text-left"
               >
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#a0a0a4]">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-control-fill text-muted-foreground">
                   <Plus className="size-5" aria-hidden="true" />
                 </span>
-                <span className="min-w-0 flex-1 truncate text-[16px] text-[#b0b0b0]">Plan, ask, build...</span>
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e8e8e8] text-[#949498]">
+                <span className="min-w-0 flex-1 truncate text-[16px] text-muted-foreground">Plan, ask, build...</span>
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-control-fill text-muted-foreground">
                   <Mic className="size-5" aria-hidden="true" />
                 </span>
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#111111] text-white">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
                   <WaveformIcon />
                 </span>
               </button>
@@ -302,7 +302,7 @@ function IconHit({ label, onClick, children }: { label: string; onClick: () => v
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="flex size-11 items-center justify-center text-[#1a1a1a]"
+      className="flex size-11 items-center justify-center text-foreground"
     >
       {children}
     </button>

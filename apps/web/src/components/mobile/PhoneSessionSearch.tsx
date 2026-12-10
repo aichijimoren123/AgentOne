@@ -43,8 +43,8 @@ export function PhoneSessionSearch({
   return (
     <PhoneSheet open={open} onOpenChange={changeOpen} title="Search">
       <div className="px-4 pb-2">
-        <label className="flex h-11 items-center gap-2 rounded-xl bg-[#f2f2f3] px-3">
-          <Search className="size-4 shrink-0 text-[#8a8a8e]" aria-hidden="true" />
+        <label className="flex h-11 items-center gap-2 rounded-xl bg-muted px-3">
+          <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <input
             ref={inputRef}
             type="search"
@@ -54,13 +54,13 @@ export function PhoneSessionSearch({
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent text-[16px] text-[#1a1a1a] outline-none placeholder:text-[#b0b0b0] [&::-webkit-search-cancel-button]:hidden"
+            className="min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
       </div>
       {matches.length === 0 ? (
-        <p className="px-4 py-8 text-center text-[15px] text-[#8a8a8e]">No matching sessions</p>
+        <p className="px-4 py-8 text-center text-[15px] text-muted-foreground">No matching sessions</p>
       ) : (
         <ul>
           {matches.map((session) => (

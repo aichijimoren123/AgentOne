@@ -210,7 +210,7 @@ test('the session-list composer expands in place into one card and sends from th
   const shell = bar.closest('[data-phone-composer]')
   expect(bar.tagName).toBe('BUTTON')
   expect(shell?.className).toContain('rounded-full')
-  expect(shell?.className).toContain('bg-white')
+  expect(shell?.className).toContain('bg-card')
   expect(shell?.className).toContain('border')
   expect(shell?.className).not.toContain('shadow-')
 
