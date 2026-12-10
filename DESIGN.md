@@ -188,7 +188,7 @@ Practical tells, in order of how much they matter:
 
 - **Tray + vessels:** `#fafafa` tray, `#ffffff` vessels with a `1px` hairline and `12px` corners; the sidebar shares the tray.
 - **One ink, one alpha ladder:** every neutral border, hover, and active wash is `rgb(10 10 12 / α)`, so surfaces stay in tune on tray and vessel alike.
-- **Google Sans Flex + Google Sans Code:** one family voice for UI and code, slightly condensed (`94%` width) for density; Chinese falls back to PingFang SC at the same weights.
+- **Google Sans Flex + Google Sans Code:** one family voice for UI and code, slightly condensed (`94%` width) for density on desktop and full width on phones; Chinese falls back to PingFang SC at the same weights.
 - **Two radius families:** small controls are pills; containers step `12 → 16 → 20`.
 - **Lift only what floats in the flow:** in-flow cards (tool confirmation, files changed, error strips) and the composer carry a faint, tight shadow; layout surfaces stay flat.
 
@@ -236,7 +236,7 @@ Pure, slightly cool neutrals carry the structure; four semantic hues mark links,
 
 Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight never renders as smeared fake bold.
 
-**Character:** Stable, ordered, and a little condensed. The whole UI runs at `font-stretch: 94%` (set on `html`), which lets controls use `14px` without getting wider than the old `13px` system type; headings return to `100%` width (`font-stretch-normal`) so they read as a different voice, not just a bigger size. Weight is a steady `450` for running text — never thinner — so long reading feels grounded.
+**Character:** Stable, ordered, and a little condensed. On desktop the whole UI runs at `font-stretch: 94%` (`--stretch-ui`, set on `html`; phones use `100%`, see Mobile), which lets controls use `14px` without getting wider than the old `13px` system type; headings return to `100%` width (`font-stretch-normal`) so they read as a different voice, not just a bigger size. Weight is a steady `450` for running text on desktop — never thinner — so long reading feels grounded. Phones step the whole ladder down to `400` (see Weight & CJK).
 
 ### Hierarchy
 
@@ -250,7 +250,7 @@ Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight nev
 - **Label** (`550`, `12px`, `16px`, muted; `450` in the desktop sidebar): Sidebar group headings (`Today`). Distinctly smaller than the rows below it. The `Chats` heading is the exception: `14px` on desktop and `15px` below `768px`, muted, so it reads as the list's title rather than one of its groups.
 - **Mono** (`450`, `13px` / `12px` in small blocks, `1.55`): Code, shell commands, branches, paths, pairing codes. The composer context branch is mono at this size (`13px`), with the project name, on every screen. A project's path in Settings is `14px` mono, with the row label; other paths stay the small mono size.
 
-Form controls (`button`, `input`, `select`, `optgroup`, `textarea`, and the file picker button) set the family, `--font-weight-normal` (450), the UI size (`14px`), and `font-stretch: 94%` themselves in `index.css`. Preflight's `font: inherit` does not reliably apply the variable font's width axis or the 450 weight, so a control that only inherited body type looked lighter than neighboring UI text. A `text-*` or `font-*` utility still overrides. The composer textarea is Prose (`15px`), not this UI size.
+Form controls (`button`, `input`, `select`, `optgroup`, `textarea`, and the file picker button) set the family, `--font-weight-normal`, the UI size (`14px`), and `--stretch-ui` themselves in `index.css`. Preflight's `font: inherit` does not reliably apply the variable font's width axis or the 450 weight, so a control that only inherited body type looked lighter than neighboring UI text. A `text-*` or `font-*` utility still overrides. The composer textarea is Prose (`15px`), not this UI size.
 
 ### Tailwind classes
 
@@ -287,17 +287,18 @@ Phones are read closer and at arm's length in one hand; desktop sizes that feel 
 
 ### Weight & CJK
 
-The ladder lives in `index.css` as Tailwind's own weight tokens, each `+50` on Google's `250/350/450/550/650`, so `font-normal` / `font-medium` / `font-semibold` and `.markdown` all follow it:
+The ladder lives in `index.css` as Tailwind's own weight tokens, so `font-normal` / `font-medium` / `font-semibold` and `.markdown` all follow it. On desktop each step is `+50` on Google's `250/350/450/550/650`. Below `768px` the whole ladder steps down `50` to `300/400/500/600/700`, the way iOS sets body text: phone sizes are already larger, and `450` read heavy there. The numbers are `--weight-*` in `:root` (switched by a media query) and `--font-weight-*` point at them, because `@theme inline` would otherwise write the numbers straight into the utilities:
 
 | Token | Value | Google Sans Flex | PingFang SC |
 |---|---|---|---|
 | `--font-weight-light` | `350` | 350 | Light |
-| `--font-weight-normal` | `450` (body default) | 450 | Medium |
-| `--font-weight-medium` | `550` | 550 | Semibold |
-| `--font-weight-semibold` | `650` | 650 | Semibold |
+| `--font-weight-normal` | `450` (body default) · phones `400` | 450 · 400 | Medium · Regular |
+| `--font-weight-medium` | `550` · phones `500` | 550 · 500 | Semibold · Medium |
+| `--font-weight-semibold` | `650` · phones `600` | 650 · 600 | Semibold · Semibold |
 | `--font-weight-bold` | `750` | 750 | Semibold |
 
-- Roles in use: `450` (text), `550` (row heads, active rows, labels), `650` (titles, headlines, `strong`).
+- Roles in use: `450` (text), `550` (row heads, active rows, labels), `650` (titles, headlines, `strong`); one step lighter each on phones.
+- `index.html`'s boot-screen styles apply only while the boot card is on screen (`body:has(> #root > .boot)`). They are unlayered, so on `body` itself they used to beat `@layer base` and left inherited text at `400` and `100%` width beside `450` / `94%` controls.
 - PingFang only has Light, Regular, Medium and Semibold; measured in Chromium, `450` renders Medium and `550` and up render Semibold, so every step lands on a real face. Never write a raw weight number in a component — use the tokens.
 - The family name is `'Google Sans Flex Variable'` on purpose: it is fontsource's name for the variable webfont (its internal name is `Google Sans Flex 18pt`), kept apart from a locally installed static `Google Sans Flex`, which has no width axis. The static name follows it in the stack as a fallback.
 
@@ -375,8 +376,8 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 ### Sidebar (on the tray)
 
 - **Tray-vessel buttons** (`trayVesselButton` in `components/common/tray.ts`): New Chat and the terminal switcher are `34px` white buttons with a `1px` `--border-subtle`, `10px` radius, and Floating Control shadow; `14px` label on desktop, `15px` below `768px`, `16px` icon. The device footer uses the same look at `40px`. On phones and coarse pointers (`< 768px` or `pointer: coarse`) each of these is at least `44px` tall. Hover is only for a fine pointer; a press uses an ink wash (`foreground / 0.12`).
-- **Nav rows** (Code review, Plugins): `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, transparent at rest, `--surface-hover` on hover (fine pointer only), `--sidebar-accent` (ink `0.07`) when current; the weight stays at `450` on desktop (`550` on phones) and the label is `14px` on desktop, `15px` below `768px`. A press uses the same ink wash as the tray buttons, stronger than the current-row wash, so the tap reads on a selected row too.
-- **Desktop weight:** everything in the sidebar is `450`, the body weight. Current and unread rows are marked by the wash and the dot, not by weight. Phones keep `550` for those.
+- **Nav rows** (Code review, Plugins): `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, transparent at rest, `--surface-hover` on hover (fine pointer only), `--sidebar-accent` (ink `0.07`) when current; the weight stays at `450` on desktop (`500` on phones) and the label is `14px` on desktop, `15px` below `768px`. A press uses the same ink wash as the tray buttons, stronger than the current-row wash, so the tap reads on a selected row too.
+- **Desktop weight:** everything in the sidebar is `450`, the body weight. Current and unread rows are marked by the wash and the dot, not by weight. Phones keep `500` (the phone medium step) for those.
 - **Section labels:** `Chats` is `14px` on desktop and `15px` below `768px`; group headings stay `12px`. Muted Stone, `450` on desktop, aligned to the rows' text edge (`18px` from the sidebar edge). The "Chats" row's view-options button and the search field are `44px` on phones and coarse pointers. On those devices the grouping choices sit in the menu itself; a fine pointer keeps the Grouping flyout.
 - **Session rows:** `32px` on a fine pointer, `44px` on phones and coarse pointers, `10px` radius, `14px` title on desktop and `15px` below `768px`, with tabular `12px` age on the right. Working sessions show a pulsing Signal Blue dot. On a fine pointer, hover swaps the age for a `···` menu (rename, background updates, delete). On a coarse pointer the `···` menu stays hidden and a long-press (or a context-menu key) opens the same actions. The phone session list uses a different row, described under **Phone**. The row shows the press wash instead of hover, so a tap does not leave the row highlighted.
 - **Right edge:** every row — tray buttons, nav rows, project and session rows — ends `8px` from the sidebar's right edge. The chat list scrolls under an overlay scrollbar (a `4px` thumb in that `8px`, shown on hover or while scrolling) so a native scrollbar never takes width from the rows.
@@ -432,7 +433,7 @@ Below `768px` the app is a stack of full-screen pages. These pages take Apple's 
 
 - **Remote Control** top bar is only the account avatar (a `44px` circle, `#fcfcfc` fill, `#e4e4e4` hairline, `36px` `#e6e6e6` inner circle, the email's first letter). In Review, search, and add are not on this page. The section label is `15px` `#6f6f6f` with an `18px` refresh icon. Host rows are `54px`: a `22px` monitor icon, `17px` `#141414` name, and a divider inset `54px` (`#eee`). The first row's right side is a Pair pill (`#e5e5e5`, `15px`) that opens the existing bind dialog; the rest of the row opens that host. An online host has no chevron. An offline host shows an `8px` pink dot, "Offline" in `15px` `#6f6f6f`, and an `18px` chevron (Pair replaces the chevron on the first row). An empty list keeps one pair row. The "Remote Control" label sits under `8px` of bar padding and `22px` of section padding; the refresh mark is `18px` and does not stretch that row to `44px`. Tapping a host pushes the workspaces page and records a history entry, so the system Back gesture pops back to the host list. The page background is `#f7f7f7`. The phone status bar is system chrome and is not drawn.
 - **Workspaces.** Tapping a host pushes `#/hosts/<id>`, the workspaces page. Its top bar is the account avatar and circular search and add. In Review is not on this page. The section label is "Workspaces". A repo row uses a folder icon; a folder that is not a repository uses a home icon. A session count shows when the workspace has chats. "Add Workspace" uses a folder-plus icon in the same gray as the other folder icons and opens the existing new-project dialog. There is no back chevron: browser Back returns to the host list. The same bottom composer pill sits on this page.
-- **Session list.** Tapping a workspace pushes `#/hosts/<id>/w/<projectId>`. On the left, a circular Back returns to the workspaces page (a pushed visit uses history Back; a deep link replaces the URL). On the right, circular Search and Customize. The large title is the workspace name. It is `text-4xl` at `font-medium` (550), normal width. Row titles stay at the body weight. A session opens the existing chat. Back from that chat returns to this list.
+- **Session list.** Tapping a workspace pushes `#/hosts/<id>/w/<projectId>`. On the left, a circular Back returns to the workspaces page (a pushed visit uses history Back; a deep link replaces the URL). On the right, circular Search and Customize. The large title is the workspace name. It is `text-4xl` at `font-medium` (the phone medium step, `500`), normal width. Row titles stay at the body weight. A session opens the existing chat. Back from that chat returns to this list.
 - **Rows.** A status dot, then the session title (`17px`), then a subtitle. The dot is Signal Blue while the session is `working` (it pulses) or unread, and a neutral gray otherwise. The subtitle is the workspace name and the updated time, led by a small branch icon. Customize can hide either part. There is no Merged, Draft, In Review, Git, Source, or runtime label — a session does not have those fields. A tap opens the chat on the existing thread page. A long-press still renames, mutes, or deletes. The row is at least `64px` tall.
 - **Grouping.** Customize is a bottom sheet. Group by Status (Working, then Settled), Workspace, or nothing. Sort is recently updated, the only order this data supports. The choice is remembered in `localStorage` on this browser (`agent-desk.phone.session-list`). It is not a settings page.
 - **Search** is a bottom sheet about `75%` of the screen, so the dimmed page stays visible above it, with a circular Close, a centered title, and a field that filters this host's sessions by title. A result opens that session. Close with the X or by dragging the sheet down. Customize uses the same sheet.
@@ -456,7 +457,7 @@ Below `768px` the app is a stack of full-screen pages. These pages take Apple's 
 - **Don't** let an element float outside a container that owns it (a picker above the box, a hint below it), and don't give a single row a block's padding — it makes the whole surface hover.
 - **Don't** recess the sidebar or give it its own fill or border; it is the tray.
 - **Don't** put shadows on layout vessels, settings cards, code blocks, or the sidebar.
-- **Don't** write raw weight numbers in components, or set text below the `450` body weight.
+- **Don't** write raw weight numbers in components, or set text below the body weight (`450` on desktop, `400` on phones).
 - **Don't** mix radius families on one element (a pill tab with a `10px` close button, a rectangular icon button).
 - **Don't** use custom `text-*` size names; `cn` drops them next to color classes. Use the Tailwind steps in the table above.
 - **Don't** tint a single starter suggestion or give avatars arbitrary colors.

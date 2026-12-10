@@ -53,14 +53,13 @@
     'Google Sans Code Variable', 'Google Sans Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     'Liberation Mono', 'PingFang SC', monospace;
 
-  /* The weight ladder (DESIGN.md → Typography), each step +50 on Google's 250/350/450/550/650, so the body
-     keeps the steadier 450. PingFang SC only has Light, Regular, Medium and Semibold: 450 lands on Medium,
-     550 and up on Semibold, and nothing asks for a face the browser would have to synthesize. */
-  --font-weight-light: 350;
-  --font-weight-normal: 450;
-  --font-weight-medium: 550;
-  --font-weight-semibold: 650;
-  --font-weight-bold: 750;
+  /* The weight ladder (DESIGN.md → Typography). The values live in :root as --weight-*, so phones can step
+     the whole ladder down; `@theme inline` would otherwise write the numbers straight into `font-*`. */
+  --font-weight-light: var(--weight-light);
+  --font-weight-normal: var(--weight-normal);
+  --font-weight-medium: var(--weight-medium);
+  --font-weight-semibold: var(--weight-semibold);
+  --font-weight-bold: var(--weight-bold);
 
   /* The chat column (`max-w-chat`): 760px of content plus 16px padding a side, shared by the messages and
      the composer so their edges line up. px like every other size here, so it keeps step with the px type. */
@@ -118,6 +117,17 @@
 }
 
 :root {
+  /* Desktop: each step +50 on Google's 250/350/450/550/650, so the body keeps the steadier 450. PingFang SC
+     only has Light, Regular, Medium and Semibold: 450 lands on Medium, 550 and up on Semibold, and nothing
+     asks for a face the browser would have to synthesize. */
+  --weight-light: 350;
+  --weight-normal: 450;
+  --weight-medium: 550;
+  --weight-semibold: 650;
+  --weight-bold: 750;
+  /* The UI's width axis: condensed on desktop for density. */
+  --stretch-ui: 94%;
+
   --radius: 0.625rem;
 
   /* Two radius families (DESIGN.md → Shapes). Use as `rounded-(--radius-card)` etc. so `cn` can still merge overrides. */
@@ -191,6 +201,21 @@
   --bubble: #f1f1f2;
 }
 
+/* Phones: the whole ladder one step lighter (400 / 500 / 600), the way iOS sets body text. Phone sizes are
+   already larger (15px rows, 16px fields), so the desktop's 450 read heavy there. The gaps between steps stay
+   the same; PingFang SC lands on Regular, Medium and Semibold. */
+@media (max-width: 767px) {
+  :root {
+    --weight-light: 300;
+    --weight-normal: 400;
+    --weight-medium: 500;
+    --weight-semibold: 600;
+    --weight-bold: 700;
+    /* Phone columns are narrow but the type is larger; the full width reads more evenly than 94%. */
+    --stretch-ui: 100%;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -203,9 +228,10 @@
   html {
     @apply font-sans;
     color-scheme: light;
-    /* Slightly condensed Google Sans Flex, so 14px controls fit where 13px system type used to. Headings
-       return to 100% (`font-stretch-normal`). Fonts without a width axis ignore it. */
-    font-stretch: 94%;
+    /* Slightly condensed Google Sans Flex on desktop, so 14px controls fit where 13px system type used to;
+       phones keep the full width (`--stretch-ui`). Headings return to 100% (`font-stretch-normal`). Fonts
+       without a width axis ignore it. */
+    font-stretch: var(--stretch-ui);
   }
   body {
     @apply m-0 bg-shell text-foreground antialiased;
@@ -228,7 +254,7 @@
     @apply font-sans;
     font-size: 14px;
     font-weight: var(--font-weight-normal);
-    font-stretch: 94%;
+    font-stretch: var(--stretch-ui);
     font-synthesis-weight: none;
   }
   button:not(:disabled),
