@@ -23,6 +23,14 @@ export type ChatContextValue = {
   /** All chats, most recently updated first. */
   sessions: Session[]
   sessionsLoaded: boolean
+  /**
+   * Whether a new chat in `newChatProject` starts in a git worktree of its own (docs/plan/lody-m2.md).
+   * Remembered per project in this browser.
+   */
+  newChatWorktree: boolean
+  setNewChatWorktree: (worktree: boolean) => void
+  /** Makes the active chat's worktree folder again from its branch, after it was lost. */
+  restoreWorktree: () => Promise<void>
   /** `null` means a new, unsaved chat: it is created on the first send. */
   activeSessionId: string | null
   activeSession: Session | null

@@ -161,6 +161,36 @@ test('branch compares the work tree with where it left the base branch', () => {
   expect(files(listChanges(dir, 'uncommitted')).map((file) => file.path)).toEqual(['keep.txt'])
 })
 
+test('branch can be told its base: a worktree branch compares with the commit it started from', () => {
+  // A chat's worktree branch has no upstream, so the guess (origin/HEAD, main, master) could be wrong
+  // (docs/plan/lody-m2.md §3.3). Given the commit it started from, that is the comparison.
+  repo()
+  sh('checkout', '-q', '-b', 'release')
+  write('release.txt', 'release\n')
+  sh('add', '-A')
+  sh('commit', '-q', '-m', 'release only')
+  const started = sh('rev-parse', 'HEAD').trim()
+  sh('checkout', '-q', '-b', 'desk/abc12345')
+  write('work.ts', 'export const work = 1\n')
+  sh('add', '-A')
+  sh('commit', '-q', '-m', 'chat work')
+  write('keep.txt', 'one\ntwo\nthree\nmore\n')
+
+  const base = { commit: started, label: 'release' }
+  const list = listChanges(dir, 'branch', { base })
+  expect(list).toMatchObject({ git: true, branch: 'desk/abc12345', base: 'release' })
+  // Not release.txt: that was on the branch it started from.
+  expect(files(list).map((file) => file.path)).toEqual(['keep.txt', 'work.ts'])
+
+  const patch = changesPatch(dir, 'branch', { base })
+  expect(patch?.patch).toContain('work.ts')
+  expect(patch?.patch).not.toContain('release.txt')
+  expect(readChangedFile(dir, 'branch', 'work.ts', undefined, { base }).oldFile).toBeNull()
+
+  // Without it, the guess is main, and release's own commit shows up as this branch's change.
+  expect(files(listChanges(dir, 'branch')).map((file) => file.path)).toContain('release.txt')
+})
+
 test('file contents for added, deleted and renamed files, and refused paths', () => {
   repo()
   write('src/new.ts', 'export {}\n')

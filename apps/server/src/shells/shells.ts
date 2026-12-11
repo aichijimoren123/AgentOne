@@ -77,7 +77,13 @@ export function createShellManager(options: ShellOptions = {}) {
     return shell
   }
 
-  function open(input: { projectId: string; cwd: string; cols?: number; rows?: number }): ShellDTO {
+  function open(input: {
+    projectId: string
+    sessionId?: string | null
+    cwd: string
+    cols?: number
+    rows?: number
+  }): ShellDTO {
     if (process.platform === 'win32') throw new HttpError(400, 'Terminals need macOS or Linux on the server machine.')
     if (disposed) throw new HttpError(409, 'The desk is shutting down.')
     if (shells.size >= maxShells) throw new HttpError(409, `Close a terminal first; at most ${maxShells} can be open.`)
@@ -114,6 +120,7 @@ export function createShellManager(options: ShellOptions = {}) {
       dto: {
         id,
         projectId: input.projectId,
+        sessionId: input.sessionId ?? null,
         cwd: input.cwd,
         title: basename(command[0] ?? 'shell'),
         pid: proc.pid,

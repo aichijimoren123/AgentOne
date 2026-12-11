@@ -52,6 +52,7 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
       terminalId: terminal?.id ?? null,
       projectId: activeSession.projectId,
       sessionId: activeSession.id,
+      chatId: activeSession.worktree ? activeSession.id : null,
       turnId,
       path,
     })

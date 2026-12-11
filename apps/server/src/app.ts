@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { cors } from 'hono/cors'
@@ -301,9 +302,18 @@ export function buildApp(options: BuildOptions) {
     admin,
     // A terminal only runs after `link.json` exists, so every request here is to an already-bound host.
     boundHost: identity === 'link',
-    piSync: { db, agentDir: options.agentDir, attachments, hub, isBusy: (id) => agent.isBusy(id), expandHome },
+    piSync: {
+      db,
+      agentDir: options.agentDir,
+      attachments,
+      hub,
+      isBusy: (id) => agent.isBusy(id),
+      expandHome,
+      worktreesDir: join(options.dataDir, 'worktrees'),
+    },
     streams,
     shells,
+    dataDir: options.dataDir,
   }
   mountModelRoutes(app, services)
   mountPluginRoutes(app, services)

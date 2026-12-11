@@ -48,4 +48,6 @@ export type Services = {
   streams: Streams
   /** Terminals in project folders. */
   shells: ShellManager
+  /** This desk's data folder; chats' worktrees live in `worktrees/` under it (docs/plan/lody-m2.md). */
+  dataDir: string
 }

@@ -11,7 +11,7 @@ import type { FileSearchResult } from '@/types'
 type Results = { query: string; items: FileSearchResult[]; error: string | null }
 
 type FilesHomeProps = {
-  projectId: string
+  scope: api.PanelScope
   recents: string[]
   /** Bumped to focus the search box (the toolbar's search button). */
   focusToken: number
@@ -20,7 +20,8 @@ type FilesHomeProps = {
 }
 
 /** A Files tab before it shows a file: search the project, and the files opened recently. */
-export function FilesHome({ projectId, recents, focusToken, onOpenFile, onRevealFolder }: FilesHomeProps) {
+export function FilesHome({ scope, recents, focusToken, onOpenFile, onRevealFolder }: FilesHomeProps) {
+  const { projectId, chatId } = scope
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Results | null>(null)
   const [selected, setSelected] = useState(0)
@@ -37,7 +38,7 @@ export function FilesHome({ projectId, recents, focusToken, onOpenFile, onReveal
     let cancelled = false
     const timer = window.setTimeout(() => {
       api
-        .searchProjectFiles(projectId, trimmed)
+        .searchProjectFiles({ projectId, chatId }, trimmed)
         .then((items) => {
           if (!cancelled) setResults({ query: trimmed, items, error: null })
         })
@@ -49,7 +50,7 @@ export function FilesHome({ projectId, recents, focusToken, onOpenFile, onReveal
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [projectId, trimmed])
+  }, [projectId, chatId, trimmed])
 
   const searching = trimmed !== ''
   const items: FileSearchResult[] = searching

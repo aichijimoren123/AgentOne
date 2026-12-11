@@ -29,7 +29,7 @@
 | D2 | 推送、https、PWA | 推送**已做**（L2，`94063bc`）：完成 / 审批 / 出错三种，按设备开关，只拦正在看的对话。PWA manifest 与 https 文档（L3）暂缓 | L2 ✅、L3 暂缓 |
 | D3 | 每轮改动 | 已做（`changes/`、`ChangesTab`、`FilesChangedCard`），按 git 未提交改动计算 | L19 补快照 |
 | D4 | 文件面板 | 已做：只读、项目级、快速打开。缺改动标记、Markdown 预览、折行、文件内查找 | L11 |
-| D5 | worktree 隔离 | 未做 | **L5** |
+| D5 | worktree 隔离 | **已做**（L5，见 `lody-m2.md`）：新对话可选独立工作区；Files、Changes、终端跟着对话走；删除时改动存到分支、分支保留；丢失可恢复。setup 脚本和一键合并未做 | L5 ✅ |
 | D6 | 归档、置顶、分叉、侧问、复制 | Side Chat 死入口已收掉（L4，`bd57ea9`）；侧问下调优先级。归档、置顶、分叉、复制仍未做 | L4 ✅、L6、L7、L8 |
 | D7 | @ 引用 | 未做（只有 `/`） | L9 |
 | D8 | 任意文件附件 | 只收图片：4 种格式、每条 6 张、每张 8 MB（`chat/attachments.ts`） | L10 |

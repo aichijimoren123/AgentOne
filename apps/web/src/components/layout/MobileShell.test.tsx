@@ -65,6 +65,8 @@ function renderShell(options?: {
   model?: string | null
   panelOpen?: boolean
   onPanelOpenChange?: (open: boolean) => void
+  /** The chat on screen; none by default. */
+  activeSession?: Session | null
 }) {
   const openSession = mock(() => {})
   const startNewChat = mock(() => {})
@@ -76,8 +78,8 @@ function renderShell(options?: {
     addProject: async () => project,
     sessions: options?.sessions ?? [session],
     sessionsLoaded: true,
-    activeSessionId: null,
-    activeSession: null,
+    activeSessionId: options?.activeSession?.id ?? null,
+    activeSession: options?.activeSession ?? null,
     messages: [],
     messagesLoaded: true,
     hasOlder: false,
@@ -410,4 +412,39 @@ test('the chat page composer’s + sheet sets this chat’s permissions', async 
   } finally {
     window.matchMedia = realMatchMedia
   }
+})
+
+test('the chat page More menu copies a worktree chat’s branch and merge command', async () => {
+  // docs/plan/lody-m2.md §4.2: on a phone the worktree's copies live in More, beside New chat and Tools.
+  window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/s/s1')
+  const writes: string[] = []
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (text: string) => void writes.push(text) },
+  })
+  const isolated: Session = {
+    ...session,
+    workspacePath: '/data/worktrees/app/abcdef12',
+    projectPath: '/work/app',
+    worktree: { branch: 'desk/abcdef12', baseRef: 'main', baseCommit: 'abc1234', missing: false },
+  }
+  renderShell({ sessions: [isolated], activeSession: isolated })
+  const bar = document.querySelector('[data-phone-chat-bar]') as HTMLElement
+
+  fireEvent.click(within(bar).getByRole('button', { name: 'More' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy branch name' }))
+  await act(async () => {})
+  fireEvent.click(within(bar).getByRole('button', { name: 'More' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy merge command' }))
+  await act(async () => {})
+  expect(writes).toEqual(['desk/abcdef12', 'cd /work/app && git merge --squash desk/abcdef12'])
+})
+
+test('the chat page More menu has no worktree copies for a chat in the project folder', async () => {
+  window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/s/s1')
+  renderShell({ activeSession: session })
+  const bar = document.querySelector('[data-phone-chat-bar]') as HTMLElement
+  fireEvent.click(within(bar).getByRole('button', { name: 'More' }))
+  await screen.findByRole('menuitem', { name: 'New chat' })
+  expect(screen.queryByRole('menuitem', { name: 'Copy branch name' })).toBeNull()
 })

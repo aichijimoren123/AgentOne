@@ -31,12 +31,29 @@ export type ProjectDTO = {
   createdAt: number
 }
 
+/**
+ * A chat's own git worktree (docs/plan/lody-m2.md). `missing`: the folder is gone (removed by hand or
+ * pruned); the branch may still be there to restore it from.
+ */
+export type WorktreeDTO = {
+  branch: string
+  /** The branch it started from; null when the project folder was on a detached HEAD. */
+  baseRef: string | null
+  baseCommit: string
+  missing: boolean
+}
+
 export type SessionDTO = {
   id: string
   projectId: string
   projectName: string
   projectSlug: string
+  /** Where this chat works: its worktree when it has one, else the project folder. */
   workspacePath: string
+  /** The project folder. Differs from `workspacePath` only for a chat with a worktree. */
+  projectPath: string
+  /** The chat's own git worktree, or null when it works in the project folder. */
+  worktree: WorktreeDTO | null
   title: string
   status: SessionStatus
   createdAt: number
@@ -418,6 +435,8 @@ export type GlobalEvent =
 export type ShellDTO = {
   id: string
   projectId: string
+  /** The chat whose worktree it runs in; null for a terminal in the project folder. */
+  sessionId: string | null
   cwd: string
   title: string
   pid: number

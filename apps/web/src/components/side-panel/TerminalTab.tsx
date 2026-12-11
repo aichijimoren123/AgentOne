@@ -4,11 +4,14 @@ import { Button } from '@/components/ui/button'
 import { DEFAULT_TERMINAL_SIZE, useOpenTerminal } from '@/hooks/use-open-terminal'
 import { useProjectShells } from '@/hooks/use-project-shells'
 import { useShells } from '@/state/shell-store'
+import type { PanelScope } from '@/api/endpoints'
 import type { Project } from '@/types'
 import { TerminalView } from './TerminalView'
 
 type TerminalTabProps = {
   project: Project
+  /** The project folder, or the worktree of the chat the panel follows. */
+  scope: PanelScope
   shellId: string
   /** This tab is the active one and the panel is open: the only time xterm can be measured. */
   visible: boolean
@@ -20,8 +23,8 @@ type TerminalTabProps = {
  * A Terminal tab: just the terminal. Switching, opening and closing terminals happen in the panel's
  * own tab bar. A shell that exited by itself stays readable here until its tab is closed.
  */
-export function TerminalTab({ project, shellId, visible, onDropped }: TerminalTabProps) {
-  const shells = useProjectShells(project.id)
+export function TerminalTab({ project, scope, shellId, visible, onDropped }: TerminalTabProps) {
+  const shells = useProjectShells(scope)
   const openTerminal = useOpenTerminal()
   const [error, setError] = useState<string | null>(null)
   const shell = shells.find((item) => item.id === shellId) ?? null
@@ -52,7 +55,7 @@ export function TerminalTab({ project, shellId, visible, onDropped }: TerminalTa
         size="sm"
         onClick={async () => {
           setError(null)
-          const opened = await openTerminal(project.id, DEFAULT_TERMINAL_SIZE)
+          const opened = await openTerminal(scope, DEFAULT_TERMINAL_SIZE)
           if ('error' in opened) setError(opened.error)
         }}
       >

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { useSidePanel, type PanelTab, type PanelTool } from './side-panel-store'
+import { panelKey, panelScopeOf, useSidePanel, type PanelTab, type PanelTool } from './side-panel-store'
 
 const STORAGE_KEY = 'agent-desk.side-panel.v1'
 const KEY = 'local:project-1'
@@ -70,5 +70,34 @@ describe('the side panel’s remembered tabs', () => {
     storeTabs([tab(tool), tab('files')], tool)
     const panel = await reload()
     expect(panel?.tabs.map((item) => item.tool)).toEqual(['files'])
+  })
+})
+
+describe('which tabs a chat sees', () => {
+  const project = { id: 'p1' }
+  const plain = { id: 's1', projectId: 'p1', worktree: null }
+  const isolated = (id: string) => ({
+    id,
+    projectId: 'p1',
+    worktree: { branch: `desk/${id}`, baseRef: 'main', baseCommit: 'abc', missing: false },
+  })
+
+  test('chats in the project folder share the project’s tabs, under the key they always had', () => {
+    expect(panelScopeOf(project, plain)).toEqual({ projectId: 'p1', chatId: null })
+    expect(panelScopeOf(project, null)).toEqual({ projectId: 'p1', chatId: null })
+    expect(panelKey('host-1', 'p1')).toBe('host-1:p1')
+    expect(panelKey(null, 'p1', null)).toBe('local:p1')
+  })
+
+  test('each chat with its own worktree has tabs of its own', () => {
+    const one = panelScopeOf(project, isolated('s2'))
+    const two = panelScopeOf(project, isolated('s3'))
+    expect(one).toEqual({ projectId: 'p1', chatId: 's2' })
+    expect(panelKey(null, one.projectId, one.chatId)).toBe('local:p1:s2')
+    expect(panelKey(null, two.projectId, two.chatId)).not.toBe(panelKey(null, one.projectId, one.chatId))
+  })
+
+  test('a chat of another project does not decide this project’s tabs', () => {
+    expect(panelScopeOf({ id: 'p2' }, isolated('s2'))).toEqual({ projectId: 'p2', chatId: null })
   })
 })

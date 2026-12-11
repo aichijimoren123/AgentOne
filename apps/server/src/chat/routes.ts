@@ -4,6 +4,7 @@ import { clipText, readJsonBody as readJson } from '../http/body.ts'
 import type { App, Services } from '../http/context.ts'
 import { isThinkingLevel } from '../models/models.ts'
 import { getProject } from '../projects/project-store.ts'
+import { createWorktree, removeWorktree, restoreWorktree, WorktreeError } from '../projects/worktrees.ts'
 import type { ApprovalMode } from '../types.ts'
 import {
   HistoryCursorError,
@@ -20,19 +21,22 @@ import {
   deleteSession,
   getMessage,
   getSession,
+  getSessionWorktree,
   listMessages,
   listSessionPage,
   listSessions,
   newestMessageId,
   renameSession,
+  otherSessionsOnWorktree,
   setSessionApprovalMode,
   setSessionWake,
+  setSessionWorktree,
 } from './session-store.ts'
 
 /** Chats: creating and changing them, sending messages, approvals, and their live streams. */
 export function mountChatRoutes(
   app: App,
-  { db, hub, agent, waker, tasks, attachments, admin, boundHost, piSync, streams }: Services,
+  { db, hub, agent, waker, tasks, attachments, admin, boundHost, piSync, streams, shells, dataDir }: Services,
 ) {
   // Index only: titles and previews, not transcript bodies. `fast=1` skips fs scan (SQLite state DB only).
   // Optional `limit` / `cursor` / `projectId` / `q` enable Codex-style keyset-paginated listing.
@@ -69,7 +73,8 @@ export function mountChatRoutes(
   app.post('/api/sessions', async (c) => {
     const body = await readJson(c)
     const projectId = typeof body?.projectId === 'string' ? body.projectId : ''
-    if (!getProject(db, projectId)) return c.json({ error: 'Project not found.' }, 404)
+    const project = getProject(db, projectId)
+    if (!project) return c.json({ error: 'Project not found.' }, 404)
     let approvalMode: ApprovalMode = 'ask'
     if (body?.approvalMode !== undefined) {
       if (!isApprovalMode(body.approvalMode)) {
@@ -82,7 +87,24 @@ export function mountChatRoutes(
       if (denied) return denied
     }
     const title = clipText(body?.title, 120) ?? 'New chat'
-    const session = createSession(db, projectId, title, approvalMode)
+    let session = createSession(db, projectId, title, approvalMode)
+    // A worktree of its own (docs/plan/lody-m2.md §3.3). If git cannot make one, the chat goes too:
+    // no half-made chat that would quietly work in the project folder instead.
+    if (body?.worktree === true) {
+      try {
+        const made = createWorktree({
+          projectPath: project.workspacePath,
+          projectSlug: project.slug,
+          sessionId: session.id,
+          dataDir,
+        })
+        session = setSessionWorktree(db, session.id, made) ?? session
+      } catch (error) {
+        deleteSession(db, session.id)
+        if (error instanceof WorktreeError) return c.json({ error: error.message }, error.status)
+        throw error
+      }
+    }
     hub.publish(session.id, { type: 'session', session })
     return c.json({ session }, 201)
   })
@@ -132,16 +154,58 @@ export function mountChatRoutes(
 
   app.delete('/api/sessions/:id', async (c) => {
     const id = c.req.param('id')
-    if (!getSession(db, id)) return c.json({ error: 'Session not found.' }, 404)
+    const existing = getSession(db, id)
+    if (!existing) return c.json({ error: 'Session not found.' }, 404)
     await agent.closeSession(id)
     tasks.discardSession(id)
+    const worktree = await dropWorktree(id, existing.projectPath)
     const removed = deleteSession(db, id)
     if (removed) {
       attachments.remove(removed.attachments)
       if (removed.piSessionFile) rmSync(removed.piSessionFile, { force: true })
     }
     hub.broadcast({ type: 'session-deleted', sessionId: id })
-    return c.json({ ok: true })
+    return c.json({ ok: true, worktree })
+  })
+
+  /**
+   * The chat's worktree goes with it, unless another chat shares it (a pi CLI chat started there). Its
+   * terminals are ended first. Work left in it is committed to its branch, and the branch stays.
+   * A failure is logged and never keeps the chat from being deleted.
+   */
+  async function dropWorktree(sessionId: string, projectPath: string) {
+    const worktree = getSessionWorktree(db, sessionId)
+    if (!worktree || otherSessionsOnWorktree(db, worktree.root, sessionId).length > 0) return null
+    const inside = (cwd: string) => cwd === worktree.root || cwd.startsWith(`${worktree.root}/`)
+    await Promise.allSettled(
+      shells
+        .list()
+        .filter((shell) => shell.sessionId === sessionId || inside(shell.cwd))
+        .map((shell) => shells.close(shell.id)),
+    )
+    try {
+      return removeWorktree({ ...worktree, projectPath })
+    } catch (error) {
+      console.error(`could not remove the worktree of chat ${sessionId}`, error)
+      return null
+    }
+  }
+
+  /** Makes a chat's worktree folder again from its branch, after it was removed by hand or pruned. */
+  app.post('/api/sessions/:id/worktree/restore', (c) => {
+    const session = getSession(db, c.req.param('id'))
+    if (!session) return c.json({ error: 'Session not found.' }, 404)
+    const worktree = getSessionWorktree(db, session.id)
+    if (!worktree) return c.json({ error: 'This chat works in the project folder; it has no worktree.' }, 409)
+    try {
+      restoreWorktree({ ...worktree, projectPath: session.projectPath })
+    } catch (error) {
+      if (error instanceof WorktreeError) return c.json({ error: error.message }, error.status)
+      throw error
+    }
+    const restored = getSession(db, session.id) ?? session
+    hub.publish(restored.id, { type: 'session', session: restored })
+    return c.json({ session: restored })
   })
 
   app.get('/api/sessions/:id/messages', (c) => {

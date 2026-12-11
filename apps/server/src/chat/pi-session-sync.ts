@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs'
+import { join, resolve, sep } from 'node:path'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { SessionManager, type FileEntry, type SessionEntry, type SessionHeader } from '@earendil-works/pi-coding-agent'
 import type { Database } from 'bun:sqlite'
@@ -10,6 +10,9 @@ import { createProject, listProjects } from '../projects/project-store.ts'
 import {
   clipPreview,
   createSessionWithFile,
+  findSessionByWorktreePath,
+  getSessionWorktree,
+  setSessionWorktree,
   getPiSyncState,
   getSession,
   insertMessage,
@@ -42,6 +45,11 @@ export type SyncDeps = {
   hub?: Hub
   isBusy?: (sessionId: string) => boolean
   expandHome: (path: string) => string
+  /**
+   * Where chats' worktrees live. A pi CLI chat started in one belongs to that chat's project and shares
+   * its worktree; it never becomes a project of its own (docs/plan/lody-m2.md §3.4).
+   */
+  worktreesDir?: string
 }
 
 export const piProjectSessionDir = (cwd: string, agentDir: string) =>
@@ -156,6 +164,26 @@ export function indexPiSessions(deps: SyncDeps, options?: { syncBodies?: boolean
       const peek = peekPiFile(file, stats.size, true)
       if (!peek.header?.cwd || typeof peek.header.cwd !== 'string') continue
       const cwd = resolve(peek.header.cwd)
+      // Started inside a chat's worktree: it joins that chat's project and shares the worktree. One in a
+      // worktree no chat knows (its chat was deleted) is left alone rather than becoming a project.
+      const shared = worktreeChatAt(deps, cwd)
+      if (shared) {
+        ops.push(() => {
+          const session = createSessionWithFile(db, {
+            projectId: shared.projectId,
+            title: peek.title ?? 'New chat',
+            piSessionFile: file,
+            createdAt: parseIso(peek.header!.timestamp, mtime),
+            updatedAt: mtime,
+            preview: peek.preview,
+            indexSize: syncBodies ? 0 : stats.size,
+            indexMtime: syncBodies ? 0 : mtime,
+          })
+          created.push(setSessionWorktree(db, session.id, getSessionWorktree(db, shared.id)) ?? session)
+        })
+        continue
+      }
+      if (insideWorktrees(deps, cwd)) continue
       if (!projectByCwd.has(cwd)) {
         try {
           if (!statSync(cwd).isDirectory()) continue
@@ -192,6 +220,27 @@ export function indexPiSessions(deps: SyncDeps, options?: { syncBodies?: boolean
     deps.hub?.publish(s.id, { type: 'session', session: syncBodies ? (getSession(db, s.id) ?? s) : s })
   }
   if (projectsCreated) deps.hub?.broadcast({ type: 'projects' })
+}
+
+/** A path as the file system has it, links resolved; the path itself when it does not exist. */
+function realPath(path: string) {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
+
+/** The chat whose worktree is `cwd`, compared as given and with links resolved. */
+function worktreeChatAt(deps: SyncDeps, cwd: string) {
+  return findSessionByWorktreePath(deps.db, cwd) ?? findSessionByWorktreePath(deps.db, realPath(cwd))
+}
+
+function insideWorktrees(deps: SyncDeps, cwd: string) {
+  if (!deps.worktreesDir) return false
+  const roots = [resolve(deps.worktreesDir), realPath(deps.worktreesDir)]
+  const paths = [cwd, realPath(cwd)]
+  return roots.some((root) => paths.some((path) => path === root || path.startsWith(`${root}${sep}`)))
 }
 
 export function discoverPiSessions(deps: SyncDeps, options?: { syncBodies?: boolean }): SessionDTO[] {

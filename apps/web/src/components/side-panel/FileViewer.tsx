@@ -33,7 +33,8 @@ function splitLines(content: string) {
  * One project file, read-only: line numbers and syntax colours. Reads it again when the agent
  * finishes a turn in this project, since that is when files change under it. Remount (key) per path.
  */
-export function FileViewer({ projectId, path, reloadToken }: { projectId: string; path: string; reloadToken: number }) {
+export function FileViewer({ scope, path, reloadToken }: { scope: api.PanelScope; path: string; reloadToken: number }) {
+  const { projectId, chatId } = scope
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [highlighted, setHighlighted] = useState<{ for: string[]; lines: ReactNode[] } | null>(null)
 
@@ -44,7 +45,7 @@ export function FileViewer({ projectId, path, reloadToken }: { projectId: string
   useEffect(() => {
     let cancelled = false
     api
-      .readProjectFile(projectId, path)
+      .readProjectFile({ projectId, chatId }, path)
       .then((file) => {
         if (cancelled) return
         setLoaded((previous) => {
@@ -59,7 +60,7 @@ export function FileViewer({ projectId, path, reloadToken }: { projectId: string
     return () => {
       cancelled = true
     }
-  }, [projectId, path, reloadToken, readToken])
+  }, [projectId, chatId, path, reloadToken, readToken])
 
   useServerEvents((event) => {
     if (event.type === 'session' && event.session.status === 'settled' && event.session.projectId === projectId) {

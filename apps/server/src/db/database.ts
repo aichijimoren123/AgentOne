@@ -200,6 +200,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   migrateTurnRollup(db)
   migratePushSubscriptions(db)
   migrateQueue(db)
+  migrateWorktrees(db)
   settleInterruptedWork(db)
   const { n } = db.query(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }
   if (n === 0) createProject(db, basename(defaultWorkspace) || 'Workspace', defaultWorkspace)
@@ -243,6 +244,21 @@ function settleInterruptedWork(db: Database) {
  */
 function migrateQueue(db: Database) {
   addColumns(db, 'messages', [['queued', 'TEXT']])
+}
+
+/**
+ * A chat that works in a git worktree of its own (docs/plan/lody-m2.md §2). `worktree_path` is where
+ * the agent works (the project's subfolder inside the worktree when the project is not the repository
+ * root), `worktree_root` is what `git worktree remove` takes. All NULL for a chat in the project folder.
+ */
+function migrateWorktrees(db: Database) {
+  addColumns(db, 'sessions', [
+    ['worktree_path', 'TEXT'],
+    ['worktree_root', 'TEXT'],
+    ['branch', 'TEXT'],
+    ['base_ref', 'TEXT'],
+    ['base_commit', 'TEXT'],
+  ])
 }
 
 /** Additive migration: never increment the historical destructive v2 migration. */

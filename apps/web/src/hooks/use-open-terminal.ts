@@ -18,11 +18,11 @@ export function useOpenTerminal() {
   const terminalId = useTerminals().current?.id ?? null
 
   return useCallback(
-    async (projectId: string, size = DEFAULT_TERMINAL_SIZE): Promise<OpenedTerminal> => {
+    async (scope: api.PanelScope, size = DEFAULT_TERMINAL_SIZE): Promise<OpenedTerminal> => {
       try {
-        const shell = await api.openShell(projectId, size)
+        const shell = await api.openShell(scope, size)
         useShells.getState().put(shell)
-        useSidePanel.getState().openShell(panelKey(terminalId, projectId), shell.id)
+        useSidePanel.getState().openShell(panelKey(terminalId, scope.projectId, scope.chatId), shell.id)
         return { shellId: shell.id }
       } catch (error) {
         return { error: errorMessage(error, 'Could not open a terminal.') }

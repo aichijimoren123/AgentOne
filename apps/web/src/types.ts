@@ -109,6 +109,8 @@ export type ChangedFileContents = {
 export type Shell = {
   id: string
   projectId: string
+  /** The chat whose worktree it runs in; null or absent for a terminal in the project folder. */
+  sessionId?: string | null
   /** The folder it was opened in. */
   cwd: string
   /** The shell's program, shown as the tab's name. */
@@ -141,12 +143,29 @@ export type ApprovalMode = 'ask' | 'auto' | 'full'
 /** What a working chat is busy with. A message sent during a `wake` turn waits for it. */
 export type RunKind = 'turn' | 'wake' | 'compaction'
 
+/**
+ * A chat's own git worktree (docs/plan/lody-m2.md). `missing`: the folder is gone; it can be restored
+ * from the branch.
+ */
+export type Worktree = {
+  branch: string
+  /** The branch it started from; null when the project folder was on a detached HEAD. */
+  baseRef: string | null
+  baseCommit: string
+  missing: boolean
+}
+
 export type Session = {
   id: string
   projectId: string
   projectName: string
   projectSlug: string
+  /** Where this chat works: its worktree when it has one, else the project folder. */
   workspacePath: string
+  /** The project folder. Absent from a terminal older than worktrees. */
+  projectPath?: string
+  /** The chat's own worktree; null or absent when it works in the project folder. */
+  worktree?: Worktree | null
   title: string
   status: SessionStatus
   createdAt: number

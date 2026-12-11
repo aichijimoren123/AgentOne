@@ -41,6 +41,7 @@ import { PHONE_MESSAGE_CLASS, phoneMessageA11y } from './phone-composer'
 import { PhoneComposerSurface, PhonePlusButton } from './PhoneComposerSurface'
 import { ComposerContext, ProjectLabel } from './ComposerContext'
 import { QueuedButton, QueueSheet } from './QueuedMessages'
+import { WorktreeLabel, WorktreeMissing } from './WorktreeChoice'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
 import { SlashMenu } from './SlashMenu'
 import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type SlashItem } from './slash-commands'
@@ -76,6 +77,7 @@ export function Composer() {
     stop,
     withdrawQueued,
     sendQueuedNow,
+    restoreWorktree,
     compact,
     startNewChat,
   } = useChat()
@@ -123,7 +125,9 @@ export function Composer() {
   const hasContent = draft.trim().length > 0 || ready.length > 0
   // One button, two jobs: with something to send it sends, otherwise (while working) it stops.
   const showStop = isWorking && activeSessionId !== null && !hasContent
-  const canSend = hasContent && !busy && !preparing && model !== null
+  // A chat whose worktree folder is gone has nowhere to work until it is restored.
+  const worktreeGone = Boolean(activeSession?.worktree?.missing)
+  const canSend = hasContent && !busy && !preparing && model !== null && !worktreeGone
   const project = isNew ? null : projects.find((item) => item.id === activeSession?.projectId)
   const notice =
     error ??
@@ -194,6 +198,24 @@ export function Composer() {
   )
   const usage = useContextUsage(activeSessionId, catalogOpen)
 
+  /** Opens the system file picker; a stable function, so the slash menu can hold it. */
+  const pickImages = useCallback(() => fileRef.current?.click(), [])
+
+  // Stable, so the slash menu's items (which offer Stop) are not rebuilt on every render.
+  const onStop = useCallback(async () => {
+    setStopping(true)
+    try {
+      // Whatever never went comes back into the box, after any draft already there.
+      const returned = await stop()
+      const text = returned.map((item) => item.text).join('\n\n')
+      const pictures = returned.reduce((sum, item) => sum + item.images, 0)
+      if (text) setDraft((current) => (current.trim() ? `${current}\n\n${text}` : text))
+      if (pictures) setError(`${pictures} ${pictures === 1 ? 'image was' : 'images were'} not sent.`)
+    } finally {
+      setStopping(false)
+    }
+  }, [stop])
+
   const slashItems = useMemo<SlashItem[]>(() => {
     const percent = usage?.percent != null ? Math.round(usage.percent) : null
     const items: SlashItem[] = []
@@ -247,7 +269,7 @@ export function Composer() {
         icon: ImagePlus,
         group: 'Commands',
         disabledReason: attachDisabledReason,
-        action: { type: 'run', run: () => fileRef.current?.click() },
+        action: { type: 'run', run: pickImages },
       },
     )
     if (isWorking && activeSessionId) {
@@ -289,6 +311,7 @@ export function Composer() {
     selected,
     startNewChat,
     onStop,
+    pickImages,
     usage,
   ])
   const visibleSlash = useMemo(
@@ -370,6 +393,25 @@ export function Composer() {
     }
   }
 
+  const [restoring, setRestoring] = useState(false)
+  const missingBar = activeSession?.worktree?.missing ? (
+    <WorktreeMissing
+      branch={activeSession.worktree.branch}
+      restoring={restoring}
+      onRestore={async () => {
+        setRestoring(true)
+        setError(null)
+        try {
+          await restoreWorktree()
+        } catch (reason) {
+          setError(errorMessage(reason, 'Could not restore the worktree.'))
+        } finally {
+          setRestoring(false)
+        }
+      }}
+    />
+  ) : null
+
   const queueButton = <QueuedButton messages={messages} onOpen={() => setQueueOpen(true)} />
   const queueSheet = (
     <QueueSheet
@@ -380,20 +422,6 @@ export function Composer() {
       onDelete={(id) => void deleteQueued(id)}
     />
   )
-
-  async function onStop() {
-    setStopping(true)
-    try {
-      // Whatever never went comes back into the box, after any draft already there.
-      const returned = await stop()
-      const text = returned.map((item) => item.text).join('\n\n')
-      const pictures = returned.reduce((sum, item) => sum + item.images, 0)
-      if (text) setDraft((current) => (current.trim() ? `${current}\n\n${text}` : text))
-      if (pictures) setError(`${pictures} ${pictures === 1 ? 'image was' : 'images were'} not sent.`)
-    } finally {
-      setStopping(false)
-    }
-  }
 
   async function changeApprovalMode(next: ApprovalMode) {
     setError(null)
@@ -595,6 +623,7 @@ export function Composer() {
               onExited={() => setSlashShown(false)}
             />
           ) : null}
+          {missingBar}
           {/* Sent while working, not delivered yet. The transcript leaves them out, so this is where they show. */}
           <div className="mb-2 flex empty:hidden">{queueButton}</div>
           <PhoneComposerSurface
@@ -726,6 +755,7 @@ export function Composer() {
           />
         ) : null}
 
+        {missingBar}
         {/* Sent while working, not delivered yet: they wait here rather than in the transcript. */}
         <div className="mb-2 flex empty:hidden">{queueButton}</div>
 
@@ -749,7 +779,11 @@ export function Composer() {
             ) : project ? (
               <>
                 <ProjectLabel name={project.name} path={project.workspacePath} />
-                {project.branch ? <BranchLabel branch={project.branch} /> : null}
+                {activeSession?.worktree ? (
+                  <WorktreeLabel session={activeSession} />
+                ) : project.branch ? (
+                  <BranchLabel branch={project.branch} />
+                ) : null}
               </>
             ) : null}
           </ComposerContext>

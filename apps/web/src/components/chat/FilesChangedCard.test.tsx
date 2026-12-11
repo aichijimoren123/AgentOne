@@ -47,3 +47,17 @@ test('Review and a filename open Changes on that turn', () => {
   })
   expect(panelOpened).toBe(true)
 })
+
+test('Review on a chat in its own worktree opens Changes in that chat’s panel', () => {
+  // docs/plan/lody-m2.md §4.3: the worktree chat's tabs are its own, so its turn opens there.
+  openTurnReview({
+    terminalId: null,
+    projectId: 'project-worktree',
+    sessionId: 'sess-wt',
+    chatId: 'sess-wt',
+    turnId: 'turn-1',
+  })
+  const own = useSidePanel.getState().projects[panelKey(null, 'project-worktree', 'sess-wt')]
+  expect(own?.tabs.find((item) => item.tool === 'changes')?.changes).toMatchObject({ sessionId: 'sess-wt' })
+  expect(useSidePanel.getState().projects[panelKey(null, 'project-worktree')]).toBeUndefined()
+})
