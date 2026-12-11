@@ -18,6 +18,9 @@ import { getSetting, setSetting } from '../db/database.ts'
  */
 
 const KEYS_SETTING = 'push.vapid'
+/** The kinds of notification a device can narrow. `test` always goes, to prove the subscription works. */
+export const PUSH_KINDS = ['finished', 'approval', 'error', 'wake'] as const
+export type PushKind = (typeof PUSH_KINDS)[number] | 'test'
 const RECORD_SIZE = 4096
 /** Endpoints that fail this many times in a row are dropped. */
 const MAX_FAILURES = 5
@@ -26,10 +29,45 @@ const TTL_SECONDS = 24 * 60 * 60
 type VapidKeys = { publicKey: string; privateJwk: JsonWebKey }
 
 export type PushSubscriptionInput = { endpoint: string; keys: { p256dh: string; auth: string } }
-/** `terminalId`: on a hub, which terminal the chat is on, so a tap opens it there. */
-export type PushMessage = { title: string; body: string; sessionId?: string; tag?: string; terminalId?: string }
+/**
+ * `kind` says why the chat spoke: a turn finished, an approval is waiting, a turn failed, or a chat
+ * spoke up on its own (a background wake turn). Devices narrow what they get by kind.
+ * `terminalId`: on a hub, which terminal the chat is on, so a tap opens it there.
+ */
+export type PushMessage = {
+  kind: PushKind
+  title: string
+  body: string
+  sessionId?: string
+  tag?: string
+  terminalId?: string
+}
 
-type SubscriptionRow = { endpoint: string; session_id: string; p256dh: string; auth: string; failures: number }
+type SubscriptionRow = {
+  endpoint: string
+  session_id: string
+  p256dh: string
+  auth: string
+  failures: number
+  events: string | null
+}
+
+/** Whether a value names a kind this desk knows, including `test`. */
+export function isPushKind(value: unknown): value is PushKind {
+  return typeof value === 'string' && (value === 'test' || (PUSH_KINDS as readonly string[]).includes(value))
+}
+
+/** A kind the device asked for. No stored preference means every kind. */
+function wants(row: SubscriptionRow, kind: PushKind) {
+  if (kind === 'test') return true
+  if (!row.events) return true
+  try {
+    const stored = JSON.parse(row.events) as unknown
+    return Array.isArray(stored) && stored.includes(kind)
+  } catch {
+    return true
+  }
+}
 
 export function createPusher({
   db,
@@ -96,6 +134,28 @@ export function createPusher({
       return null
     },
 
+    /**
+     * Narrows what one of this session's subscriptions sends. Returns false when the endpoint is not
+     * this session's (or a kind is not one the desk knows): a typo must not silently silence a device.
+     */
+    setEvents(sessionId: string, endpoint: string, events: readonly string[]): boolean {
+      if (!events.every((kind) => (PUSH_KINDS as readonly string[]).includes(kind))) return false
+      const result = db
+        .query('UPDATE push_subscriptions SET events = ? WHERE session_id = ? AND endpoint = ?')
+        .run(JSON.stringify(events), sessionId, endpoint)
+      return result.changes > 0
+    },
+
+    /** This session's subscriptions and what each of them narrowed to (null: everything). */
+    events(sessionId: string): { endpoint: string; events: PushKind[] | null }[] {
+      return db
+        .query<{ endpoint: string; events: string | null }, [string]>(
+          'SELECT endpoint, events FROM push_subscriptions WHERE session_id = ? ORDER BY created_at ASC',
+        )
+        .all(sessionId)
+        .map((row) => ({ endpoint: row.endpoint, events: row.events ? (JSON.parse(row.events) as PushKind[]) : null }))
+    },
+
     /** Removes this session's subscription (one endpoint, or all of them). */
     unsubscribe(sessionId: string, endpoint?: string) {
       if (endpoint)
@@ -123,7 +183,9 @@ export function createPusher({
               )
               .all(userId)
           : db.query<SubscriptionRow, []>('SELECT * FROM push_subscriptions').all()
-      const results = await Promise.all(rows.map((row) => deliver(row, message)))
+      const results = await Promise.all(
+        rows.filter((row) => wants(row, message.kind)).map((row) => deliver(row, message)),
+      )
       return results.filter(Boolean).length
     },
   }

@@ -7,6 +7,10 @@ type PhoneSheetProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
+  /** Replaces the circular Close on the left: a Back on a sheet's second page. */
+  leading?: ReactNode
+  /** At the right of the title: Done on a sheet's second page. */
+  action?: ReactNode
   children: ReactNode
 }
 
@@ -14,7 +18,7 @@ type PhoneSheetProps = {
  * Search and Customize. The visible sheet is about 75% of the screen, so the dimmed page stays
  * visible above it. Rounded top, circular close, and drag-to-dismiss. Opaque fill, hairline circle.
  */
-export function PhoneSheet({ open, onOpenChange, title, children }: PhoneSheetProps) {
+export function PhoneSheet({ open, onOpenChange, title, leading, action, children }: PhoneSheetProps) {
   return (
     <Drawer.Root open={open} onOpenChange={onOpenChange}>
       <Drawer.VirtualKeyboardProvider>
@@ -26,12 +30,15 @@ export function PhoneSheet({ open, onOpenChange, title, children }: PhoneSheetPr
               className="-mb-12 flex h-[calc(75dvh+3rem)] w-full flex-col rounded-t-[28px] bg-popover pb-[calc(env(safe-area-inset-bottom,0px)+3rem)] text-foreground outline-none [transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-swiping:select-none data-starting-style:[transform:translateY(calc(100%-3rem+2px))] data-ending-style:[transform:translateY(calc(100%-3rem+2px))] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] motion-reduce:[transform:none] motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:data-starting-style:[transform:none] motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:[transform:none] motion-reduce:data-ending-style:opacity-0 motion-reduce:data-ending-style:duration-150"
             >
               <div className="relative flex h-14 shrink-0 items-center px-2">
-                <PhoneCircleButton label="Close" onClick={() => onOpenChange(false)}>
-                  <X className="size-5" aria-hidden="true" />
-                </PhoneCircleButton>
-                <Drawer.Title className="pointer-events-none absolute inset-x-14 truncate text-center text-headline">
+                {leading ?? (
+                  <PhoneCircleButton label="Close" onClick={() => onOpenChange(false)}>
+                    <X className="size-5" aria-hidden="true" />
+                  </PhoneCircleButton>
+                )}
+                <Drawer.Title className="pointer-events-none absolute inset-x-24 truncate text-center text-headline">
                   {title}
                 </Drawer.Title>
+                {action ? <div className="ml-auto pr-1">{action}</div> : null}
               </div>
               <Drawer.Content className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</Drawer.Content>
             </Drawer.Popup>

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -25,18 +26,21 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
-import type { ApprovalMode, ImageDraft } from '@/types'
+import * as api from '@/api/endpoints'
+import { navigate } from '@/hooks/use-hash-route'
+import type { ApprovalMode, ImageDraft, McpServer, QueueDelivery } from '@/types'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
 import { PlusLarge } from '@/components/common/icons'
-import { ApprovalModePicker, ApprovalModeSheet } from './ApprovalModePicker'
+import { ApprovalModePicker } from './ApprovalModePicker'
 import { SendStopButton } from './SendStopButton'
 import { approvalModeTitle } from './approval-modes'
-import { CommandSheet } from './CommandSheet'
-import { enterSends, TOUCH_KEYBOARD_QUERY } from './composer-keys'
+import { ContextSheet, type ContextPage, type ContextSkill } from './ContextSheet'
+import { enterSends, midTurnDelivery, TOUCH_KEYBOARD_QUERY } from './composer-keys'
 import { ModelPicker } from './ModelPicker'
 import { PHONE_MESSAGE_CLASS, phoneMessageA11y } from './phone-composer'
 import { PhoneComposerSurface, PhonePlusButton } from './PhoneComposerSurface'
 import { ComposerContext, ProjectLabel } from './ComposerContext'
+import { QueuedButton, QueueSheet } from './QueuedMessages'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
 import { SlashMenu } from './SlashMenu'
 import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type SlashItem } from './slash-commands'
@@ -58,6 +62,7 @@ export function Composer() {
     projects,
     newChatProject,
     isWorking,
+    pendingToolCall,
     messages,
     models,
     modelsLoaded,
@@ -69,6 +74,8 @@ export function Composer() {
     setApprovalMode,
     sendMessage,
     stop,
+    withdrawQueued,
+    sendQueuedNow,
     compact,
     startNewChat,
   } = useChat()
@@ -81,6 +88,13 @@ export function Composer() {
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null)
   const [slashIndex, setSlashIndex] = useState(0)
   const [sheetOpen, setSheetOpen] = useState(false)
+  /** The Queue sheet. It stays open when its last message goes; it closes when asked to, or on a chat switch. */
+  const [queueOpen, setQueueOpen] = useState(false)
+  const [queueFor, setQueueFor] = useState(activeSessionId)
+  if (queueFor !== activeSessionId) {
+    setQueueFor(activeSessionId)
+    setQueueOpen(false)
+  }
   const [modelRequest, setModelRequest] = useState(0)
   const [approvalRequest, setApprovalRequest] = useState(0)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -99,18 +113,25 @@ export function Composer() {
     if (window.matchMedia('(pointer: fine)').matches) textareaRef.current?.focus()
   }, [activeSessionId])
 
-  // While the chat answers a background event, one message can be sent; it goes once that is done.
-  const waking = activeSession?.runKind === 'wake'
-  const waitingMessage = messages.some((item) => item.role === 'user' && item.status === 'pending')
-  const busy = sending || (isWorking && !(waking && !waitingMessage))
+  // A working chat takes a message: it joins the turn (docs/plan/lody-m1.md, L1). A tool waiting for
+  // approval does not: answering that cancels a command the user may still want.
+  const approvalWaiting = pendingToolCall !== null
+  const busy = sending || (isWorking && approvalWaiting)
   const noModels = modelsLoaded && models.length === 0
   const ready = images.filter((image) => image.state === 'done')
   const preparing = images.some((image) => image.state === 'processing')
   const hasContent = draft.trim().length > 0 || ready.length > 0
-  const showStop = isWorking && activeSessionId !== null && !(waking && hasContent && !waitingMessage)
+  // One button, two jobs: with something to send it sends, otherwise (while working) it stops.
+  const showStop = isWorking && activeSessionId !== null && !hasContent
   const canSend = hasContent && !busy && !preparing && model !== null
   const project = isNew ? null : projects.find((item) => item.id === activeSession?.projectId)
-  const notice = error ?? (noModels ? 'No models yet. Add an API key in Settings → Models.' : null)
+  const notice =
+    error ??
+    (noModels
+      ? 'No models yet. Add an API key in Settings → Models.'
+      : approvalWaiting
+        ? 'Answer the approval above first.'
+        : null)
   const attachDisabledReason = !canAttach
     ? `${selected?.name ?? 'This model'} cannot read images`
     : images.length >= MAX_IMAGES
@@ -130,11 +151,15 @@ export function Composer() {
     keepOpen.current = mustStayOpen
   }, [mustStayOpen])
   const keyboardInset = useKeyboardInset(isPhone && phoneExpanded)
-  const [permissionsOpen, setPermissionsOpen] = useState(false)
+  /** The page the "+" sheet opens on: its list, or Permissions for `/permissions`. */
+  const [contextPage, setContextPage] = useState<ContextPage>('root')
   const [lastApprovalRequest, setLastApprovalRequest] = useState(approvalRequest)
   if (approvalRequest !== lastApprovalRequest) {
     setLastApprovalRequest(approvalRequest)
-    if (isPhone && approvalRequest) setPermissionsOpen(true)
+    if (isPhone && approvalRequest) {
+      setContextPage('permissions')
+      setSheetOpen(true)
+    }
   }
 
   const query = slashQuery(draft)
@@ -144,6 +169,29 @@ export function Composer() {
   const catalogOpen = slashOpen || sheetOpen
   const projectId = activeSession?.projectId ?? newChatProject?.id ?? null
   const { commands: piCommands, loading: commandsLoading } = usePiCommands(projectId, catalogOpen)
+  // The "+" sheet's Skills page: every skill pi would expand for this project.
+  const contextSkills = useMemo<ContextSkill[]>(
+    () =>
+      piCommands
+        .filter((command) => command.kind === 'skill')
+        .map((command) => ({
+          name: command.name.slice('skill:'.length),
+          description: command.description,
+          scope: command.scope,
+        })),
+    [piCommands],
+  )
+  const loadMcpServers = useCallback(
+    async () => (projectId ? (await api.listMcpServers(projectId)).servers : []),
+    [projectId],
+  )
+  const setMcpServerEnabled = useCallback(
+    async (server: McpServer, enabled: boolean) => {
+      if (!projectId) return []
+      return (await api.setMcpServerEnabled(projectId, server.name, server.scope, enabled)).servers
+    },
+    [projectId],
+  )
   const usage = useContextUsage(activeSessionId, catalogOpen)
 
   const slashItems = useMemo<SlashItem[]>(() => {
@@ -210,7 +258,7 @@ export function Composer() {
         description: 'Interrupt the current turn',
         icon: Square,
         group: 'Commands',
-        action: { type: 'run', run: stop },
+        action: { type: 'run', run: () => void onStop() },
       })
     }
     for (const command of piCommands) {
@@ -240,7 +288,7 @@ export function Composer() {
     projectId,
     selected,
     startNewChat,
-    stop,
+    onStop,
     usage,
   ])
   const visibleSlash = useMemo(
@@ -278,7 +326,7 @@ export function Composer() {
     })
   }
 
-  async function submit() {
+  async function submit(delivery?: QueueDelivery) {
     const keyboard = submitKind.current === 'keyboard'
     submitKind.current = 'pointer'
     const content = draft.trim()
@@ -291,7 +339,7 @@ export function Composer() {
     setDraft('')
     setImages([])
     try {
-      await sendMessage(content, sentImages)
+      await sendMessage(content, sentImages, delivery)
       for (const image of images) URL.revokeObjectURL(image.preview)
     } catch (reason) {
       clearMessagePinKeyboard()
@@ -303,10 +351,45 @@ export function Composer() {
     }
   }
 
+  /** Takes one queued message back; its text returns to the box, after whatever is already there. */
+  /** The Queue sheet's trash: the message is deleted, not put back in the box. */
+  async function deleteQueued(messageId: string) {
+    try {
+      await withdrawQueued(messageId)
+    } catch (reason) {
+      setError(errorMessage(reason, 'Could not delete that message.'))
+    }
+  }
+
+  /** The Queue sheet's up arrow: it goes in once the running step's tools finish. */
+  async function sendNow(messageId: string) {
+    try {
+      await sendQueuedNow(messageId)
+    } catch (reason) {
+      setError(errorMessage(reason, 'Could not send that message now.'))
+    }
+  }
+
+  const queueButton = <QueuedButton messages={messages} onOpen={() => setQueueOpen(true)} />
+  const queueSheet = (
+    <QueueSheet
+      open={queueOpen}
+      onOpenChange={setQueueOpen}
+      messages={messages}
+      onSendNow={(id) => void sendNow(id)}
+      onDelete={(id) => void deleteQueued(id)}
+    />
+  )
+
   async function onStop() {
     setStopping(true)
     try {
-      await stop()
+      // Whatever never went comes back into the box, after any draft already there.
+      const returned = await stop()
+      const text = returned.map((item) => item.text).join('\n\n')
+      const pictures = returned.reduce((sum, item) => sum + item.images, 0)
+      if (text) setDraft((current) => (current.trim() ? `${current}\n\n${text}` : text))
+      if (pictures) setError(`${pictures} ${pictures === 1 ? 'image was' : 'images were'} not sent.`)
     } finally {
       setStopping(false)
     }
@@ -397,7 +480,18 @@ export function Composer() {
     ) {
       event.preventDefault()
       submitKind.current = 'keyboard'
-      void submit()
+      // Working: Enter goes in as soon as this step ends, ⌘/Ctrl+Enter after the turn. Idle, both send.
+      void submit(
+        isWorking
+          ? midTurnDelivery({
+              key: event.key,
+              shiftKey: event.shiftKey,
+              isComposing: event.nativeEvent.isComposing,
+              metaKey: event.metaKey,
+              ctrlKey: event.ctrlKey,
+            })
+          : undefined,
+      )
     }
   }
 
@@ -457,14 +551,29 @@ export function Composer() {
   )
 
   const commandSheet = isPhone ? (
-    <CommandSheet
+    <ContextSheet
       open={sheetOpen}
-      onOpenChange={setSheetOpen}
-      items={slashItems}
-      loading={commandsLoading}
+      onOpenChange={(next) => {
+        setSheetOpen(next)
+        if (!next) setContextPage('root')
+      }}
+      initialPage={contextPage}
       attachDisabledReason={attachDisabledReason}
       onAttach={() => fileRef.current?.click()}
-      onChoose={(item) => void chooseCommand(item)}
+      skills={contextSkills}
+      skillsLoading={commandsLoading}
+      onChooseSkill={(name) => {
+        // pi only expands a skill at the start of the message, so it goes in front of the draft.
+        const text = `/skill:${name} ${draft.trimStart()}`
+        setDraft(text)
+        focusText(text.length)
+      }}
+      loadMcpServers={loadMcpServers}
+      setMcpServerEnabled={setMcpServerEnabled}
+      // Signing in needs the Plugins page's flow (open the provider, paste the address back).
+      onConnectMcp={() => navigate('/plugins/mcps')}
+      approvalMode={approvalMode}
+      onApprovalModeChange={(mode) => void changeApprovalMode(mode)}
     />
   ) : null
 
@@ -486,6 +595,8 @@ export function Composer() {
               onExited={() => setSlashShown(false)}
             />
           ) : null}
+          {/* Sent while working, not delivered yet. The transcript leaves them out, so this is where they show. */}
+          <div className="mb-2 flex empty:hidden">{queueButton}</div>
           <PhoneComposerSurface
             formRef={formRef}
             data-slot="composer-frame"
@@ -562,7 +673,7 @@ export function Composer() {
             }
             plus={
               <PhonePlusButton
-                label="Attach images or run a command"
+                label="Add photos, skills, and more"
                 aria-haspopup="dialog"
                 aria-expanded={sheetOpen}
                 onClick={() => setSheetOpen(true)}
@@ -592,13 +703,7 @@ export function Composer() {
         </div>
         {fileInput}
         {commandSheet}
-        {/* Phones have no permissions control in the composer: the chat page's More menu opens this sheet, and so does /permissions. */}
-        <ApprovalModeSheet
-          open={permissionsOpen}
-          onOpenChange={setPermissionsOpen}
-          value={approvalMode}
-          onChange={changeApprovalMode}
-        />
+        {queueSheet}
       </div>
     )
   }
@@ -620,6 +725,9 @@ export function Composer() {
             onExited={() => setSlashShown(false)}
           />
         ) : null}
+
+        {/* Sent while working, not delivered yet: they wait here rather than in the transcript. */}
+        <div className="mb-2 flex empty:hidden">{queueButton}</div>
 
         {/* Two tiers, one object. The dock measures this tray: context and card stay inside it in both states. */}
         <div
@@ -787,6 +895,7 @@ export function Composer() {
       </div>
 
       {commandSheet}
+      {queueSheet}
     </div>
   )
 }

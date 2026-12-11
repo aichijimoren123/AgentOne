@@ -104,6 +104,9 @@ test('a message sent during a wake turn waits for it, then goes below what the t
       return say('From the background.')
     },
     fauxAssistantMessage('Answer to you.'),
+    fauxAssistantMessage('Answer to the second.'),
+    fauxAssistantMessage('Answer to the second.'),
+    fauxAssistantMessage('Answer to the second.'),
   ])
   const cookie = await pair()
   const id = await newSession(cookie)
@@ -117,23 +120,32 @@ test('a message sent during a wake turn waits for it, then goes below what the t
   const body = await readJson(sent)
   expect(body.queued).toBe(true)
   expect(body.userMessage.status).toBe('pending')
-  expect((await post(`/api/sessions/${id}/messages`, { content: 'And again', model: MODEL }, cookie)).status).toBe(409)
+  // A second message while a background turn runs is taken too, not refused (docs/plan/lody-m1.md, L1).
+  const second = await post(`/api/sessions/${id}/messages`, { content: 'And again', model: MODEL }, cookie)
+  expect(second.status).toBe(202)
+  expect((await readJson(second)).queued).toBe(true)
   expect((await post(`/api/sessions/${id}/compact`, { model: MODEL }, cookie)).status).toBe(409)
 
   release()
   await desk.waker.idle()
   await waitFor(async () => {
     const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
-    return messages.some((message: MessageDTO) => message.content === 'Answer to you.')
+    return messages.some((message: MessageDTO) => message.content === 'Answer to the second.')
   })
   await waitForSettled(id, cookie)
   const { messages } = await getJson(`/api/sessions/${id}/messages`, cookie)
-  const rows = messages.map((message: MessageDTO) => [message.role, message.content, message.status] as const)
-  expect(rows.filter(([, content]: readonly [string, string, string]) => content)).toEqual([
-    ['assistant', 'From the background.', 'complete'],
-    ['user', 'What is going on?', 'complete'],
-    ['assistant', 'Answer to you.', 'complete'],
+  const said = messages
+    .filter((message: MessageDTO) => message.role === 'user')
+    .map((message: MessageDTO) => [message.content, message.status] as const)
+  expect(said).toEqual([
+    ['What is going on?', 'complete'],
+    ['And again', 'complete'],
   ])
+  // The background turn's answer comes first, then the answers to the two messages.
+  const firstAnswer = messages.findIndex((message: MessageDTO) => message.content === 'From the background.')
+  const firstQuestion = messages.findIndex((message: MessageDTO) => message.content === 'What is going on?')
+  expect(firstAnswer).toBeGreaterThanOrEqual(0)
+  expect(firstQuestion).toBeGreaterThan(firstAnswer)
 })
 
 // ---------------------------------------------------------------------------------------------
@@ -632,11 +644,41 @@ test('a device subscribes, gets an encrypted, signed notification when a chat sp
     await desk.waker.idle()
     await waitFor(async () => received.length === 2)
     expect(JSON.parse(decrypt(received[1].body, browser, auth))).toEqual({
+      // A wake turn speaking up is its own kind, and every notification for a chat shares one tag so
+      // a newer one replaces the older (docs/plan/lody-m1.md, L2).
+      kind: 'wake',
       title: 'New chat',
       body: 'Deploy 12 is live.',
       sessionId: id,
-      tag: id,
+      tag: `session:${id}`,
     })
+
+    // A device narrows what it is told (docs/plan/lody-m1.md, L2), and only its own subscription.
+    expect(
+      (
+        await put(
+          '/api/push/subscription/events',
+          { endpoint: 'http://127.0.0.1:1/nope', events: ['finished'] },
+          cookie,
+        )
+      ).status,
+    ).toBe(400)
+    expect(
+      (await put('/api/push/subscription/events', { endpoint: subscription.endpoint, events: ['approval'] }, cookie))
+        .status,
+    ).toBe(200)
+    expect((await getJson('/api/push', cookie)).subscriptions).toEqual([
+      { endpoint: subscription.endpoint, events: ['approval'] },
+    ])
+    // A kind the desk does not send is refused rather than stored, so a typo cannot silence a device.
+    expect(
+      (await put('/api/push/subscription/events', { endpoint: subscription.endpoint, events: ['finishd'] }, cookie))
+        .status,
+    ).toBe(400)
+    // Nothing changed: it still keeps only what it was told to.
+    expect((await getJson('/api/push', cookie)).subscriptions).toEqual([
+      { endpoint: subscription.endpoint, events: ['approval'] },
+    ])
 
     // The browser unsubscribed: the push service says gone, and the desk forgets the endpoint.
     status = 410

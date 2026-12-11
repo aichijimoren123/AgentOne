@@ -1,16 +1,14 @@
 import { ChevronLeft, Ellipsis, PanelRight, SquarePen } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
-import { ApprovalModeSheet } from '@/components/composer/ApprovalModePicker'
-import { APPROVAL_MODE_OPTIONS } from '@/components/composer/approval-modes'
+import type { ReactNode } from 'react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { MOBILE_STACK_STATE, navigate, newChatRoutePath } from '@/hooks/use-hash-route'
-import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { PhoneCircleButton } from './phone-controls'
 
 /**
  * The phone chat page's top bar, in the same style as the session list: a circular Back, the chat's
- * title, and a circular More with New chat, Tools (the side panel), and this chat's Permissions. It floats over the transcript
+ * title, and a circular More with New chat and Tools (the side panel). Permissions are in the composer's
+ * "+" sheet, beside what else goes into a message. It floats over the transcript
  * on a translucent material, so the conversation scrolls under it; a hairline shows once there is
  * content above (DESIGN.md → Phone → Chat).
  */
@@ -24,10 +22,7 @@ export function PhoneChatBar({
   /** Rendered under the bar, still above the transcript (the offline banner). */
   children?: ReactNode
 }) {
-  const { activeSession, startNewChat, approvalMode, setApprovalMode } = useChat()
-  const [permissionsOpen, setPermissionsOpen] = useState(false)
-  const mode = APPROVAL_MODE_OPTIONS.find((option) => option.value === approvalMode) ?? APPROVAL_MODE_OPTIONS[0]
-  const ModeIcon = mode.icon
+  const { activeSession, startNewChat } = useChat()
 
   return (
     <div data-phone-chat-bar="" className="pointer-events-none absolute inset-x-0 top-0 z-10">
@@ -55,30 +50,10 @@ export function PhoneChatBar({
               <PanelRight aria-hidden="true" />
               Tools
             </DropdownMenuItem>
-            {/* Permissions belong to this chat, so they live here rather than in the composer. */}
-            <DropdownMenuItem
-              className="gap-3 [&_svg]:size-[18px] [&_svg]:text-foreground/70"
-              onClick={() => setPermissionsOpen(true)}
-            >
-              <ModeIcon aria-hidden="true" className={cn(mode.caution && 'text-destructive!')} />
-              <span className="min-w-0 flex-1">Permissions</span>
-              <span
-                className={cn('shrink-0 text-subhead', mode.caution ? 'text-destructive' : 'text-muted-foreground')}
-              >
-                {mode.pillLabel}
-              </span>
-            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
       {children ? <div className="pointer-events-auto">{children}</div> : null}
-      <ApprovalModeSheet
-        open={permissionsOpen}
-        onOpenChange={setPermissionsOpen}
-        value={approvalMode}
-        // If the change fails, the menu keeps showing the mode actually in effect.
-        onChange={(next) => setApprovalMode(next).catch(() => {})}
-      />
     </div>
   )
 }

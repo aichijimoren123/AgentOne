@@ -36,7 +36,10 @@ import { WorkingStatus } from './WorkingStatus'
  */
 export function MessageList({ openingSettle = false }: { openingSettle?: boolean }) {
   const { activeSessionId, activeSession, messages, messagesLoaded, decideToolCall, isWorking, isStreaming } = useChat()
-  const rows = useMemo(() => groupRows(orderMessages(messages), isWorking), [messages, isWorking])
+  const rows = useMemo(
+    () => groupRows(orderMessages(messages.filter((message) => !isQueued(message))), isWorking),
+    [messages, isWorking],
+  )
   const outline = useMemo(() => buildOutline(rows), [rows])
   const turnChanges = useTurnChanges(activeSessionId)
   const changesByTurn = useMemo(() => new Map(turnChanges.map((turn) => [turn.id, turn])), [turnChanges])
@@ -216,6 +219,14 @@ type Row = { kind: 'user'; message: Message } | { kind: 'wake'; tag: WakeTag } |
  * - Assistant text rows after the last tool call become `finalMessages` (rendered directly below
  *   the trace, full width). If a turn never called any tools, all its text is `finalMessages`.
  */
+/**
+ * A message queued while the agent works is not part of the turn yet: it shows above the composer
+ * until pi delivers it, so it does not cut the live turn in two.
+ */
+export function isQueued(message: Message) {
+  return message.queued === 'steer' || message.queued === 'followUp'
+}
+
 function groupRows(messages: Message[], isWorking: boolean): Row[] {
   const rows: Row[] = []
   let activeWakeBatch: string | null = null

@@ -1,0 +1,219 @@
+import { afterEach, describe, expect, mock, test } from 'bun:test'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import type { ApprovalMode, McpServer } from '@/types'
+import { ContextSheet, type ContextSkill } from './ContextSheet'
+
+/**
+ * The phone composer's "+" (DESIGN.md → Phone → Chat): one Add list with Photos, Skills, MCP Servers
+ * and Permissions. Skills, MCP Servers and Permissions each open a page of their own in the same
+ * sheet, with Back and Done. No modes, no command search: commands are still a "/" away.
+ */
+
+const skills: ContextSkill[] = [
+  { name: 'review', description: 'Review the diff', scope: 'project' },
+  { name: 'pdf', description: 'Read PDFs', scope: 'user' },
+]
+
+function server(name: string, overrides: Partial<McpServer> = {}): McpServer {
+  return {
+    name,
+    scope: 'user',
+    source: '~/.pi/agent/mcp.json',
+    enabled: true,
+    exposure: 'direct',
+    transport: 'http',
+    command: null,
+    url: 'https://example.com/mcp',
+    description: null,
+    state: 'connected',
+    error: null,
+    tools: [],
+    resources: false,
+    authProvider: null,
+    oauth: false,
+    signedIn: false,
+    envKeys: [],
+    headerKeys: [],
+    config: {},
+    ...overrides,
+  }
+}
+
+const servers = [
+  server('github', { state: 'needs-auth', oauth: true }),
+  server('figma'),
+  server('chrome-devtools', { transport: 'stdio', state: 'connecting' }),
+  server('tapd', { scope: 'project', enabled: false, state: 'disabled' }),
+]
+
+function open(overrides: Partial<Parameters<typeof ContextSheet>[0]> = {}) {
+  const props = {
+    open: true,
+    onOpenChange: mock<(open: boolean) => void>(() => {}),
+    attachDisabledReason: null as string | null,
+    onAttach: mock(() => {}),
+    skills,
+    skillsLoading: false,
+    onChooseSkill: mock<(name: string) => void>(() => {}),
+    loadMcpServers: mock(async () => servers),
+    setMcpServerEnabled: mock(async (_server: McpServer, enabled: boolean) =>
+      servers.map((item) => (item.name === 'figma' ? { ...item, enabled } : item)),
+    ),
+    onConnectMcp: mock<(server: McpServer) => void>(() => {}),
+    approvalMode: 'ask' as ApprovalMode,
+    onApprovalModeChange: mock<(mode: ApprovalMode) => void>(() => {}),
+    ...overrides,
+  }
+  const view = render(<ContextSheet {...props} />)
+  return { ...view, props }
+}
+
+/** Lets the sheet's server list arrive. */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+}
+
+function rowsOf(list: HTMLElement) {
+  return within(list).getAllByRole('listitem')
+}
+
+afterEach(cleanup)
+
+describe('the Context sheet', () => {
+  test('is one Add list: Photos, Skills, MCP Servers, Permissions, and no modes or search', async () => {
+    open()
+    await settle()
+    expect(screen.getByText('Context')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy()
+    const add = screen.getByRole('list', { name: 'Add' })
+    expect(rowsOf(add).map((row) => row.querySelector('[data-slot="row-label"]')?.textContent)).toEqual([
+      'Photos',
+      'Skills',
+      'MCP Servers',
+      'Permissions',
+    ])
+    expect(screen.queryByText('Mode')).toBeNull()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+  })
+
+  test('each row has a line under it except the last, and presses with the ink wash', async () => {
+    open()
+    await settle()
+    const rows = rowsOf(screen.getByRole('list', { name: 'Add' }))
+    for (const row of rows) {
+      const button = row.querySelector('button') as HTMLElement
+      expect(button.className).toContain('active:bg-foreground/12')
+      expect(row.querySelector('[data-slot="row-line"]')?.className).toContain('group-last:border-b-0')
+    }
+  })
+
+  test('the rows say what is behind them: how many skills and servers, and the permission in effect', async () => {
+    open({ approvalMode: 'full' })
+    await settle()
+    expect(screen.getByRole('button', { name: /^Skills/ }).textContent).toContain('2')
+    expect(screen.getByRole('button', { name: /^MCP Servers/ }).textContent).toContain('4')
+    const permissions = screen.getByRole('button', { name: /^Permissions/ })
+    expect(permissions.textContent).toContain('Full access')
+  })
+
+  test('Photos attaches images and closes the sheet', () => {
+    const { props } = open()
+    fireEvent.click(screen.getByRole('button', { name: /^Photos/ }))
+    expect(props.onAttach).toHaveBeenCalledTimes(1)
+    expect(props.onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  test('Photos says why it cannot attach when the model reads no images', () => {
+    open({ attachDisabledReason: 'Model One cannot read images' })
+    const photos = screen.getByRole('button', { name: /^Photos/ }) as HTMLButtonElement
+    expect(photos.disabled).toBe(true)
+    expect(photos.textContent).toContain('Model One cannot read images')
+  })
+})
+
+describe('the Skills page', () => {
+  test('opens in the sheet with Back and Done, and lists every skill', () => {
+    const { props } = open()
+    fireEvent.click(screen.getByRole('button', { name: /^Skills/ }))
+    expect(screen.getByText('Skills', { selector: 'h2' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /review/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /pdf/ })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByText('Context')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Skills/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(props.onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  test('a skill goes into the message and the sheet closes', () => {
+    const { props } = open()
+    fireEvent.click(screen.getByRole('button', { name: /^Skills/ }))
+    fireEvent.click(screen.getByRole('button', { name: /review/ }))
+    expect(props.onChooseSkill).toHaveBeenCalledWith('review')
+    expect(props.onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  test('the project’s skills and your own are separate groups', () => {
+    open()
+    fireEvent.click(screen.getByRole('button', { name: /^Skills/ }))
+    expect(within(screen.getByRole('list', { name: 'Project' })).getByText('review')).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: 'Personal' })).getByText('pdf')).toBeTruthy()
+  })
+})
+
+describe('the MCP Servers page', () => {
+  test('puts a server that needs signing in first, then yours, then the project’s', async () => {
+    open()
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /^MCP Servers/ }))
+    expect(within(screen.getByRole('list', { name: 'Needs Attention' })).getByText('github')).toBeTruthy()
+    const personal = screen.getByRole('list', { name: 'Personal' })
+    expect(within(personal).getByText('figma')).toBeTruthy()
+    expect(within(personal).getByText('chrome-devtools')).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: 'Project' })).getByText('tapd')).toBeTruthy()
+  })
+
+  test('a connected server shows a green dot; one that needs signing in offers Connect', async () => {
+    const { props } = open()
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /^MCP Servers/ }))
+    const figma = screen.getByText('figma').closest('li') as HTMLElement
+    expect(figma.querySelector('[data-state="connected"]')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect github' }))
+    expect(props.onConnectMcp).toHaveBeenCalledWith(servers[0])
+  })
+
+  test('the switch turns a server on or off', async () => {
+    const { props } = open()
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /^MCP Servers/ }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Turn off figma' }))
+    await settle()
+    expect(props.setMcpServerEnabled).toHaveBeenCalledWith(servers[1], false)
+    expect((screen.getByRole('switch', { name: 'Turn on figma' }) as HTMLElement).getAttribute('aria-checked')).toBe(
+      'false',
+    )
+  })
+})
+
+describe('the Permissions page', () => {
+  test('marks the mode in effect, and choosing one sets it and goes back', () => {
+    const { props } = open()
+    fireEvent.click(screen.getByRole('button', { name: /^Permissions/ }))
+    expect(screen.getByText('Permissions', { selector: 'h2' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Ask for approval/ }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: /Full access/ }))
+    expect(props.onApprovalModeChange).toHaveBeenCalledWith('full')
+    expect(screen.getByText('Context')).toBeTruthy()
+  })
+
+  test('can open straight to it, for /permissions', () => {
+    open({ initialPage: 'permissions' })
+    expect(screen.getByText('Permissions', { selector: 'h2' })).toBeTruthy()
+  })
+})

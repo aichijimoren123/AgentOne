@@ -37,7 +37,7 @@ import {
   type LinkCap,
   type TerminalFrame,
 } from './protocol.ts'
-import { createPusher, type PushMessage } from '../push/push.ts'
+import { createPusher, isPushKind, type PushMessage } from '../push/push.ts'
 import {
   clearPendingBindCodes,
   consumeBindCodeAndCreateTerminal,
@@ -310,6 +310,8 @@ export function createGateway(options: GatewayOptions) {
         return
       case 'notify': {
         const message: PushMessage = {
+          // A terminal older than this change sends no kind; it only ever told the user about a wake.
+          kind: isPushKind(frame.kind) ? frame.kind : 'wake',
           title: String(frame.title ?? '').slice(0, 200),
           body: String(frame.body ?? '').slice(0, 500),
           sessionId: typeof frame.sessionId === 'string' ? frame.sessionId : undefined,

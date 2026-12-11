@@ -107,7 +107,7 @@ test('in a thread the phone composer rests as one row: +, a stand-in for the mes
   // Shut, the radius is half the 50px pill: a real length, never rounded-full, so easing it cannot draw an ellipse.
   expect(frame().className).toContain('rounded-[25px]')
   expect(frame().className).not.toContain('rounded-full')
-  expect(screen.getByRole('button', { name: 'Attach images or run a command' }).className).toContain('size-8')
+  expect(screen.getByRole('button', { name: 'Add photos, skills, and more' }).className).toContain('size-8')
   expect(screen.getByRole('button', { name: 'Send message' }).className).toContain('size-8')
   // Shut, the row's stand-in is the control; the real message stays mounted but out of reach.
   expect(screen.getByRole('button', { name: 'Follow up…' })).toBeTruthy()
@@ -115,7 +115,7 @@ test('in a thread the phone composer rests as one row: +, a stand-in for the mes
   expect(message().tabIndex).toBe(-1)
   const shut = [...frame().querySelectorAll('[inert]')]
   expect(shut.some((node) => node.textContent?.includes('Model One'))).toBe(true)
-  // Permissions are the chat's (its More menu), not a composer control.
+  // Permissions are a row in the "+" sheet, not a control on the composer.
   expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
 })
 
@@ -174,4 +174,59 @@ test('pressing the shut row does not open it, so a tap on its empty end cannot l
   const shut = [...frame().querySelectorAll('[inert]')]
   expect(shut.some((node) => node.textContent?.includes('Model One'))).toBe(true)
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+function queuedRow(id: string, content: string) {
+  return {
+    id,
+    sessionId: 's1',
+    role: 'user' as const,
+    content,
+    attachments: [],
+    toolName: null,
+    toolInput: null,
+    toolStatus: null,
+    status: 'pending' as const,
+    queued: 'followUp' as const,
+    createdAt: 3,
+  }
+}
+
+test('a message sent while the agent works shows above the phone composer and can be taken back', async () => {
+  // Queued rows are kept out of the transcript (they would split the live turn), so the Queued button
+  // above the composer is where they show (docs/plan/lody-m1.md, L1). Its sheet deletes one with the
+  // trash; the text is gone, not put back in the box.
+  const withdrawQueued = mock(async () => 'also run the tests')
+  renderComposer({
+    activeSession: { ...session, status: 'working' },
+    isWorking: true,
+    messages: [queuedRow('q1', 'also run the tests')],
+    withdrawQueued,
+  } as Partial<ChatContextValue>)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Queued, 1 message' }))
+  expect(screen.getByText('Queue')).toBeTruthy()
+  expect(screen.getByText('also run the tests')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Delete “also run the tests”' }))
+  await wait(0)
+  expect(withdrawQueued).toHaveBeenCalledWith('q1')
+  expect(message().value).toBe('')
+  // Deleting does not close the sheet.
+  expect(screen.getByText('Queue')).toBeTruthy()
+})
+
+test('the Queue sheet sends a waiting message now', async () => {
+  const sendQueuedNow = mock(async () => {})
+  renderComposer({
+    activeSession: { ...session, status: 'working' },
+    isWorking: true,
+    messages: [queuedRow('q1', 'also run the tests')],
+    sendQueuedNow,
+  } as Partial<ChatContextValue>)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Queued, 1 message' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Send “also run the tests” now' }))
+  await wait(0)
+  expect(sendQueuedNow).toHaveBeenCalledWith('q1')
 })

@@ -318,8 +318,25 @@ export function mountAccountAuth<E extends AuthEnv>(app: Hono<E>, options: Accou
 
   // Push notifications for this signed-in browser session.
   app.get('/api/push', (c) => {
-    const endpoints = pusher.subscribed(c.get('session').id)
-    return c.json({ publicKey: pusher.publicKey, endpoints })
+    const sessionId = c.get('session').id
+    const endpoints = pusher.subscribed(sessionId)
+    // What each of this browser's subscriptions sends; `null` means every kind.
+    return c.json({ publicKey: pusher.publicKey, endpoints, subscriptions: pusher.events(sessionId) })
+  })
+
+  /**
+   * Narrows what this device is told (docs/plan/lody-m1.md, L2). A phone may want everything while a
+   * laptop wants only approvals. The subscription is this browser session's, never another's.
+   */
+  app.put('/api/push/subscription/events', async (c) => {
+    const body = await readJsonBody(c)
+    const endpoint = typeof body?.endpoint === 'string' ? body.endpoint : ''
+    const events = Array.isArray(body?.events) ? body.events.filter((kind: unknown) => typeof kind === 'string') : null
+    if (!endpoint || !events) return c.json({ error: 'Send an endpoint and the kinds to keep.' }, 400)
+    if (!pusher.setEvents(c.get('session').id, endpoint, events)) {
+      return c.json({ error: 'That subscription is not this browser’s, or a kind is not one we send.' }, 400)
+    }
+    return c.json({ ok: true })
   })
 
   app.post('/api/push/subscription', async (c) => {
@@ -337,7 +354,7 @@ export function mountAccountAuth<E extends AuthEnv>(app: Hono<E>, options: Accou
   /** Sends a notification to this browser session, to check that it arrives. */
   app.post('/api/push/test', async (c) => {
     const sent = await pusher.notify(
-      { title: 'Agent Desk', body: 'Notifications work on this device.', tag: 'test' },
+      { kind: 'test', title: 'Agent Desk', body: 'Notifications work on this device.', tag: 'test' },
       c.get('session').id,
     )
     if (!sent) {

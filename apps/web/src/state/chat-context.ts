@@ -5,6 +5,7 @@ import type {
   Message,
   ModelOption,
   Project,
+  QueueDelivery,
   Session,
   ThinkingLevel,
   ToolDecision,
@@ -72,9 +73,21 @@ export type ChatContextValue = {
   deleteSession: (id: string) => Promise<void>
   /** Lets background events make this chat speak up, or mutes them. */
   setSessionWake: (id: string, enabled: boolean) => Promise<void>
-  sendMessage: (content: string, images?: ImageDraft[]) => Promise<void>
+  /**
+   * Sends a message. While the agent is working, `delivery` says how it joins the turn: `steer` as
+   * soon as the running step finishes, `followUp` after it. Idle, both just start a turn.
+   */
+  sendMessage: (content: string, images?: ImageDraft[], delivery?: QueueDelivery) => Promise<void>
   decideToolCall: (toolId: string, decision: ToolDecision) => Promise<void>
-  stop: () => Promise<void>
+  /**
+   * Stops the turn. Resolves with the messages that were queued but never delivered, so the device
+   * that stopped can put their text back in the composer.
+   */
+  stop: () => Promise<{ text: string; images: number }[]>
+  /** Takes back one message queued while the agent was working. Resolves with its text. */
+  withdrawQueued: (messageId: string) => Promise<string>
+  /** Sends a queued message now: it goes in once the running step's tools finish. */
+  sendQueuedNow: (messageId: string) => Promise<void>
   /** Summarizes older turns of the active chat so it fits the context window again. Throws on refusal. */
   compact: () => Promise<void>
 

@@ -18,6 +18,8 @@ import {
   type ModelRuntime,
 } from '@earendil-works/pi-coding-agent'
 import {
+  deleteMessage,
+  setMessageQueued,
   getMaxDisplayOrder,
   getMessage,
   getPiSessionFile,
@@ -47,6 +49,7 @@ import {
   syncSessionFromPiFile,
 } from '../chat/pi-session-sync.ts'
 import { scheduleToolNames, scheduleToolsExtension } from '../schedule/schedule-tools.ts'
+import type { TurnSignal } from '../push/turn-notify.ts'
 import type { TaskInput } from '../tasks/task-store.ts'
 import { taskToolNames, taskToolsExtension } from '../tasks/task-tools.ts'
 import { sourceSnapshot, type DisplaySource } from '../chat/message-projection.ts'
@@ -65,6 +68,7 @@ import type {
   Decision,
   MessageDTO,
   ProjectionEvent,
+  QueueDelivery,
   SessionDTO,
   TaskDTO,
   ToolInput,
@@ -193,6 +197,8 @@ type AgentOptions = {
   onSchedulesChanged?: () => void
   /** Queues an approved background command for a chat. */
   startTask?: (input: TaskInput) => TaskDTO | string
+  /** Called when something happened the user might want to know about away from the screen. */
+  onTurnSignal?: (signal: TurnSignal) => void
   /** Grace period before unloading an idle in-memory Pi session with zero subscribers. Default 60s; 0 disables. */
   idleUnloadMs?: number
 }
@@ -235,6 +241,22 @@ type Live = {
   flushFailures: number
   /** Ends the session: MCP servers are stopped (`session_shutdown`), then pi lets go of it. */
   dispose: () => Promise<void>
+  /**
+   * User messages handed to pi's queue and not delivered yet, by queue. Each entry is a desk message
+   * id. pi sends `queue_update` before `message_start`, so a shorter queue names what was delivered.
+   */
+  queue: Record<QueueDelivery, string[]>
+  /** The lengths of pi's two queues as of the last `queue_update`, to spot which one shrank. */
+  piQueue: Record<QueueDelivery, number>
+  /** While a withdrawal is re-queuing the rest, the shrinking queues are ours, not deliveries. */
+  requeueing: boolean
+  /** The desk row whose delivery pi is starting; claimed at `message_start`. */
+  arriving: string | null
+  /**
+   * What was handed to pi, by row id: the text (pi's `message_start` carries the same text) and the
+   * images, so a queue cleared to withdraw or promote one message can be put back whole.
+   */
+  queuedInput: Map<string, HeldInput>
 }
 
 /** Every call in the step is a message (and there is at least one). */
@@ -270,6 +292,14 @@ type Waiter = {
   resolve: (decision: Decision) => void
 }
 
+/** A message desk is holding because pi cannot take it yet: it has not started, or is compacting. */
+type HeldInput = {
+  id: string
+  text: string
+  images: TurnImage[]
+  delivery: QueueDelivery
+}
+
 export function createAgent({
   db,
   hub,
@@ -280,6 +310,8 @@ export function createAgent({
   extraModels = [],
   onSchedulesChanged = () => {},
   startTask = () => 'Background tasks are not available.',
+  /** A turn ended, failed, or a tool is waiting: whether that is worth a notification is up to L2. */
+  onTurnSignal = () => {},
   idleUnloadMs = DEFAULT_IDLE_UNLOAD_MS,
 }: AgentOptions) {
   recoverDisplaySources(db)
@@ -291,6 +323,11 @@ export function createAgent({
   const waiters = new Map<string, Waiter>()
   /** A message the user sent while a wake turn was running; it starts when that turn settles. */
   const queued = new Map<string, () => void>()
+  /**
+   * Messages desk holds because pi cannot take them yet: the turn is starting up, pi is compacting, or
+   * the run is a background wake turn. Handed to pi (or run as a new turn) when it can take them.
+   */
+  const held = new Map<string, HeldInput[]>()
   /** The desk is closing (or closed its database): turns still finishing write nothing more. */
   let disposed = false
 
@@ -470,6 +507,9 @@ export function createAgent({
 
         const messageId = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.input)
         publishMessage(updateToolMessage(db, messageId, 'pending'))
+        safely('notify that an approval is waiting', () =>
+          onTurnSignal({ kind: 'approval', sessionId, toolName: event.toolName, input: event.input }),
+        )
         const decision = await waitForDecision(sessionId, messageId, event.toolName, event.input, hints, ctx.signal)
         if (decision === 'deny') {
           publishMessage(updateToolMessage(db, messageId, 'denied', ''))
@@ -578,10 +618,19 @@ export function createAgent({
     bindSources(sessionId, live)
     switch (event.type) {
       case 'message_start': {
-        if (event.message.role !== 'assistant') return
+        if (event.message.role !== 'assistant') {
+          // A queued message reaching the model: it is where it was said from now on, after whatever
+          // the turn has written so far.
+          claimDelivery(sessionId, live, userTextOf(event.message))
+          return
+        }
         const completed = new Set<string>()
         const snapshot = sourceSnapshot(event.message, completed, messageToolNames, false)
         live.source = { id: createDisplaySource(db, sessionId, snapshot, live.wake), completed }
+        return
+      }
+      case 'queue_update': {
+        noteQueue(sessionId, live, event)
         return
       }
       case 'message_update': {
@@ -653,6 +702,68 @@ export function createAgent({
         return
       }
     }
+  }
+
+  /**
+   * pi sends `queue_update` right before a queued message starts, so a queue that got shorter names
+   * what it is delivering. Matching on the text would not do: pi expands `/skill:` and templates
+   * before queueing, and the delivered text is the expanded one.
+   */
+  function noteQueue(
+    sessionId: string,
+    live: Live,
+    event: { steering: readonly string[]; followUp: readonly string[] },
+  ) {
+    const size = { steer: event.steering.length, followUp: event.followUp.length }
+    // While withdrawing or re-queuing, the queue shrinks on desk's own account: that is no delivery.
+    if (live.requeueing) return
+    if (size.steer < live.piQueue.steer) claimFirst(live, 'steer')
+    else if (size.followUp < live.piQueue.followUp) claimFirst(live, 'followUp')
+    live.piQueue = size
+    // Anything still held goes the moment pi is streaming (a turn just began, or a compaction ended).
+    void drainHeld(sessionId, live).catch((error) => console.error('could not queue a held message', error))
+  }
+
+  /** The text of a message pi is starting, as the row would hold it. */
+  function userTextOf(message: unknown) {
+    const content = (message as { content?: { type: string; text?: string }[] }).content
+    if (!Array.isArray(content)) return ''
+    return content
+      .map((part) => (part.type === 'text' ? (part.text ?? '') : ''))
+      .join('')
+      .trim()
+  }
+
+  /** The queued row whose text is exactly this one, if any. */
+  function firstQueuedWithText(live: Live, text: string) {
+    for (const delivery of ['steer', 'followUp'] as QueueDelivery[]) {
+      const id = live.queue[delivery].find((item) => live.queuedInput.get(item)?.text === text)
+      if (id) {
+        live.queue[delivery] = live.queue[delivery].filter((item) => item !== id)
+        live.queuedInput.delete(id)
+        return id
+      }
+    }
+    return null
+  }
+
+  /** The head of a queue is on its way: remember it until its `message_start` names the row. */
+  function claimFirst(live: Live, delivery: QueueDelivery) {
+    const id = live.queue[delivery].shift()
+    if (!id) return
+    live.arriving = id
+    live.queuedInput.delete(id)
+  }
+
+  /** The queued message pi just started is now an ordinary message in the transcript. */
+  function claimDelivery(sessionId: string, live: Live, text: string) {
+    // The queue update names it when it can; matching the text covers a queue pi drained itself.
+    const id = live.arriving ?? firstQueuedWithText(live, text)
+    live.arriving = null
+    if (!id) return
+    // Whatever the turn wrote before it is written first, so the row lands in order.
+    flush(sessionId, live)
+    publishMessage(moveMessageToEnd(db, id, 'complete'))
   }
 
   function recordLiveCursor(sessionId: string, live: Live) {
@@ -780,6 +891,11 @@ export function createAgent({
       written: new Set(),
       flushTimer: null,
       flushFailures: 0,
+      queue: { steer: [], followUp: [] },
+      piQueue: { steer: 0, followUp: 0 },
+      requeueing: false,
+      arriving: null,
+      queuedInput: new Map(),
       dispose: async () => {
         unsubscribe()
         if (current.flushTimer) clearTimeout(current.flushTimer)
@@ -812,8 +928,225 @@ export function createAgent({
     return current
   }
 
+  /**
+   * While the agent works a message waits for the end of the turn unless it is asked in sooner: the
+   * Queue sheet's up arrow (or ⌘/Ctrl+Enter) promotes it to a steer.
+   */
+  function deliveryOf(value: unknown): QueueDelivery {
+    return value === 'steer' ? 'steer' : 'followUp'
+  }
+
+  /**
+   * pi runs an extension command on the spot, even mid-turn (`_tryExecuteExtensionCommand`). A queued
+   * `/mcp` would take over the running turn, so only skill commands and prompt templates go in.
+   */
+  function rejectCommandWhileBusy(text: string) {
+    if (!text.startsWith('/') || text.startsWith('/skill:')) return
+    throw new HttpError(400, 'Commands cannot run while the agent is working. Wait for the turn to end.')
+  }
+
+  function toPiImages(images: TurnImage[]) {
+    return images.length
+      ? { images: images.map((image) => ({ type: 'image' as const, data: image.data, mimeType: image.mimeType })) }
+      : undefined
+  }
+
+  /** Hands a queued message to pi's queue. `isStreaming` is the only moment pi accepts one. */
+  async function handToPi(live: Live, input: HeldInput) {
+    live.queue[input.delivery].push(input.id)
+    live.queuedInput.set(input.id, input)
+    await live.session.prompt(input.text, {
+      ...toPiImages(input.images),
+      streamingBehavior: input.delivery,
+    })
+    // pi's own `queue_update` may arrive after this returns: count it here so a camera that later
+    // shrinks is recognised as that message being delivered, not as a queue desk emptied itself.
+    live.piQueue[input.delivery] = Math.min(live.piQueue[input.delivery] + 1, live.queue[input.delivery].length)
+  }
+
+  /**
+   * Puts a message sent mid-turn where it can wait for pi: its queue when pi is streaming, desk's own
+   * `held` while the turn is starting up (pi would start a second run) or when it is a wake turn or a
+   * compaction (pi takes none of those).
+   */
+  async function enqueue(sessionId: string, input: HeldInput, takesNow: boolean) {
+    if (takesNow) {
+      const live = await lives.get(sessionId)?.catch(() => null)
+      if (live?.session.isStreaming) {
+        await handToPi(live, input)
+        return
+      }
+    }
+    const list = held.get(sessionId) ?? []
+    held.set(sessionId, [...list, input])
+  }
+
+  /** Gives the held messages to pi, once it has a run going. Called on the first event of a turn. */
+  /** Registers held messages in pi's queue without starting a run: the next `prompt()` picks them up. */
+  async function handHeldToQueue(sessionId: string, live: Live) {
+    const list = held.get(sessionId)
+    if (!list?.length) return
+    held.delete(sessionId)
+    for (const input of list) {
+      try {
+        await handToPi(live, input)
+      } catch (error) {
+        console.error('could not queue a message into the turn', error)
+        held.set(sessionId, [...(held.get(sessionId) ?? []), input])
+      }
+    }
+  }
+
+  /** After a run turned out to be in flight (a compaction, a retry): held messages join it now. */
+  async function drainHeld(sessionId: string, live: Live) {
+    if (!live.session.isStreaming) return
+    await handHeldToQueue(sessionId, live)
+  }
+
+  /**
+   * Starts a new turn from the first held message, with any others queued after it. `false` when there
+   * is nothing held for this chat. Runs in the same `running` claim: the chat does not settle between.
+   */
+  function startHeld(sessionId: string, model: PiModel): boolean {
+    const list = held.get(sessionId)
+    if (!list?.length) return false
+    held.delete(sessionId)
+    const [first, ...rest] = list
+    // The rest waits for this turn's end, then runs as a turn of its own: pi has stopped by then, so
+    // `streamingBehavior` no longer applies and a follow-up would never be read.
+    if (rest.length) held.set(sessionId, rest)
+    const started = safely('start the message sent during the background turn', () => {
+      publishMessage(moveMessageToEnd(db, first!.id, 'complete'))
+      running.add(sessionId)
+      void runTurn(sessionId, first!.text, model, first!.images, first!.id).catch((error) =>
+        console.error('pi turn failed', error),
+      )
+    })
+    if (!started) held.set(sessionId, list)
+    return started
+  }
+
+  /**
+   * After `prompt()` returns: anything not delivered goes in now, in this same turn. pi checks its
+   * queues a moment before the run ends, so a message that lands in that gap would sit there forever.
+   */
+  async function deliverLeftovers(sessionId: string, live: Live) {
+    for (let round = 0; round < 5; round++) {
+      await drainHeld(sessionId, live)
+      // What pi still holds, by the rows desk kept for them. pi checked its queues a moment before the
+      // run ended, so a message in this gap would sit there forever: take them back and send them again.
+      if (!live.queue.steer.length && !live.queue.followUp.length) return
+      const inputs = [...live.queue.steer, ...live.queue.followUp]
+        .map((id) => live.queuedInput.get(id))
+        .filter((input): input is HeldInput => Boolean(input))
+      live.requeueing = true
+      try {
+        live.session.clearQueue()
+      } finally {
+        live.requeueing = false
+      }
+      live.queue = { steer: [], followUp: [] }
+      live.piQueue = { steer: 0, followUp: 0 }
+      live.queuedInput.clear()
+      live.arriving = null
+      if (!inputs.length) return
+      // pi has stopped, so none of them can join a run: each starts one of its own, in order, with its
+      // row moved below what came before, as any turn's is.
+      for (const input of inputs) {
+        publishMessage(moveMessageToEnd(db, input.id, 'complete'))
+        await live.session.prompt(input.text, toPiImages(input.images))
+      }
+    }
+  }
+
+  /**
+   * A stop: everything not delivered comes back. pi's queues are cleared first (its `abort` leaves them),
+   * the rows are removed and their text returned so the device that stopped can put it back in the box.
+   */
+  function takeUnsent(sessionId: string, live: Live) {
+    live.requeueing = true
+    try {
+      live.session.clearQueue()
+    } finally {
+      live.requeueing = false
+    }
+    const ids = [...live.queue.steer, ...live.queue.followUp]
+    live.queue = { steer: [], followUp: [] }
+    live.piQueue = { steer: 0, followUp: 0 }
+    live.arriving = null
+    const fromHeld = (held.get(sessionId) ?? []).map((input) => input.id)
+    held.delete(sessionId)
+    const returned: { text: string; images: number }[] = []
+    for (const id of [...ids, ...fromHeld]) {
+      const row = getMessage(db, id)
+      if (!row || (row.queued !== 'steer' && row.queued !== 'followUp')) continue
+      returned.push({ text: row.content, images: row.attachments.length })
+      if (attachmentStore) attachmentStore.remove(row.attachments)
+      deleteMessage(db, id)
+      hub.publish(sessionId, { type: 'message-removed', messageId: id })
+    }
+    return returned
+  }
+
+  /** A chat closed or unreachable: its held messages go, saying they were not sent. */
+  function dropHeld(sessionId: string) {
+    const list = held.get(sessionId) ?? []
+    held.delete(sessionId)
+    const returned: { text: string; images: number }[] = []
+    for (const input of list) {
+      const row = getMessage(db, input.id)
+      if (!row) continue
+      returned.push({ text: row.content, images: row.attachments.length })
+      if (attachmentStore) attachmentStore.remove(row.attachments)
+      deleteMessage(db, input.id)
+      hub.publish(sessionId, { type: 'message-removed', messageId: input.id })
+    }
+    return returned
+  }
+
+  /**
+   * Rewrites pi's queue: pi cannot drop or reorder a single message, so it is cleared and `change`
+   * decides what goes back, in what order and how. Images go back too (`queuedInput` kept them).
+   * Steers are handed over first, as pi delivers them first.
+   */
+  async function requeue(sessionId: string, live: Live, change: (inputs: HeldInput[]) => HeldInput[]) {
+    const current = [...live.queue.steer, ...live.queue.followUp]
+      .map((id) => live.queuedInput.get(id))
+      .filter((input): input is HeldInput => Boolean(input))
+    live.requeueing = true
+    try {
+      live.session.clearQueue()
+    } finally {
+      live.requeueing = false
+    }
+    live.queue = { steer: [], followUp: [] }
+    live.piQueue = { steer: 0, followUp: 0 }
+    live.queuedInput.clear()
+    const next = change(current)
+    const ordered = [
+      ...next.filter((input) => input.delivery === 'steer'),
+      ...next.filter((input) => input.delivery === 'followUp'),
+    ]
+    for (const input of ordered) {
+      try {
+        await handToPi(live, input)
+      } catch (error) {
+        console.error('could not put a queued message back', error)
+        held.set(sessionId, [...(held.get(sessionId) ?? []), input])
+      }
+    }
+  }
+
+  /** Takes one message out of pi's queue; the rest go back in the same order. */
+  async function removeFromQueue(sessionId: string, live: Live, messageId: string) {
+    if (!live.queue.steer.includes(messageId) && !live.queue.followUp.includes(messageId)) return
+    if (live.arriving === messageId) live.arriving = null
+    await requeue(sessionId, live, (inputs) => inputs.filter((input) => input.id !== messageId))
+  }
+
   function failTurn(sessionId: string, error: unknown) {
     const text = error instanceof Error ? error.message : String(error)
+    safely('notify that the turn failed', () => onTurnSignal({ kind: 'error', sessionId, error: text }))
     const message = insertMessage(db, {
       sessionId,
       role: 'assistant',
@@ -831,7 +1164,9 @@ export function createAgent({
     userMessageId?: string,
     thinkingLevel?: ThinkingLevel,
   ) {
+    const startedAt = Date.now()
     let live: Live | undefined
+    let failed = false
     try {
       live = await getLive(sessionId, model)
       // If external CLI turns arrived just before this user message, keep the user row after them.
@@ -847,27 +1182,48 @@ export function createAgent({
       // Session-only: pi clamps the level to what the model supports.
       if (thinkingLevel) live.session.setThinkingLevel(thinkingLevel)
       live.step = null
-      await live.session.prompt(
-        text,
-        images.length
-          ? { images: images.map((image) => ({ type: 'image' as const, data: image.data, mimeType: image.mimeType })) }
-          : undefined,
-      )
+      live.queue = { steer: [], followUp: [] }
+      live.piQueue = { steer: 0, followUp: 0 }
+      await live.session.prompt(text, toPiImages(images))
+      // This prompt is the run: held messages queue behind it, in the order they were sent.
+      await handHeldToQueue(sessionId, live)
+      await deliverLeftovers(sessionId, live)
       await drainWrites(sessionId, live)
       recordLiveCursor(sessionId, live)
     } catch (error) {
       // An HttpError is a problem the user can fix (missing folder, unknown model); it shows in the chat.
       if (!(error instanceof HttpError)) console.error('pi turn failed', error)
-      safely('record why the turn failed', () => failTurn(sessionId, error))
+      failed = true
+      safely('record why the turn turned out badly', () => failTurn(sessionId, error))
     } finally {
       // A turn that threw may still hold the end of its reply.
       if (live) await drainWrites(sessionId, live)
       // In memory first: whatever the database does next, the chat takes messages again.
       running.delete(sessionId)
       if (live) safely('record where the transcript ends', () => recordLiveCursor(sessionId, live!))
+      // A message sent during the turn that did not make it in runs now, without settling in between.
+      if (startHeld(sessionId, model)) return
+      // A turn the user stopped, or one that failed (already reported), says nothing more.
+      const stopped = live?.lastStop?.reason === 'aborted'
+      if (!failed && !stopped) {
+        safely('notify that the turn finished', () =>
+          onTurnSignal({ kind: 'finished', sessionId, text: lastReplyText(sessionId), startedAt }),
+        )
+      }
       settle(sessionId)
       scheduleIdleUnload(sessionId)
     }
+  }
+
+  /** The newest thing the agent said, for a "finished" notification's line. */
+  function lastReplyText(sessionId: string) {
+    const row = db
+      .query<{ content: string }, [string]>(
+        `SELECT content FROM messages WHERE session_id = ? AND role = 'assistant' AND content != ''
+         ORDER BY display_order DESC, item_order DESC, rowid DESC LIMIT 1`,
+      )
+      .get(sessionId)
+    return row?.content ?? ''
   }
 
   async function runCompaction(sessionId: string, model: PiModel) {
@@ -967,10 +1323,8 @@ export function createAgent({
         }
         running.delete(sessionId)
         if (live) safely('record where the transcript ends', () => recordLiveCursor(sessionId, live!))
-        const next = queued.get(sessionId)
-        queued.delete(sessionId)
-        // A message the user sent meanwhile goes now, without the chat settling in between.
-        if (!next || !safely('start the message sent during the background turn', next)) {
+        // Messages the user sent meanwhile go now, without the chat settling in between.
+        if (!startHeld(sessionId, model)) {
           settle(sessionId)
           scheduleIdleUnload(sessionId)
         }
@@ -1033,6 +1387,8 @@ export function createAgent({
       images: TurnImage[] = [],
       attachments: AttachmentDTO[] = [],
       thinkingLevel?: ThinkingLevel,
+      /** Only while the chat is working: how the message joins the turn. Idle, it starts a new one. */
+      delivery?: QueueDelivery,
     ) {
       const session = getSession(db, sessionId)
       if (!session) throw new HttpError(404, 'Session not found.')
@@ -1051,10 +1407,16 @@ export function createAgent({
       }
 
       if (running.has(sessionId)) {
-        // The chat is answering a background event, not the user: take the message and send it after.
-        if (session.runKind !== 'wake' || queued.has(sessionId)) {
-          throw new HttpError(409, 'The agent is still working in this chat. Wait for it or stop it first.')
+        // A tool is waiting for the user: steer cannot get in until it is answered, and answering it for
+        // them would cancel a command they may still want. Say so, plainly.
+        if (hasPendingWaiter(sessionId)) {
+          throw new HttpError(409, 'A tool is waiting for your approval. Answer it, or stop the turn.')
         }
+        // A background wake turn or a compaction cannot take it at all: desk holds it until that ends,
+        // and it starts a turn of its own then. That is a follow-up, whatever was asked for.
+        const takesNow = session.runKind !== 'wake' && session.runKind !== 'compaction'
+        const how = takesNow ? deliveryOf(delivery) : 'followUp'
+        rejectCommandWhileBusy(userText)
         setSessionModel(db, sessionId, modelKey(model))
         const waiting = insertMessage(db, {
           sessionId,
@@ -1062,14 +1424,13 @@ export function createAgent({
           content: userText,
           attachments,
           status: 'pending',
+          queued: how,
         })
         publishMessage(waiting)
-        queued.set(sessionId, () => {
-          // Below whatever the background turn wrote, as it is answered after it.
-          publishMessage(moveMessageToEnd(db, waiting.id, 'complete'))
-          begin(waiting.id)
-        })
-        return { session, userMessage: waiting, queued: true }
+        void enqueue(sessionId, { id: waiting.id, text: userText, images, delivery: how }, takesNow).catch((error) =>
+          console.error('could not queue a message', error),
+        )
+        return { session, userMessage: waiting, queued: true, delivery: how }
       }
 
       if (attachmentStore) {
@@ -1185,9 +1546,67 @@ export function createAgent({
       for (const [, waiter] of waiters) {
         if (waiter.sessionId === sessionId) waiter.resolve('deny')
       }
-      const live = lives.get(sessionId)
-      if (live) await (await live.catch(() => null))?.session.abort()
-      return { ok: true as const }
+      const pending = lives.get(sessionId)
+      const live = pending ? await pending.catch(() => null) : null
+      // Unsent messages would otherwise be delivered into the next turn.
+      const unsent = live ? takeUnsent(sessionId, live) : dropHeld(sessionId)
+      if (live) await live.session.abort()
+      return { ok: true as const, returned: unsent }
+    },
+
+    /**
+     * Sends a queued message now: a follow-up waiting for the end of the turn becomes a steer, which pi
+     * reads once the running step's tool calls have finished. Nothing running is interrupted. 409 once
+     * pi has delivered it.
+     */
+    async promote(sessionId: string, messageId: string) {
+      const message = getMessage(db, messageId)
+      if (!message || message.sessionId !== sessionId) throw new HttpError(404, 'Message not found.')
+      if (message.queued !== 'steer' && message.queued !== 'followUp') {
+        throw new HttpError(409, 'That message was already delivered.')
+      }
+      if (message.queued === 'steer') return { ok: true as const, message }
+      const list = held.get(sessionId)
+      const waiting = list?.find((input) => input.id === messageId)
+      if (waiting && list) {
+        // Not in pi yet: it goes first, as a steer if the turn can take one when it is handed over.
+        held.set(sessionId, [{ ...waiting, delivery: 'steer' }, ...list.filter((input) => input !== waiting)])
+      } else {
+        const pending = lives.get(sessionId)
+        const live = pending ? await pending.catch(() => null) : null
+        if (live?.queue.followUp.includes(messageId)) {
+          await requeue(sessionId, live, (inputs) =>
+            inputs.map((input) => (input.id === messageId ? { ...input, delivery: 'steer' } : input)),
+          )
+        }
+      }
+      const updated = setMessageQueued(db, messageId, 'steer')
+      publishMessage(updated)
+      return { ok: true as const, message: updated ?? message }
+    },
+
+    /** Takes one queued message back out. 409 when pi already delivered it. */
+    async withdraw(sessionId: string, messageId: string) {
+      const message = getMessage(db, messageId)
+      if (!message || message.sessionId !== sessionId) throw new HttpError(404, 'Message not found.')
+      if (message.queued !== 'steer' && message.queued !== 'followUp' && message.queued !== 'dropped') {
+        throw new HttpError(409, 'That message was already delivered.')
+      }
+      if (message.queued !== 'dropped') {
+        const pending = lives.get(sessionId)
+        const live = pending ? await pending.catch(() => null) : null
+        if (live) await removeFromQueue(sessionId, live, messageId)
+        const list = held.get(sessionId)
+        if (list)
+          held.set(
+            sessionId,
+            list.filter((input) => input.id !== messageId),
+          )
+      }
+      if (attachmentStore) attachmentStore.remove(message.attachments)
+      const removed = deleteMessage(db, messageId)
+      hub.publish(sessionId, { type: 'message-removed', messageId })
+      return { ok: true as const, text: removed?.content ?? message.content }
     },
 
     async closeSession(sessionId: string) {
@@ -1199,6 +1618,7 @@ export function createAgent({
       lives.delete(sessionId)
       running.delete(sessionId)
       queued.delete(sessionId)
+      held.delete(sessionId)
       if (pending) {
         const live = await pending.catch(() => null)
         if (live) {

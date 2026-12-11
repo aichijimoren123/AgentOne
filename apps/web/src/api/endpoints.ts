@@ -18,6 +18,8 @@ import type {
   Message,
   MessageBody,
   ModelList,
+  PushKind,
+  QueueDelivery,
   Project,
   Provider,
   Session,
@@ -448,9 +450,17 @@ export function cancelTask(id: string) {
   return request<unknown>(node(`/api/tasks/${encodeURIComponent(id)}/cancel`), { method: 'POST' })
 }
 
-/** The server's push key, and the endpoints this device has registered. */
+/** What this browser is told: `events: null` means every kind. */
+export type PushSubscriptionEvents = { endpoint: string; events: PushKind[] | null }
+
+/** The server's push key, and the endpoints this device has registered, with what each one sends. */
 export function getPush() {
-  return request<{ publicKey: string; endpoints: string[] }>('/api/push')
+  return request<{ publicKey: string; endpoints: string[]; subscriptions: PushSubscriptionEvents[] }>('/api/push')
+}
+
+/** Narrows what this device is told. Only this browser session's subscriptions can be changed. */
+export function setPushEvents(endpoint: string, events: PushKind[]) {
+  return request<unknown>('/api/push/subscription/events', { method: 'PUT', body: json({ endpoint, events }) })
 }
 
 export function savePushSubscription(subscription: PushSubscriptionJSON) {
@@ -530,11 +540,12 @@ export function sendMessage(
   model: string,
   images: { mimeType: string; data: string; name: string }[] = [],
   thinkingLevel?: ThinkingLevel,
+  delivery?: QueueDelivery,
 ) {
-  return request<{ session: Session; userMessage: Message; queued?: boolean }>(`${sessionPath(sessionId)}/messages`, {
-    method: 'POST',
-    body: json({ content, model, images, thinkingLevel }),
-  })
+  return request<{ session: Session; userMessage: Message; queued?: boolean; delivery?: QueueDelivery }>(
+    `${sessionPath(sessionId)}/messages`,
+    { method: 'POST', body: json({ content, model, images, thinkingLevel, delivery }) },
+  )
 }
 
 export function attachmentUrl(id: string) {
@@ -548,8 +559,26 @@ export function decideToolCall(toolId: string, decision: ToolDecision) {
   })
 }
 
+/** Stops the turn. `returned` is what was queued and never delivered: the text goes back in the box. */
 export function stopSession(sessionId: string) {
-  return request<unknown>(`${sessionPath(sessionId)}/abort`, { method: 'POST' })
+  return request<{ ok: true; returned?: { text: string; images: number }[] }>(`${sessionPath(sessionId)}/abort`, {
+    method: 'POST',
+  })
+}
+
+/** Sends a queued message now: it goes in once the running step's tools finish. 409 once delivered. */
+export function sendQueuedNow(sessionId: string, messageId: string) {
+  return request<{ ok: true; message: Message }>(
+    `${sessionPath(sessionId)}/queued/${encodeURIComponent(messageId)}/steer`,
+    { method: 'POST' },
+  )
+}
+
+/** Takes back a message queued while the agent was working. 409 once pi has delivered it. */
+export function withdrawQueuedMessage(sessionId: string, messageId: string) {
+  return request<{ ok: true; text: string }>(`${sessionPath(sessionId)}/queued/${encodeURIComponent(messageId)}`, {
+    method: 'DELETE',
+  })
 }
 
 /** `null` until pi has loaded the chat (its first turn since the server started). */

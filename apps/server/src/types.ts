@@ -10,6 +10,9 @@ export type ApprovalMode = 'ask' | 'auto' | 'full'
 export type RunKind = 'turn' | 'wake' | 'compaction'
 export type MessageRole = 'user' | 'assistant' | 'tool'
 export type MessageStatus = 'complete' | 'streaming' | 'pending'
+
+/** How a message sent mid-turn is delivered. See docs/plan/lody-m1.md, L1. */
+export type QueueDelivery = 'steer' | 'followUp'
 /**
  * pending: waiting for the user to approve. running: executing. done / error: finished.
  * denied: the user said no, so it never ran.
@@ -95,6 +98,11 @@ export type MessageDTO = {
   toolInput: ToolInput | null
   toolStatus: ToolStatus | null
   status: MessageStatus
+  /**
+   * A user message sent while the agent was working: `steer` goes in when the running tool finishes,
+   * `followUp` after the turn. `dropped` means the server stopped before it was delivered.
+   */
+  queued?: QueueDelivery | 'dropped'
   createdAt: number
   /** Set on paged reads. Absent means the legacy full body. */
   body?: MessageBody
@@ -382,6 +390,8 @@ export type ServerEvent =
   | ProjectionEvent
   | { type: 'token'; messageId: string; delta: string }
   | { type: 'message'; message: MessageDTO }
+  /** A row taken away: a queued message its sender withdrew, or that a stop left unsent. */
+  | { type: 'message-removed'; messageId: string }
   | { type: 'session'; session: SessionDTO }
 
 /** Events on the global stream (`/api/events`), sent to every paired browser. */
