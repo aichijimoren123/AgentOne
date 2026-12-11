@@ -95,7 +95,7 @@
 | **V1** | **聊天页顶部有一条灰带。** app bar 用的是托盘色 `#fafafa`，下面的内容是白色，手机上两层容器都铺满全屏后，这 48px 就成了一条和内容无关的色带；标题又是 650 字重，顶部显得很重 | `toolbars.md › Best practices`："Reduce the use of toolbar backgrounds"，用滚动边缘效果区分 | 手机 app bar 改成和内容同色（`bg-background`），只在内容滚到它下面时出现 1px 分隔线；标题 15px，用 `font-medium`（改完后是 500） |
 | **V2** | **会话列表的主要内容被挤到屏幕下半部分。** 顶部依次是 Logo、搜索、头像，然后是 Code review、Plugins 两行导航、"Chats" 标题、"Today" 分组，第一条会话从 y≈245 开始 | `toolbars.md › Phone (iOS)`：用大标题帮助定位；`designing-for-ios.md`：减少屏幕上的控件 | 顶部改成大标题 "Chats"（28px，滚动时缩成 app bar 里的标题），搜索和头像留在右上角；Code review 和 Plugins 移到头像菜单里，或者放到列表底部做次级入口；去掉单独的 "Chats" 小标题，只保留日期分组 |
 | **V3** | **页面头部写法不统一。** 聊天页和代码审查页是"图标 Back"，设置页是"← Back"文字按钮，侧面板（已修）是图标 Back 加标题，主机页是 Logo 加 28px 标题 | `toolbars.md › Navigation`："don't use a text label that says Back" | 抽一个 `MobileAppBar`（Back 图标、标题、右侧操作），四类页面共用；设置页改成标准 Back 图标 |
-| **V4** | **设置页的分区导航是横向滚动的胶囊**，一屏只能看到两个半 | `settings.md`；`lists-and-tables.md` | 手机改成两级页面：第一级是分组列表（General / Models / Background updates / Activity / Account），点击后推入详情页，复用 V3 的 app bar 和 M2 的转场 |
+| **V4** | **（已完成，分支 `feat/phone-settings`）** **设置页的分区导航是横向滚动的胶囊**，一屏只能看到两个半 | `settings.md`；`lists-and-tables.md` | 手机改成两级页面：第一级是分组列表（General / Models / Background updates / Activity / Account），点击后推入详情页，复用 V3 的 app bar 和 M2 的转场 |
 | **V5** | **侧面板的工具页**是 4 个大卡片在屏幕中间垂直居中，上下大面积留白 | `lists-and-tables.md › Best practices` | 手机改成靠顶部的分组列表行（图标、名称、一行说明），和主机列表同一种样式 |
 | **V6** | **（已完成）** **底部面板的标题和强调不统一。** 标题有 "Model"（名词）、"How should actions be approved?"（问句）、"Add to message"、"Start in"；Full access 选项连说明文字整段都是红色 | `writing.md`；`color.md`：一种颜色只表达一种含义 | 标题统一用简短名词（Model / Permissions / Add / Project）；Full access 只把标题和图标标红，说明文字用 muted；当前选中项统一用右侧对勾 |
 

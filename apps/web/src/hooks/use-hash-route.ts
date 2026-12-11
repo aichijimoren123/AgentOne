@@ -36,6 +36,13 @@ export const MOBILE_HOST_STATE = { mobileStack: 'host' } as const
 /** History state set when a phone pushes one workspace's sessions on top of the workspaces page. */
 export const MOBILE_SESSIONS_STATE = { mobileStack: 'sessions' } as const
 
+/** Phones show the settings list and each settings page as pages of their own; wider screens show both at once. */
+function phoneViewport() {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(max-width: 767px)').matches
+    : false
+}
+
 type NavigateOptions = { replace?: boolean; state?: unknown }
 
 /** Returns the workspace path for the current context (standalone vs inside a hub host). */
@@ -178,6 +185,7 @@ export function stackDirection(from: Route, to: Route): 'back' | 'forward' {
 }
 
 export function paneKey(route: Route) {
+  if (route.name === 'settings') return phoneViewport() && route.section ? 'settings:page' : 'settings'
   if (route.name !== 'chat') return route.name
   const thread = route.sessionId
     ? `s:${route.sessionId}`
@@ -196,6 +204,8 @@ function depth(route: Route) {
     if (route.projectId) return 2
     return 1
   }
+  // A settings page sits one step deeper than the settings list, so leaving it slides back.
+  if (route.name === 'settings') return route.section ? 4 : 3
   return 3
 }
 

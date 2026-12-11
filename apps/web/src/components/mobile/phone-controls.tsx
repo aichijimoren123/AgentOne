@@ -24,3 +24,23 @@ export function PhoneCircleButton({
     </button>
   )
 }
+
+/** The iOS switch's track and thumb (51 × 31): blue when on, Control Fill when off. Inside a `role="switch"` row. */
+export function PhoneSwitchTrack({ checked }: { checked: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'relative h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors motion-reduce:transition-none',
+        checked ? 'bg-accent-blue' : 'bg-control-fill',
+      )}
+    >
+      <span
+        className={cn(
+          'block size-[27px] rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.2)] transition-transform motion-reduce:transition-none',
+          checked && 'translate-x-5',
+        )}
+      />
+    </span>
+  )
+}

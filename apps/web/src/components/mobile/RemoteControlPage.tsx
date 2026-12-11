@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useAuth } from '@/state/auth-context'
 import { useTerminals } from '@/state/terminal-context'
 import type { Terminal } from '@/types'
+import { PhoneSettingsSheet } from '@/components/settings/PhoneSettings'
 import { PhoneToolbar } from './PhoneToolbar'
 
 /**
@@ -85,6 +86,7 @@ export function RemoteControlPage() {
           />
         </DialogContent>
       </Dialog>
+      <PhoneSettingsSheet />
     </div>
   )
 }

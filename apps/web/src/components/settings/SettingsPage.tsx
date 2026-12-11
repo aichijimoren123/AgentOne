@@ -1,19 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import {
-  Activity,
-  AppWindow,
-  ArrowLeft,
-  ArrowUpRight,
-  BellRing,
-  BookOpen,
-  Box,
-  Laptop,
-  Palette,
-  Search,
-  Settings,
-  User,
-  type LucideIcon,
-} from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Search, type LucideIcon } from 'lucide-react'
 import { HostOfflineNotice } from '@/components/chat/HostOfflineNotice'
 import { UserMenu } from '@/components/sidebar/UserMenu'
 import { Button } from '@/components/ui/button'
@@ -22,126 +8,25 @@ import { chatRoutePath, navigate } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import { cn } from '@/lib/utils'
-import { useTerminals } from '@/state/terminal-context'
-import { AccountSection } from './AccountSection'
-import { ActivitySection } from './ActivitySection'
-import { AppearanceSection } from './AppearanceSection'
-import { ApplicationSection } from './ApplicationSection'
-import { BackgroundSection } from './BackgroundSection'
-import { GeneralSection } from './GeneralSection'
-import { ModelsSection } from './ModelsSection'
-import { TerminalsGroup } from './TerminalsGroup'
+import { PhoneSettingsRoute } from './PhoneSettings'
+import { LINKS, matchesQuery, useSettingsSections } from './settings-sections'
 
-type Section = {
-  id: string
-  label: string
-  /** One line under the page title, saying what the section is for. */
-  description?: string
-  icon: LucideIcon
-  /** Extra words the settings search matches, besides the label. */
-  keywords: string
-  hostScoped?: boolean
-  hubOnly?: boolean
-  render: () => ReactNode
+/** Phones open Settings as a sheet over the page (PhoneSettings); wider screens get the sidebar layout. */
+export function SettingsPage({ section }: { section: string | null }) {
+  const isPhone = useMediaQuery('(max-width: 767px)')
+  return isPhone ? <PhoneSettingsRoute section={section} /> : <DesktopSettings section={section} />
 }
-
-const ALL_SECTIONS: Section[] = [
-  {
-    id: 'general',
-    label: 'General',
-    description: 'Permissions for new chats, and how the composer sends.',
-    icon: Settings,
-    keywords:
-      'global permissions preset approval ask auto full access input box queued messages queue send immediately steer send message enter command control return keyboard',
-    render: () => <GeneralSection />,
-  },
-  {
-    id: 'application',
-    label: 'Application',
-    description: 'This browser, the version, and where the desk keeps its data.',
-    icon: AppWindow,
-    hostScoped: true,
-    keywords: 'this browser version storage data pi configuration folder projects workspace',
-    render: () => <ApplicationSection />,
-  },
-  {
-    id: 'appearance',
-    label: 'Appearance',
-    description: 'How the desk looks in this browser.',
-    icon: Palette,
-    keywords:
-      'theme light dark system mode contrast strong increase font google sans text size small large chat conversation steps verbose',
-    render: () => <AppearanceSection />,
-  },
-  {
-    id: 'models',
-    label: 'Models',
-    icon: Box,
-    hostScoped: true,
-    keywords: 'provider api key login credentials default',
-    render: () => <ModelsSection />,
-  },
-  {
-    id: 'background',
-    label: 'Background updates',
-    icon: BellRing,
-    hostScoped: true,
-    keywords:
-      'wake proactive notifications notify push quiet hours do not disturb limits mute events schedules reminders timers webhooks',
-    render: () => <BackgroundSection />,
-  },
-  {
-    id: 'activity',
-    label: 'Activity',
-    icon: Activity,
-    hostScoped: true,
-    keywords: 'background tasks commands jobs running events history audit log',
-    render: () => <ActivitySection />,
-  },
-  {
-    id: 'hosts',
-    label: 'Hosts',
-    icon: Laptop,
-    hubOnly: true,
-    keywords: 'terminals hub machines join bind code add remove rename online offline',
-    render: () => <TerminalsGroup />,
-  },
-  {
-    id: 'account',
-    label: 'Account',
-    icon: User,
-    keywords: 'email password change logout sign out browser sessions revoke trust security',
-    render: () => <AccountSection />,
-  },
-]
-
-const LINKS = [{ label: 'pi docs', href: 'https://pi.dev/docs/latest', icon: BookOpen }]
 
 /**
  * Settings in the same frame as chats: a sidebar with Back, search, and sections on the left,
- * the section in a centered column on the right. On phones the sidebar stacks on top.
+ * the section in a centered column on the right.
  */
-export function SettingsPage({ section }: { section: string | null }) {
-  const { hub, current: activeHost } = useTerminals()
+function DesktopSettings({ section }: { section: string | null }) {
+  const { sections, chosen, fallback, hub, activeHost, hostOffline } = useSettingsSections(section)
   const [query, setQuery] = useState('')
-  const hasHost = !hub || activeHost !== null
-  const hostOffline = hub && activeHost !== null && !activeHost.online
-
-  const sections = ALL_SECTIONS.filter((item) => {
-    if (item.hubOnly && !hub) return false
-    if (item.hostScoped && !hasHost) return false
-    return true
-  })
-
-  // Support legacy `#/settings/devices` links by mapping to hosts (hub) or account (standalone).
-  const normalizedSection = section === 'devices' ? (hub ? 'hosts' : 'account') : section
-  // A hub with no host open is about its hosts, so that is where its settings open.
-  const fallback = (hub && !activeHost && sections.find((item) => item.id === 'hosts')) || sections[0]
-  const current = sections.find((item) => item.id === normalizedSection) ?? fallback
+  const current = chosen ?? fallback
   const needle = query.trim().toLowerCase()
-  const matches = needle
-    ? sections.filter((item) => `${item.label} ${item.keywords}`.toLowerCase().includes(needle))
-    : sections
+  const matches = needle ? sections.filter((item) => matchesQuery(item, needle)) : sections
   const navRef = useRef<HTMLElement>(null)
   const desktopNav = useMediaQuery('(min-width: 768px)')
   const shown = matches.some((item) => item.id === current.id)

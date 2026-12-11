@@ -9,6 +9,7 @@ import { SidePanel } from '@/components/side-panel/SidePanel'
 import { MobileSessionList } from '@/components/mobile/MobileSessionList'
 import { MobileWorkspaces } from '@/components/mobile/MobileWorkspaces'
 import { PhoneChatBar } from '@/components/mobile/PhoneChatBar'
+import { PhoneSettingsSheet } from '@/components/settings/PhoneSettings'
 import { backToMobileList, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 import { useTerminals } from '@/state/terminal-context'
@@ -141,6 +142,7 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
           <SidePanel className="h-full w-full" project={project} isDesktop={false} onCollapse={closePanel} />
         </div>
       ) : null}
+      <PhoneSettingsSheet />
       <Toast />
     </div>
   )
