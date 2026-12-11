@@ -448,3 +448,11 @@ test('the chat page More menu has no worktree copies for a chat in the project f
   await screen.findByRole('menuitem', { name: 'New chat' })
   expect(screen.queryByRole('menuitem', { name: 'Copy branch name' })).toBeNull()
 })
+
+test('the account avatar opens Settings, pushed so Back returns here', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1')
+  renderShell()
+  fireEvent.click(screen.getByRole('button', { name: 'Settings, signed in as owner@example.com' }))
+  expect(window.location.hash).toBe('#/settings')
+  expect(window.history.state).toEqual({ mobileStack: 'settings' })
+})

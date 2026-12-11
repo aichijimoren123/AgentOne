@@ -36,6 +36,17 @@ export const MOBILE_HOST_STATE = { mobileStack: 'host' } as const
 /** History state set when a phone pushes one workspace's sessions on top of the workspaces page. */
 export const MOBILE_SESSIONS_STATE = { mobileStack: 'sessions' } as const
 
+/** History state set when a phone pushes the settings list, and then one of its pages, on top. */
+export const MOBILE_SETTINGS_STATE = { mobileStack: 'settings' } as const
+export const MOBILE_SETTINGS_PAGE_STATE = { mobileStack: 'settings-page' } as const
+
+/** Phones show the settings list and each settings page as pages of their own; wider screens show both at once. */
+function phoneViewport() {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(max-width: 767px)').matches
+    : false
+}
+
 type NavigateOptions = { replace?: boolean; state?: unknown }
 
 /** Returns the workspace path for the current context (standalone vs inside a hub host). */
@@ -159,6 +170,26 @@ export function backToWorkspaces() {
   navigate(chatRoutePath(hostId), { replace: true })
 }
 
+/** Leaves the phone settings list for the page it was opened from. A deep link goes to the workspace. */
+export function backFromSettings() {
+  const state = history.state as { mobileStack?: string } | null
+  if (state?.mobileStack === 'settings') {
+    history.back()
+    return
+  }
+  navigate(chatRoutePath(), { replace: true })
+}
+
+/** Leaves a phone settings page for the settings list. A deep link replaces the URL with the list. */
+export function backToSettingsList() {
+  const state = history.state as { mobileStack?: string } | null
+  if (state?.mobileStack === 'settings-page') {
+    history.back()
+    return
+  }
+  navigate('/settings', { replace: true })
+}
+
 /**
  * Leaves a host's workspaces page for Remote Control. Browser Back does the same when the visit
  * pushed a history entry; a deep link replaces the URL so Back does not return to that host.
@@ -178,6 +209,7 @@ export function stackDirection(from: Route, to: Route): 'back' | 'forward' {
 }
 
 export function paneKey(route: Route) {
+  if (route.name === 'settings') return phoneViewport() && route.section ? 'settings:page' : 'settings'
   if (route.name !== 'chat') return route.name
   const thread = route.sessionId
     ? `s:${route.sessionId}`
@@ -196,6 +228,8 @@ function depth(route: Route) {
     if (route.projectId) return 2
     return 1
   }
+  // A settings page sits one step deeper than the settings list, so leaving it slides back.
+  if (route.name === 'settings') return route.section ? 4 : 3
   return 3
 }
 

@@ -19,24 +19,39 @@ export function SettingsGroup({
 }) {
   return (
     <section className={cn('mb-9', className)}>
-      {title ? <h2 className="mb-2.5 px-2 text-sm font-semibold text-foreground">{title}</h2> : null}
+      {/* Phones: a section label in Subhead, like every list on the phone (DESIGN.md → Phone text styles). */}
+      {title ? (
+        <h2 className="mb-2.5 px-2 text-sm font-semibold text-foreground max-md:mb-1.5 max-md:px-1 max-md:text-subhead max-md:font-normal max-md:text-muted-foreground">
+          {title}
+        </h2>
+      ) : null}
       <div className="rounded-(--radius-card) border border-border bg-card px-4">
         <div className="divide-y divide-border-subtle">{children}</div>
       </div>
-      {footer ? <div className="mt-2 px-2 text-xs leading-relaxed text-muted-foreground">{footer}</div> : null}
+      {footer ? (
+        <div className="mt-2 px-2 text-xs leading-relaxed text-muted-foreground max-md:px-1 max-md:text-footnote">
+          {footer}
+        </div>
+      ) : null}
     </section>
   )
 }
 
-/** One row: title and description on the left, a value or control on the right (stacked on phones). */
+/**
+ * One row: title and description on the left, a value or control on the right. On phones the title shares its
+ * line with a control that fits (iOS Settings), a wider control drops to its own line, and the description
+ * always runs the full width underneath, so it is never squeezed beside a control.
+ */
 export function SettingsRow({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children?: ReactNode }) {
+  const hintClass = 'text-xs leading-[18px] text-muted-foreground max-md:text-footnote'
   return (
-    <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-6">
-      <div className="min-w-0 flex-1">
-        <div className="text-sm leading-5 font-medium text-foreground">{label}</div>
-        {hint ? <div className="mt-0.5 text-xs leading-[18px] text-muted-foreground">{hint}</div> : null}
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-3 sm:flex-nowrap sm:gap-6">
+      <div className="min-w-0 flex-[1_1_8rem]">
+        <div className="text-sm leading-5 font-medium text-foreground max-md:text-body max-md:font-normal">{label}</div>
+        {hint ? <div className={cn('mt-0.5 hidden sm:block', hintClass)}>{hint}</div> : null}
       </div>
       {children ? <div className="min-w-0 shrink-0 sm:max-w-[55%] sm:text-right">{children}</div> : null}
+      {hint ? <div className={cn('order-last basis-full sm:hidden', hintClass)}>{hint}</div> : null}
     </div>
   )
 }
