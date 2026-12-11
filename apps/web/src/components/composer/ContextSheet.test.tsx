@@ -217,3 +217,16 @@ describe('the Permissions page', () => {
     expect(screen.getByText('Permissions', { selector: 'h2' })).toBeTruthy()
   })
 })
+
+describe('a skill row', () => {
+  test('is just the name: no icon, no description, a line under it, and the press wash', () => {
+    open()
+    fireEvent.click(screen.getByRole('button', { name: /^Skills/ }))
+    const row = screen.getByRole('button', { name: 'review' })
+    expect(row.textContent).toBe('review')
+    expect(row.querySelector('svg')).toBeNull()
+    expect(screen.queryByText('Review the diff')).toBeNull()
+    expect(row.className).toContain('active:bg-foreground/12')
+    expect(row.querySelector('[data-slot="row-line"]')?.className).toContain('border-b')
+  })
+})
