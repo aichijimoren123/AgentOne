@@ -1,12 +1,14 @@
 import { useRef, useState, type ReactNode } from 'react'
 import {
   Activity,
+  AppWindow,
   ArrowLeft,
   ArrowUpRight,
   BellRing,
   BookOpen,
   Box,
   Laptop,
+  Palette,
   Search,
   Settings,
   User,
@@ -23,6 +25,8 @@ import { cn } from '@/lib/utils'
 import { useTerminals } from '@/state/terminal-context'
 import { AccountSection } from './AccountSection'
 import { ActivitySection } from './ActivitySection'
+import { AppearanceSection } from './AppearanceSection'
+import { ApplicationSection } from './ApplicationSection'
 import { BackgroundSection } from './BackgroundSection'
 import { GeneralSection } from './GeneralSection'
 import { ModelsSection } from './ModelsSection'
@@ -31,6 +35,8 @@ import { TerminalsGroup } from './TerminalsGroup'
 type Section = {
   id: string
   label: string
+  /** One line under the page title, saying what the section is for. */
+  description?: string
   icon: LucideIcon
   /** Extra words the settings search matches, besides the label. */
   keywords: string
@@ -43,10 +49,29 @@ const ALL_SECTIONS: Section[] = [
   {
     id: 'general',
     label: 'General',
+    description: 'Permissions for new chats, and how the composer sends.',
     icon: Settings,
+    keywords:
+      'global permissions preset approval ask auto full access input box queued messages queue send immediately steer send message enter command control return keyboard',
+    render: () => <GeneralSection />,
+  },
+  {
+    id: 'application',
+    label: 'Application',
+    description: 'This browser, the version, and where the desk keeps its data.',
+    icon: AppWindow,
     hostScoped: true,
     keywords: 'this browser version storage data pi configuration folder projects workspace',
-    render: () => <GeneralSection />,
+    render: () => <ApplicationSection />,
+  },
+  {
+    id: 'appearance',
+    label: 'Appearance',
+    description: 'How the desk looks in this browser.',
+    icon: Palette,
+    keywords:
+      'theme light dark system mode contrast strong increase font google sans text size small large chat conversation steps verbose',
+    render: () => <AppearanceSection />,
   },
   {
     id: 'models',
@@ -110,7 +135,9 @@ export function SettingsPage({ section }: { section: string | null }) {
 
   // Support legacy `#/settings/devices` links by mapping to hosts (hub) or account (standalone).
   const normalizedSection = section === 'devices' ? (hub ? 'hosts' : 'account') : section
-  const current = sections.find((item) => item.id === normalizedSection) ?? sections[0]
+  // A hub with no host open is about its hosts, so that is where its settings open.
+  const fallback = (hub && !activeHost && sections.find((item) => item.id === 'hosts')) || sections[0]
+  const current = sections.find((item) => item.id === normalizedSection) ?? fallback
   const needle = query.trim().toLowerCase()
   const matches = needle
     ? sections.filter((item) => `${item.label} ${item.keywords}`.toLowerCase().includes(needle))
@@ -203,8 +230,15 @@ export function SettingsPage({ section }: { section: string | null }) {
       >
         <div className="mx-auto w-full max-w-[760px] px-4 pt-8 pb-16 sm:px-6 md:pt-14">
           <h1 className="px-2 text-xl font-semibold tracking-[-0.01em] font-stretch-normal">{current.label}</h1>
-          <div className="mt-5">
-            {current.hostScoped && hostOffline && current.id !== 'general' ? <HostOfflineNotice /> : current.render()}
+          {current.description ? (
+            <p className="mt-1 px-2 text-sm text-muted-foreground">{current.description}</p>
+          ) : null}
+          <div className="mt-6">
+            {current.hostScoped && hostOffline && current.id !== 'application' ? (
+              <HostOfflineNotice />
+            ) : (
+              current.render()
+            )}
           </div>
         </div>
       </main>

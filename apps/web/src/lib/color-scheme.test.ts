@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { act, renderHook } from '@testing-library/react'
-import { DARK_QUERY, followSystemColorScheme, useColorScheme } from './color-scheme'
+import { DARK_QUERY, followDisplayPrefs, usePrefs } from '@/state/prefs'
+import { useColorScheme } from './color-scheme'
 
 const realMatchMedia = window.matchMedia
 
@@ -30,7 +31,10 @@ function installSystem(dark: boolean) {
 
 test('the html class follows the OS appearance, including a change while the page is open', () => {
   const system = installSystem(true)
-  const stop = followSystemColorScheme()
+  // Appearance → Theme left on System: the class follows the OS (followDisplayPrefs took over from
+  // followSystemColorScheme when the Theme setting arrived).
+  usePrefs.setState({ theme: 'system' })
+  const stop = followDisplayPrefs()
   expect(document.documentElement.classList.contains('dark')).toBe(true)
 
   system.set(false)
@@ -40,6 +44,7 @@ test('the html class follows the OS appearance, including a change while the pag
 
   stop()
   expect(system.listeners.size).toBe(0)
+  delete document.documentElement.dataset.contrast
 })
 
 test('useColorScheme reads the html class and updates when it changes', async () => {

@@ -6,6 +6,7 @@ import { useSessionStream } from '@/hooks/use-session-stream'
 import { takePendingOpen } from '@/lib/push'
 import { useTerminals } from './terminal-context'
 import { readStored, writeStored } from '@/lib/storage'
+import { usePrefs } from '@/state/prefs'
 import { clampThinkingLevel, isThinkingLevel } from '@/lib/thinking'
 import {
   appendToken,
@@ -33,7 +34,6 @@ import { reportViewing } from '@/lib/push'
 
 const MODEL_KEY = 'agent-desk.model'
 const THINKING_KEY = 'agent-desk.thinking-level'
-const APPROVAL_KEY = 'agent-desk.approval-mode'
 /** Per project: whether a new chat starts in a worktree of its own (docs/plan/lody-m2.md §4.1). */
 const WORKTREE_KEY = 'agent-desk.worktree-default'
 /** Per chat: the last background update this browser has seen. */
@@ -72,7 +72,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const raw = readStored(THINKING_KEY)
     return isThinkingLevel(raw) ? raw : null
   })
-  const [draftApprovalMode, setDraftApprovalMode] = useState<ApprovalMode>(() => readApprovalMode())
+  // The permissions a new chat starts with: Settings → General → Global Permissions (state/prefs.ts).
+  const draftApprovalMode = usePrefs((state) => state.defaultApproval)
   const [worktreeDefaults, setWorktreeDefaults] = useState<Record<string, boolean>>(() => readWorktreeDefaults())
   const [seen, setSeen] = useState<Record<string, number>>(() => readSeen())
   const { notice, notify, dismiss: dismissNotice } = useNotice()
@@ -297,15 +298,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const setApprovalMode = useCallback(
     async (mode: ApprovalMode) => {
+      // Before the first message there is no chat yet: the choice is the default new chats start with.
       if (!activeSessionId) {
-        setDraftApprovalMode(mode)
-        writeStored(APPROVAL_KEY, mode)
+        usePrefs.getState().set('defaultApproval', mode)
         return
       }
+      // A chat's own permissions are its own; the default only changes in Settings or on a new chat.
       const updated = await api.setSessionApprovalMode(activeSessionId, mode)
       setSessions((list) => upsertSession(list, updated))
-      setDraftApprovalMode(mode)
-      writeStored(APPROVAL_KEY, mode)
     },
     [activeSessionId],
   )
@@ -596,9 +596,4 @@ function readWorktreeDefaults(): Record<string, boolean> {
   } catch {
     return {}
   }
-}
-
-function readApprovalMode(): ApprovalMode {
-  const raw = readStored(APPROVAL_KEY)
-  return raw === 'auto' || raw === 'full' ? raw : 'ask'
 }
