@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowUpRight, Search, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, Search, type LucideIcon } from 'lucide-react'
 import { HostOfflineNotice } from '@/components/chat/HostOfflineNotice'
 import { UserMenu } from '@/components/sidebar/UserMenu'
 import { Button } from '@/components/ui/button'
@@ -9,7 +9,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import { cn } from '@/lib/utils'
 import { PhoneSettingsRoute } from './PhoneSettings'
-import { LINKS, matchesQuery, useSettingsSections } from './settings-sections'
+import { matchesQuery, useSettingsSections } from './settings-sections'
 
 /** Phones open Settings as a sheet over the page (PhoneSettings); wider screens get the sidebar layout. */
 export function SettingsPage({ section }: { section: string | null }) {
@@ -95,13 +95,6 @@ function DesktopSettings({ section }: { section: string | null }) {
           {matches.length === 0 ? (
             <p className="px-3 py-2 text-sm text-muted-foreground">No settings match “{query.trim()}”.</p>
           ) : null}
-          {needle
-            ? null
-            : LINKS.map(({ label, href, icon }) => (
-                <NavLink key={href} href={href} icon={icon} external>
-                  {label}
-                </NavLink>
-              ))}
         </nav>
 
         <div className="mt-auto hidden md:block">
@@ -135,21 +128,17 @@ function NavLink({
   href,
   icon: Icon,
   active = false,
-  external = false,
   children,
 }: {
   href: string
   icon: LucideIcon
   active?: boolean
-  external?: boolean
   children: ReactNode
 }) {
   return (
     <a
       href={href}
       aria-current={active ? 'page' : undefined}
-      target={external ? '_blank' : undefined}
-      rel={external ? 'noreferrer' : undefined}
       className={cn(
         'relative z-1 flex h-8 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors',
         active ? 'font-medium text-foreground' : 'text-foreground/80 hover:bg-surface-hover',
@@ -157,7 +146,6 @@ function NavLink({
     >
       <Icon className="size-4 shrink-0 text-foreground/70" aria-hidden="true" />
       {children}
-      {external ? <ArrowUpRight className="size-3 text-muted-foreground" aria-hidden="true" /> : null}
     </a>
   )
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Search } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { HostOfflineNotice } from '@/components/chat/HostOfflineNotice'
 import { APPROVAL_MODE_OPTIONS } from '@/components/composer/approval-modes'
 import { PhoneCircleButton, PhoneSwitchTrack } from '@/components/mobile/phone-controls'
@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { useAuth } from '@/state/auth-context'
 import { usePrefs } from '@/state/prefs'
 import { sheetPageFor, useSettingsSheet, type SettingsSheetPage } from '@/state/settings-sheet'
-import { LINKS, useSettingsSections, type Section } from './settings-sections'
+import { useSettingsSections, type Section } from './settings-sections'
 
 /**
  * A settings route on a phone (`#/settings`, `#/settings/<id>`, from a link or a reload): Settings is a sheet
@@ -225,7 +225,6 @@ type RootRow = {
   /** A switch instead of a chevron. */
   toggle?: { checked: boolean; onChange: (checked: boolean) => void }
   page?: SettingsSheetPage
-  href?: string
 }
 
 function SettingsRoot({
@@ -320,10 +319,7 @@ function SettingsRoot({
     { label: 'Agent', rows: ['models', 'background', 'activity', 'hosts'].map(sectionRow) },
     {
       label: 'About',
-      rows: [
-        has('application') ? sectionRow('application') : null,
-        ...LINKS.map((link) => ({ id: link.href, label: link.label, words: 'documentation help', href: link.href })),
-      ],
+      rows: [has('application') ? sectionRow('application') : null],
     },
   ]
 
@@ -398,7 +394,7 @@ function Card({ label, children }: { label?: string; children: ReactNode }) {
   )
 }
 
-/** A row: name, then a value and chevron, a switch, or an outward arrow. The line starts at the name. */
+/** A row: name, then a value and chevron, or a switch. The line starts at the name. */
 function Row({ row, onOpen }: { row: RootRow; onOpen: (page: SettingsSheetPage) => void }) {
   const line =
     'flex min-h-12 min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 pr-4 group-last:border-b-0'
@@ -422,18 +418,6 @@ function Row({ row, onOpen }: { row: RootRow; onOpen: (page: SettingsSheetPage) 
             <PhoneSwitchTrack checked={checked} />
           </span>
         </button>
-      </li>
-    )
-  }
-  if (row.href) {
-    return (
-      <li className="group">
-        <a href={row.href} target="_blank" rel="noreferrer" className={rowClass}>
-          <span className={line}>
-            {name}
-            <ArrowUpRight className="size-[18px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
-          </span>
-        </a>
       </li>
     )
   }
