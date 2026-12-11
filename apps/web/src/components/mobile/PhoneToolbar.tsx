@@ -1,9 +1,9 @@
-import { MOBILE_SETTINGS_STATE, navigate } from '@/hooks/use-hash-route'
+import { useSettingsSheet } from '@/state/settings-sheet'
 import { useAuth } from '@/state/auth-context'
 
 /**
- * The signed-in account. The letter is the email's first character, not a fixed glyph. A tap opens Settings,
- * the phone's way into them (DESIGN.md → Phone → Settings).
+ * The signed-in account. The letter is the email's first character, not a fixed glyph. A tap opens the
+ * Settings sheet, the phone's way into them (DESIGN.md → Phone → Settings).
  */
 export function PhoneAvatar() {
   const { me } = useAuth()
@@ -14,7 +14,7 @@ export function PhoneAvatar() {
     <button
       type="button"
       aria-label={`Settings, signed in as ${email}`}
-      onClick={() => navigate('/settings', { state: MOBILE_SETTINGS_STATE })}
+      onClick={() => useSettingsSheet.getState().show()}
       className="flex size-11 shrink-0 items-center justify-center rounded-full border border-border bg-card transition-colors active:bg-foreground/12 active:duration-0"
     >
       <span className="flex size-9 items-center justify-center rounded-full bg-control-fill text-subhead font-medium text-secondary-foreground">

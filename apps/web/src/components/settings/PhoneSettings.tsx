@@ -1,118 +1,451 @@
-import { useState } from 'react'
-import { ArrowUpRight, ChevronLeft, ChevronRight, Search } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { HostOfflineNotice } from '@/components/chat/HostOfflineNotice'
-import { PhoneCircleButton } from '@/components/mobile/phone-controls'
-import { MOBILE_SETTINGS_PAGE_STATE, backFromSettings, backToSettingsList, navigate } from '@/hooks/use-hash-route'
+import { APPROVAL_MODE_OPTIONS } from '@/components/composer/approval-modes'
+import { PhoneCircleButton, PhoneSwitchTrack } from '@/components/mobile/phone-controls'
+import { PhoneSheet } from '@/components/mobile/PhoneSheet'
+import { chatRoutePath, navigate } from '@/hooks/use-hash-route'
+import { cn } from '@/lib/utils'
 import { useAuth } from '@/state/auth-context'
-import { LINKS, matchesQuery, useSettingsSections, type Section } from './settings-sections'
+import { usePrefs } from '@/state/prefs'
+import { sheetPageFor, useSettingsSheet, type SettingsSheetPage } from '@/state/settings-sheet'
+import { LINKS, useSettingsSections, type Section } from './settings-sections'
 
 /**
- * Settings on a phone (DESIGN.md → Phone → Settings), the way iOS Settings works: `#/settings` is a list of
- * sections under a large title, and each section is a page of its own (`#/settings/<id>`) pushed on top, with a
- * circular Back. Both are phone stack pages: they slide like the rest of the stack and the system Back walks back.
+ * A settings route on a phone (`#/settings`, `#/settings/<id>`, from a link or a reload): Settings is a sheet
+ * there, so open it on that page over the workspace and put the workspace back in the URL.
  */
-export function PhoneSettings({ section }: { section: string | null }) {
-  const { sections, chosen, hostOffline } = useSettingsSections(section)
-  // A section this desk does not show (or none) opens the list.
-  return chosen ? <SettingsPage section={chosen} hostOffline={hostOffline} /> : <SettingsList sections={sections} />
+export function PhoneSettingsRoute({ section }: { section: string | null }) {
+  useEffect(() => {
+    // One tick later: on a fresh load this effect runs before the parents' route listeners are attached
+    // (children's effects run first), and a URL change they miss would leave this page up and the sheet unmounted.
+    const timer = window.setTimeout(() => {
+      navigate(chatRoutePath(), { replace: true })
+      useSettingsSheet.getState().show(sheetPageFor(section))
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [section])
+  return <div className="h-dvh bg-grouped" />
 }
 
-/** Sections in three groups: how the desk runs and looks, what it does, and who you are. */
-const GROUPS: string[][] = [
-  ['general', 'application', 'appearance'],
-  ['models', 'background', 'activity', 'hosts'],
-  ['account'],
-]
+/** History entries the sheet pushes: 1 for the sheet, 2 for a page inside it. */
+const SHEET_STATE = 'settingsSheet'
 
-function SettingsList({ sections }: { sections: Section[] }) {
-  const { me } = useAuth()
-  const [query, setQuery] = useState('')
-  const needle = query.trim().toLowerCase()
-  const groups = GROUPS.map((ids) =>
-    ids
-      .map((id) => sections.find((item) => item.id === id))
-      .filter((item): item is Section => Boolean(item))
-      .filter((item) => !needle || matchesQuery(item, needle)),
-  ).filter((group) => group.length > 0)
+function sheetDepth(): number {
+  const value = (history.state as Record<string, unknown> | null)?.[SHEET_STATE]
+  return typeof value === 'number' ? value : 0
+}
+
+function pushSheetEntry(depth: number) {
+  history.pushState({ ...history.state, [SHEET_STATE]: depth }, '', location.href)
+}
+
+type OptionPage = {
+  title: string
+  options: { value: string; title: string; description?: string; caution?: boolean }[]
+  value: string
+  onChoose: (value: string) => void
+}
+
+/**
+ * Settings on a phone (DESIGN.md → Phone → Settings): a large sheet over the page, opened from the account
+ * avatar, the way ChatGPT and the App Store do it. The list puts the settings themselves first, each with its
+ * current value: the account, Chat, Appearance, Agent, About. A row with a value opens a choice list; a row
+ * for a bigger section opens that section. Both are pages inside the sheet with Back and Done. The system Back
+ * walks back inside the sheet, then closes it.
+ */
+export function PhoneSettingsSheet() {
+  const { open, page, setPage, close } = useSettingsSheet()
+  const { sections, hostOffline } = useSettingsSections(null)
+  const prefs = usePrefs()
+  const wasOpen = useRef(false)
+
+  // History: an entry when the sheet opens, another for a page inside it, so the system Back walks back.
+  useEffect(() => {
+    if (open && !wasOpen.current && sheetDepth() === 0) pushSheetEntry(1)
+    if (!open && wasOpen.current && sheetDepth() > 0) history.go(-sheetDepth())
+    wasOpen.current = open
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    // The page the sheet opened over. A late hashchange for that same URL (the browser's own, after a deep link
+    // was redirected here) is not a navigation away.
+    const openedOver = location.hash
+    function onPopState() {
+      const depth = sheetDepth()
+      if (depth === 0) useSettingsSheet.getState().close()
+      else if (depth === 1) useSettingsSheet.getState().setPage('root')
+    }
+    // A link inside a section that opens another page (a chat, say) leaves Settings behind.
+    function onHashChange() {
+      if (location.hash !== openedOver) useSettingsSheet.getState().close()
+    }
+    window.addEventListener('popstate', onPopState)
+    window.addEventListener('hashchange', onHashChange)
+    return () => {
+      window.removeEventListener('popstate', onPopState)
+      window.removeEventListener('hashchange', onHashChange)
+    }
+  }, [open])
+
+  function openPage(next: SettingsSheetPage) {
+    if (sheetDepth() === 1) pushSheetEntry(2)
+    setPage(next)
+  }
+
+  function back() {
+    if (sheetDepth() === 2) history.back()
+    else setPage('root')
+  }
+
+  const options: Record<string, OptionPage> = {
+    permission: {
+      title: 'Permission Preset',
+      value: prefs.defaultApproval,
+      options: APPROVAL_MODE_OPTIONS.map((option) => ({
+        value: option.value,
+        title: option.title,
+        description: option.description,
+        caution: option.caution,
+      })),
+      onChoose: (value) => prefs.set('defaultApproval', value as typeof prefs.defaultApproval),
+    },
+    'mid-turn': {
+      title: 'Queued Messages',
+      value: prefs.midTurn,
+      options: [
+        {
+          value: 'queue',
+          title: 'Queue',
+          description: 'A message sent while the agent works waits for the end of the turn.',
+        },
+        {
+          value: 'steer',
+          title: 'Send Immediately',
+          description: 'A message sent while the agent works goes into the turn now.',
+        },
+      ],
+      onChoose: (value) => prefs.set('midTurn', value as typeof prefs.midTurn),
+    },
+    theme: {
+      title: 'Theme',
+      value: prefs.theme,
+      options: [
+        { value: 'system', title: 'System', description: "Follows your device's light or dark setting." },
+        { value: 'light', title: 'Light' },
+        { value: 'dark', title: 'Dark' },
+      ],
+      onChoose: (value) => prefs.set('theme', value as typeof prefs.theme),
+    },
+    'text-size': {
+      title: 'Text Size',
+      value: prefs.textSize,
+      options: [
+        { value: 'small', title: 'Small' },
+        { value: 'default', title: 'Default' },
+        { value: 'large', title: 'Large' },
+      ],
+      onChoose: (value) => prefs.set('textSize', value as typeof prefs.textSize),
+    },
+    font: {
+      title: 'Font',
+      value: prefs.font,
+      options: [
+        { value: 'default', title: 'Default', description: 'The system font on a phone, Google Sans on a computer.' },
+        { value: 'google', title: 'Google Sans' },
+        { value: 'system', title: 'System' },
+      ],
+      onChoose: (value) => prefs.set('font', value as typeof prefs.font),
+    },
+  }
+
+  const optionId = page.startsWith('option:') ? page.slice('option:'.length) : null
+  const sectionId = page.startsWith('section:') ? page.slice('section:'.length) : null
+  const option = optionId ? options[optionId] : undefined
+  const section = sectionId ? sections.find((item) => item.id === sectionId) : undefined
+  const sub = Boolean(option || section)
 
   return (
-    <div
-      data-phone-screen="settings"
-      style={{ viewTransitionName: 'phone-page' }}
-      className="flex h-dvh flex-col overflow-hidden bg-grouped text-foreground"
+    <PhoneSheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) close()
+      }}
+      title={option?.title ?? section?.label ?? 'Settings'}
+      size="large"
+      surface="grouped"
+      leading={
+        sub ? (
+          <PhoneCircleButton label="Back" onClick={back}>
+            <ChevronLeft className="size-5" aria-hidden="true" />
+          </PhoneCircleButton>
+        ) : undefined
+      }
+      action={
+        sub ? (
+          <button
+            type="button"
+            onClick={close}
+            className="inline-flex h-10 items-center rounded-full border border-border bg-card px-4 text-body transition-colors select-none active:bg-foreground/12 active:duration-0"
+          >
+            Done
+          </button>
+        ) : undefined
+      }
     >
-      <header className="flex items-center px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))]">
-        <PhoneCircleButton label="Back" onClick={backFromSettings}>
-          <ChevronLeft className="size-5" aria-hidden="true" />
-        </PhoneCircleButton>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-[max(1.5rem,env(safe-area-inset-bottom,0px))]">
-        <h1 className="px-4 pt-2 pb-3 text-large-title font-medium tracking-tight font-stretch-normal">Settings</h1>
-        <div className="px-4 pb-2">
-          <label className="flex h-11 items-center gap-2 rounded-xl bg-muted px-3">
-            <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <input
-              type="search"
-              value={query}
-              placeholder="Search settings"
-              aria-label="Search settings"
-              className="min-w-0 flex-1 bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
+      {option ? (
+        <OptionList
+          option={option}
+          onChoose={(value) => {
+            option.onChoose(value)
+            back()
+          }}
+        />
+      ) : section ? (
+        <div className="px-4 pt-1 pb-8">
+          {section.description ? (
+            <p className="px-1 pb-5 text-subhead text-muted-foreground">{section.description}</p>
+          ) : null}
+          {section.hostScoped && hostOffline && section.id !== 'application' ? <HostOfflineNotice /> : section.render()}
         </div>
+      ) : (
+        <SettingsRoot sections={sections} options={options} onOpen={openPage} />
+      )}
+    </PhoneSheet>
+  )
+}
 
-        {groups.map((group, index) => (
-          <ul key={group[0].id} aria-label={index === 0 ? 'Settings' : undefined} className="pt-5">
-            {group.map((item) => (
-              <SectionRow key={item.id} item={item} detail={item.id === 'account' ? me?.user.email : undefined} />
-            ))}
-          </ul>
-        ))}
-        {groups.length === 0 ? (
-          <p className="px-4 py-8 text-center text-subhead text-muted-foreground">
-            No settings match “{query.trim()}”.
-          </p>
-        ) : null}
+type RootRow = {
+  id: string
+  label: string
+  words: string
+  value?: string
+  caution?: boolean
+  /** A switch instead of a chevron. */
+  toggle?: { checked: boolean; onChange: (checked: boolean) => void }
+  page?: SettingsSheetPage
+  href?: string
+}
 
-        {needle ? null : (
-          <ul className="pt-5">
-            {LINKS.map(({ label, href, icon: Icon }) => (
-              <li key={href} className="group">
-                <a
-                  href={href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex h-[54px] w-full items-center gap-3 pr-4 pl-5 transition-colors active:bg-foreground/12 active:duration-0"
-                >
-                  <Icon className="size-[22px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
-                  <span className="min-w-0 flex-1 truncate text-body">{label}</span>
-                  <ArrowUpRight className="size-[18px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
-                </a>
-              </li>
+function SettingsRoot({
+  sections,
+  options,
+  onOpen,
+}: {
+  sections: Section[]
+  options: Record<string, OptionPage>
+  onOpen: (page: SettingsSheetPage) => void
+}) {
+  const { me } = useAuth()
+  const prefs = usePrefs()
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLowerCase()
+  const has = (id: string) => sections.some((item) => item.id === id)
+  const valueOf = (id: string) => {
+    const page = options[id]
+    return page.options.find((item) => item.value === page.value)
+  }
+  const sectionRow = (id: string): RootRow | null => {
+    const item = sections.find((entry) => entry.id === id)
+    return item ? { id, label: item.label, words: item.keywords, page: `section:${id}` } : null
+  }
+  const permission = valueOf('permission')
+
+  const groups: { label: string; rows: (RootRow | null)[] }[] = [
+    {
+      label: 'Chat',
+      rows: [
+        {
+          id: 'permission',
+          label: 'Permission Preset',
+          words: 'global permissions approval ask auto full access new chat',
+          value: APPROVAL_MODE_OPTIONS.find((item) => item.value === prefs.defaultApproval)?.pillLabel,
+          caution: permission?.caution,
+          page: 'option:permission',
+        },
+        {
+          id: 'mid-turn',
+          label: 'Queued Messages',
+          words: 'queue send immediately steer input box',
+          value: valueOf('mid-turn')?.title,
+          page: 'option:mid-turn',
+        },
+        {
+          id: 'steps',
+          label: 'Keep Steps Open',
+          words: 'conversation steps verbose worked for trace',
+          toggle: {
+            checked: prefs.steps === 'verbose',
+            onChange: (on) => prefs.set('steps', on ? 'verbose' : 'default'),
+          },
+        },
+      ],
+    },
+    {
+      label: 'Appearance',
+      rows: [
+        {
+          id: 'theme',
+          label: 'Theme',
+          words: 'appearance light dark system mode',
+          value: valueOf('theme')?.title,
+          page: 'option:theme',
+        },
+        {
+          id: 'text-size',
+          label: 'Text Size',
+          words: 'font size small large chat',
+          value: valueOf('text-size')?.title,
+          page: 'option:text-size',
+        },
+        {
+          id: 'font',
+          label: 'Font',
+          words: 'google sans system typeface',
+          value: valueOf('font')?.title,
+          page: 'option:font',
+        },
+        {
+          id: 'contrast',
+          label: 'Increase Contrast',
+          words: 'contrast strong accessibility',
+          toggle: {
+            checked: prefs.contrast === 'strong',
+            onChange: (on) => prefs.set('contrast', on ? 'strong' : 'default'),
+          },
+        },
+      ],
+    },
+    { label: 'Agent', rows: ['models', 'background', 'activity', 'hosts'].map(sectionRow) },
+    {
+      label: 'About',
+      rows: [
+        has('application') ? sectionRow('application') : null,
+        ...LINKS.map((link) => ({ id: link.href, label: link.label, words: 'documentation help', href: link.href })),
+      ],
+    },
+  ]
+
+  const visible = groups
+    .map((group) => ({
+      label: group.label,
+      rows: group.rows.filter((row): row is RootRow => {
+        if (!row) return false
+        return !needle || `${row.label} ${row.words}`.toLowerCase().includes(needle)
+      }),
+    }))
+    .filter((group) => group.rows.length > 0)
+
+  return (
+    <div className="px-4 pb-8">
+      <label className="mb-4 flex h-11 items-center gap-2 rounded-xl bg-control-fill px-3">
+        <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <input
+          type="search"
+          value={query}
+          placeholder="Search"
+          aria-label="Search settings"
+          className="min-w-0 flex-1 bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </label>
+
+      {needle || !me ? null : (
+        <Card>
+          <li>
+            <button
+              type="button"
+              onClick={() => onOpen('section:account')}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-foreground/12 active:duration-0"
+            >
+              <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-control-fill text-title-3 font-medium text-secondary-foreground">
+                {Array.from(me.user.email.trim())[0]?.toUpperCase() ?? '?'}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-body">{me.user.email}</span>
+                <span className="text-footnote text-muted-foreground">Account, password, and signed-in browsers</span>
+              </span>
+              <ChevronRight className="size-[18px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
+            </button>
+          </li>
+        </Card>
+      )}
+
+      {visible.map((group) => (
+        <section key={group.label} className="pt-6">
+          <h3 className="px-4 pb-1.5 text-subhead text-muted-foreground">{group.label}</h3>
+          <Card label={group.label}>
+            {group.rows.map((row) => (
+              <Row key={row.id} row={row} onOpen={onOpen} />
             ))}
-          </ul>
-        )}
-      </div>
+          </Card>
+        </section>
+      ))}
+      {visible.length === 0 ? (
+        <p className="py-8 text-center text-subhead text-muted-foreground">No settings match “{query.trim()}”.</p>
+      ) : null}
     </div>
   )
 }
 
-/** A section row, like a workspace row: icon, name, an optional value, a chevron, and an inset line. */
-function SectionRow({ item, detail }: { item: Section; detail?: string }) {
-  const Icon = item.icon
+/** iOS inset grouped: rows on a white card over the grouped background. */
+function Card({ label, children }: { label?: string; children: ReactNode }) {
+  return (
+    <ul aria-label={label} className="overflow-hidden rounded-(--radius-card) bg-card">
+      {children}
+    </ul>
+  )
+}
+
+/** A row: name, then a value and chevron, a switch, or an outward arrow. The line starts at the name. */
+function Row({ row, onOpen }: { row: RootRow; onOpen: (page: SettingsSheetPage) => void }) {
+  const line =
+    'flex min-h-12 min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 pr-4 group-last:border-b-0'
+  const rowClass =
+    'flex w-full items-stretch pl-4 text-left transition-colors select-none active:bg-foreground/12 active:duration-0'
+  const name = <span className="min-w-0 flex-1 truncate text-body">{row.label}</span>
+
+  if (row.toggle) {
+    const { checked, onChange } = row.toggle
+    return (
+      <li className="group">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={checked}
+          onClick={() => onChange(!checked)}
+          className={rowClass}
+        >
+          <span className={line}>
+            {name}
+            <PhoneSwitchTrack checked={checked} />
+          </span>
+        </button>
+      </li>
+    )
+  }
+  if (row.href) {
+    return (
+      <li className="group">
+        <a href={row.href} target="_blank" rel="noreferrer" className={rowClass}>
+          <span className={line}>
+            {name}
+            <ArrowUpRight className="size-[18px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
+          </span>
+        </a>
+      </li>
+    )
+  }
   return (
     <li className="group">
-      <button
-        type="button"
-        onClick={() => navigate(`/settings/${item.id}`, { state: MOBILE_SETTINGS_PAGE_STATE })}
-        className="flex h-[54px] w-full items-center gap-3 pr-4 pl-5 text-left transition-colors active:bg-foreground/12 active:duration-0"
-      >
-        <Icon className="size-[22px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
-        <span className="flex h-full min-w-0 flex-1 items-center gap-2 border-b border-border-subtle group-last:border-b-0">
-          <span className="min-w-0 flex-1 truncate text-body">{item.label}</span>
-          {detail ? (
-            <span className="min-w-0 max-w-[55%] truncate text-subhead text-muted-foreground">{detail}</span>
+      <button type="button" onClick={() => row.page && onOpen(row.page)} className={rowClass}>
+        <span className={line}>
+          {name}
+          {row.value ? (
+            <span className={cn('shrink-0 text-body', row.caution ? 'text-destructive' : 'text-muted-foreground')}>
+              {row.value}
+            </span>
           ) : null}
           <ChevronRight className="size-[18px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
         </span>
@@ -121,28 +454,40 @@ function SectionRow({ item, detail }: { item: Section; detail?: string }) {
   )
 }
 
-/** One section's page: a floating bar with Back and the title, the description, then the section's cards. */
-function SettingsPage({ section, hostOffline }: { section: Section; hostOffline: boolean }) {
+/** A choice page: the options on one card, a check on the chosen one; a tap chooses and goes back. */
+function OptionList({ option, onChoose }: { option: OptionPage; onChoose: (value: string) => void }) {
   return (
-    <div
-      data-phone-screen="settings-page"
-      style={{ viewTransitionName: 'phone-page' }}
-      className="flex h-dvh flex-col overflow-hidden bg-grouped text-foreground"
-    >
-      <div className="min-h-0 flex-1 overflow-y-auto pb-[max(2rem,env(safe-area-inset-bottom,0px))]">
-        <header className="phone-bar-material sticky top-0 z-10 flex items-center gap-1 px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))] pb-1">
-          <PhoneCircleButton label="Back" onClick={backToSettingsList}>
-            <ChevronLeft className="size-5" aria-hidden="true" />
-          </PhoneCircleButton>
-          <h1 className="min-w-0 flex-1 truncate px-1.5 text-headline text-foreground">{section.label}</h1>
-        </header>
-        <div className="px-4 pt-2">
-          {section.description ? (
-            <p className="px-1 pb-5 text-subhead text-muted-foreground">{section.description}</p>
-          ) : null}
-          {section.hostScoped && hostOffline && section.id !== 'application' ? <HostOfflineNotice /> : section.render()}
-        </div>
-      </div>
+    <div className="px-4 pt-1 pb-8">
+      <Card label={option.title}>
+        {option.options.map((item) => {
+          const selected = item.value === option.value
+          return (
+            <li key={item.value} className="group">
+              <button
+                type="button"
+                aria-pressed={selected}
+                onClick={() => onChoose(item.value)}
+                className="flex w-full items-stretch pl-4 text-left transition-colors select-none active:bg-foreground/12 active:duration-0"
+              >
+                <span className="flex min-h-12 min-w-0 flex-1 items-center gap-3 border-b border-border-subtle py-2.5 pr-4 group-last:border-b-0">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className={cn('text-body', item.caution && 'text-destructive')}>{item.title}</span>
+                    {item.description ? (
+                      <span className="text-footnote text-muted-foreground">{item.description}</span>
+                    ) : null}
+                  </span>
+                  {selected ? (
+                    <Check
+                      className={cn('size-5 shrink-0', item.caution ? 'text-destructive' : 'text-accent-blue')}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </Card>
     </div>
   )
 }

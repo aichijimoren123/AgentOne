@@ -5,6 +5,9 @@ import { paneKey, stackDirection } from '@/hooks/use-hash-route'
 import { AuthContext, type AuthContextValue } from '@/state/auth-context'
 import { TerminalContext, type TerminalContextValue } from '@/state/terminal-context'
 import type { Me } from '@/types'
+import { readPrefs, usePrefs } from '@/state/prefs'
+import { useSettingsSheet } from '@/state/settings-sheet'
+import { PhoneSettingsSheet } from './PhoneSettings'
 import { SettingsPage } from './SettingsPage'
 
 const me: Me = {
@@ -53,6 +56,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   window.matchMedia = realMatchMedia
+  useSettingsSheet.setState({ open: false, page: 'root' })
+  localStorage.clear()
+  usePrefs.setState(readPrefs())
   window.history.pushState(null, '', '/')
 })
 
@@ -62,48 +68,83 @@ function renderSettings(section: string | null) {
       <AuthContext.Provider value={auth}>
         <TerminalContext.Provider value={terminals}>
           <SettingsPage section={section} />
+          <PhoneSettingsSheet />
         </TerminalContext.Provider>
       </AuthContext.Provider>
     </TooltipProvider>,
   )
 }
 
-test('on a phone, Settings is a list of sections under a large title, grouped like iOS Settings', () => {
-  renderSettings(null)
-  expect(screen.getByRole('heading', { name: 'Settings', level: 1 })).toBeTruthy()
-  expect(document.querySelector('[data-phone-screen="settings"]')).toBeTruthy()
-  const rows = screen.getAllByRole('button').map((button) => button.textContent ?? '')
-  for (const label of ['General', 'Application', 'Appearance', 'Models', 'Account']) {
-    expect(rows.some((text) => text.startsWith(label))).toBe(true)
-  }
-  // The account row carries who is signed in.
-  expect(screen.getByRole('button', { name: /^Account/ }).textContent).toContain('owner@example.com')
-})
+function sheet() {
+  return screen.getByRole('dialog')
+}
 
-test('a section row pushes its page, which has a circular Back and the section’s title', () => {
+test('on a phone, Settings is a sheet over the page: the account, then groups of settings with their values', async () => {
   window.history.pushState(null, '', '/#/settings')
   renderSettings(null)
-  act(() => {
-    fireEvent.click(screen.getByRole('button', { name: /^General/ }))
-  })
-  expect(window.location.hash).toBe('#/settings/general')
-  expect(window.history.state).toEqual({ mobileStack: 'settings-page' })
+  // The route opens the sheet (one tick later) and puts the workspace back in the URL.
+  const dialog = await screen.findByRole('dialog')
+  expect(window.location.hash).toBe('')
+  expect(within(dialog).getByText('Settings')).toBeTruthy()
+  expect(within(dialog).getByRole('button', { name: /owner@example\.com/ })).toBeTruthy()
+  for (const group of ['Chat', 'Appearance', 'Agent', 'About']) {
+    expect(within(dialog).getByRole('list', { name: group })).toBeTruthy()
+  }
+  // A value row shows the current choice; a switch row is a switch.
+  expect(within(dialog).getByRole('button', { name: /^Permission Preset/ }).textContent).toContain('Ask')
+  expect(within(dialog).getByRole('button', { name: /^Theme/ }).textContent).toContain('System')
+  expect(within(dialog).getByRole('switch', { name: 'Increase Contrast' })).toBeTruthy()
+  // The sheet took a history entry, so the system Back closes it.
+  expect(window.history.state).toMatchObject({ settingsSheet: 1 })
 })
 
-test('a settings page shows its title, description, and controls', () => {
-  renderSettings('appearance')
-  expect(document.querySelector('[data-phone-screen="settings-page"]')).toBeTruthy()
-  expect(screen.getByRole('heading', { name: 'Appearance', level: 1 })).toBeTruthy()
-  expect(screen.getByText('How the desk looks in this browser.')).toBeTruthy()
-  expect(within(screen.getByRole('radiogroup', { name: 'Theme' })).getAllByRole('radio')).toHaveLength(3)
-  expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy()
-})
-
-test('search narrows the list by what each section holds', () => {
+test('a row opens its page inside the sheet, with Back and Done', async () => {
   renderSettings(null)
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), { target: { value: 'contrast' } })
-  const rows = screen.getAllByRole('button').filter((button) => button.getAttribute('aria-label') !== 'Back')
-  expect(rows.map((button) => button.textContent)).toEqual(['Appearance'])
+  await screen.findByRole('dialog')
+  // A value row opens its choice page. (Section pages render the desktop sections, which need the app's
+  // providers; the next case covers one that does not.)
+  act(() => {
+    fireEvent.click(within(sheet()).getByRole('button', { name: /^Theme/ }))
+  })
+  expect(useSettingsSheet.getState().page).toBe('option:theme')
+  expect(window.history.state).toMatchObject({ settingsSheet: 2 })
+  expect(within(sheet()).getByRole('button', { name: 'Back' })).toBeTruthy()
+  expect(within(sheet()).getByRole('button', { name: 'Done' })).toBeTruthy()
+})
+
+test('a settings page shows its title, description, and controls; a choice page sets a value and goes back', async () => {
+  renderSettings('appearance')
+  await screen.findByRole('dialog')
+  expect(screen.getByRole('dialog', { name: 'Appearance' })).toBeTruthy()
+  expect(within(sheet()).getByText('How the desk looks in this browser.')).toBeTruthy()
+  expect(within(within(sheet()).getByRole('radiogroup', { name: 'Theme' })).getAllByRole('radio')).toHaveLength(3)
+
+  act(() => useSettingsSheet.getState().setPage('root'))
+  act(() => {
+    fireEvent.click(within(sheet()).getByRole('button', { name: /^Theme/ }))
+  })
+  act(() => {
+    fireEvent.click(within(sheet()).getByRole('button', { name: /^Dark/ }))
+  })
+  expect(usePrefs.getState().theme).toBe('dark')
+  // Choosing goes back one entry. happy-dom's history.back() neither restores the entry nor fires popstate, so
+  // do what the browser does: the sheet's own entry, then popstate.
+  act(() => {
+    window.history.replaceState({ settingsSheet: 1 }, '', window.location.href)
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
+  })
+  expect(useSettingsSheet.getState().page).toBe('root')
+})
+
+test('search narrows the list by what each setting holds', async () => {
+  renderSettings(null)
+  await screen.findByRole('dialog')
+  fireEvent.change(within(sheet()).getByRole('searchbox', { name: 'Search settings' }), {
+    target: { value: 'contrast' },
+  })
+  const rows = within(sheet()).getAllByRole('switch')
+  expect(rows.map((row) => row.textContent)).toEqual(['Increase Contrast'])
+  expect(within(sheet()).queryByRole('button', { name: /^Theme/ })).toBeNull()
 })
 
 test('on a phone the settings list and a settings page are panes of their own, a page one step deeper', () => {

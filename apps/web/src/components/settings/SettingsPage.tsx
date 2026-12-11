@@ -8,13 +8,13 @@ import { chatRoutePath, navigate } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import { cn } from '@/lib/utils'
-import { PhoneSettings } from './PhoneSettings'
+import { PhoneSettingsRoute } from './PhoneSettings'
 import { LINKS, matchesQuery, useSettingsSections } from './settings-sections'
 
-/** Phones get a list that pushes a page per section (PhoneSettings); wider screens get the sidebar layout. */
+/** Phones open Settings as a sheet over the page (PhoneSettings); wider screens get the sidebar layout. */
 export function SettingsPage({ section }: { section: string | null }) {
   const isPhone = useMediaQuery('(max-width: 767px)')
-  return isPhone ? <PhoneSettings section={section} /> : <DesktopSettings section={section} />
+  return isPhone ? <PhoneSettingsRoute section={section} /> : <DesktopSettings section={section} />
 }
 
 /**

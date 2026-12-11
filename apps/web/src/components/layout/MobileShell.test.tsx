@@ -6,6 +6,7 @@ import { AuthContext, type AuthContextValue } from '@/state/auth-context'
 import { ChatContext, type ChatContextValue } from '@/state/chat-context'
 import { TerminalContext, type TerminalContextValue } from '@/state/terminal-context'
 import type { Me, Project, Session, Terminal } from '@/types'
+import { useSettingsSheet } from '@/state/settings-sheet'
 import { MobileShell } from './MobileShell'
 
 const project: Project = {
@@ -449,10 +450,13 @@ test('the chat page More menu has no worktree copies for a chat in the project f
   expect(screen.queryByRole('menuitem', { name: 'Copy branch name' })).toBeNull()
 })
 
-test('the account avatar opens Settings, pushed so Back returns here', () => {
+test('the account avatar opens Settings, pushed so Back returns here', async () => {
   window.history.pushState(null, '', '/#/hosts/host-1')
   renderShell()
   fireEvent.click(screen.getByRole('button', { name: 'Settings, signed in as owner@example.com' }))
-  expect(window.location.hash).toBe('#/settings')
-  expect(window.history.state).toEqual({ mobileStack: 'settings' })
+  // A sheet over the workspaces page: the page stays in the URL, and the sheet's history entry is what Back pops.
+  expect(await screen.findByRole('dialog')).toBeTruthy()
+  expect(window.location.hash).toBe('#/hosts/host-1')
+  expect(window.history.state).toMatchObject({ settingsSheet: 1 })
+  useSettingsSheet.setState({ open: false, page: 'root' })
 })

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowDownWideNarrow, Check, ChevronsUpDown, Clock, Folder, Layers, type LucideIcon } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { PhoneSwitchTrack } from './phone-controls'
 import type { PhoneSessionPrefs } from './phone-session-prefs'
 import { PhoneSheet } from './PhoneSheet'
 import type { PhoneGroupBy } from './session-list-view'
@@ -157,20 +157,7 @@ function ToggleRow({
     >
       <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="min-w-0 flex-1 text-body text-foreground">{label}</span>
-      <span
-        aria-hidden="true"
-        className={cn(
-          'relative h-[31px] w-[51px] shrink-0 rounded-full p-0.5 transition-colors motion-reduce:transition-none',
-          checked ? 'bg-accent-blue' : 'bg-control-fill',
-        )}
-      >
-        <span
-          className={cn(
-            'block size-[27px] rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.2)] transition-transform motion-reduce:transition-none',
-            checked && 'translate-x-5',
-          )}
-        />
-      </span>
+      <PhoneSwitchTrack checked={checked} />
     </button>
   )
 }

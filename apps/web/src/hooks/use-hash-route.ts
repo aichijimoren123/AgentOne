@@ -36,10 +36,6 @@ export const MOBILE_HOST_STATE = { mobileStack: 'host' } as const
 /** History state set when a phone pushes one workspace's sessions on top of the workspaces page. */
 export const MOBILE_SESSIONS_STATE = { mobileStack: 'sessions' } as const
 
-/** History state set when a phone pushes the settings list, and then one of its pages, on top. */
-export const MOBILE_SETTINGS_STATE = { mobileStack: 'settings' } as const
-export const MOBILE_SETTINGS_PAGE_STATE = { mobileStack: 'settings-page' } as const
-
 /** Phones show the settings list and each settings page as pages of their own; wider screens show both at once. */
 function phoneViewport() {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -168,26 +164,6 @@ export function backToWorkspaces() {
   const route = parseHashRoute(window.location.hash)
   const hostId = route.name === 'chat' ? route.hostId : undefined
   navigate(chatRoutePath(hostId), { replace: true })
-}
-
-/** Leaves the phone settings list for the page it was opened from. A deep link goes to the workspace. */
-export function backFromSettings() {
-  const state = history.state as { mobileStack?: string } | null
-  if (state?.mobileStack === 'settings') {
-    history.back()
-    return
-  }
-  navigate(chatRoutePath(), { replace: true })
-}
-
-/** Leaves a phone settings page for the settings list. A deep link replaces the URL with the list. */
-export function backToSettingsList() {
-  const state = history.state as { mobileStack?: string } | null
-  if (state?.mobileStack === 'settings-page') {
-    history.back()
-    return
-  }
-  navigate('/settings', { replace: true })
 }
 
 /**
