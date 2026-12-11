@@ -230,13 +230,9 @@ function SkillsPage({
   return groups.map((group) => (
     <Section key={group.label} label={group.label}>
       {group.items.map((skill) => (
-        <Row
-          key={skill.name}
-          icon={Sparkles}
-          label={skill.name}
-          detail={skill.description}
-          onClick={() => onChoose(skill.name)}
-        />
+        // Just the name, like the Add list: one icon repeated on every row says nothing, and a skill's
+        // description wraps to several lines. A tap only puts /skill:<name> in the message, easy to undo.
+        <Row key={skill.name} label={skill.name} onClick={() => onChoose(skill.name)} />
       ))}
     </Section>
   ))
@@ -354,8 +350,9 @@ function Section({ label, hideLabel, children }: { label: string; hideLabel?: bo
 }
 
 /**
- * A row: icon, label, then a value and a chevron when it opens a page. The line under it starts at
- * the label and stops before the last row; the press wash covers the whole row (DESIGN.md → Phone).
+ * A row: an optional icon, label, then a value and a chevron when it opens a page. The line under it
+ * starts at the label (16px in without an icon) and stops before the last row; the press wash covers
+ * the whole row (DESIGN.md → Phone).
  */
 function Row({
   icon: Icon,
@@ -369,7 +366,7 @@ function Row({
   disabled,
   onClick,
 }: {
-  icon: LucideIcon
+  icon?: LucideIcon
   label: string
   detail?: string | null
   value?: string | null
@@ -392,10 +389,12 @@ function Row({
           disabled && 'opacity-45',
         )}
       >
-        <Icon
-          className={cn('my-auto mr-3 size-5 shrink-0', caution ? 'text-destructive' : 'text-foreground/60')}
-          aria-hidden="true"
-        />
+        {Icon ? (
+          <Icon
+            className={cn('my-auto mr-3 size-5 shrink-0', caution ? 'text-destructive' : 'text-foreground/60')}
+            aria-hidden="true"
+          />
+        ) : null}
         <span
           data-slot="row-line"
           className="flex min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 pr-4 group-last:border-b-0"
