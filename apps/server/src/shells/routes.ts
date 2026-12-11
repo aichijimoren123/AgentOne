@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs'
 import { readJsonBody } from '../http/body.ts'
 import type { App, Services } from '../http/context.ts'
 import { expandHome } from '../projects/folders.ts'
-import { getProject } from '../projects/project-store.ts'
+import { locateRoot } from '../chat/session-root.ts'
 import type { ShellReplay } from './shells.ts'
 
 /** Most bytes one input request may carry (a large paste). */
@@ -16,14 +16,21 @@ export function mountShellRoutes(app: App, { db, shells, streams }: Services) {
   app.get('/api/shells', (c) => c.json({ shells: shells.list(c.req.query('projectId') || undefined) }))
 
   app.post('/api/projects/:id/shells', async (c) => {
-    const project = getProject(db, c.req.param('id'))
-    if (!project) return c.json({ error: 'Project not found.' }, 404)
-    const cwd = expandHome(project.workspacePath)
-    if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
-      return c.json({ error: `There is no folder at ${project.workspacePath} on the server machine.` }, 400)
-    }
     const body = await readJsonBody(c)
-    const shell = shells.open({ projectId: project.id, cwd, cols: body?.cols as number, rows: body?.rows as number })
+    // A terminal for a chat opens where that chat works (docs/plan/lody-m2.md §3.1).
+    const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : undefined
+    const located = locateRoot(db, c.req.param('id'), sessionId)
+    if (!located) return c.json({ error: 'Project or chat not found.' }, 404)
+    const cwd = expandHome(located.root)
+    if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
+      return c.json({ error: `There is no folder at ${located.root} on the server machine.` }, 400)
+    }
+    const shell = shells.open({
+      projectId: located.project.id,
+      cwd,
+      cols: body?.cols as number,
+      rows: body?.rows as number,
+    })
     return c.json({ shell }, 201)
   })
 

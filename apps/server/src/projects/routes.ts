@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { indexPiSessions } from '../chat/pi-session-sync.ts'
+import { locateRoot } from '../chat/session-root.ts'
 import { clipText, readJsonBody as readJson } from '../http/body.ts'
 import type { Context } from 'hono'
 import type { App, AppEnv, Services } from '../http/context.ts'
@@ -53,12 +54,13 @@ export function mountProjectRoutes(app: App, { db, hub, agent, admin, piSync }: 
     return c.json({ commands: await agent.listCommands(project.workspacePath) })
   })
 
-  // The side panel's Files: read-only browsing inside a project folder.
+  // The side panel's Files: read-only browsing inside a project folder, or the folder of the chat that
+  // `session` names (docs/plan/lody-m2.md §3.1).
   function withProject<T>(c: Context<AppEnv>, read: (workspacePath: string) => T) {
-    const project = getProject(db, c.req.param('id') ?? '')
-    if (!project) return c.json({ error: 'Project not found.' }, 404)
+    const located = locateRoot(db, c.req.param('id') ?? '', c.req.query('session'))
+    if (!located) return c.json({ error: 'Project or chat not found.' }, 404)
     try {
-      return c.json(read(project.workspacePath) as object)
+      return c.json(read(located.root) as object)
     } catch (error) {
       if (error instanceof FileAccessError) return c.json({ error: error.message }, error.status)
       throw error
