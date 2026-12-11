@@ -12,6 +12,7 @@ import {
   readChangedFile,
   repoRelative,
   repoRoot,
+  type BranchBase,
   type ChangeList,
   type ChangeMode,
 } from './git-changes.ts'
@@ -62,6 +63,16 @@ export function mountChangeRoutes(app: App, { db, piSync }: Services) {
     return locateRoot(db, c.req.param('id') ?? '', c.req.query('session'))
   }
 
+  /**
+   * What `branch` mode compares with for a chat in its own worktree: the commit it started from on the
+   * branch it started from (docs/plan/lody-m2.md §3.3). Undefined otherwise, and git's guess stands.
+   */
+  function baseOf(located: ChatRoot): BranchBase | undefined {
+    const worktree = located.session?.worktree
+    if (!worktree) return undefined
+    return { commit: worktree.baseCommit, label: worktree.baseRef ?? worktree.baseCommit.slice(0, 7) }
+  }
+
   /** The chat turn a `turn`-mode request names (`turn=last` by default), or a 404 response. */
   function requestedTurn(c: Context<AppEnv>, located: ChatRoot) {
     const session = located.session
@@ -82,7 +93,7 @@ export function mountChangeRoutes(app: App, { db, piSync }: Services) {
     const { root } = located
     const mode = modeOf(c.req.query('mode'))
     if (!mode) return c.json({ error: `Use one of: ${[...CHANGE_MODES, 'turn'].join(', ')}.` }, 400)
-    if (mode !== 'turn') return c.json(listChanges(root, mode))
+    if (mode !== 'turn') return c.json(listChanges(root, mode, { base: baseOf(located) }))
 
     const { turn, error } = requestedTurn(c, located)
     if (error) return error
@@ -101,7 +112,9 @@ export function mountChangeRoutes(app: App, { db, piSync }: Services) {
     if (!mode) return c.json({ error: 'Unknown mode.' }, 400)
     const ignoreWhitespace = c.req.query('ignoreWhitespace') === '1'
     if (mode !== 'turn') {
-      return c.json(changesPatch(root, mode, { ignoreWhitespace }) ?? { patch: '', truncated: false })
+      return c.json(
+        changesPatch(root, mode, { ignoreWhitespace, base: baseOf(located) }) ?? { patch: '', truncated: false },
+      )
     }
     const { turn, error } = requestedTurn(c, located)
     if (error) return error
@@ -122,7 +135,11 @@ export function mountChangeRoutes(app: App, { db, piSync }: Services) {
     if (!path || path.length > 1000) return c.json({ error: 'Give a file path.' }, 400)
     try {
       const oldPath = c.req.query('oldPath') || undefined
-      return c.json(readChangedFile(located.root, mode === 'turn' ? 'uncommitted' : mode, path, oldPath))
+      return c.json(
+        readChangedFile(located.root, mode === 'turn' ? 'uncommitted' : mode, path, oldPath, {
+          base: baseOf(located),
+        }),
+      )
     } catch (error) {
       return fail(c, error)
     }

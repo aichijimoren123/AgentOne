@@ -121,8 +121,19 @@ export function branchBase(root: string): string | null {
   return null
 }
 
+/**
+ * What `branch` mode compares with when the caller knows: a chat's worktree branch started from
+ * `commit` on the branch called `label` (docs/plan/lody-m2.md §3.3). It has no upstream, so guessing
+ * the base from origin/HEAD or main could compare it with the wrong branch.
+ */
+export type BranchBase = { commit: string; label: string }
+
 /** The commit or tree a mode's "before" side is, and whether its "after" side is the work tree. */
-function sides(root: string, mode: ChangeMode): { before: string | null; worktree: boolean; base: string | null } {
+function sides(
+  root: string,
+  mode: ChangeMode,
+  known?: BranchBase,
+): { before: string | null; worktree: boolean; base: string | null } {
   const head = headCommit(root) ?? EMPTY_TREE
   switch (mode) {
     case 'uncommitted':
@@ -133,6 +144,10 @@ function sides(root: string, mode: ChangeMode): { before: string | null; worktre
     case 'staged':
       return { before: head, worktree: false, base: null }
     case 'branch': {
+      if (known) {
+        const mergeBase = gitText(root, ['merge-base', 'HEAD', known.commit])
+        return { before: mergeBase ?? known.commit, worktree: true, base: known.label }
+      }
       const base = branchBase(root)
       const mergeBase = base ? gitText(root, ['merge-base', 'HEAD', base]) : null
       return { before: mergeBase ?? head, worktree: true, base }
@@ -212,10 +227,10 @@ function untrackedEntry(root: string, path: string): ChangedFile {
 }
 
 /** Everything that differs in `mode`, sorted by path. `null` when `workspacePath` is not in a git repository. */
-export function listChanges(workspacePath: string, mode: ChangeMode): ChangeList {
+export function listChanges(workspacePath: string, mode: ChangeMode, options: { base?: BranchBase } = {}): ChangeList {
   const root = repoRoot(workspacePath)
   if (!root) return { git: false }
-  const { before, worktree, base } = sides(root, mode)
+  const { before, worktree, base } = sides(root, mode, options.base)
   const args = diffArgs(mode, before)
 
   const statuses = parseNameStatus(git(root, [...args, '--name-status', '-z']).stdout.toString())
@@ -264,12 +279,12 @@ const MAX_UNTRACKED_PATCHES = 300
 export function changesPatch(
   workspacePath: string,
   mode: ChangeMode,
-  options: { paths?: string[]; ignoreWhitespace?: boolean } = {},
+  options: { paths?: string[]; ignoreWhitespace?: boolean; base?: BranchBase } = {},
 ): ChangePatch | null {
   const root = repoRoot(workspacePath)
   if (!root) return null
   if (options.paths && options.paths.length === 0) return { patch: '', truncated: false }
-  const { before, worktree } = sides(root, mode)
+  const { before, worktree } = sides(root, mode, options.base)
   const flags = ['--no-color', '--no-ext-diff', '--patch', '-U3', ...(options.ignoreWhitespace ? ['-w'] : [])]
   const pathspec = options.paths ? ['--', ...options.paths.map((path) => `:(literal)${path}`)] : []
 
@@ -369,12 +384,13 @@ export function readChangedFile(
   mode: ChangeMode,
   path: string,
   oldPath?: string,
+  options: { base?: BranchBase } = {},
 ): ChangedFileContents {
   const root = repoRoot(workspacePath)
   if (!root) throw new ChangesError('This project is not a git repository.', 404)
   const { clean, full } = checkedPath(root, path)
   const before = oldPath ? checkedPath(root, oldPath).clean : clean
-  const { before: ref, worktree } = sides(root, mode)
+  const { before: ref, worktree } = sides(root, mode, options.base)
 
   const oldBytes = ref === null ? blob(root, `:${before}`) : ref === EMPTY_TREE ? null : blob(root, `${ref}:${before}`)
   const newBytes = worktree ? workTreeFile(full, root) : blob(root, `:${clean}`)

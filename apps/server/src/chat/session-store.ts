@@ -1,6 +1,8 @@
+import { existsSync } from 'node:fs'
 import type { Database, SQLQueryBindings } from 'bun:sqlite'
 import { isApprovalMode } from '../agent/permissions.ts'
 import { createId } from '../db/ids.ts'
+import { expandHome } from '../projects/folders.ts'
 import type {
   ApprovalMode,
   AttachmentDTO,
@@ -28,6 +30,11 @@ type SessionRow = {
   project_name: string
   project_slug: string
   workspace_path: string
+  project_path: string
+  worktree_root: string | null
+  branch: string | null
+  base_ref: string | null
+  base_commit: string | null
   wake_enabled: number
   approval_mode: string | null
   last_wake_at: number | null
@@ -67,8 +74,14 @@ export type PiIndexedSession = {
   pi_index_mtime: number
 }
 
+/**
+ * `workspace_path` is where the chat works: its worktree when it has one (docs/plan/lody-m2.md §2).
+ * Everything that reads a chat's folder — the agent's cwd, approvals, turn files, tasks — follows it.
+ */
 const SESSION_SELECT = `SELECT s.id, s.project_id, s.title, s.status, s.created_at, s.updated_at,
-  p.name AS project_name, p.slug AS project_slug, p.workspace_path,
+  p.name AS project_name, p.slug AS project_slug,
+  COALESCE(s.worktree_path, p.workspace_path) AS workspace_path, p.workspace_path AS project_path,
+  s.worktree_root, s.branch, s.base_ref, s.base_commit,
   s.wake_enabled, s.approval_mode, s.last_wake_at, s.run_kind, s.preview
   FROM sessions s JOIN projects p ON p.id = s.project_id`
 
@@ -149,6 +162,77 @@ export function createSession(
   const session = getSession(db, id)
   if (!session) throw new Error('Session insert did not persist.')
   return session
+}
+
+/** A chat's worktree as stored: what creating, removing and restoring it need. */
+export type StoredWorktree = {
+  root: string
+  path: string
+  branch: string
+  baseRef: string | null
+  baseCommit: string
+}
+
+type WorktreeRow = {
+  worktree_root: string | null
+  worktree_path: string | null
+  branch: string | null
+  base_ref: string | null
+  base_commit: string | null
+}
+
+function toWorktree(row: WorktreeRow | null): StoredWorktree | null {
+  if (!row?.worktree_root || !row.worktree_path || !row.branch || !row.base_commit) return null
+  return {
+    root: row.worktree_root,
+    path: row.worktree_path,
+    branch: row.branch,
+    baseRef: row.base_ref,
+    baseCommit: row.base_commit,
+  }
+}
+
+export function getSessionWorktree(db: Database, id: string): StoredWorktree | null {
+  return toWorktree(
+    db
+      .query<WorktreeRow, [string]>(
+        'SELECT worktree_root, worktree_path, branch, base_ref, base_commit FROM sessions WHERE id = ?',
+      )
+      .get(id),
+  )
+}
+
+/** Gives a chat its worktree (or takes it away with `null`). */
+export function setSessionWorktree(db: Database, id: string, worktree: StoredWorktree | null) {
+  db.query(
+    'UPDATE sessions SET worktree_root = ?, worktree_path = ?, branch = ?, base_ref = ?, base_commit = ? WHERE id = ?',
+  ).run(
+    worktree?.root ?? null,
+    worktree?.path ?? null,
+    worktree?.branch ?? null,
+    worktree?.baseRef ?? null,
+    worktree?.baseCommit ?? null,
+    id,
+  )
+  return getSession(db, id)
+}
+
+/** Other chats in the same worktree: a pi CLI chat started inside it shares it (§3.4). */
+export function otherSessionsOnWorktree(db: Database, root: string, exceptId: string): string[] {
+  return db
+    .query<{ id: string }, [string, string]>('SELECT id FROM sessions WHERE worktree_root = ? AND id != ?')
+    .all(root, exceptId)
+    .map((row) => row.id)
+}
+
+/** The chat that works in `path`, for a pi CLI chat whose cwd is a worktree. */
+export function findSessionByWorktreePath(db: Database, path: string): { id: string; projectId: string } | null {
+  const row = db
+    .query<{ id: string; project_id: string }, [string]>(
+      'SELECT id, project_id FROM sessions WHERE worktree_path = ? ORDER BY created_at ASC LIMIT 1',
+    )
+    .get(path)
+  return row ? { id: row.id, projectId: row.project_id } : null
 }
 
 export function createSessionWithFile(
@@ -576,6 +660,16 @@ function toSessionDTO(row: SessionRow): SessionDTO {
     projectName: row.project_name,
     projectSlug: row.project_slug,
     workspacePath: row.workspace_path,
+    projectPath: row.project_path,
+    worktree:
+      row.branch && row.base_commit
+        ? {
+            branch: row.branch,
+            baseRef: row.base_ref,
+            baseCommit: row.base_commit,
+            missing: !existsSync(expandHome(row.workspace_path)),
+          }
+        : null,
     title: row.title,
     status: row.status,
     createdAt: row.created_at,

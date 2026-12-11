@@ -27,6 +27,7 @@ export function mountShellRoutes(app: App, { db, shells, streams }: Services) {
     }
     const shell = shells.open({
       projectId: located.project.id,
+      sessionId: located.session?.id ?? null,
       cwd,
       cols: body?.cols as number,
       rows: body?.rows as number,
