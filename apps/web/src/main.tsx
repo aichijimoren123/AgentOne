@@ -3,10 +3,11 @@ import { createRoot } from 'react-dom/client'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import App from './App.tsx'
 import './index.css'
-import { followSystemColorScheme } from './lib/color-scheme'
+import { followDisplayPrefs } from './state/prefs'
 
-// index.html set the first frame's theme; this keeps it in step when the OS appearance changes.
-followSystemColorScheme()
+// index.html set the first frame from the saved Appearance settings; this keeps <html> in step with them and
+// with the OS (appearance, contrast) while the page is open.
+followDisplayPrefs()
 
 /**
  * The built stylesheet link sits after #root (see `stylesheetAfterBoot` in vite.config.ts) so the inline

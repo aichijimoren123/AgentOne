@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { usePrefs } from '@/state/prefs'
 import { Message as MessageRow, MessageContent } from '@/components/ui/message'
 import {
   TraceCollapsible,
@@ -103,7 +104,9 @@ function WorkCollapsible({
   // keep the trace open unless the user explicitly toggled it. Once settled (or writing final reply),
   // collapse neatly into "Worked for …" like Cursor.
   const activelyStepping = turn.live && turn.finalMessages.length === 0
-  const autoOpen = hasPendingApproval || activelyStepping
+  // Settings → Appearance → Conversation steps: Verbose keeps every turn's steps open once it settles.
+  const verbose = usePrefs((state) => state.steps === 'verbose')
+  const autoOpen = verbose || hasPendingApproval || activelyStepping
   const open = hasPendingApproval ? true : (userOpen ?? autoOpen)
 
   const allTools = turn.work.flatMap((step) => (step.kind === 'tools' ? step.tools : []))

@@ -15,13 +15,34 @@
         document.querySelector('meta[name="viewport"]').content += ', maximum-scale=1'
       }
     </script>
-    <!-- Dark mode follows the OS (DESIGN.md → Colors → Dark); there is no in-app switch. Set the class before the
-         first paint so a dark system never flashes light. main.tsx keeps it in step while the page is open. -->
+    <!-- Settings → Appearance (state/prefs.ts), applied before the first paint so nothing flashes: Theme (System
+         follows the OS), Contrast (Default follows the OS's Increase Contrast), Font, and Text size.
+         main.tsx keeps <html> in step while the page is open. The keys and values match state/prefs.ts. -->
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0c0c0e" media="(prefers-color-scheme: dark)" />
     <script>
-      if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.classList.add('dark')
+      ;(function () {
+        var root = document.documentElement
+        var read = function (key) {
+          try {
+            return localStorage.getItem(key)
+          } catch (error) {
+            return null
+          }
+        }
+        var media = function (query) {
+          return matchMedia(query).matches
+        }
+        var theme = read('agent-desk.theme')
+        if (theme === 'dark' || (theme !== 'light' && media('(prefers-color-scheme: dark)'))) root.classList.add('dark')
+        if (read('agent-desk.contrast') === 'strong' || media('(prefers-contrast: more)'))
+          root.dataset.contrast = 'more'
+        var font = read('agent-desk.font')
+        if (font === 'google' || font === 'system') root.dataset.font = font
+        var size = read('agent-desk.text-size')
+        if (size === 'small' || size === 'large') root.dataset.textSize = size
+      })()
     </script>
     <meta name="description" content="Agent Desk is a local console for driving a coding agent from the browser." />
     <title>Agent Desk</title>
@@ -94,29 +115,28 @@
         line-height: 1.625;
         color: #66666d;
       }
-      /* The same card in the dark tokens (index.css → .dark): tray, vessel, ink, Muted Stone, and an inverted mark. */
-      @media (prefers-color-scheme: dark) {
-        body:has(> #root > .boot) {
-          background: #0c0c0e;
-          color: #ededef;
-        }
-        .boot section {
-          border-color: rgb(237 237 239 / 0.1);
-          background: #161618;
-          box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-        }
-        .boot p {
-          color: #9d9da6;
-        }
-        .boot svg .mark {
-          fill: #ededef;
-        }
-        .boot svg .glyph {
-          stroke: #161618;
-        }
-        .boot svg .glyph-fill {
-          fill: #161618;
-        }
+      /* The same card in the dark tokens (index.css → .dark): tray, vessel, ink, Muted Stone, and an inverted mark.
+         Keyed on the class the script above set, so a Light or Dark choice in Appearance holds from the first frame. */
+      html.dark body:has(> #root > .boot) {
+        background: #0c0c0e;
+        color: #ededef;
+      }
+      html.dark .boot section {
+        border-color: rgb(237 237 239 / 0.1);
+        background: #161618;
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+      }
+      html.dark .boot p {
+        color: #9d9da6;
+      }
+      html.dark .boot svg .mark {
+        fill: #ededef;
+      }
+      html.dark .boot svg .glyph {
+        stroke: #161618;
+      }
+      html.dark .boot svg .glyph-fill {
+        fill: #161618;
       }
     </style>
   </head>

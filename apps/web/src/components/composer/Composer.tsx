@@ -26,6 +26,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
+import { usePrefs } from '@/state/prefs'
 import * as api from '@/api/endpoints'
 import { navigate } from '@/hooks/use-hash-route'
 import type { ApprovalMode, ImageDraft, McpServer, QueueDelivery } from '@/types'
@@ -103,6 +104,8 @@ export function Composer() {
   const submitKind = useRef<'keyboard' | 'pointer'>('pointer')
   const fileRef = useRef<HTMLInputElement>(null)
   const isPhone = useMediaQuery('(max-width: 767px)')
+  const sendKey = usePrefs((state) => state.sendKey)
+  const midTurn = usePrefs((state) => state.midTurn)
   const touchKeyboard = useMediaQuery(TOUCH_KEYBOARD_QUERY)
   useAutosizeTextarea(textareaRef, draft)
 
@@ -349,6 +352,12 @@ export function Composer() {
     })
   }
 
+  /** The round send button mid-turn: the Queued messages setting's usual delivery. Idle, it just sends. */
+  function pointerDelivery(): QueueDelivery | undefined {
+    if (!isWorking) return undefined
+    return midTurn === 'steer' ? 'steer' : 'followUp'
+  }
+
   async function submit(delivery?: QueueDelivery) {
     const keyboard = submitKind.current === 'keyboard'
     submitKind.current = 'pointer'
@@ -500,26 +509,18 @@ export function Composer() {
         return
       }
     }
-    if (
-      enterSends(
-        { key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing },
-        touchKeyboard,
-      )
-    ) {
+    const keys = {
+      key: event.key,
+      shiftKey: event.shiftKey,
+      isComposing: event.nativeEvent.isComposing,
+      metaKey: event.metaKey,
+      ctrlKey: event.ctrlKey,
+    }
+    if (enterSends(keys, touchKeyboard, sendKey)) {
       event.preventDefault()
       submitKind.current = 'keyboard'
-      // Working: Enter goes in as soon as this step ends, ⌘/Ctrl+Enter after the turn. Idle, both send.
-      void submit(
-        isWorking
-          ? midTurnDelivery({
-              key: event.key,
-              shiftKey: event.shiftKey,
-              isComposing: event.nativeEvent.isComposing,
-              metaKey: event.metaKey,
-              ctrlKey: event.ctrlKey,
-            })
-          : undefined,
-      )
+      // Working: the Queued messages setting picks the usual delivery, and ⌘/Ctrl+Enter the other. Idle, both send.
+      void submit(isWorking ? midTurnDelivery(keys, midTurn, sendKey) : undefined)
     }
   }
 
@@ -647,7 +648,7 @@ export function Composer() {
             onClick={onBoxClick}
             onSubmit={(event: FormEvent) => {
               event.preventDefault()
-              void submit()
+              void submit(pointerDelivery())
             }}
             top={
               <>
@@ -793,7 +794,7 @@ export function Composer() {
             onClick={onBoxClick}
             onSubmit={(event: FormEvent) => {
               event.preventDefault()
-              void submit()
+              void submit(pointerDelivery())
             }}
             // The card is only an edge: two blocks inside it own their own padding.
             className="relative rounded-[calc(var(--radius-composer)-6px)] bg-card shadow-(--shadow-card) ring-1 ring-ink/7"
@@ -823,7 +824,7 @@ export function Composer() {
                 // first message docks it. The field still grows with the draft up to 240px.
                 className={cn(
                   'block field-sizing-content max-h-[240px] min-h-[24px]',
-                  'w-full resize-none overflow-y-auto bg-transparent px-0 py-0 text-[15px] leading-[24px] outline-none placeholder:text-muted-foreground/80',
+                  'w-full resize-none overflow-y-auto bg-transparent px-0 py-0 text-(length:--prose-size) leading-[1.6] outline-none placeholder:text-muted-foreground/80',
                 )}
                 onChange={(event) => {
                   setDraft(event.target.value)

@@ -33,3 +33,24 @@ test('a message sent mid-turn says how it joins the turn', () => {
     'steer',
   )
 })
+
+const mod = { key: 'Enter', shiftKey: false, isComposing: false, metaKey: true, ctrlKey: false }
+const plain = { ...mod, metaKey: false }
+
+test('with ⌘/Ctrl+Enter as the send key, plain Enter adds a line', () => {
+  expect(enterSends(plain, false, 'mod-enter')).toBe(false)
+  expect(enterSends(mod, false, 'mod-enter')).toBe(true)
+  expect(enterSends({ ...mod, metaKey: false, ctrlKey: true }, false, 'mod-enter')).toBe(true)
+  // A soft keyboard's Return never sends, whatever the setting.
+  expect(enterSends(mod, true, 'mod-enter')).toBe(false)
+})
+
+test('Send Immediately swaps what Enter and ⌘/Ctrl+Enter do mid-turn', () => {
+  expect(midTurnDelivery(plain, 'steer')).toBe('steer')
+  expect(midTurnDelivery(mod, 'steer')).toBe('followUp')
+})
+
+test('with ⌘/Ctrl+Enter as the send key, the modifier always means the usual delivery', () => {
+  expect(midTurnDelivery(mod, 'queue', 'mod-enter')).toBe('followUp')
+  expect(midTurnDelivery(mod, 'steer', 'mod-enter')).toBe('steer')
+})

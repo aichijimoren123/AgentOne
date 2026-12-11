@@ -13,6 +13,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
+import { usePrefs } from '@/state/prefs'
 import type { ImageDraft } from '@/types'
 
 const MAX_IMAGES = 6
@@ -40,6 +41,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
   const imagesRef = useRef(images)
   const keyboardInset = useKeyboardInset(expanded)
   const touchKeyboard = useMediaQuery(TOUCH_KEYBOARD_QUERY)
+  const sendKey = usePrefs((state) => state.sendKey)
   useAutosizeTextarea(textareaRef, draft)
 
   const selected = models.find((item) => item.id === model)
@@ -207,8 +209,11 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                         key: event.key,
                         shiftKey: event.shiftKey,
                         isComposing: event.nativeEvent.isComposing,
+                        metaKey: event.metaKey,
+                        ctrlKey: event.ctrlKey,
                       },
                       touchKeyboard,
+                      sendKey,
                     )
                   ) {
                     event.preventDefault()
