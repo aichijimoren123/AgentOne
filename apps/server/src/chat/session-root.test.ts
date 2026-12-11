@@ -48,6 +48,8 @@ test('naming a chat of the project reads the same folder as the project', async 
 
   const shell = await t.json(t.post(`/api/projects/${project.id}/shells`, { sessionId: session.id }), 201)
   expect(shell.shell.cwd).toBe(repo.path)
+  // A chat without a worktree shares the project folder's terminals.
+  expect(shell.shell.sessionId).toBeNull()
   await t.del(`/api/shells/${shell.shell.id}`)
 })
 

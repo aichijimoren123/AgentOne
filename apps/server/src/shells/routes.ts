@@ -27,7 +27,8 @@ export function mountShellRoutes(app: App, { db, shells, streams }: Services) {
     }
     const shell = shells.open({
       projectId: located.project.id,
-      sessionId: located.session?.id ?? null,
+      // Only a chat with a worktree has terminals of its own; others share the project folder's.
+      sessionId: located.session?.worktree ? located.session.id : null,
       cwd,
       cols: body?.cols as number,
       rows: body?.rows as number,

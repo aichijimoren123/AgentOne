@@ -435,7 +435,7 @@ export type GlobalEvent =
 export type ShellDTO = {
   id: string
   projectId: string
-  /** The chat it was opened for; a chat with a worktree gets terminals of its own. */
+  /** The chat whose worktree it runs in; null for a terminal in the project folder. */
   sessionId: string | null
   cwd: string
   title: string

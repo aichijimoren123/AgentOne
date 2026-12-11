@@ -1,11 +1,12 @@
-import { Suspense, useState, type Ref, type RefObject } from 'react'
+import { Suspense, useMemo, useState, type Ref, type RefObject } from 'react'
 import { ArrowLeft, FolderOpen, PanelRight } from 'lucide-react'
 import * as api from '@/api/endpoints'
 import { IconButton } from '@/components/common/IconButton'
 import { useOpenTerminal } from '@/hooks/use-open-terminal'
 import { lazyNamed } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
-import { panelKey, emptyPanel, useSidePanel, type PanelTool } from '@/state/side-panel-store'
+import { useChat } from '@/state/chat-context'
+import { panelKey, panelScopeOf, emptyPanel, useSidePanel, type PanelTool } from '@/state/side-panel-store'
 import { useShells } from '@/state/shell-store'
 import { useTerminals } from '@/state/terminal-context'
 import type { Project } from '@/types'
@@ -54,7 +55,13 @@ export function SidePanel({
 }: SidePanelProps) {
   const { hub, current: terminal } = useTerminals()
   const hostOffline = hub && terminal !== null && !terminal.online
-  const key = project ? panelKey(terminal?.id ?? null, project.id) : ''
+  // A chat in its own worktree has a panel of its own; other chats share the project folder's.
+  const { activeSession } = useChat()
+  const projectId = project?.id ?? ''
+  const chatId = project ? panelScopeOf(project, activeSession).chatId : null
+  const scope = useMemo<api.PanelScope>(() => ({ projectId, chatId }), [projectId, chatId])
+  const rootPath = (chatId && activeSession?.workspacePath) || project?.workspacePath || ''
+  const key = project ? panelKey(terminal?.id ?? null, project.id, chatId) : ''
   const panel = useSidePanel((state) => state.projects[key]) ?? emptyPanel()
   const openTool = useSidePanel((state) => state.openTool)
   const newTab = useSidePanel((state) => state.newTab)
@@ -96,8 +103,8 @@ export function SidePanel({
    * Opens a tool from the launcher or the + menu: File opens a Files home, Terminal a new shell,
    * Changes switches to the Changes tab when there is one, anything else opens as a new tab.
    */
-  function openFromMenu(projectId: string, picked: PanelTool) {
-    if (picked === 'terminal') return void openTerminal(projectId)
+  function openFromMenu(picked: PanelTool) {
+    if (picked === 'terminal') return void openTerminal(scope)
     if (picked === 'files') return newTab(key)
     if (picked === 'changes') {
       const existing = panel.tabs.find((tab) => tab.tool === 'changes')
@@ -141,7 +148,7 @@ export function SidePanel({
             activeTabId={activeTab.id}
             onActivate={(tabId) => activate(key, tabId)}
             onClose={closeAnyTab}
-            onOpenTool={(picked) => openFromMenu(project.id, picked)}
+            onOpenTool={(picked) => openFromMenu(picked)}
             maximized={maximized}
             onToggleMaximize={onToggleMaximize}
             showClose={isDesktop && showClose}
@@ -156,16 +163,19 @@ export function SidePanel({
                   key={activeTab.id}
                   panelKey={key}
                   project={project}
+                  scope={scope}
+                  rootPath={rootPath}
                   panel={panel}
                   tab={activeTab}
                   isDesktop={isDesktop}
                 />
               ) : activeTab.tool === 'changes' ? (
-                <ChangesTab key={activeTab.id} panelKey={key} project={project} tab={activeTab} />
+                <ChangesTab key={activeTab.id} panelKey={key} project={project} scope={scope} tab={activeTab} />
               ) : activeTab.tool === 'terminal' && activeTab.shellId ? (
                 <TerminalTab
                   key={activeTab.id}
                   project={project}
+                  scope={scope}
                   shellId={activeTab.shellId}
                   visible
                   onDropped={() => {
@@ -198,7 +208,7 @@ export function SidePanel({
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => openFromMenu(project.id, item.id)}
+                      onClick={() => openFromMenu(item.id)}
                       className="flex aspect-[4/3] flex-col items-center justify-center gap-2.5 rounded-(--radius-card) border border-border bg-card text-sm text-foreground transition-colors hover:bg-surface-subtle focus-visible:outline-2 [&_svg]:size-[18px] [&_svg]:text-foreground/70"
                     >
                       {item.icon}

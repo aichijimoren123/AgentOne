@@ -1,6 +1,14 @@
-import { ChevronLeft, Ellipsis, PanelRight, SquarePen } from 'lucide-react'
+import { ChevronLeft, Copy, Ellipsis, PanelRight, SquarePen } from 'lucide-react'
+import { worktreeCopies } from '@/lib/worktree'
+import { copyText } from '@/lib/clipboard'
 import type { ReactNode } from 'react'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { MOBILE_STACK_STATE, navigate, newChatRoutePath } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 import { PhoneCircleButton } from './phone-controls'
@@ -50,6 +58,24 @@ export function PhoneChatBar({
               <PanelRight aria-hidden="true" />
               Tools
             </DropdownMenuItem>
+            {/* A chat in its own worktree: its branch and how to merge it, to paste elsewhere. */}
+            {activeSession?.worktree ? (
+              <>
+                <DropdownMenuSeparator />
+                {worktreeCopies(activeSession)
+                  .slice(0, 2)
+                  .map((item) => (
+                    <DropdownMenuItem
+                      key={item.label}
+                      className="gap-3 [&_svg]:size-[18px] [&_svg]:text-foreground/70"
+                      onClick={() => void copyText(item.text).catch(() => {})}
+                    >
+                      <Copy aria-hidden="true" />
+                      {item.label}
+                    </DropdownMenuItem>
+                  ))}
+              </>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       </header>

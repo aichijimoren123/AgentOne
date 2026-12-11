@@ -10,6 +10,7 @@ import { useFileTree } from '@/state/file-tree-store'
 import { currentPage, useSidePanel, type PanelTab, type ProjectPanel } from '@/state/side-panel-store'
 import { useContainerWidth } from '@/hooks/use-container-width'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
+import type { PanelScope } from '@/api/endpoints'
 import type { Project } from '@/types'
 import { FileTree } from './FileTree'
 import { FileViewer } from './FileViewer'
@@ -25,6 +26,10 @@ const SIDE_BY_SIDE = 460
 type FilesTabProps = {
   panelKey: string
   project: Project
+  /** The project folder, or the worktree of the chat the panel follows (docs/plan/lody-m2.md). */
+  scope: PanelScope
+  /** That folder's path, for copying a file's full path. */
+  rootPath: string
   panel: ProjectPanel
   tab: PanelTab
   /** Wide screens show the tree beside the page; narrow ones show one or the other. */
@@ -32,7 +37,7 @@ type FilesTabProps = {
 }
 
 /** A Files tab: back / forward and the path on top, the home or a file in the middle, the tree on the right. */
-export function FilesTab({ panelKey, project, panel, tab, isDesktop }: FilesTabProps) {
+export function FilesTab({ panelKey, project, scope, rootPath, panel, tab, isDesktop }: FilesTabProps) {
   const store = useSidePanel()
   const scrollTo = useFileTree((state) => state.scrollTo)
   const [focusToken, setFocusToken] = useState(0)
@@ -65,13 +70,13 @@ export function FilesTab({ panelKey, project, panel, tab, isDesktop }: FilesTabP
     setFocusToken((n) => n + 1)
   }
 
-  const absolute = (path: string) => `${project.workspacePath.replace(/\/+$/, '')}/${path}`
+  const absolute = (path: string) => `${rootPath.replace(/\/+$/, '')}/${path}`
 
   const main = treeOnly ? null : filePath ? (
-    <FileViewer key={filePath} projectId={project.id} path={filePath} reloadToken={reloadToken} />
+    <FileViewer key={filePath} scope={scope} path={filePath} reloadToken={reloadToken} />
   ) : (
     <FilesHome
-      projectId={project.id}
+      scope={scope}
       recents={panel.recents}
       focusToken={focusToken}
       onOpenFile={openFile}
@@ -82,7 +87,7 @@ export function FilesTab({ panelKey, project, panel, tab, isDesktop }: FilesTabP
   const tree = (
     <FileTree
       panelKey={panelKey}
-      projectId={project.id}
+      scope={scope}
       projectName={project.name}
       expanded={panel.expanded}
       activePath={filePath}

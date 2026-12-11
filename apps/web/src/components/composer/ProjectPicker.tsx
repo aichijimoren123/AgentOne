@@ -19,6 +19,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { useProjects } from '@/state/projects-store'
+import { WorktreeChoice } from './WorktreeChoice'
 import type { Project } from '@/types'
 
 const chip =
@@ -37,7 +38,7 @@ const row =
  * named after the folder, so the common case never asks for a name.
  */
 export function ProjectContext() {
-  const { newChatProject } = useChat()
+  const { newChatProject, newChatWorktree, setNewChatWorktree } = useChat()
   const isPhone = useMediaQuery('(max-width: 767px)')
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -103,7 +104,10 @@ export function ProjectContext() {
         </PopoverPrimitive.Root>
       )}
 
-      {newChatProject?.branch ? <BranchLabel branch={newChatProject.branch} /> : null}
+      {/* A git project: work on its branch, or in a new worktree from it (docs/plan/lody-m2.md §4.1). */}
+      {newChatProject?.branch ? (
+        <WorktreeChoice branch={newChatProject.branch} worktree={newChatWorktree} onChange={setNewChatWorktree} />
+      ) : null}
 
       <NewProjectDialog open={adding} onOpenChange={setAdding} />
     </>

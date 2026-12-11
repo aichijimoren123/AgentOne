@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { localId } from '@/lib/id'
 import { readStored, writeStored } from '@/lib/storage'
+import type { PanelScope } from '@/api/endpoints'
 import type { ChangeMode } from '@/types'
 
 /**
@@ -128,8 +129,24 @@ type SidePanelState = {
   setTreeWidth: (width: number | null) => void
 }
 
-export function panelKey(terminalId: string | null, projectId: string) {
-  return `${terminalId ?? 'local'}:${projectId}`
+/**
+ * Tabs are kept per project folder: `terminal:project` for the project folder (the key they always
+ * had), `terminal:project:chat` for a chat in its own worktree (docs/plan/lody-m2.md §4.3).
+ */
+export function panelKey(terminalId: string | null, projectId: string, chatId?: string | null) {
+  return `${terminalId ?? 'local'}:${projectId}${chatId ? `:${chatId}` : ''}`
+}
+
+/**
+ * The folder the side panel shows for a project while `session` is open: that chat's worktree when it
+ * has one, else the project folder, shared by every chat working there.
+ */
+export function panelScopeOf(
+  project: { id: string },
+  session: { id: string; projectId: string; worktree?: unknown } | null | undefined,
+): PanelScope {
+  const own = session && session.projectId === project.id && session.worktree
+  return { projectId: project.id, chatId: own ? session.id : null }
 }
 
 /**

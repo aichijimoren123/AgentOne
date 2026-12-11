@@ -13,6 +13,7 @@ import type { CodeViewDiffItem, FileDiffMetadata, FileDiffLoadedFiles } from '@p
 import { CodeView, type CodeViewHandle, type CodeViewReactOptions } from '@pierre/diffs/react'
 import { ChevronDown, ChevronRight, Ellipsis, Eye, FileWarning, GitBranch, LoaderCircle } from 'lucide-react'
 import * as api from '@/api/endpoints'
+import type { PanelScope } from '@/api/endpoints'
 import { IconButton } from '@/components/common/IconButton'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -41,6 +42,8 @@ const TREE_SIDE_BY_SIDE = 560
 type ChangesTabProps = {
   panelKey: string
   project: Project
+  /** The project folder, or the worktree of the chat the panel follows (docs/plan/lody-m2.md). */
+  scope: PanelScope
   tab: PanelTab
 }
 
@@ -49,15 +52,18 @@ type ChangesTabProps = {
  * list of files, each opening to its diff, with the changed-files tree on the right. Read-only.
  * See docs/plan/changes.md.
  */
-export function ChangesTab({ panelKey, project, tab }: ChangesTabProps) {
+export function ChangesTab({ panelKey, project, scope, tab }: ChangesTabProps) {
   const { activeSession } = useChat()
   const setChangesView = useSidePanel((state) => state.setChangesView)
   const openFile = useSidePanel((state) => state.openFile)
   const prefs = useChangesPrefs()
 
-  // The chat this tab follows for turn mode: the one it was opened from, else the chat on screen.
+  // The chat this tab follows. In a chat's own worktree, that chat: every mode reads its folder. Else, for
+  // turn mode, the chat it was opened from, or the chat on screen.
   const chatId =
-    tab.changes?.sessionId ?? (activeSession && activeSession.projectId === project.id ? activeSession.id : null)
+    scope.chatId ??
+    tab.changes?.sessionId ??
+    (activeSession && activeSession.projectId === project.id ? activeSession.id : null)
   const view: ChangesView = tab.changes ?? { mode: chatId ? 'turn' : 'uncommitted', turnId: 'last' }
   const mode = view.mode === 'turn' && !chatId ? 'uncommitted' : view.mode
   const turns = useTurnChanges(chatId)
@@ -144,12 +150,12 @@ export function ChangesTab({ panelKey, project, tab }: ChangesTabProps) {
 
   const loadDiffFiles = useCallback(
     async (fileDiff: FileDiffMetadata): Promise<FileDiffLoadedFiles> => {
-      const contents = await api.readChangedFile(project.id, mode, fileDiff.name, fileDiff.prevName)
+      const contents = await api.readChangedFile(project.id, mode, fileDiff.name, fileDiff.prevName, chatId)
       if (!contents.newFile) throw new Error('The file is no longer there.')
       if (!contents.oldFile) return { oldFile: null, newFile: contents.newFile }
       return { oldFile: contents.oldFile, newFile: contents.newFile }
     },
-    [project.id, mode],
+    [project.id, mode, chatId],
   )
 
   // The diff viewer takes its theme as an option, so it follows the OS appearance through this hook.

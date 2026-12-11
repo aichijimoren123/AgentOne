@@ -34,6 +34,8 @@ import { reportViewing } from '@/lib/push'
 const MODEL_KEY = 'agent-desk.model'
 const THINKING_KEY = 'agent-desk.thinking-level'
 const APPROVAL_KEY = 'agent-desk.approval-mode'
+/** Per project: whether a new chat starts in a worktree of its own (docs/plan/lody-m2.md §4.1). */
+const WORKTREE_KEY = 'agent-desk.worktree-default'
 /** Per chat: the last background update this browser has seen. */
 const SEEN_KEY = 'agent-desk.seen-wakes'
 const NO_MESSAGES: Message[] = []
@@ -71,6 +73,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     return isThinkingLevel(raw) ? raw : null
   })
   const [draftApprovalMode, setDraftApprovalMode] = useState<ApprovalMode>(() => readApprovalMode())
+  const [worktreeDefaults, setWorktreeDefaults] = useState<Record<string, boolean>>(() => readWorktreeDefaults())
   const [seen, setSeen] = useState<Record<string, number>>(() => readSeen())
   const { notice, notify, dismiss: dismissNotice } = useNotice()
   const { hub, current } = useTerminals()
@@ -307,12 +310,36 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [activeSessionId],
   )
 
-  const deleteSession = useCallback(async (id: string) => {
-    await api.deleteSession(id)
-    setSessions((list) => list.filter((item) => item.id !== id))
-    setActiveSessionId((current) => (current === id ? null : current))
-    setTranscript((current) => (current?.sessionId === id ? null : current))
-  }, [])
+  const newChatWorktree = Boolean(newChatProject && newChatProject.branch && worktreeDefaults[newChatProject.id])
+  const setNewChatWorktree = useCallback(
+    (worktree: boolean) => {
+      if (!newChatProject) return
+      setWorktreeDefaults((current) => {
+        const next = { ...current, [newChatProject.id]: worktree }
+        writeStored(WORKTREE_KEY, JSON.stringify(next))
+        return next
+      })
+    },
+    [newChatProject],
+  )
+
+  const deleteSession = useCallback(
+    async (id: string) => {
+      const { worktree } = await api.deleteSession(id)
+      setSessions((list) => list.filter((item) => item.id !== id))
+      setActiveSessionId((current) => (current === id ? null : current))
+      setTranscript((current) => (current?.sessionId === id ? null : current))
+      // The folder went with the chat; the work did not.
+      if (worktree) notify(`Worktree removed. The chat’s work is on the branch ${worktree.branch}.`)
+    },
+    [notify],
+  )
+
+  const restoreWorktree = useCallback(async () => {
+    if (!activeSessionId) return
+    const session = await api.restoreWorktree(activeSessionId)
+    setSessions((list) => upsertSession(list, session))
+  }, [activeSessionId])
 
   const sendMessage = useCallback(
     async (content: string, images: ImageDraft[] = [], delivery?: QueueDelivery) => {
@@ -321,7 +348,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (!sessionId) {
         const projectId = newChatProject?.id
         if (!projectId) throw new Error('Add a project folder first.')
-        const session = await api.createSession(projectId, draftApprovalMode)
+        const session = await api.createSession(projectId, draftApprovalMode, { worktree: newChatWorktree })
         sessionId = session.id
         setSessions((list) => upsertSession(list, session))
         setTranscript({ sessionId, messages: [], nextCursor: null })
@@ -339,7 +366,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setSessions((list) => upsertSession(list, session))
       updateMessages(sessionId, (list) => upsertMessage(list, userMessage))
     },
-    [activeSessionId, draftApprovalMode, model, newChatProject, selectedModel, thinkingLevel, updateMessages],
+    [
+      activeSessionId,
+      draftApprovalMode,
+      model,
+      newChatProject,
+      newChatWorktree,
+      selectedModel,
+      thinkingLevel,
+      updateMessages,
+    ],
   )
 
   const decideToolCall = useCallback(
@@ -475,6 +511,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       renameSession,
       deleteSession,
       setSessionWake,
+      newChatWorktree,
+      setNewChatWorktree,
+      restoreWorktree,
       sendMessage,
       decideToolCall,
       stop,
@@ -520,6 +559,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       renameSession,
       deleteSession,
       setSessionWake,
+      newChatWorktree,
+      setNewChatWorktree,
+      restoreWorktree,
       sendMessage,
       decideToolCall,
       stop,
@@ -538,6 +580,19 @@ function readSeen(): Record<string, number> {
   try {
     const parsed: unknown = JSON.parse(readStored(SEEN_KEY) ?? '{}')
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, number>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function readWorktreeDefaults(): Record<string, boolean> {
+  try {
+    const parsed = JSON.parse(readStored(WORKTREE_KEY) ?? '{}') as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    return Object.fromEntries(Object.entries(parsed).filter(([, value]) => typeof value === 'boolean')) as Record<
+      string,
+      boolean
+    >
   } catch {
     return {}
   }

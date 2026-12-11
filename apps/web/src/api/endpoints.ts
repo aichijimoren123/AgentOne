@@ -207,39 +207,56 @@ export async function listFolders(path: string) {
 
 const projectPath = (id: string, rest: string) => node(`/api/projects/${encodeURIComponent(id)}${rest}`)
 
+/**
+ * Which folder of a project the side panel reads: the project folder, or the worktree of the chat
+ * `chatId` names (docs/plan/lody-m2.md). Files, Changes and terminals all take one.
+ */
+export type PanelScope = { projectId: string; chatId: string | null }
+
+/** `params` with `session` added when the scope is a chat's worktree. */
+function scoped(scope: PanelScope, params: Record<string, string>) {
+  const query = new URLSearchParams(params)
+  if (scope.chatId) query.set('session', scope.chatId)
+  return query.toString()
+}
+
 /** One folder of a project, relative to its root (`''` is the root). */
-export function listProjectFiles(projectId: string, path: string) {
-  return request<FileListing>(projectPath(projectId, `/files?${new URLSearchParams({ path })}`))
+export function listProjectFiles(scope: PanelScope, path: string) {
+  return request<FileListing>(projectPath(scope.projectId, `/files?${scoped(scope, { path })}`))
 }
 
 /** A project file's text; binary and very large files come back with only their size. */
-export function readProjectFile(projectId: string, path: string) {
-  return request<FileContent>(projectPath(projectId, `/file?${new URLSearchParams({ path })}`))
+export function readProjectFile(scope: PanelScope, path: string) {
+  return request<FileContent>(projectPath(scope.projectId, `/file?${scoped(scope, { path })}`))
 }
 
 /** Files and folders in a project whose name matches `query`, best first. */
-export async function searchProjectFiles(projectId: string, query: string) {
+export async function searchProjectFiles(scope: PanelScope, query: string) {
   const payload = await request<{ results: FileSearchResult[] }>(
-    projectPath(projectId, `/files/search?${new URLSearchParams({ q: query })}`),
+    projectPath(scope.projectId, `/files/search?${scoped(scope, { q: query })}`),
   )
   return payload.results
 }
 
 /** Drops the server's cached file index, so search sees files added or removed since. */
-export function refreshProjectFiles(projectId: string) {
-  return request<{ ok: true }>(projectPath(projectId, '/files/refresh'), { method: 'POST' })
+export function refreshProjectFiles(scope: PanelScope) {
+  return request<{ ok: true }>(projectPath(scope.projectId, `/files/refresh?${scoped(scope, {})}`), {
+    method: 'POST',
+  })
 }
 
 // Changes: a project's uncommitted git changes (docs/plan/changes.md)
 
 export type ChangesQuery = { mode: ChangeMode; sessionId?: string; turnId?: string; ignoreWhitespace?: boolean }
 
+/**
+ * `session` names the chat: its turns in `turn` mode, and — for a chat with a worktree — the folder every
+ * mode reads. A chat without one reads the project folder either way.
+ */
 function changesQuery({ mode, sessionId, turnId, ignoreWhitespace }: ChangesQuery) {
   const query = new URLSearchParams({ mode })
-  if (mode === 'turn') {
-    if (sessionId) query.set('session', sessionId)
-    query.set('turn', turnId ?? 'last')
-  }
+  if (sessionId) query.set('session', sessionId)
+  if (mode === 'turn') query.set('turn', turnId ?? 'last')
   if (ignoreWhitespace) query.set('ignoreWhitespace', '1')
   return query.toString()
 }
@@ -255,9 +272,16 @@ export function changesPatch(projectId: string, query: ChangesQuery) {
 }
 
 /** Both sides of one changed file in full, so the diff can show unchanged lines around a change. */
-export function readChangedFile(projectId: string, mode: ChangeMode, path: string, oldPath?: string) {
+export function readChangedFile(
+  projectId: string,
+  mode: ChangeMode,
+  path: string,
+  oldPath?: string,
+  sessionId?: string | null,
+) {
   const query = new URLSearchParams({ mode: mode === 'turn' ? 'uncommitted' : mode, path })
   if (oldPath) query.set('oldPath', oldPath)
+  if (sessionId) query.set('session', sessionId)
   return request<ChangedFileContents>(projectPath(projectId, `/changes/file?${query}`))
 }
 
@@ -269,11 +293,14 @@ export async function listTurnChanges(sessionId: string) {
 
 // Terminals: shells in a project folder (docs/plan/terminal.md)
 
-/** Opens a terminal in the project folder. The size gives the shell the browser's rows and columns. */
-export async function openShell(projectId: string, size: { cols: number; rows: number }) {
-  const payload = await request<{ shell: Shell }>(projectPath(projectId, '/shells'), {
+/**
+ * Opens a terminal in the project folder, or in the worktree of the scope's chat. The size gives the
+ * shell the browser's rows and columns.
+ */
+export async function openShell(scope: PanelScope, size: { cols: number; rows: number }) {
+  const payload = await request<{ shell: Shell }>(projectPath(scope.projectId, '/shells'), {
     method: 'POST',
-    body: json(size),
+    body: json(scope.chatId ? { ...size, sessionId: scope.chatId } : size),
   })
   return payload.shell
 }
@@ -356,10 +383,19 @@ export async function getSessionMessage(sessionId: string, messageId: string) {
   return payload.message
 }
 
-export async function createSession(projectId: string, approvalMode?: ApprovalMode) {
+/** `worktree`: start the chat in a git worktree of its own, on a new branch (docs/plan/lody-m2.md). */
+export async function createSession(
+  projectId: string,
+  approvalMode?: ApprovalMode,
+  options: { worktree?: boolean } = {},
+) {
   const payload = await request<{ session: Session }>(node('/api/sessions'), {
     method: 'POST',
-    body: json(approvalMode && approvalMode !== 'ask' ? { projectId, approvalMode } : { projectId }),
+    body: json({
+      projectId,
+      ...(approvalMode && approvalMode !== 'ask' ? { approvalMode } : {}),
+      ...(options.worktree ? { worktree: true } : {}),
+    }),
   })
   return payload.session
 }
@@ -372,8 +408,17 @@ export async function renameSession(id: string, title: string) {
   return payload.session
 }
 
+/** `worktree`: the chat's worktree was removed; `saved` says whether work left in it went to the branch. */
 export function deleteSession(id: string) {
-  return request<unknown>(sessionPath(id), { method: 'DELETE' })
+  return request<{ ok: true; worktree?: { branch: string; saved: boolean } | null }>(sessionPath(id), {
+    method: 'DELETE',
+  })
+}
+
+/** Makes a chat's worktree folder again from its branch. */
+export async function restoreWorktree(id: string) {
+  const payload = await request<{ session: Session }>(`${sessionPath(id)}/worktree/restore`, { method: 'POST' })
+  return payload.session
 }
 
 /** Whether background events may make this chat speak up. */

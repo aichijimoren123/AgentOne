@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react'
+import type { PanelScope } from '@/api/endpoints'
 import { FolderPlus, FilePlusCorner, LoaderCircle, RefreshCw } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
 import { FileIcon } from '@/lib/file-icons'
@@ -48,7 +49,8 @@ const indent = (depth: number) => 8 + depth * 12
 
 type FileTreeProps = {
   panelKey: string
-  projectId: string
+  /** The project folder, or a chat's worktree. */
+  scope: PanelScope
   projectName: string
   expanded: string[]
   /** The file the active tab shows, highlighted. */
@@ -60,7 +62,7 @@ type FileTreeProps = {
 /** The project's files on the right of a Files tab, read-only. Folders load as they open. */
 export function FileTree({
   panelKey,
-  projectId,
+  scope,
   projectName,
   expanded,
   activePath,
@@ -78,11 +80,13 @@ export function FileTree({
 
   // Load the project folder and every open folder that shows.
   useEffect(() => {
-    void load(panelKey, projectId, '')
+    void load(panelKey, scope, '')
     for (const row of rows) {
-      if ('path' in row && row.open && !folders?.[row.path]) void load(panelKey, projectId, row.path)
+      if ('path' in row && row.open && !folders?.[row.path]) void load(panelKey, scope, row.path)
     }
-  }, [panelKey, projectId, rows, folders, load])
+    // The scope is a fresh object each render; its two fields are what matter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panelKey, scope.projectId, scope.chatId, rows, folders, load])
 
   // Bring the open file, or a folder a breadcrumb points at, into view.
   const wanted = target?.key === panelKey ? target.path : activePath
@@ -119,11 +123,7 @@ export function FileTree({
         <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground" title={projectName}>
           {projectName}
         </span>
-        <IconButton
-          label="Refresh Explorer"
-          onClick={() => void refresh(panelKey, projectId)}
-          className="[&_svg]:size-3.5"
-        >
+        <IconButton label="Refresh Explorer" onClick={() => void refresh(panelKey, scope)} className="[&_svg]:size-3.5">
           {refreshing ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
         </IconButton>
         <IconButton
