@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ChevronRight, Folder, FolderPlus, Home, Plus, Search } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
 import { MOBILE_SESSIONS_STATE, navigate, useHashRoute, workspaceSessionsPath } from '@/hooks/use-hash-route'
-import { NewProjectDialog } from '@/components/projects/NewProjectDialog'
+import { NewWorkspaceSheet } from '@/components/projects/NewWorkspaceSheet'
 import { useChat } from '@/state/chat-context'
 import type { Project } from '@/types'
 import { PhoneCircleButton } from './phone-controls'
@@ -120,7 +120,7 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
           <p className="px-4 py-6 text-center text-subhead text-muted-foreground">No matching workspaces</p>
         ) : null}
       </PhoneSheet>
-      <NewProjectDialog open={adding} onOpenChange={setAdding} />
+      <NewWorkspaceSheet open={adding} onOpenChange={setAdding} onAdded={openWorkspace} />
     </div>
   )
 }

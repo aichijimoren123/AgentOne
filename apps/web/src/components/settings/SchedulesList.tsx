@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
-import { errorMessage } from '@/api/client'
+import { useState } from 'react'
 import * as api from '@/api/endpoints'
 import { Switch } from '@/components/ui/switch'
 import { chatRoutePath, navigate } from '@/hooks/use-hash-route'
 import { useNow } from '@/hooks/use-now'
 import { useChat } from '@/state/chat-context'
-import { useServerEvents } from '@/state/events-context'
-import type { Schedule } from '@/types'
+import { scheduleFinished, scheduleNextLine, useSchedules } from './background-data'
 import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
 
 /**
@@ -15,47 +13,10 @@ import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
  */
 export function SchedulesList() {
   const { openSession } = useChat()
-  const [schedules, setSchedules] = useState<Schedule[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<string | null>(null)
+  const { schedules, error, busy, act } = useSchedules()
   const [confirming, setConfirming] = useState<string | null>(null)
   const [ran, setRan] = useState<string | null>(null)
   const now = useNow(30_000)
-
-  const load = useCallback(() => {
-    api
-      .listSchedules()
-      .then((list) => {
-        setSchedules(list)
-        setError(null)
-      })
-      .catch((reason: unknown) => setError(errorMessage(reason, 'Could not load schedules.')))
-  }, [])
-
-  useEffect(load, [load])
-  useServerEvents((event) => {
-    if (event.type === 'schedules' || event.type === 'session-deleted' || event.type === 'hello') load()
-    if (event.type === 'session')
-      setSchedules(
-        (list) =>
-          list?.map((item) =>
-            item.sessionId === event.session.id ? { ...item, sessionTitle: event.session.title } : item,
-          ) ?? null,
-      )
-  })
-
-  async function act(id: string, action: () => Promise<unknown>, failure: string) {
-    setBusy(id)
-    setError(null)
-    try {
-      await action()
-      load()
-    } catch (reason) {
-      setError(errorMessage(reason, failure))
-    } finally {
-      setBusy(null)
-    }
-  }
 
   function openChat(sessionId: string) {
     openSession(sessionId)
@@ -97,7 +58,7 @@ export function SchedulesList() {
                 </>
               ) : null}
               <br />
-              {nextLine(schedule, now)}
+              {scheduleNextLine(schedule, now)}
               {ran === schedule.id ? ' · Sent to the chat' : ''}
             </>
           }
@@ -149,7 +110,7 @@ export function SchedulesList() {
                 <Switch
                   aria-label={`${schedule.enabled ? 'Pause' : 'Resume'} “${schedule.note}”`}
                   checked={schedule.enabled}
-                  disabled={busy !== null || finished(schedule)}
+                  disabled={busy !== null || scheduleFinished(schedule)}
                   onCheckedChange={(checked) =>
                     void act(
                       schedule.id,
@@ -174,29 +135,4 @@ export function SchedulesList() {
       ) : null}
     </SettingsGroup>
   )
-}
-
-/** A one-off that already fired: nothing left to resume. */
-function finished(schedule: Schedule) {
-  return !schedule.enabled && schedule.spec.kind === 'once' && schedule.runCount > 0
-}
-
-function nextLine(schedule: Schedule, now: number) {
-  const last = schedule.lastRunAt ? ` · last ran ${formatWhen(schedule.lastRunAt, now)}` : ''
-  if (!schedule.enabled || schedule.nextRunAt === null) return `${finished(schedule) ? 'Done' : 'Paused'}${last}`
-  return `Next ${formatWhen(schedule.nextRunAt, now)}${last}`
-}
-
-/** "in 25 min", "today 09:00", "tomorrow 09:00", "Fri 09:00", or a date. */
-function formatWhen(at: number, now: number) {
-  const delta = at - now
-  if (delta > 0 && delta < 60 * 60_000) return `in ${Math.max(1, Math.round(delta / 60_000))} min`
-  const date = new Date(at)
-  const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
-  const day = (offset: number) => new Date(new Date(now).setHours(0, 0, 0, 0) + offset * 86_400_000).toDateString()
-  if (date.toDateString() === day(0)) return `today ${time}`
-  if (date.toDateString() === day(1)) return `tomorrow ${time}`
-  if (date.toDateString() === day(-1)) return `yesterday ${time}`
-  if (Math.abs(delta) < 6 * 86_400_000) return `${date.toLocaleDateString([], { weekday: 'short' })} ${time}`
-  return `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`
 }

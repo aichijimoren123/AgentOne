@@ -1,4 +1,4 @@
-import { useId, type ComponentProps, type ReactNode } from 'react'
+import { useId, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import { Check, ChevronRight, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -395,5 +395,138 @@ export function PhoneConfirmSheet({
         </AlertDialog.Popup>
       </AlertDialog.Portal>
     </AlertDialog.Root>
+  )
+}
+
+/**
+ * A time as a row: the label, then the time in a Control Fill pill at the right, as iOS shows a date picker's
+ * value. A native time input, so iOS opens its wheel. Saves when it settles (on blur), not on every turn.
+ */
+export function PhoneTimeRow({
+  title,
+  value,
+  onCommit,
+  disabled,
+}: {
+  title: string
+  value: string
+  onCommit: (value: string) => void
+  disabled?: boolean
+}) {
+  const [draft, setDraft] = useState(value)
+  const [shown, setShown] = useState(value)
+  if (shown !== value) {
+    setShown(value)
+    setDraft(value)
+  }
+  const commit = () => {
+    if (/^\d{2}:\d{2}$/.test(draft) && draft !== value) onCommit(draft)
+    else setDraft(value)
+  }
+  return (
+    <li className="group flex items-stretch pl-4">
+      <span className={rowLine}>
+        <span className="min-w-0 flex-1 truncate text-body">{title}</span>
+        <input
+          type="time"
+          aria-label={title}
+          value={draft}
+          disabled={disabled}
+          className="h-9 shrink-0 rounded-lg bg-control-fill px-2.5 text-body text-foreground tabular-nums outline-none [&::-webkit-calendar-picker-indicator]:hidden"
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={blurOnEnter}
+        />
+      </span>
+    </li>
+  )
+}
+
+/**
+ * A whole number as a row: the label, then the number at the right on the numeric keypad. Empty is allowed when
+ * `emptyLabel` says what it means ("No limit"). Saves on blur; a value out of range goes back to the saved one.
+ */
+export function PhoneNumberRow({
+  title,
+  subtitle,
+  value,
+  min,
+  max,
+  emptyLabel,
+  onCommit,
+  disabled,
+}: {
+  title: string
+  subtitle?: ReactNode
+  value: number | null
+  min: number
+  max: number
+  emptyLabel?: string
+  onCommit: (value: number | null) => void
+  disabled?: boolean
+}) {
+  const saved = value === null ? '' : String(value)
+  const [draft, setDraft] = useState(saved)
+  const [shown, setShown] = useState(saved)
+  if (shown !== saved) {
+    setShown(saved)
+    setDraft(saved)
+  }
+  const commit = () => {
+    const text = draft.trim()
+    const next = text === '' ? null : Number(text)
+    const valid = next === null ? emptyLabel !== undefined : Number.isInteger(next) && next >= min && next <= max
+    if (!valid) setDraft(saved)
+    else if (next !== value) onCommit(next)
+  }
+  return (
+    <li className="group flex items-stretch pl-4">
+      <span className={rowLine}>
+        <RowText title={title} subtitle={subtitle} />
+        <input
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          enterKeyHint="done"
+          aria-label={title}
+          value={draft}
+          placeholder={emptyLabel}
+          disabled={disabled}
+          className="h-9 w-28 shrink-0 bg-transparent text-right text-body text-muted-foreground tabular-nums outline-none placeholder:text-faint focus:text-foreground"
+          onChange={(event) => setDraft(event.target.value.replace(/\D/g, ''))}
+          onBlur={commit}
+          onKeyDown={blurOnEnter}
+        />
+      </span>
+    </li>
+  )
+}
+
+/** Enter saves by leaving the field, so the change is committed once, on blur. */
+function blurOnEnter(event: KeyboardEvent<HTMLInputElement>) {
+  if (event.key !== 'Enter') return
+  event.preventDefault()
+  event.currentTarget.blur()
+}
+
+/** A long value to read and copy (an address, a secret): monospace, wrapping, with Copy beside it. */
+export function PhoneCopyRow({ title, value, onCopy }: { title: string; value: string; onCopy: () => void }) {
+  return (
+    <li className="group flex items-stretch pl-4">
+      <span className={cn(rowLine, 'items-start')}>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-footnote text-muted-foreground">{title}</span>
+          <span className="font-mono text-subhead break-all text-foreground select-all">{value}</span>
+        </span>
+        <button
+          type="button"
+          onClick={onCopy}
+          aria-label={`Copy ${title.toLowerCase()}`}
+          className="-my-1 shrink-0 rounded-full px-3 py-2 text-body text-accent-blue transition-colors active:bg-foreground/12 active:duration-0"
+        >
+          Copy
+        </button>
+      </span>
+    </li>
   )
 }

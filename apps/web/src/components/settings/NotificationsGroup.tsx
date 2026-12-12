@@ -1,91 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
-import { errorMessage } from '@/api/client'
-import * as api from '@/api/endpoints'
 import { Switch } from '@/components/ui/switch'
-import { disablePush, enablePush, pushState, type PushState } from '@/lib/push'
-import type { PushKind } from '@/types'
+import { PUSH_KINDS, usePushSettings } from './background-data'
 import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
-
-/**
- * The kinds a device can be told about, in the order they show. `wake` is "a chat spoke up on its own",
- * the only one the desk sent before this existed.
- */
-const KINDS: { kind: PushKind; label: string; hint: string }[] = [
-  { kind: 'finished', label: 'When a reply finishes', hint: 'Long turns, so you can come back to them.' },
-  { kind: 'approval', label: 'When a tool needs approval', hint: 'The one thing a turn cannot get past alone.' },
-  { kind: 'error', label: 'When a turn fails', hint: 'A provider error, a missing key, a bad folder.' },
-  { kind: 'wake', label: 'When a chat speaks up on its own', hint: 'Background work and scheduled check-ins.' },
-]
 
 /** System notifications on this device for chats that speak up while no desk tab is in front. */
 export function NotificationsGroup() {
-  const [state, setState] = useState<PushState | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [tested, setTested] = useState(false)
-  const [events, setEvents] = useState<PushKind[]>([])
-  /** Changes as a switch flips, so the same endpoint is written in order rather than at once. */
-  const [saving, setSaving] = useState(false)
-
-  const load = useCallback(() => {
-    Promise.all([pushState(), api.getPush()])
-      .then(([next, push]) => {
-        setState(next)
-        const mine = next.kind === 'on' ? push.subscriptions.find((item) => item.endpoint === next.endpoint) : null
-        // Nothing stored means every kind: show them all on.
-        setEvents(mine?.events ?? KINDS.map((item) => item.kind))
-      })
-      .catch((reason: unknown) => setError(errorMessage(reason, 'Could not read the notification setting.')))
-  }, [])
-  useEffect(load, [load])
-
-  async function toggle(on: boolean) {
-    setBusy(true)
-    setError(null)
-    setTested(false)
-    try {
-      if (on) await enablePush()
-      else await disablePush()
-    } catch (reason) {
-      setError(errorMessage(reason, 'Could not change notifications.'))
-    } finally {
-      setBusy(false)
-      load()
-    }
-  }
-
-  async function keep(kind: PushKind, on: boolean) {
-    if (state?.kind !== 'on' || saving) return
-    const next = on ? [...new Set([...events, kind])] : events.filter((item) => item !== kind)
-    setEvents(next)
-    setSaving(true)
-    setError(null)
-    try {
-      await api.setPushEvents(state.endpoint, next)
-    } catch (reason) {
-      // The server refused: put the switch back where it was.
-      load()
-      setError(errorMessage(reason, 'Could not change what this device is told.'))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function test() {
-    setBusy(true)
-    setError(null)
-    try {
-      await api.testPush()
-      setTested(true)
-    } catch (reason) {
-      setError(errorMessage(reason, 'The test notification was not sent.'))
-      load()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const on = state?.kind === 'on'
+  const { state, on, events, busy, saving, error, tested, toggle, keep, test } = usePushSettings()
   const hint =
     state?.kind === 'unsupported'
       ? state.reason
@@ -113,7 +32,7 @@ export function NotificationsGroup() {
         </div>
       </SettingsRow>
       {on
-        ? KINDS.map((item) => (
+        ? PUSH_KINDS.map((item) => (
             <SettingsRow key={item.kind} label={item.label} hint={item.hint}>
               <div className="flex sm:justify-end">
                 <Switch

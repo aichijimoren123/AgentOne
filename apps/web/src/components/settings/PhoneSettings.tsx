@@ -10,6 +10,7 @@ import { useAuth } from '@/state/auth-context'
 import { usePrefs } from '@/state/prefs'
 import { currentStack, sheetPageFor, useSettingsSheet, type SettingsSheetPage } from '@/state/settings-sheet'
 import { PhoneAccount } from './PhoneAccount'
+import { PhoneBackground } from './PhoneBackground'
 import { PhoneModels } from './PhoneModels'
 import { PhoneSheetNavContext, type PhoneSheetNav } from './phone-sheet-nav'
 import { useSettingsSections, type Section } from './settings-sections'
@@ -21,6 +22,7 @@ import { useSettingsSections, type Section } from './settings-sections'
 const PHONE_SECTIONS: Record<string, (props: { subpath: string }) => ReactNode> = {
   models: PhoneModels,
   account: PhoneAccount,
+  background: PhoneBackground,
 }
 
 /**

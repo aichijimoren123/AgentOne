@@ -1,56 +1,19 @@
-import { useCallback, useEffect, useState, type KeyboardEvent } from 'react'
-import { errorMessage } from '@/api/client'
-import * as api from '@/api/endpoints'
+import { useEffect, useState, type KeyboardEvent } from 'react'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { useServerEvents } from '@/state/events-context'
-import type { WakePolicy } from '@/types'
+import { DEFAULT_QUIET, useWakePolicy } from './background-data'
 import { NotificationsGroup } from './NotificationsGroup'
 import { SchedulesList } from './SchedulesList'
 import { WebhooksGroup } from './WebhooksGroup'
 import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
-
-const DEFAULT_QUIET = { start: '22:00', end: '08:00' }
 
 /**
  * Rules for chats that speak up on their own when something happens in the background. The model
  * always decides whether an event is worth saying; these rules only hold updates back or drop them.
  */
 export function BackgroundSection() {
-  const [policy, setPolicy] = useState<WakePolicy | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
+  const { policy, error, saving, save } = useWakePolicy()
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-
-  const load = useCallback(() => {
-    api
-      .getWakePolicy()
-      .then((payload) => {
-        setPolicy(payload.policy)
-        setError(null)
-      })
-      .catch((reason: unknown) => setError(errorMessage(reason, 'Could not load the rules.')))
-  }, [])
-
-  useEffect(load, [load])
-  useServerEvents((event) => {
-    if (event.type === 'wake-policy' || event.type === 'hello') load()
-  })
-
-  async function save(changes: Partial<WakePolicy>) {
-    if (!policy) return
-    setPolicy({ ...policy, ...changes })
-    setSaving(true)
-    setError(null)
-    try {
-      setPolicy((await api.saveWakePolicy(changes)).policy)
-    } catch (reason) {
-      setError(errorMessage(reason, 'Could not save the change.'))
-      load()
-    } finally {
-      setSaving(false)
-    }
-  }
 
   if (!policy) {
     return (
