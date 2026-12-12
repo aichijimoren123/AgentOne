@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { GitBranch } from 'lucide-react'
-import { HighlightFollower } from '@/components/ui/highlight-follower'
 import {
   openActionsFromKeyboard,
   sessionActionPopupClass,
+  SessionActionSurface,
   SessionActionItems,
   SessionDeleteDialog,
 } from '@/components/sidebar/session-actions'
@@ -142,14 +142,15 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
         <ContextMenu.Portal>
           <ContextMenu.Positioner className="isolate z-50 outline-none" align="start" sideOffset={4}>
             <ContextMenu.Popup className={sessionActionPopupClass}>
-              <HighlightFollower selector="[data-highlighted]" />
-              <SessionActionItems
-                session={session}
-                itemClassName="min-h-11"
-                onRename={startRename}
-                onToggleWake={toggleWake}
-                onDelete={() => setConfirmDelete(true)}
-              />
+              <SessionActionSurface>
+                <SessionActionItems
+                  session={session}
+                  itemClassName="min-h-11"
+                  onRename={startRename}
+                  onToggleWake={toggleWake}
+                  onDelete={() => setConfirmDelete(true)}
+                />
+              </SessionActionSurface>
             </ContextMenu.Popup>
           </ContextMenu.Positioner>
         </ContextMenu.Portal>

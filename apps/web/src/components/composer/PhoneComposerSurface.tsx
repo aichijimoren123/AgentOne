@@ -1,5 +1,6 @@
-import type { ComponentProps, ReactNode, Ref } from 'react'
+import { useCallback, type ComponentProps, type ReactNode, type Ref } from 'react'
 import { PlusLarge } from '@/components/common/icons'
+import { assignRef, useSquircle } from '@/lib/squircle'
 import { cn } from '@/lib/utils'
 
 type PhoneComposerSurfaceProps = Omit<ComponentProps<'form'>, 'children'> & {
@@ -24,8 +25,8 @@ type PhoneComposerSurfaceProps = Omit<ComponentProps<'form'>, 'children'> & {
  * Every phone composer's one surface (DESIGN.md → Phone → Composer). Shut, it is a single 48px row: the leading
  * circle, a stand-in for the message, and send. Open, the card grows upward: the message area opens above
  * the row (grid row 0fr → 1fr), the stand-in fades out, and the picker slides in beside send. The circles
- * never move. The radius steps from 25px (half the pill) to 24px (concentric with the circles); both are real
- * lengths, so it eases with the shadow and never draws an ellipse.
+ * never move. The radius steps from 25px (half the pill) to 24px (concentric with the circles), with continuous
+ * (squircle) corners; the hairline and, open, the composer lift are drawn along that edge (lib/squircle.ts).
  */
 export function PhoneComposerSurface({
   formRef,
@@ -40,16 +41,32 @@ export function PhoneComposerSurface({
   className,
   ...form
 }: PhoneComposerSurfaceProps) {
+  // The card's edge and lift follow its smooth corners (lib/squircle.ts), so the form paints neither itself.
+  const surface = useSquircle<HTMLFormElement>({
+    radius: expanded ? 24 : 25,
+    // Shut, it is a capsule: smoothing a corner that is already half the height flattens its round ends.
+    smoothing: expanded ? undefined : 0,
+    edge: { token: '--border' },
+    shadow: expanded ? '--shadow-composer' : null,
+  })
+  const setRefs = useCallback(
+    (node: HTMLFormElement | null) => {
+      surface(node)
+      assignRef(formRef, node)
+    },
+    [formRef, surface],
+  )
+
   return (
     <form
-      ref={formRef}
+      ref={setRefs}
       data-expanded={expanded ? 'true' : 'false'}
       {...form}
       className={cn(
         // Shut, the radius is half the 50px pill; open, 24px, concentric with the 32px circles 8px in (16 + 8).
-        // Both are real lengths, so the 1px step eases with the shadow instead of drawing an ellipse.
-        'relative overflow-hidden border border-border bg-card transition-[box-shadow,border-radius] duration-300 ease-(--ease-continuity)',
-        expanded ? 'rounded-[24px] shadow-(--shadow-composer)' : 'rounded-[25px]',
+        // The border keeps its 1px of layout but is transparent: the hairline is drawn on the smooth edge instead.
+        'relative overflow-hidden border border-transparent bg-card',
+        expanded ? 'rounded-[24px]' : 'rounded-[25px]',
         className,
       )}
     >

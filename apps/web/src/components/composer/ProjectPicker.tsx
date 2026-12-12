@@ -17,14 +17,16 @@ import { NewProjectDialog } from '@/components/projects/NewProjectDialog'
 import { folderName, joinPath, tildePath } from '@/lib/folder-path'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { POPOVER_RADIUS } from '@/lib/squircle'
 import { cn } from '@/lib/utils'
+import { Squircle } from '@/components/ui/squircle'
 import { useChat } from '@/state/chat-context'
 import { useProjects } from '@/state/projects-store'
 import { WorktreeChoice } from './WorktreeChoice'
 import type { Project } from '@/types'
 
 const chip =
-  'inline-flex h-7 max-w-40 min-w-0 shrink-0 items-center gap-1 rounded-(--radius-control) px-2.5 text-[13px] text-foreground/80 transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground'
+  'relative inline-flex h-7 max-w-40 min-w-0 shrink-0 items-center gap-1 rounded-(--radius-control) pr-1.5 pl-2.5 text-[13px] text-foreground/80 transition-colors hoverable:hover:bg-surface-hover hoverable:hover:text-foreground active:bg-foreground/12 active:text-foreground active:duration-0 aria-expanded:bg-surface-active aria-expanded:text-foreground touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-2'
 
 const row =
   'flex min-h-8 w-full items-center gap-2 rounded-(--radius-popover-item) px-2 py-1 text-left text-sm transition-colors outline-none'
@@ -89,16 +91,23 @@ export function ProjectContext() {
             >
               <PopoverPrimitive.Popup
                 aria-label="Start in"
-                className="relative flex w-[340px] max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col rounded-(--radius-popover) bg-popover text-popover-foreground shadow-(--shadow-picker) ring-1 ring-border duration-240 ease-(--ease-continuity) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+                className="relative flex w-[340px] max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col text-popover-foreground duration-240 ease-(--ease-continuity) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
               >
-                <ProjectPanel
-                  variant="popover"
-                  onDone={() => setOpen(false)}
-                  onNewProject={() => {
-                    setOpen(false)
-                    setAdding(true)
-                  }}
-                />
+                <Squircle
+                  radius={POPOVER_RADIUS}
+                  edge={{ token: '--border', outside: true }}
+                  shadow="--shadow-picker"
+                  className="flex flex-col bg-popover"
+                >
+                  <ProjectPanel
+                    variant="popover"
+                    onDone={() => setOpen(false)}
+                    onNewProject={() => {
+                      setOpen(false)
+                      setAdding(true)
+                    }}
+                  />
+                </Squircle>
               </PopoverPrimitive.Popup>
             </PopoverPrimitive.Positioner>
           </PopoverPrimitive.Portal>

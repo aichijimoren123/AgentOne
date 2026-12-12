@@ -14,6 +14,8 @@ import { AssistantMessage } from './AssistantMessage'
 import { ExpandBody } from './ExpandBody'
 import { FilesChangedCard } from './FilesChangedCard'
 import { ToolTrace } from './ToolTrace'
+import { TurnActions } from './TurnActions'
+import { forkRow, replyText } from './turn-reply'
 
 type Decide = (toolId: string, decision: ToolDecision) => Promise<void>
 
@@ -48,6 +50,8 @@ export function TurnView({
   workspace,
   changes,
   onReview,
+  onFork,
+  pinned = false,
 }: {
   turn: TurnGroup
   onDecide: Decide
@@ -55,6 +59,10 @@ export function TurnView({
   /** The files this turn wrote, once it has ended. */
   changes?: TurnChanges
   onReview?: (path?: string) => void
+  /** Forks the chat from one of this turn's rows (see `TurnActions`). */
+  onFork?: (messageId: string) => Promise<void>
+  /** The latest turn: its actions stay in view. */
+  pinned?: boolean
 }) {
   const hasWork = turn.work.length > 0
   const hasPendingApproval = turn.work.some(
@@ -62,7 +70,7 @@ export function TurnView({
   )
 
   return (
-    <MessageRow>
+    <MessageRow className="group/turn">
       <MessageContent className="gap-3.5">
         {hasWork ? (
           <WorkCollapsible
@@ -81,6 +89,9 @@ export function TurnView({
         {changes && onReview && !turn.live && changes.files.length > 0 ? (
           <FilesChangedCard changes={changes} onReview={onReview} />
         ) : null}
+        {turn.live ? null : (
+          <TurnActions text={replyText(turn)} forkFrom={forkRow(turn)} onFork={onFork} pinned={pinned} />
+        )}
       </MessageContent>
     </MessageRow>
   )

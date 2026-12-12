@@ -24,6 +24,7 @@ import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
+import { useSquircle } from '@/lib/squircle'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { usePrefs } from '@/state/prefs'
@@ -41,6 +42,7 @@ import { ModelPicker } from './ModelPicker'
 import { PHONE_MESSAGE_CLASS, phoneMessageA11y } from './phone-composer'
 import { PhoneComposerSurface, PhonePlusButton } from './PhoneComposerSurface'
 import { ComposerContext, ProjectLabel } from './ComposerContext'
+import { ContextMeter } from './ContextMeter'
 import { QueuedButton, QueueSheet } from './QueuedMessages'
 import { WorktreeLabel, WorktreeMissing } from './WorktreeChoice'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
@@ -199,7 +201,42 @@ export function Composer() {
     },
     [projectId],
   )
-  const usage = useContextUsage(activeSessionId, catalogOpen)
+  // Desktop: the tray and the white card have continuous corners (20px and 14px, concentric 6px apart). Their
+  // rings and lifts are drawn along those corners, so the focus ring is state here rather than `focus-within`.
+  const [trayFocused, setTrayFocused] = useState(false)
+  const trayRef = useSquircle<HTMLDivElement>({
+    radius: 20,
+    edge: { ink: trayFocused ? 0.14 : 0.08, outside: true },
+    shadow: '--shadow-composer',
+  })
+  const cardRef = useSquircle<HTMLFormElement>({
+    radius: 14,
+    edge: { ink: 0.07, outside: true },
+    shadow: '--shadow-card',
+  })
+
+  // Fresh numbers when a chat or model is picked, when a turn starts or ends, and when someone looks.
+  const [usageLook, setUsageLook] = useState(0)
+  const usage = useContextUsage(activeSessionId, model, `${isWorking}:${catalogOpen}:${usageLook}`)
+  const runCompact = useCallback(async () => {
+    setError(null)
+    try {
+      await compact()
+    } catch (reason) {
+      setError(errorMessage(reason, 'Could not compact this chat.'))
+    }
+  }, [compact])
+  const contextMeter =
+    !isNew && usage ? (
+      <ContextMeter
+        usage={usage}
+        modelName={usage.model && usage.model !== model ? null : (selected?.name ?? null)}
+        compactDisabledReason={isWorking ? 'Wait for the agent to finish' : null}
+        onCompact={() => void runCompact()}
+        onOpen={() => setUsageLook((count) => count + 1)}
+        phone={isPhone}
+      />
+    ) : null
 
   /** Opens the system file picker; a stable function, so the slash menu can hold it. */
   const pickImages = useCallback(() => fileRef.current?.click(), [])
@@ -653,7 +690,7 @@ export function Composer() {
             top={
               <>
                 {isNew ? (
-                  <div className="-mx-1.5 -mt-1">
+                  <div className="-mx-3.5 -mt-1">
                     <ComposerContext notice={notice}>
                       <ProjectContext />
                     </ComposerContext>
@@ -710,15 +747,18 @@ export function Composer() {
               />
             }
             picker={
-              <ModelPicker
-                models={models}
-                value={model}
-                onChange={setModel}
-                thinkingLevel={thinkingLevel}
-                onThinkingLevelChange={setThinkingLevel}
-                openRequest={modelRequest}
-                fullAccess={approvalMode === 'full'}
-              />
+              <>
+                {contextMeter}
+                <ModelPicker
+                  models={models}
+                  value={model}
+                  onChange={setModel}
+                  thinkingLevel={thinkingLevel}
+                  onThinkingLevelChange={setThinkingLevel}
+                  openRequest={modelRequest}
+                  fullAccess={approvalMode === 'full'}
+                />
+              </>
             }
             sendButton={
               <SendStopButton
@@ -771,7 +811,13 @@ export function Composer() {
             event.preventDefault()
             void addFiles(event.dataTransfer.files)
           }}
-          className="relative rounded-(--radius-composer) bg-shell p-1.5 shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
+          ref={trayRef}
+          onFocus={() => setTrayFocused(true)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTrayFocused(false)
+          }}
+          // The ring and the lift are drawn along the tray's smooth corners (lib/squircle.ts), not by CSS.
+          className="relative rounded-(--radius-composer) bg-shell p-1.5"
         >
           {/* Where this chat runs, inside the tray on both pages; notices at its right. */}
           <ComposerContext notice={notice}>
@@ -797,7 +843,8 @@ export function Composer() {
               void submit(pointerDelivery())
             }}
             // The card is only an edge: two blocks inside it own their own padding.
-            className="relative rounded-[calc(var(--radius-composer)-6px)] bg-card shadow-(--shadow-card) ring-1 ring-ink/7"
+            ref={cardRef}
+            className="relative rounded-[calc(var(--radius-composer)-6px)] bg-card"
           >
             {/* Block one, the text: 8px above and below, 12px on the sides. */}
             <div data-slot="composer-input-block" data-focus-text className="px-3 py-2">
@@ -907,6 +954,8 @@ export function Composer() {
               />
 
               <div data-focus-text className="min-w-0 flex-1" />
+
+              {contextMeter}
 
               <ModelPicker
                 models={models}

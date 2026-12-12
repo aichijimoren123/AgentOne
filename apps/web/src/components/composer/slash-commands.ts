@@ -90,15 +90,18 @@ export function usePiCommands(projectId: string | null, open: boolean) {
   return { commands: list, loading }
 }
 
-/** How full the active chat's context is, refreshed whenever the menu opens. */
-export function useContextUsage(sessionId: string | null, open: boolean) {
+/**
+ * How full the active chat's context is. Fetched for each chat and model, and again whenever `version` changes:
+ * the composer bumps it when a turn ends, the slash menu opens, or the meter's details open.
+ */
+export function useContextUsage(sessionId: string | null, model: string | null, version: unknown) {
   const [usage, setUsage] = useState<{ sessionId: string; value: ContextUsage | null } | null>(null)
 
   useEffect(() => {
-    if (!open || !sessionId) return
+    if (!sessionId) return
     let cancelled = false
     api
-      .getContextUsage(sessionId)
+      .getContextUsage(sessionId, model)
       .then((value) => {
         if (!cancelled) setUsage({ sessionId, value })
       })
@@ -106,7 +109,7 @@ export function useContextUsage(sessionId: string | null, open: boolean) {
     return () => {
       cancelled = true
     }
-  }, [open, sessionId])
+  }, [sessionId, model, version])
 
   return sessionId && usage?.sessionId === sessionId ? usage.value : null
 }

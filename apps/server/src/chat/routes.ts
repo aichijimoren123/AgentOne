@@ -296,7 +296,19 @@ export function mountChatRoutes(
 
   app.post('/api/sessions/:id/abort', async (c) => c.json(await agent.abort(c.req.param('id'))))
 
-  app.get('/api/sessions/:id/context', async (c) => c.json({ usage: await agent.contextUsage(c.req.param('id')) }))
+  app.get('/api/sessions/:id/context', async (c) =>
+    c.json({ usage: await agent.contextUsage(c.req.param('id'), c.req.query('model') || null) }),
+  )
+
+  /**
+   * A new chat with this one's history up to the end of the turn `messageId` belongs to, or, without one, up to
+   * the end of its latest finished turn.
+   */
+  app.post('/api/sessions/:id/fork', async (c) => {
+    const body = await readJson(c)
+    const messageId = typeof body?.messageId === 'string' && body.messageId ? body.messageId : null
+    return c.json({ session: agent.forkSession(c.req.param('id'), messageId) }, 201)
+  })
 
   app.post('/api/sessions/:id/compact', async (c) => {
     const body = await readJson(c)

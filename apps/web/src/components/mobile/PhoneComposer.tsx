@@ -172,7 +172,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
             }}
             top={
               <>
-                <div className="-mx-1.5 -mt-1 flex min-h-7 min-w-0 items-center pb-1.5 [&>button]:max-w-[58%] [&>button]:shrink-0 [&>span]:min-w-0 [&>span]:flex-1">
+                <div className="-mx-2.5 -mt-1 flex min-h-7 min-w-0 items-center pb-1.5 [&>button]:max-w-[58%] [&>button]:shrink-0 [&>span]:min-w-0 [&>span]:flex-1">
                   <ProjectContext />
                 </div>
                 {error ? (

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Drawer } from '@base-ui/react/drawer'
+import { useSquircle } from '@/lib/squircle'
 import { cn } from '@/lib/utils'
 
 type BottomSheetProps = {
@@ -20,6 +21,8 @@ type BottomSheetProps = {
  * tap outside, or press Escape to close. The header stays put while the body scrolls.
  */
 export function BottomSheet({ open, onOpenChange, title, header, action, className, children }: BottomSheetProps) {
+  // Continuous top corners (lib/squircle.ts); a sheet has no edge or lift of its own, it sits on the scrim.
+  const surface = useSquircle<HTMLDivElement>({ radius: 20, corners: { bottomLeft: 0, bottomRight: 0 } })
   return (
     <Drawer.Root open={open} onOpenChange={onOpenChange}>
       <Drawer.VirtualKeyboardProvider>
@@ -28,6 +31,7 @@ export function BottomSheet({ open, onOpenChange, title, header, action, classNa
           <Drawer.Viewport className="fixed inset-0 z-50 flex items-end justify-center">
             {/* The popup extends 3rem below the screen ("bleed") so an upward overshoot never shows a gap. */}
             <Drawer.Popup
+              ref={surface}
               className={cn(
                 `-mb-12 flex max-h-[calc(85dvh+3rem)] w-full flex-col rounded-t-[20px] bg-popover pb-[calc(env(safe-area-inset-bottom,0px)+3rem)] text-foreground outline-none [transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-swiping:select-none data-starting-style:[transform:translateY(calc(100%-3rem+2px))] data-ending-style:[transform:translateY(calc(100%-3rem+2px))] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] motion-reduce:[transform:none] motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:data-starting-style:[transform:none] motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:[transform:none] motion-reduce:data-ending-style:opacity-0 motion-reduce:data-ending-style:duration-150`,
                 className,

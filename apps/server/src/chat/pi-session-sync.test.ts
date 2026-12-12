@@ -13,7 +13,7 @@ import { ModelRuntime, SessionManager } from '@earendil-works/pi-coding-agent'
 import { createApp } from '../app.ts'
 import { getPiSessionFile, getPiSyncState } from './session-store.ts'
 import { ensurePiProjectSessionDir, MAX_TOOL_OUTPUT } from './pi-session-sync.ts'
-import type { MessageDTO, ProjectDTO, SessionDTO } from '../types.ts'
+import type { ContextUsageDTO, MessageDTO, ProjectDTO, SessionDTO } from '../types.ts'
 
 type Desk = ReturnType<typeof createApp>
 
@@ -321,6 +321,99 @@ test('full branch rebuild preserves user attachments even when earlier user mess
   const imgMsg = messages.find((m) => m.role === 'user' && m.content === 'Look at this screenshot')
   expect(imgMsg?.attachments).toHaveLength(1)
   expect(imgMsg?.attachments[0]!.id).toBe(originalAttId)
+})
+
+test('context usage reports the fill and the spend, from pi while loaded and from the file after a restart', async () => {
+  faux.setResponses([fauxAssistantMessage('Counted.')])
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Count my tokens', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
+
+  type Usage = { usage: ContextUsageDTO | null }
+  const loaded = ((await getJson(`/api/sessions/${sessionId}/context`, cookie)) as Usage).usage
+  expect(loaded?.model).toBe(MODEL)
+  expect(loaded?.contextWindow).toBeGreaterThan(0)
+  expect(loaded?.tokens).toBeGreaterThan(0)
+  expect(loaded?.lastResponse).toBeTruthy()
+  expect(loaded?.totals?.output).toBeGreaterThan(0)
+  expect(loaded?.compactions).toBe(0)
+
+  await desk.close()
+  desk = open()
+  const cookieAgain = await pair()
+  const fromFile = ((await getJson(`/api/sessions/${sessionId}/context`, cookieAgain)) as Usage).usage
+  expect(fromFile?.model).toBe(MODEL)
+  expect(fromFile?.contextWindow).toBe(loaded!.contextWindow)
+  expect(fromFile?.tokens).toBe(loaded!.tokens)
+  expect(fromFile?.totals).toEqual(loaded!.totals)
+})
+
+test('forking a reply makes a new chat with the history up to that turn, and leaves the original alone', async () => {
+  faux.setResponses([fauxAssistantMessage('First answer.'), fauxAssistantMessage('Second answer.')])
+  const cookie = await pair()
+  const sessionId = await newSession(cookie, 'Original')
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'First question', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Second question', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
+
+  type Messages = { messages: MessageDTO[] }
+  const original = ((await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as Messages).messages
+  const firstAnswer = original.find((m) => m.content === 'First answer.')!
+  expect(firstAnswer.projection?.sourceEntryId).toBeTruthy()
+
+  const response = await post(`/api/sessions/${sessionId}/fork`, { messageId: firstAnswer.id }, cookie)
+  expect(response.status).toBe(201)
+  const fork = ((await response.json()) as { session: SessionDTO }).session
+  expect(fork.id).not.toBe(sessionId)
+  expect(fork.title).toBe('Original (fork)')
+
+  const forked = ((await getJson(`/api/sessions/${fork.id}/messages`, cookie)) as Messages).messages
+  expect(forked.map((m) => m.content)).toEqual(['First question', 'First answer.'])
+  expect(getPiSessionFile(desk.db, fork.id)).not.toBe(getPiSessionFile(desk.db, sessionId))
+  const after = ((await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as Messages).messages
+  expect(after.map((m) => m.content)).toEqual(original.map((m) => m.content))
+
+  // The fork goes its own way: its next turn builds on the first answer only.
+  let seen: string[] = []
+  faux.setResponses([
+    (context) => {
+      seen = context.messages.flatMap((m) =>
+        m.role === 'user' && Array.isArray(m.content)
+          ? m.content.flatMap((part) => (part.type === 'text' ? [part.text] : []))
+          : m.role === 'user' && typeof m.content === 'string'
+            ? [m.content]
+            : [],
+      )
+      return fauxAssistantMessage('Forked answer.')
+    },
+  ])
+  await post(`/api/sessions/${fork.id}/messages`, { content: 'Fork question', model: MODEL }, cookie)
+  await waitForSession(fork.id, cookie, (s) => s.status === 'settled')
+  expect(seen).toEqual(['First question', 'Fork question'])
+
+  const missing = await post(`/api/sessions/${sessionId}/fork`, { messageId: 'nope' }, cookie)
+  expect(missing.status).toBe(404)
+})
+
+test('forking without a reply copies the whole chat up to its latest turn', async () => {
+  faux.setResponses([fauxAssistantMessage('First answer.'), fauxAssistantMessage('Second answer.')])
+  const cookie = await pair()
+  const sessionId = await newSession(cookie, 'Whole')
+  const empty = await post(`/api/sessions/${sessionId}/fork`, {}, cookie)
+  expect(empty.status).toBe(409)
+  for (const content of ['First question', 'Second question']) {
+    await post(`/api/sessions/${sessionId}/messages`, { content, model: MODEL }, cookie)
+    await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
+  }
+
+  const response = await post(`/api/sessions/${sessionId}/fork`, {}, cookie)
+  expect(response.status).toBe(201)
+  const fork = ((await response.json()) as { session: SessionDTO }).session
+  expect(fork.title).toBe('Whole (fork)')
+  const forked = ((await getJson(`/api/sessions/${fork.id}/messages`, cookie)) as { messages: MessageDTO[] }).messages
+  expect(forked.map((m) => m.content)).toEqual(['First question', 'First answer.', 'Second question', 'Second answer.'])
 })
 
 function from(address: string) {

@@ -24,8 +24,14 @@ import {
   getMessage,
   getPiSessionFile,
   getPiSyncState,
+  createSessionWithFile,
   getSession,
+  getSessionModel,
+  getSessionWorktree,
   insertMessage,
+  renameSession,
+  setSessionApprovalMode,
+  setSessionWorktree,
   moveMessageToEnd,
   setPiIndexState,
   setPiSessionFile,
@@ -53,6 +59,8 @@ import type { TurnSignal } from '../push/turn-notify.ts'
 import type { TaskInput } from '../tasks/task-store.ts'
 import { taskToolNames, taskToolsExtension } from '../tasks/task-tools.ts'
 import { sourceSnapshot, type DisplaySource } from '../chat/message-projection.ts'
+import { estimateContextTokens, summarizeBranch } from '../chat/context-usage.ts'
+import { forkPoint, forkTitle, latestForkPoint } from '../chat/fork.ts'
 import {
   bindRestoredDisplaySources,
   createDisplaySource,
@@ -1481,13 +1489,107 @@ export function createAgent({
       return [...prompts.sort(byName), ...skills.sort(byName)]
     },
 
-    /** How full the context is. `null` until pi has the chat loaded (after a turn since the server started). */
-    async contextUsage(sessionId: string): Promise<ContextUsageDTO | null> {
+    /**
+     * How full the context is and what the chat has spent. A loaded chat asks pi; one pi has not opened since the
+     * server started is read from its file, against the chat's last model (or `modelHint`, the composer's).
+     * `null` when there is no file yet or the model's window is unknown.
+     */
+    async contextUsage(sessionId: string, modelHint?: string | null): Promise<ContextUsageDTO | null> {
       if (!getSession(db, sessionId)) throw new HttpError(404, 'Session not found.')
       const live = await lives.get(sessionId)?.catch(() => null)
-      const usage = live?.session.getContextUsage()
-      if (!usage) return null
-      return { tokens: usage.tokens, contextWindow: usage.contextWindow, percent: usage.percent }
+      if (live) {
+        const usage = live.session.getContextUsage()
+        if (!usage) return null
+        const current = live.session.model
+        return {
+          tokens: usage.tokens,
+          contextWindow: usage.contextWindow,
+          percent: usage.percent,
+          model: current ? modelKey(current) : null,
+          ...summarizeBranch(live.session.sessionManager.getBranch()),
+        }
+      }
+      const file = getPiSessionFile(db, sessionId)
+      if (!file || !existsSync(file)) return null
+      const key = getSessionModel(db, sessionId) ?? modelHint ?? null
+      let model: PiModel | null = null
+      try {
+        model = key ? resolveModel(key) : null
+      } catch {
+        model = null
+      }
+      const contextWindow = model?.contextWindow ?? 0
+      if (!model || contextWindow <= 0) return null
+      let branch
+      try {
+        branch = SessionManager.open(file).getBranch()
+      } catch {
+        return null
+      }
+      const tokens = estimateContextTokens(branch)
+      return {
+        tokens,
+        contextWindow,
+        percent: tokens === null ? null : (tokens / contextWindow) * 100,
+        model: modelKey(model),
+        ...summarizeBranch(branch),
+      }
+    },
+
+    /**
+     * Copies a chat up to the end of one of its turns (the latest finished one when no row is named) into a new
+     * chat, which then goes its own way. Pi writes
+     * the fork as a file of its own (`createBranchedSession`, the entries keep their ids) and the new chat is
+     * projected from it like any pi file. It keeps the project, the worktree (both chats share its folder),
+     * the permissions and the model. Synchronous from opening the file to inserting the row, so the pi
+     * indexer cannot pick the new file up first and make a second chat of it.
+     */
+    forkSession(sessionId: string, messageId?: string | null): SessionDTO {
+      const session = getSession(db, sessionId)
+      if (!session) throw new HttpError(404, 'Session not found.')
+      let entryId: string | null = null
+      if (messageId) {
+        const message = getMessage(db, messageId)
+        if (!message || message.sessionId !== sessionId) throw new HttpError(404, 'Message not found.')
+        entryId = message.projection?.sourceEntryId ?? null
+        if (!entryId) throw new HttpError(409, 'This reply is not saved yet. Try again when the turn has finished.')
+      }
+      const file = getPiSessionFile(db, sessionId)
+      if (!file || !existsSync(file)) throw new HttpError(409, 'This chat has no saved history to fork.')
+
+      const manager = SessionManager.open(file)
+      // No row named: the whole chat, up to its latest finished turn.
+      const point = entryId
+        ? forkPoint(manager.getBranch(), entryId)
+        : latestForkPoint(manager.getBranch(), running.has(sessionId))
+      if (!point.ok) throw new HttpError(409, point.reason)
+      if (point.lastOnBranch && running.has(sessionId)) {
+        throw new HttpError(409, 'Wait for this turn to finish before forking from it.')
+      }
+      const forkFile = manager.createBranchedSession(point.leafId)
+      if (!forkFile || !existsSync(forkFile)) throw new HttpError(500, 'Could not write the fork.')
+
+      const now = Date.now()
+      const fork = createSessionWithFile(db, {
+        projectId: session.projectId,
+        title: forkTitle(session.title),
+        piSessionFile: forkFile,
+        createdAt: now,
+        updatedAt: now,
+        preview: session.preview ?? null,
+      })
+      const worktree = getSessionWorktree(db, sessionId)
+      if (worktree) setSessionWorktree(db, fork.id, worktree)
+      setSessionApprovalMode(db, fork.id, session.approvalMode)
+      const model = getSessionModel(db, sessionId)
+      if (model) setSessionModel(db, fork.id, model)
+      if (attachmentStore) {
+        syncSessionFromPiFile({ db, agentDir, attachments: attachmentStore, hub, expandHome }, fork.id)
+      }
+      // The projection names a chat after its first message; a fork keeps the name it was given.
+      const result = renameSession(db, fork.id, forkTitle(session.title)) ?? fork
+      hub.publish(fork.id, { type: 'session', session: result })
+      return result
     },
 
     /**

@@ -282,11 +282,22 @@ export type SkillIssueDTO = {
   path: string | null
 }
 
-/** How full the model's context window is, as pi estimates it. */
+/** Tokens of one request or of a whole chat, split the way providers report them. */
+export type TokenBreakdownDTO = { input: number; output: number; cacheRead: number; cacheWrite: number }
+
+/** How full the model's context window is, as pi estimates it, and what the chat has spent so far. */
 export type ContextUsageDTO = {
+  /** `null` right after a compaction, until the next reply reports a size. */
   tokens: number | null
   contextWindow: number
   percent: number | null
+  /** The model the window belongs to, `provider/id`. */
+  model?: string | null
+  /** The last finished reply's request, or `null` before the first one. */
+  lastResponse?: TokenBreakdownDTO | null
+  /** Every request on this chat's branch, compactions included. */
+  totals?: TokenBreakdownDTO & { cost: number }
+  compactions?: number
 }
 
 /** Where a wake event came from. Only `manual` has an entry point so far. */

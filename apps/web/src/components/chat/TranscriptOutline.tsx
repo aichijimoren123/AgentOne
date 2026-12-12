@@ -142,7 +142,8 @@ export const TranscriptOutline = memo(function TranscriptOutline({
               align="center"
               sideOffset={4}
               alignOffset={0}
-              className="w-[280px] px-2.5 py-2"
+              className="w-[280px]"
+              surfaceClassName="px-2.5 py-2"
             >
               {payload ? (
                 <div className="flex flex-col gap-1.5">

@@ -35,7 +35,8 @@ import { WorkingStatus } from './WorkingStatus'
  * final reply prose below it.
  */
 export function MessageList({ openingSettle = false }: { openingSettle?: boolean }) {
-  const { activeSessionId, activeSession, messages, messagesLoaded, decideToolCall, isWorking, isStreaming } = useChat()
+  const { activeSessionId, activeSession, messages, messagesLoaded, decideToolCall, forkChat, isWorking, isStreaming } =
+    useChat()
   const rows = useMemo(
     () => groupRows(orderMessages(messages.filter((message) => !isQueued(message))), isWorking),
     [messages, isWorking],
@@ -116,6 +117,8 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
                         workspace={activeSession?.workspacePath}
                         changes={row.turn.userMessageId ? changesByTurn.get(row.turn.userMessageId) : undefined}
                         onReview={(path) => row.turn.userMessageId && review(row.turn.userMessageId, path)}
+                        onFork={forkChat}
+                        pinned={index === rows.length - 1}
                       />
                       {status}
                     </MessageScrollerItem>
