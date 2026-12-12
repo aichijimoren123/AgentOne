@@ -13,6 +13,8 @@ import type { Message, ToolDecision, TurnChanges } from '@/types'
 import { AssistantMessage } from './AssistantMessage'
 import { ExpandBody } from './ExpandBody'
 import { FilesChangedCard } from './FilesChangedCard'
+import type { TurnRef } from './PhoneChangesSheet'
+import { PhoneFilesChangedCard } from './PhoneFilesChangedCard'
 import { ToolTrace } from './ToolTrace'
 import { TurnActions } from './TurnActions'
 import { forkRow, replyText } from './turn-reply'
@@ -50,6 +52,7 @@ export function TurnView({
   workspace,
   changes,
   onReview,
+  phoneTurn,
   onFork,
   pinned = false,
 }: {
@@ -59,6 +62,11 @@ export function TurnView({
   /** The files this turn wrote, once it has ended. */
   changes?: TurnChanges
   onReview?: (path?: string) => void
+  /**
+   * On a phone: the turn to open in the changes sheet. The phone card shows line counts and opens a sheet over
+   * the chat instead of the side panel (DESIGN.md → Phone → Changes).
+   */
+  phoneTurn?: TurnRef | null
   /** Forks the chat from one of this turn's rows (see `TurnActions`). */
   onFork?: (messageId: string) => Promise<void>
   /** The latest turn: its actions stay in view. */
@@ -86,8 +94,12 @@ export function TurnView({
             <ExpandBody message={message} />
           </div>
         ))}
-        {changes && onReview && !turn.live && changes.files.length > 0 ? (
-          <FilesChangedCard changes={changes} onReview={onReview} />
+        {changes && !turn.live && changes.files.length > 0 ? (
+          phoneTurn ? (
+            <PhoneFilesChangedCard changes={changes} turn={phoneTurn} />
+          ) : onReview ? (
+            <FilesChangedCard changes={changes} onReview={onReview} />
+          ) : null
         ) : null}
         {turn.live ? null : (
           <TurnActions text={replyText(turn)} forkFrom={forkRow(turn)} onFork={onFork} pinned={pinned} />
