@@ -12,8 +12,8 @@ import {
   LoaderCircle,
   Search,
 } from 'lucide-react'
-import { BottomSheet } from '@/components/common/BottomSheet'
 import { NewProjectDialog } from '@/components/projects/NewProjectDialog'
+import { NewWorkspaceSheet } from '@/components/projects/NewWorkspaceSheet'
 import { folderName, joinPath, tildePath } from '@/lib/folder-path'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils'
 import { Squircle } from '@/components/ui/squircle'
 import { useChat } from '@/state/chat-context'
 import { useProjects } from '@/state/projects-store'
+import { PhoneProjectSheet } from './PhoneProjectSheet'
 import { WorktreeChoice } from './WorktreeChoice'
 import type { Project } from '@/types'
 
@@ -33,15 +34,15 @@ const row =
 
 /**
  * A new chat's side of the context line inside the composer tray: which project it starts in (switchable)
- * and that folder's current git branch. The switcher is a popover on wide screens and a bottom sheet
- * on phones. `ComposerContext` lays it out; a thread shows `ProjectLabel` in the same place.
+ * and that folder's current git branch. The switcher is a popover on wide screens and, on phones, a picker
+ * sheet (`PhoneProjectSheet`) whose Add Workspace opens the folder-browsing Add Workspace sheet. `ComposerContext` lays it out; a thread shows `ProjectLabel` in the same place.
  *
  * The popover is one panel with two views: the projects to start in, and a folder
  * browser for opening a folder that is not a project yet. Opening a folder adds it as a project
  * named after the folder, so the common case never asks for a name.
  */
 export function ProjectContext() {
-  const { newChatProject, newChatWorktree, setNewChatWorktree } = useChat()
+  const { newChatProject, setNewChatProject, newChatWorktree, setNewChatWorktree } = useChat()
   const isPhone = useMediaQuery('(max-width: 767px)')
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -66,16 +67,7 @@ export function ProjectContext() {
           >
             {label}
           </button>
-          <BottomSheet open={open} onOpenChange={setOpen} title="Start in">
-            <ProjectPanel
-              variant="sheet"
-              onDone={() => setOpen(false)}
-              onNewProject={() => {
-                setOpen(false)
-                setAdding(true)
-              }}
-            />
-          </BottomSheet>
+          <PhoneProjectSheet open={open} onOpenChange={setOpen} onAddWorkspace={() => setAdding(true)} />
         </>
       ) : (
         <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
@@ -100,7 +92,6 @@ export function ProjectContext() {
                   className="flex flex-col bg-popover"
                 >
                   <ProjectPanel
-                    variant="popover"
                     onDone={() => setOpen(false)}
                     onNewProject={() => {
                       setOpen(false)
@@ -119,21 +110,25 @@ export function ProjectContext() {
         <WorktreeChoice branch={newChatProject.branch} worktree={newChatWorktree} onChange={setNewChatWorktree} />
       ) : null}
 
-      <NewProjectDialog open={adding} onOpenChange={setAdding} />
+      {isPhone ? (
+        // The phone's Add Workspace browses the machine's folders; what it adds is where the chat starts.
+        <NewWorkspaceSheet open={adding} onOpenChange={setAdding} onAdded={setNewChatProject} />
+      ) : (
+        <NewProjectDialog open={adding} onOpenChange={setAdding} />
+      )}
     </>
   )
 }
 
 type ProjectPanelProps = {
-  variant: 'popover' | 'sheet'
-  /** Closes the popover or sheet. */
+  /** Closes the popover. */
   onDone: () => void
   /** Opens the full dialog: type a path and pick a name. */
   onNewProject: () => void
 }
 
-/** The picker's body: projects, or the folder browser. */
-function ProjectPanel({ variant, onDone, onNewProject }: ProjectPanelProps) {
+/** The popover's body: projects, or the folder browser. (Phones use `PhoneProjectSheet`.) */
+function ProjectPanel({ onDone, onNewProject }: ProjectPanelProps) {
   const {
     projects,
     newChatProject,
@@ -148,7 +143,6 @@ function ProjectPanel({ variant, onDone, onNewProject }: ProjectPanelProps) {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const sheet = variant === 'sheet'
   const visible = useMemo(() => filterProjects(projects, query), [projects, query])
 
   function startBrowsing() {
@@ -330,11 +324,9 @@ function ProjectPanel({ variant, onDone, onNewProject }: ProjectPanelProps) {
                   </span>
                   {selected ? <Check className="size-3.5 shrink-0 text-foreground" aria-hidden="true" /> : null}
                 </TooltipTrigger>
-                {sheet ? null : (
-                  <TooltipContent side="left" sideOffset={8} className="max-w-sm font-mono text-[11px] break-all">
-                    {project.workspacePath}
-                  </TooltipContent>
-                )}
+                <TooltipContent side="left" sideOffset={8} className="max-w-sm font-mono text-[11px] break-all">
+                  {project.workspacePath}
+                </TooltipContent>
               </Tooltip>
             )
           })}
@@ -357,11 +349,9 @@ function ProjectPanel({ variant, onDone, onNewProject }: ProjectPanelProps) {
         </Section>
       </div>
 
-      {sheet ? null : (
-        <p className="border-t border-border-subtle px-3 py-2 text-[11.5px] text-muted-foreground">
-          Opening a folder adds it as a project, named after the folder.
-        </p>
-      )}
+      <p className="border-t border-border-subtle px-3 py-2 text-[11.5px] text-muted-foreground">
+        Opening a folder adds it as a project, named after the folder.
+      </p>
     </div>
   )
 }
