@@ -1,6 +1,8 @@
-import { ChevronLeft, Copy, Ellipsis, PanelRight, SquarePen } from 'lucide-react'
+import { useState } from 'react'
+import { ChevronLeft, Copy, Ellipsis, Info, PanelRight, Pencil, SquarePen, Trash2 } from 'lucide-react'
 import { worktreeCopies } from '@/lib/worktree'
 import { copyText } from '@/lib/clipboard'
+import { errorMessage } from '@/api/client'
 import type { ReactNode } from 'react'
 import {
   DropdownMenu,
@@ -13,10 +15,13 @@ import { MOBILE_STACK_STATE, navigate, newChatRoutePath } from '@/hooks/use-hash
 import { useChat } from '@/state/chat-context'
 import { ForkChatItem } from '@/components/chat/ForkChatItem'
 import { PhoneCircleButton } from './phone-controls'
+import { PhoneConfirmSheet } from './phone-form'
+import { PhoneChatDetailsSheet, type ChatDetailsPage } from './PhoneChatDetailsSheet'
 
 /**
  * The phone chat page's top bar, in the same style as the session list: a circular Back, the chat's
- * title, and a circular More with New chat, Fork chat, and Tools (the side panel). Permissions are in the composer's
+ * title, and a circular More: View details (the chat's branch, worktree and info, in a sheet), Rename, Fork chat,
+ * New chat, Tools (the side panel), a worktree chat's copies, and Delete chat. Permissions are in the composer's
  * "+" sheet, beside what else goes into a message. It floats over the transcript
  * on a translucent material, so the conversation scrolls under it; a hairline shows once there is
  * content above (DESIGN.md → Phone → Chat).
@@ -31,7 +36,11 @@ export function PhoneChatBar({
   /** Rendered under the bar, still above the transcript (the offline banner). */
   children?: ReactNode
 }) {
-  const { activeSession, startNewChat } = useChat()
+  const { activeSession, startNewChat, deleteSession, notify } = useChat()
+  const [details, setDetails] = useState<ChatDetailsPage | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const item = 'gap-3 [&_svg]:size-[18px] [&_svg]:text-foreground/70'
 
   return (
     <div data-phone-chat-bar="" className="pointer-events-none absolute inset-x-0 top-0 z-10">
@@ -44,9 +53,18 @@ export function PhoneChatBar({
           <DropdownMenuTrigger render={<PhoneCircleButton label="More" />}>
             <Ellipsis className="size-5" aria-hidden="true" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuItem className={item} disabled={!activeSession} onClick={() => setDetails('details')}>
+              <Info aria-hidden="true" />
+              View details
+            </DropdownMenuItem>
+            <DropdownMenuItem className={item} disabled={!activeSession} onClick={() => setDetails('rename')}>
+              <Pencil aria-hidden="true" />
+              Rename
+            </DropdownMenuItem>
+            <ForkChatItem className={item} />
             <DropdownMenuItem
-              className="gap-3 [&_svg]:size-[18px] [&_svg]:text-foreground/70"
+              className={item}
               onClick={() => {
                 startNewChat()
                 navigate(newChatRoutePath(), { state: MOBILE_STACK_STATE })
@@ -55,33 +73,70 @@ export function PhoneChatBar({
               <SquarePen aria-hidden="true" />
               New chat
             </DropdownMenuItem>
-            <ForkChatItem className="gap-3 [&_svg]:size-[18px] [&_svg]:text-foreground/70" />
-            <DropdownMenuItem className="gap-3 [&_svg]:size-[18px] [&_svg]:text-foreground/70" onClick={onOpenTools}>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className={item} onClick={onOpenTools}>
               <PanelRight aria-hidden="true" />
               Tools
             </DropdownMenuItem>
             {/* A chat in its own worktree: its branch and how to merge it, to paste elsewhere. */}
-            {activeSession?.worktree ? (
-              <>
-                <DropdownMenuSeparator />
-                {worktreeCopies(activeSession)
+            {activeSession?.worktree
+              ? worktreeCopies(activeSession)
                   .slice(0, 2)
-                  .map((item) => (
+                  .map((copy) => (
                     <DropdownMenuItem
-                      key={item.label}
-                      className="gap-3 [&_svg]:size-[18px] [&_svg]:text-foreground/70"
-                      onClick={() => void copyText(item.text).catch(() => {})}
+                      key={copy.label}
+                      className={item}
+                      onClick={() => void copyText(copy.text).catch(() => {})}
                     >
                       <Copy aria-hidden="true" />
-                      {item.label}
+                      {copy.label}
                     </DropdownMenuItem>
-                  ))}
+                  ))
+              : null}
+            {activeSession ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="gap-3 [&_svg]:size-[18px]"
+                  variant="destructive"
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 aria-hidden="true" />
+                  Delete chat
+                </DropdownMenuItem>
               </>
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
       {children ? <div className="pointer-events-auto">{children}</div> : null}
+      <PhoneChatDetailsSheet
+        open={details !== null}
+        page={details ?? 'details'}
+        onOpenChange={(open) => {
+          if (!open) setDetails(null)
+        }}
+      />
+      {activeSession ? (
+        <PhoneConfirmSheet
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          message={`“${activeSession.title}” and its transcript will be removed from Agent Desk. Workspace files are untouched.`}
+          action="Delete Chat"
+          busy={deleting}
+          onConfirm={() => {
+            const id = activeSession.id
+            setDeleting(true)
+            void deleteSession(id)
+              .then(() => {
+                setConfirmDelete(false)
+                onBack()
+              })
+              .catch((reason) => notify(errorMessage(reason, 'Could not delete the chat.')))
+              .finally(() => setDeleting(false))
+          }}
+        />
+      ) : null}
     </div>
   )
 }
