@@ -16,3 +16,8 @@
 - 不要在仓库外的配置下跑 Prettier（比如 `npx prettier` 不带本仓库配置），否则会把引号和分号改成默认风格。
 - 一次跑完所有检查：`bun run check`（格式、lint、类型、测试）。
 - 纯格式化的提交记进 `.git-blame-ignore-revs`；本地执行一次 `git config blame.ignoreRevsFile .git-blame-ignore-revs`，`git blame` 就会跳过它们。
+
+## 移动端适配
+
+- 把某个页面、表单、卡片或面板适配到手机（< 768px）时，按 `.agents/skills/phone-adaptation/SKILL.md` 的流程走：先在 iPhone 视口里量出问题，再选手机模式、复用 `components/mobile/phone-form.tsx` 等共用组件，最后在手机浏览器里浅色、深色各走一遍再提 PR。
+- 设计依据是 `.agents/skills/apple-design`（HIG），规格写在 `DESIGN.md` → Phone，每次改动都要同步更新。
