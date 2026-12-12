@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useExpandFlip } from '@/hooks/use-expand-flip'
 import { AlertCircle, ChevronRight } from 'lucide-react'
 import { Markdown } from './Markdown'
+import { BLOCK_RADIUS, useSquircle } from '@/lib/squircle'
 
 type AssistantMessageProps = {
   content: string
@@ -87,11 +88,18 @@ export function AssistantMessage({ content, streaming }: AssistantMessageProps) 
 function ErrorCallout({ title, summary, rawDetails }: { title: string; summary: string; rawDetails: string | null }) {
   const [expanded, setExpanded] = useState(false)
   const detailsRef = useExpandFlip(expanded)
+  const strip = useSquircle<HTMLDivElement>({
+    radius: BLOCK_RADIUS,
+    edge: { token: '--border' },
+    shadow: '--shadow-card',
+  })
 
   return (
     <div
+      ref={strip}
       role="alert"
-      className="overflow-hidden rounded-(--radius-block) border border-border bg-card text-[13px] shadow-(--shadow-card)"
+      // The hairline and Card Lift are drawn along the continuous corners (lib/squircle.ts).
+      className="overflow-hidden rounded-(--radius-block) border border-transparent bg-card text-[13px]"
     >
       <button
         type="button"

@@ -192,7 +192,7 @@ function SkillDetail({ project, skill, onClose }: { project: Project; skill: Ski
 
   return (
     <Dialog open={skill !== null} onOpenChange={(next) => (next ? null : onClose())}>
-      <DialogContent className="max-h-[85dvh] grid-rows-[auto_1fr] sm:max-w-2xl">
+      <DialogContent className="max-h-[85dvh] sm:max-w-2xl" surfaceClassName="grid-rows-[auto_1fr]">
         {skill ? (
           <>
             <DialogHeader>

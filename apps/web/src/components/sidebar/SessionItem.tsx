@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { BellOff, MoreHorizontal } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { HighlightFollower } from '@/components/ui/highlight-follower'
 import { useTouchUi } from '@/hooks/use-touch-ui'
 import { formatAge } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -11,6 +10,7 @@ import type { Session } from '@/types'
 import {
   openActionsFromKeyboard,
   sessionActionPopupClass,
+  SessionActionSurface,
   SessionActionItems,
   SessionDeleteDialog,
 } from './session-actions'
@@ -208,14 +208,15 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
           <ContextMenu.Portal>
             <ContextMenu.Positioner className="isolate z-50 outline-none" align="start" sideOffset={4}>
               <ContextMenu.Popup className={sessionActionPopupClass}>
-                <HighlightFollower selector="[data-highlighted]" />
-                <SessionActionItems
-                  session={session}
-                  itemClassName="min-h-11"
-                  onRename={startRename}
-                  onToggleWake={() => void setSessionWake(session.id, !session.wakeEnabled).catch(() => {})}
-                  onDelete={() => setConfirmDelete(true)}
-                />
+                <SessionActionSurface>
+                  <SessionActionItems
+                    session={session}
+                    itemClassName="min-h-11"
+                    onRename={startRename}
+                    onToggleWake={() => void setSessionWake(session.id, !session.wakeEnabled).catch(() => {})}
+                    onDelete={() => setConfirmDelete(true)}
+                  />
+                </SessionActionSurface>
               </ContextMenu.Popup>
             </ContextMenu.Positioner>
           </ContextMenu.Portal>

@@ -3,7 +3,9 @@ import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
 import { FoldVertical } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
 import { contextLevel, contextSummary, formatCost, formatTokenCount } from '@/lib/tokens'
+import { POPOVER_RADIUS } from '@/lib/squircle'
 import { cn } from '@/lib/utils'
+import { Squircle } from '@/components/ui/squircle'
 import type { ContextUsage } from '@/types'
 
 type ContextMeterProps = {
@@ -236,9 +238,16 @@ export function ContextMeter({ usage, modelName, compactDisabledReason, onCompac
         <PopoverPrimitive.Positioner side="top" align="end" sideOffset={8} className="isolate z-50 outline-none">
           <PopoverPrimitive.Popup
             aria-label="Context"
-            className="w-64 origin-(--transform-origin) rounded-(--radius-popover) bg-popover p-3 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-border duration-150 ease-(--ease-continuity) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+            className="relative w-64 origin-(--transform-origin) text-popover-foreground duration-150 ease-(--ease-continuity) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
           >
-            {details}
+            <Squircle
+              radius={POPOVER_RADIUS}
+              edge={{ token: '--border', outside: true }}
+              shadow="--shadow-popover"
+              className="bg-popover p-3"
+            >
+              {details}
+            </Squircle>
           </PopoverPrimitive.Popup>
         </PopoverPrimitive.Positioner>
       </PopoverPrimitive.Portal>

@@ -25,7 +25,11 @@ export type SquircleOptions = {
   edge?: SquircleEdge | null
   /** A shadow token such as `--shadow-composer`. */
   shadow?: string | null
+  /** Per-corner radii where they differ from `radius` (a bottom sheet: round on top, square below). */
+  corners?: Partial<Record<Corner, number>>
 }
+
+type Corner = 'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft'
 
 export const SQUIRCLE_SMOOTHING = 0.65
 
@@ -89,7 +93,7 @@ export function useSquircle<T extends HTMLElement>(options: SquircleOptions): (n
     setElement(node)
   }, [])
   const theme = useSyncExternalStore(subscribe, themeKey, () => '')
-  const { radius, smoothing = SQUIRCLE_SMOOTHING, edge = null, shadow = null } = options
+  const { radius, smoothing = SQUIRCLE_SMOOTHING, edge = null, shadow = null, corners } = options
   const edgeKey = edge ? JSON.stringify(edge) : ''
 
   const effects = useMemo<EffectsConfig | undefined>(() => {
@@ -107,7 +111,15 @@ export function useSquircle<T extends HTMLElement>(options: SquircleOptions): (n
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [edgeKey, shadow, theme])
 
-  useSmoothCorners(ref, { radius, smoothing }, { autoEffects: false, effects })
+  const shape = corners
+    ? {
+        topLeft: { radius: corners.topLeft ?? radius, smoothing },
+        topRight: { radius: corners.topRight ?? radius, smoothing },
+        bottomRight: { radius: corners.bottomRight ?? radius, smoothing },
+        bottomLeft: { radius: corners.bottomLeft ?? radius, smoothing },
+      }
+    : { radius, smoothing }
+  useSmoothCorners(ref, shape, { autoEffects: false, effects })
   useLayoutEffect(() => {
     if (!element) return
     if (slot.current === null) element.removeAttribute('data-slot')
@@ -121,3 +133,9 @@ export function assignRef<T>(ref: Ref<T> | undefined, node: T | null) {
   if (typeof ref === 'function') ref(node)
   else if (ref) (ref as { current: T | null }).current = node
 }
+
+/** The radius tokens (index.css) in px, for surfaces drawn with continuous corners. Keep in step with `--radius-*`. */
+export const POPOVER_RADIUS = 16
+export const CARD_RADIUS = 16
+export const DIALOG_RADIUS = 20
+export const BLOCK_RADIUS = 12

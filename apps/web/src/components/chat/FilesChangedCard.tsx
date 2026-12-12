@@ -3,6 +3,7 @@ import { useExpandFlip } from '@/hooks/use-expand-flip'
 import { Ellipsis } from 'lucide-react'
 import { FileIcon } from '@/lib/file-icons'
 import type { TurnChanges, TurnFileChange } from '@/types'
+import { CARD_RADIUS, useSquircle } from '@/lib/squircle'
 
 /** Files shown before "Show N more". */
 const SHOWN = 4
@@ -20,14 +21,17 @@ type FilesChangedCardProps = {
 export function FilesChangedCard({ changes, onReview }: FilesChangedCardProps) {
   const [all, setAll] = useState(false)
   const listRef = useExpandFlip<HTMLUListElement>(all)
+  const card = useSquircle<HTMLElement>({ radius: CARD_RADIUS, edge: { token: '--border' }, shadow: '--shadow-card' })
   const files = changes.files
   const shown = all || files.length <= SHOWN + 1 ? files : files.slice(0, SHOWN)
   const hidden = files.length - shown.length
 
   return (
     <section
+      ref={card}
       aria-label={`${files.length} ${files.length === 1 ? 'file' : 'files'} changed`}
-      className="overflow-hidden rounded-(--radius-card) border border-border bg-card text-[13px] shadow-(--shadow-card)"
+      // The hairline and Card Lift are drawn along the continuous corners (lib/squircle.ts).
+      className="overflow-hidden rounded-(--radius-card) border border-transparent bg-card text-[13px]"
     >
       <div className="flex h-9 items-center justify-between pr-1.5 pl-3">
         <span className="text-sm text-foreground/85">

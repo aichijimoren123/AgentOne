@@ -394,14 +394,15 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 - Tailwind's named steps follow the same scale: `rounded-lg` `10px`, `rounded-xl` `16px`, `rounded-2xl` `20px` (`rounded-md` `8px` and `rounded-sm` `6px` remain for tiny inner chips).
 - **Exceptions:** tooltips stay `8px` (labels, not panels); the mobile bottom sheet keeps `20px` top corners.
 
-### Continuous corners (trial)
+### Continuous corners
 
-The composers have continuous ("squircle") corners: the desktop tray (`20px`) and its white card (`14px`), and the phone composer card (`24px` open). A circular corner at these sizes reads as stiff next to the system's own surfaces; a continuous one eases out of the straight edge first, the way Apple's corners do. `useSquircle` in `lib/squircle.ts` applies [Lisse](https://github.com/JaceThings/Lisse) with Apple's smoothing (`0.65` on Figma's curve).
+Every container from `12px` up has continuous ("squircle") corners: the composers (the desktop tray `20px` and its white card `14px`, the phone composer card `24px` open), menus and popovers (`16px`: dropdown and context menus, the project and model pickers, the context meter, hover cards), dialogs (`20px`), bottom sheets and phone sheets (top corners only), settings cards and the phone's grouped lists (`16px`), and the in-flow cards (tool confirmation and files changed `16px`, the error strip `12px`). A circular corner at these sizes reads as stiff next to the system's own surfaces; a continuous one eases out of the straight edge first, the way Apple's corners do. `useSquircle` and `<Squircle>` (`lib/squircle.ts`, `components/ui/squircle.tsx`) apply [Lisse](https://github.com/JaceThings/Lisse) with Apple's smoothing (`0.65` on Figma's curve).
 
-- **The surface does not paint its own edge or lift.** `clip-path` cuts off a CSS `border`, `ring`, and `box-shadow`, so the hook draws them as SVG along the same curve, from the same tokens: an ink alpha drawn outside for a ring (`ring-ink/8`, `/14` while focused), a color token drawn inside for a border (`--border`), and a shadow token (`--shadow-composer`, `--shadow-card`). The tokens are re-read when the theme or contrast changes on `<html>`.
-- **Keep the `rounded-*` class.** It is the shape before the first measure. A border keeps its `1px` of layout as `border-transparent`.
+- **The surface does not paint its own edge or lift.** `clip-path` cuts off a CSS `border`, `ring`, and `box-shadow`, so the hook draws them as SVG along the same curve, from the same tokens: an ink alpha drawn outside for a ring (`ring-ink/8`, `/14` while focused), a color token drawn inside for a border (`--border`), and a shadow token (`--shadow-popover`, `--shadow-picker`, `--shadow-modal`, `--shadow-composer`, `--shadow-card`). The tokens are re-read when the theme or contrast changes on `<html>`. The radii live as constants beside the hook (`POPOVER_RADIUS`, `CARD_RADIUS`, `DIALOG_RADIUS`, `BLOCK_RADIUS`); keep them in step with `--radius-*`.
+- **Inside what moves.** Lisse draws the edge and the shadow beside the element, in its parent. A popup that zooms and fades, or a dialog that is placed with a transform, keeps those classes and holds a `<Squircle>` surface inside it, so the drawing moves with it. The parent must not clip (`overflow-hidden`), or the shadow is cut at its box.
+- **Keep the `rounded-*` class (or let `<Squircle>` set the radius).** It is the shape before the first measure. A border keeps its `1px` of layout as `border-transparent`.
 - **Capsules stay circular.** The shut phone composer is a capsule (radius half its height); smoothing a corner that size flattens its round ends, so it uses `0`.
-- **Not for small controls, menus, or anything that scrolls or overflows.** The clip crops focus rings, scrollbars, and anything that paints past the edge; pills, rows, and popovers keep CSS corners.
+- **Not for small controls, rows, tooltips, or code blocks.** Pills and rows keep CSS corners; the clip would crop their focus rings. Code blocks scroll sideways, and the clip would crop the scrollbar at the corners.
 
 ## Components
 
