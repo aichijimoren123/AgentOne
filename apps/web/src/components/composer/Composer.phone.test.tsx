@@ -1,7 +1,8 @@
 import { afterEach, expect, mock, test } from 'bun:test'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ChatContext, type ChatContextValue } from '@/state/chat-context'
+import { useProjects } from '@/state/projects-store'
 import type { Project, Session } from '@/types'
 import { Composer } from './Composer'
 
@@ -229,4 +230,91 @@ test('the Queue sheet sends a waiting message now', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Send “also run the tests” now' }))
   await wait(0)
   expect(sendQueuedNow).toHaveBeenCalledWith('q1')
+})
+
+test('on a phone, Start in is a picker sheet of Body rows with a check, and Add Workspace browses folders', async () => {
+  const other: Project = { ...project, id: 'p2', name: 'Site', workspacePath: '/work/site', branch: null }
+  useProjects.setState({ projects: [project, other], newChatProject: project, folder: null })
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({ path: '/work', parent: '/', home: '/work', folders: ['app', 'site'], truncated: false }),
+      {
+        headers: { 'content-type': 'application/json' },
+      },
+    )) as unknown as typeof fetch
+  try {
+    const { sendMessage } = renderComposer({
+      activeSessionId: null,
+      activeSession: null,
+      projects: [project, other],
+    } as Partial<ChatContextValue>)
+    fireEvent.change(message(), { target: { value: 'keep this draft' } })
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: /App/ }))
+    })
+    const sheet = await screen.findByRole('dialog', { name: 'Start in' })
+    // One row per project at the phone's sizes, a check on the one in use.
+    const rows = within(within(sheet).getByRole('list', { name: 'Projects' })).getAllByRole('button')
+    expect(rows.map((row) => row.textContent)).toEqual(['App', 'Site'])
+    expect(rows[0]!.getAttribute('aria-pressed')).toBe('true')
+    expect(rows[0]!.className).toContain('min-h-12')
+    expect(rows[0]!.querySelector('.text-body')).toBeTruthy()
+    // Two projects: no search field yet.
+    expect(within(sheet).queryByRole('searchbox')).toBeNull()
+
+    // Add Workspace opens the folder-browsing sheet, not the old dialog, and leaves the draft alone.
+    act(() => {
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Add Workspace' }))
+    })
+    const add = await screen.findByRole('dialog', { name: 'Add Workspace' })
+    expect(await within(add).findByRole('button', { name: 'site' })).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: 'New project' })).toBeNull()
+    expect(message().value).toBe('keep this draft')
+    expect(sendMessage).not.toHaveBeenCalled()
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('a form inside the Add Workspace sheet does not send the composer it was opened from', async () => {
+  useProjects.setState({ projects: [project], newChatProject: project, folder: null })
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (init?.method === 'POST' && path === '/api/projects') {
+      const body = JSON.parse(String(init.body))
+      return new Response(JSON.stringify({ project: { ...project, id: 'p3', ...body } }), {
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return new Response(JSON.stringify({ path: '/work', parent: '/', home: '/work', folders: [], truncated: false }), {
+      headers: { 'content-type': 'application/json' },
+    })
+  }) as unknown as typeof fetch
+  try {
+    const { sendMessage } = renderComposer({ activeSessionId: null, activeSession: null } as Partial<ChatContextValue>)
+    fireEvent.change(message(), { target: { value: 'not yet' } })
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: /App/ }))
+    })
+    act(() => {
+      fireEvent.click(
+        within(screen.getByRole('dialog', { name: 'Start in' })).getByRole('button', { name: 'Add Workspace' }),
+      )
+    })
+    const add = await screen.findByRole('dialog', { name: 'Add Workspace' })
+    act(() => {
+      fireEvent.click(within(add).getByRole('button', { name: 'Type a Path' }))
+    })
+    const page = screen.getByRole('dialog', { name: 'Type a Path' })
+    fireEvent.change(within(page).getByLabelText('Path'), { target: { value: '/work/api' } })
+    // The keyboard's Go submits the path form; it must stop there.
+    fireEvent.submit(within(page).getByLabelText('Path').closest('form')!)
+    await wait(50)
+    expect(sendMessage).not.toHaveBeenCalled()
+    expect(message().value).toBe('not yet')
+  } finally {
+    globalThis.fetch = realFetch
+  }
 })

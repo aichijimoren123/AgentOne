@@ -199,6 +199,9 @@ function TypePath({
 
   function submit(event: FormEvent) {
     event.preventDefault()
+    // The sheet can be opened from inside the composer's form (Start in → Add Workspace); React bubbles a
+    // portal's events through the component tree, so without this the composer would send its draft too.
+    event.stopPropagation()
     onSubmit()
   }
 
