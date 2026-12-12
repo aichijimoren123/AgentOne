@@ -41,6 +41,7 @@ import { ModelPicker } from './ModelPicker'
 import { PHONE_MESSAGE_CLASS, phoneMessageA11y } from './phone-composer'
 import { PhoneComposerSurface, PhonePlusButton } from './PhoneComposerSurface'
 import { ComposerContext, ProjectLabel } from './ComposerContext'
+import { ContextMeter } from './ContextMeter'
 import { QueuedButton, QueueSheet } from './QueuedMessages'
 import { WorktreeLabel, WorktreeMissing } from './WorktreeChoice'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
@@ -199,7 +200,28 @@ export function Composer() {
     },
     [projectId],
   )
-  const usage = useContextUsage(activeSessionId, catalogOpen)
+  // Fresh numbers when a chat or model is picked, when a turn starts or ends, and when someone looks.
+  const [usageLook, setUsageLook] = useState(0)
+  const usage = useContextUsage(activeSessionId, model, `${isWorking}:${catalogOpen}:${usageLook}`)
+  const runCompact = useCallback(async () => {
+    setError(null)
+    try {
+      await compact()
+    } catch (reason) {
+      setError(errorMessage(reason, 'Could not compact this chat.'))
+    }
+  }, [compact])
+  const contextMeter =
+    !isNew && usage ? (
+      <ContextMeter
+        usage={usage}
+        modelName={usage.model && usage.model !== model ? null : (selected?.name ?? null)}
+        compactDisabledReason={isWorking ? 'Wait for the agent to finish' : null}
+        onCompact={() => void runCompact()}
+        onOpen={() => setUsageLook((count) => count + 1)}
+        phone={isPhone}
+      />
+    ) : null
 
   /** Opens the system file picker; a stable function, so the slash menu can hold it. */
   const pickImages = useCallback(() => fileRef.current?.click(), [])
@@ -710,15 +732,18 @@ export function Composer() {
               />
             }
             picker={
-              <ModelPicker
-                models={models}
-                value={model}
-                onChange={setModel}
-                thinkingLevel={thinkingLevel}
-                onThinkingLevelChange={setThinkingLevel}
-                openRequest={modelRequest}
-                fullAccess={approvalMode === 'full'}
-              />
+              <>
+                {contextMeter}
+                <ModelPicker
+                  models={models}
+                  value={model}
+                  onChange={setModel}
+                  thinkingLevel={thinkingLevel}
+                  onThinkingLevelChange={setThinkingLevel}
+                  openRequest={modelRequest}
+                  fullAccess={approvalMode === 'full'}
+                />
+              </>
             }
             sendButton={
               <SendStopButton
@@ -907,6 +932,8 @@ export function Composer() {
               />
 
               <div data-focus-text className="min-w-0 flex-1" />
+
+              {contextMeter}
 
               <ModelPicker
                 models={models}

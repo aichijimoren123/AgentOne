@@ -296,7 +296,9 @@ export function mountChatRoutes(
 
   app.post('/api/sessions/:id/abort', async (c) => c.json(await agent.abort(c.req.param('id'))))
 
-  app.get('/api/sessions/:id/context', async (c) => c.json({ usage: await agent.contextUsage(c.req.param('id')) }))
+  app.get('/api/sessions/:id/context', async (c) =>
+    c.json({ usage: await agent.contextUsage(c.req.param('id'), c.req.query('model') || null) }),
+  )
 
   app.post('/api/sessions/:id/compact', async (c) => {
     const body = await readJson(c)

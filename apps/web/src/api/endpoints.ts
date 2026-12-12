@@ -626,9 +626,13 @@ export function withdrawQueuedMessage(sessionId: string, messageId: string) {
   })
 }
 
-/** `null` until pi has loaded the chat (its first turn since the server started). */
-export async function getContextUsage(sessionId: string) {
-  const payload = await request<{ usage: ContextUsage | null }>(`${sessionPath(sessionId)}/context`)
+/**
+ * How full the chat's context is. `model` is the composer's, used when the chat has no model of its own yet.
+ * `null` before the chat has a file, or when the model's window is unknown.
+ */
+export async function getContextUsage(sessionId: string, model?: string | null) {
+  const query = model ? `?model=${encodeURIComponent(model)}` : ''
+  const payload = await request<{ usage: ContextUsage | null }>(`${sessionPath(sessionId)}/context${query}`)
   return payload.usage
 }
 

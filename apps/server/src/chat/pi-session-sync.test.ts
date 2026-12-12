@@ -13,7 +13,7 @@ import { ModelRuntime, SessionManager } from '@earendil-works/pi-coding-agent'
 import { createApp } from '../app.ts'
 import { getPiSessionFile, getPiSyncState } from './session-store.ts'
 import { ensurePiProjectSessionDir, MAX_TOOL_OUTPUT } from './pi-session-sync.ts'
-import type { MessageDTO, ProjectDTO, SessionDTO } from '../types.ts'
+import type { ContextUsageDTO, MessageDTO, ProjectDTO, SessionDTO } from '../types.ts'
 
 type Desk = ReturnType<typeof createApp>
 
@@ -321,6 +321,32 @@ test('full branch rebuild preserves user attachments even when earlier user mess
   const imgMsg = messages.find((m) => m.role === 'user' && m.content === 'Look at this screenshot')
   expect(imgMsg?.attachments).toHaveLength(1)
   expect(imgMsg?.attachments[0]!.id).toBe(originalAttId)
+})
+
+test('context usage reports the fill and the spend, from pi while loaded and from the file after a restart', async () => {
+  faux.setResponses([fauxAssistantMessage('Counted.')])
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Count my tokens', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
+
+  type Usage = { usage: ContextUsageDTO | null }
+  const loaded = ((await getJson(`/api/sessions/${sessionId}/context`, cookie)) as Usage).usage
+  expect(loaded?.model).toBe(MODEL)
+  expect(loaded?.contextWindow).toBeGreaterThan(0)
+  expect(loaded?.tokens).toBeGreaterThan(0)
+  expect(loaded?.lastResponse).toBeTruthy()
+  expect(loaded?.totals?.output).toBeGreaterThan(0)
+  expect(loaded?.compactions).toBe(0)
+
+  await desk.close()
+  desk = open()
+  const cookieAgain = await pair()
+  const fromFile = ((await getJson(`/api/sessions/${sessionId}/context`, cookieAgain)) as Usage).usage
+  expect(fromFile?.model).toBe(MODEL)
+  expect(fromFile?.contextWindow).toBe(loaded!.contextWindow)
+  expect(fromFile?.tokens).toBe(loaded!.tokens)
+  expect(fromFile?.totals).toEqual(loaded!.totals)
 })
 
 function from(address: string) {

@@ -7,6 +7,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { thinkingLabel, thinkingLevelsOf } from '@/lib/thinking'
+import { formatTokens } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { pickerClass } from './toolbar-styles'
 import type { ModelOption, ThinkingLevel } from '@/types'
@@ -95,18 +96,6 @@ function parseModelDisplay(model: ModelOption, multipleProviders: boolean): Mode
     group,
     sourceLabel,
   }
-}
-
-function formatTokens(count: number | undefined): string | null {
-  if (!count || count <= 0) return null
-  if (count >= 1_000_000) {
-    const millions = Math.round((count / 1_000_000) * 10) / 10
-    return `${Number.isInteger(millions) ? millions : millions.toFixed(1)}M`
-  }
-  if (count >= 1_000) {
-    return `${Math.round(count / 1_000)}k`
-  }
-  return String(count)
 }
 
 function filterModels(models: ModelOption[], query: string) {

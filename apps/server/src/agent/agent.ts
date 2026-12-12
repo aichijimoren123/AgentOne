@@ -25,6 +25,7 @@ import {
   getPiSessionFile,
   getPiSyncState,
   getSession,
+  getSessionModel,
   insertMessage,
   moveMessageToEnd,
   setPiIndexState,
@@ -53,6 +54,7 @@ import type { TurnSignal } from '../push/turn-notify.ts'
 import type { TaskInput } from '../tasks/task-store.ts'
 import { taskToolNames, taskToolsExtension } from '../tasks/task-tools.ts'
 import { sourceSnapshot, type DisplaySource } from '../chat/message-projection.ts'
+import { estimateContextTokens, summarizeBranch } from '../chat/context-usage.ts'
 import {
   bindRestoredDisplaySources,
   createDisplaySource,
@@ -1481,13 +1483,51 @@ export function createAgent({
       return [...prompts.sort(byName), ...skills.sort(byName)]
     },
 
-    /** How full the context is. `null` until pi has the chat loaded (after a turn since the server started). */
-    async contextUsage(sessionId: string): Promise<ContextUsageDTO | null> {
+    /**
+     * How full the context is and what the chat has spent. A loaded chat asks pi; one pi has not opened since the
+     * server started is read from its file, against the chat's last model (or `modelHint`, the composer's).
+     * `null` when there is no file yet or the model's window is unknown.
+     */
+    async contextUsage(sessionId: string, modelHint?: string | null): Promise<ContextUsageDTO | null> {
       if (!getSession(db, sessionId)) throw new HttpError(404, 'Session not found.')
       const live = await lives.get(sessionId)?.catch(() => null)
-      const usage = live?.session.getContextUsage()
-      if (!usage) return null
-      return { tokens: usage.tokens, contextWindow: usage.contextWindow, percent: usage.percent }
+      if (live) {
+        const usage = live.session.getContextUsage()
+        if (!usage) return null
+        const current = live.session.model
+        return {
+          tokens: usage.tokens,
+          contextWindow: usage.contextWindow,
+          percent: usage.percent,
+          model: current ? modelKey(current) : null,
+          ...summarizeBranch(live.session.sessionManager.getBranch()),
+        }
+      }
+      const file = getPiSessionFile(db, sessionId)
+      if (!file || !existsSync(file)) return null
+      const key = getSessionModel(db, sessionId) ?? modelHint ?? null
+      let model: PiModel | null = null
+      try {
+        model = key ? resolveModel(key) : null
+      } catch {
+        model = null
+      }
+      const contextWindow = model?.contextWindow ?? 0
+      if (!model || contextWindow <= 0) return null
+      let branch
+      try {
+        branch = SessionManager.open(file).getBranch()
+      } catch {
+        return null
+      }
+      const tokens = estimateContextTokens(branch)
+      return {
+        tokens,
+        contextWindow,
+        percent: tokens === null ? null : (tokens / contextWindow) * 100,
+        model: modelKey(model),
+        ...summarizeBranch(branch),
+      }
     },
 
     /**
