@@ -98,6 +98,8 @@ export type ChatContextValue = {
   sendQueuedNow: (messageId: string) => Promise<void>
   /** Summarizes older turns of the active chat so it fits the context window again. Throws on refusal. */
   compact: () => Promise<void>
+  /** Copies the active chat up to the end of the turn `messageId` belongs to into a new chat, and opens it. */
+  forkChat: (messageId: string) => Promise<void>
 
   notice: string | null
   dismissNotice: () => void

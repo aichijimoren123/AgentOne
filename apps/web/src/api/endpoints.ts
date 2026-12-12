@@ -636,6 +636,15 @@ export async function getContextUsage(sessionId: string, model?: string | null) 
   return payload.usage
 }
 
+/** A new chat with this one's history up to the end of the turn `messageId` belongs to. */
+export async function forkSession(sessionId: string, messageId: string) {
+  const payload = await request<{ session: Session }>(`${sessionPath(sessionId)}/fork`, {
+    method: 'POST',
+    body: json({ messageId }),
+  })
+  return payload.session
+}
+
 /** Summarizes older turns in the background; the chat shows as working until it is done. */
 export async function compactSession(sessionId: string, model: string) {
   const payload = await request<{ session: Session }>(`${sessionPath(sessionId)}/compact`, {

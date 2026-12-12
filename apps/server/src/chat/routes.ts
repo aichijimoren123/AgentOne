@@ -300,6 +300,14 @@ export function mountChatRoutes(
     c.json({ usage: await agent.contextUsage(c.req.param('id'), c.req.query('model') || null) }),
   )
 
+  /** A new chat with this one's history up to the end of the turn `messageId` belongs to. */
+  app.post('/api/sessions/:id/fork', async (c) => {
+    const body = await readJson(c)
+    const messageId = typeof body?.messageId === 'string' ? body.messageId : ''
+    if (!messageId) return c.json({ error: 'Pick a reply to fork from.' }, 400)
+    return c.json({ session: agent.forkSession(c.req.param('id'), messageId) }, 201)
+  })
+
   app.post('/api/sessions/:id/compact', async (c) => {
     const body = await readJson(c)
     const model = typeof body?.model === 'string' ? body.model : ''

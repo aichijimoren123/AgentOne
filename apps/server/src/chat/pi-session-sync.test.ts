@@ -349,6 +349,54 @@ test('context usage reports the fill and the spend, from pi while loaded and fro
   expect(fromFile?.totals).toEqual(loaded!.totals)
 })
 
+test('forking a reply makes a new chat with the history up to that turn, and leaves the original alone', async () => {
+  faux.setResponses([fauxAssistantMessage('First answer.'), fauxAssistantMessage('Second answer.')])
+  const cookie = await pair()
+  const sessionId = await newSession(cookie, 'Original')
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'First question', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
+  await post(`/api/sessions/${sessionId}/messages`, { content: 'Second question', model: MODEL }, cookie)
+  await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
+
+  type Messages = { messages: MessageDTO[] }
+  const original = ((await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as Messages).messages
+  const firstAnswer = original.find((m) => m.content === 'First answer.')!
+  expect(firstAnswer.projection?.sourceEntryId).toBeTruthy()
+
+  const response = await post(`/api/sessions/${sessionId}/fork`, { messageId: firstAnswer.id }, cookie)
+  expect(response.status).toBe(201)
+  const fork = ((await response.json()) as { session: SessionDTO }).session
+  expect(fork.id).not.toBe(sessionId)
+  expect(fork.title).toBe('Original (fork)')
+
+  const forked = ((await getJson(`/api/sessions/${fork.id}/messages`, cookie)) as Messages).messages
+  expect(forked.map((m) => m.content)).toEqual(['First question', 'First answer.'])
+  expect(getPiSessionFile(desk.db, fork.id)).not.toBe(getPiSessionFile(desk.db, sessionId))
+  const after = ((await getJson(`/api/sessions/${sessionId}/messages`, cookie)) as Messages).messages
+  expect(after.map((m) => m.content)).toEqual(original.map((m) => m.content))
+
+  // The fork goes its own way: its next turn builds on the first answer only.
+  let seen: string[] = []
+  faux.setResponses([
+    (context) => {
+      seen = context.messages.flatMap((m) =>
+        m.role === 'user' && Array.isArray(m.content)
+          ? m.content.flatMap((part) => (part.type === 'text' ? [part.text] : []))
+          : m.role === 'user' && typeof m.content === 'string'
+            ? [m.content]
+            : [],
+      )
+      return fauxAssistantMessage('Forked answer.')
+    },
+  ])
+  await post(`/api/sessions/${fork.id}/messages`, { content: 'Fork question', model: MODEL }, cookie)
+  await waitForSession(fork.id, cookie, (s) => s.status === 'settled')
+  expect(seen).toEqual(['First question', 'Fork question'])
+
+  const missing = await post(`/api/sessions/${sessionId}/fork`, { messageId: 'nope' }, cookie)
+  expect(missing.status).toBe(404)
+})
+
 function from(address: string) {
   return { requestIP: () => ({ address, family: 'IPv4', port: 0 }) }
 }

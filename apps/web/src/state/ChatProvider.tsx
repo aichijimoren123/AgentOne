@@ -441,6 +441,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setSessions((list) => upsertSession(list, session))
   }, [activeSessionId, model])
 
+  const forkChat = useCallback(
+    async (messageId: string) => {
+      if (!activeSessionId) throw new Error('Start the chat first.')
+      const session = await api.forkSession(activeSessionId, messageId)
+      setSessions((list) => upsertSession(list, session))
+      setActiveSessionId(session.id)
+    },
+    [activeSessionId],
+  )
+
   const isActiveTranscript = activeSessionId !== null && transcript?.sessionId === activeSessionId
   const messages = isActiveTranscript ? transcript.messages : NO_MESSAGES
   const messagesLoaded = activeSessionId === null || isActiveTranscript
@@ -520,6 +530,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       withdrawQueued,
       sendQueuedNow,
       compact,
+      forkChat,
       notice,
       dismissNotice,
     }),
@@ -568,6 +579,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       withdrawQueued,
       sendQueuedNow,
       compact,
+      forkChat,
       notice,
       dismissNotice,
     ],
