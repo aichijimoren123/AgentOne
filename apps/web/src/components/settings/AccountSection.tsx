@@ -1,99 +1,35 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { errorMessage } from '@/api/client'
-import * as api from '@/api/endpoints'
+import { useState, type FormEvent } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { formatRelative } from '@/lib/time'
 import { useAuth } from '@/state/auth-context'
-import { useServerEvents } from '@/state/events-context'
 import type { AuthSessionListItem } from '@/types'
 import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
 import { TrustGroup } from './TrustGroup'
+import { usePasswordChange, useAuthSessions } from './account-data'
 
 /** Account details, logout, password change (requires current password), and active browser sessions. */
 export function AccountSection() {
   const { me, logout } = useAuth()
   const [confirmLogout, setConfirmLogout] = useState(false)
 
-  // Change password state
-  const [currentPassword, setCurrentPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [pwBusy, setPwBusy] = useState(false)
-  const [pwError, setPwError] = useState<string | null>(null)
-  const [pwSuccess, setPwSuccess] = useState<string | null>(null)
-
-  // Active sessions
-  const [sessions, setSessions] = useState<AuthSessionListItem[] | null>(null)
-  const [sessionsError, setSessionsError] = useState<string | null>(null)
+  const sessionsState = useAuthSessions()
+  const { sessions, error: sessionsError, busy: busySession } = sessionsState
   const [confirmingSession, setConfirmingSession] = useState<string | null>(null)
-  const [busySession, setBusySession] = useState<string | null>(null)
+  const password = usePasswordChange(sessionsState.reload)
+  const pwBusy = password.busy
+  const pwError = password.error
+  const pwSuccess = password.success
 
-  const loadSessions = useCallback(() => {
-    api
-      .listAuthSessions()
-      .then((list) => {
-        setSessions(list)
-        setSessionsError(null)
-      })
-      .catch((reason: unknown) => setSessionsError(errorMessage(reason, 'Could not load signed-in browsers.')))
-  }, [])
-
-  useEffect(loadSessions, [loadSessions])
-  useServerEvents((event) => {
-    if (event.type === 'devices' || event.type === 'hello') loadSessions()
-  })
-
-  async function onChangePassword(event: FormEvent) {
+  function onChangePassword(event: FormEvent) {
     event.preventDefault()
-    if (pwBusy) return
-    setPwError(null)
-    setPwSuccess(null)
-    if (!currentPassword) {
-      setPwError('Enter your current password.')
-      return
-    }
-    if (newPassword.length < 8) {
-      setPwError('New password must be at least 8 characters.')
-      return
-    }
-    if (newPassword !== confirmPassword) {
-      setPwError('New passwords do not match.')
-      return
-    }
-    setPwBusy(true)
-    try {
-      await api.changePassword(currentPassword, newPassword)
-      setCurrentPassword('')
-      setNewPassword('')
-      setConfirmPassword('')
-      setPwSuccess('Password updated. Other browser sessions were signed out.')
-      loadSessions()
-    } catch (reason) {
-      setPwError(errorMessage(reason, 'Could not change password.'))
-    } finally {
-      setPwBusy(false)
-    }
+    void password.submit()
   }
 
   async function revokeSession(session: AuthSessionListItem) {
-    setBusySession(session.id)
-    setSessionsError(null)
-    try {
-      if (session.current) {
-        await logout()
-        return
-      }
-      await api.revokeAuthSession(session.id)
-      setConfirmingSession(null)
-      loadSessions()
-    } catch (reason) {
-      setSessionsError(errorMessage(reason, 'Could not sign out that browser.'))
-    } finally {
-      setBusySession(null)
-    }
+    if (await sessionsState.revoke(session)) setConfirmingSession(null)
   }
 
   if (!me) return null
@@ -147,12 +83,8 @@ export function AccountSection() {
                 id="pw-current"
                 type="password"
                 autoComplete="current-password"
-                value={currentPassword}
-                onChange={(e) => {
-                  setCurrentPassword(e.target.value)
-                  setPwError(null)
-                  setPwSuccess(null)
-                }}
+                value={password.current}
+                onChange={(e) => password.setCurrent(e.target.value)}
               />
             </div>
             <div className="grid gap-1.5">
@@ -164,12 +96,8 @@ export function AccountSection() {
                 type="password"
                 autoComplete="new-password"
                 placeholder="At least 8 characters"
-                value={newPassword}
-                onChange={(e) => {
-                  setNewPassword(e.target.value)
-                  setPwError(null)
-                  setPwSuccess(null)
-                }}
+                value={password.next}
+                onChange={(e) => password.setNext(e.target.value)}
               />
             </div>
             <div className="grid gap-1.5">
@@ -180,12 +108,8 @@ export function AccountSection() {
                 id="pw-confirm"
                 type="password"
                 autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(e) => {
-                  setConfirmPassword(e.target.value)
-                  setPwError(null)
-                  setPwSuccess(null)
-                }}
+                value={password.confirm}
+                onChange={(e) => password.setConfirm(e.target.value)}
               />
             </div>
           </div>

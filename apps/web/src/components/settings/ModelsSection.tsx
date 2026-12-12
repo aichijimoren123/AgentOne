@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { ChevronRight, Search } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
@@ -10,9 +10,8 @@ import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/state/auth-context'
 import { useTerminals } from '@/state/terminal-context'
-import { useChat } from '@/state/chat-context'
-import { useServerEvents } from '@/state/events-context'
 import type { ModelOption, Provider } from '@/types'
+import { plural, setupHint, sourceHint, useEnabledModels, useProviders, useSaveKey } from './models-data'
 import { Mono, RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
 
 const code = 'rounded bg-muted px-1 py-px font-mono text-[11.5px]'
@@ -25,29 +24,7 @@ export function ModelsSection() {
   const { me } = useAuth()
   const { hub, current, profile } = useTerminals()
   const agentDir = hub ? profile?.agentDir : me?.agentDir
-  const { refreshModels } = useChat()
-  const [providers, setProviders] = useState<Provider[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  const loadProviders = useCallback(() => {
-    api
-      .listProviders()
-      .then((list) => {
-        setProviders(list)
-        setError(null)
-      })
-      .catch((reason: unknown) => setError(errorMessage(reason, 'Could not load providers.')))
-  }, [])
-
-  useEffect(loadProviders, [loadProviders])
-  useServerEvents((event) => {
-    if (event.type === 'models' || event.type === 'hello') loadProviders()
-  })
-
-  const changed = useCallback(async () => {
-    loadProviders()
-    await refreshModels()
-  }, [loadProviders, refreshModels])
+  const { providers, error, changed } = useProviders()
 
   const configured = providers?.filter((provider) => provider.configured) ?? []
   const unconfigured = providers?.filter((provider) => !provider.configured) ?? []
@@ -79,27 +56,6 @@ export function ModelsSection() {
       <EnabledModels />
     </>
   )
-}
-
-function sourceHint(provider: Provider) {
-  if (provider.oauthSignedIn) return 'Signed in through pi'
-  switch (provider.source) {
-    case 'stored':
-      return 'API key saved in pi'
-    case 'environment':
-      return provider.sourceLabel ? `From ${provider.sourceLabel}` : 'From the environment'
-    case 'runtime':
-      return 'Key set for this server run'
-    case 'models_json_key':
-    case 'models_json_command':
-      return 'From models.json'
-    default:
-      return 'Configured'
-  }
-}
-
-function plural(n: number, word: string) {
-  return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
 function ConfiguredProvider({ provider, onChanged }: { provider: Provider; onChanged: () => Promise<void> }) {
@@ -201,13 +157,7 @@ function AddProvider({ providers, onChanged }: { providers: Provider[]; onChange
             <div className="flex items-center gap-4">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[13px] leading-5">{provider.name}</div>
-                <div className="text-[12px] leading-[18px] text-muted-foreground">
-                  {provider.acceptsApiKey
-                    ? provider.oauthName
-                      ? `API key, or sign in with pi · ${plural(provider.modelCount, 'model')}`
-                      : `API key · ${plural(provider.modelCount, 'model')}`
-                    : `Sign in with pi · ${plural(provider.modelCount, 'model')}`}
-                </div>
+                <div className="text-[12px] leading-[18px] text-muted-foreground">{setupHint(provider)}</div>
               </div>
               {provider.acceptsApiKey && editing !== provider.id ? (
                 <RowButton onClick={() => setEditing(provider.id)}>Add key</RowButton>
@@ -244,23 +194,11 @@ function KeyForm({
   onCancel: () => void
   onSaved: () => Promise<void>
 }) {
-  const [key, setKey] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { key, setKey, busy, error, save } = useSaveKey(provider, onSaved)
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault()
-    if (!key.trim() || busy) return
-    setBusy(true)
-    setError(null)
-    try {
-      await api.saveProviderKey(provider.id, key.trim())
-      setKey('')
-      await onSaved()
-    } catch (reason) {
-      setError(errorMessage(reason, 'Could not save the key.'))
-      setBusy(false)
-    }
+    void save()
   }
 
   return (
@@ -275,10 +213,7 @@ function KeyForm({
           placeholder={`${provider.name} API key`}
           aria-label={`${provider.name} API key`}
           className="h-8 min-w-0 flex-1 bg-card font-mono placeholder:font-sans md:text-[12.5px]"
-          onChange={(event) => {
-            setKey(event.target.value)
-            if (error) setError(null)
-          }}
+          onChange={(event) => setKey(event.target.value)}
         />
         <div className="flex gap-2">
           <RowButton disabled={busy} onClick={onCancel}>
@@ -304,62 +239,15 @@ function KeyForm({
 
 /** Which models the composer offers, and pi's default. */
 function EnabledModels() {
-  const { allModels, defaultModel, modelsLoaded, refreshModels, setModel } = useChat()
+  const { allModels, defaultModel, modelsLoaded, enabledOf, enabledCount, save, enableAll, makeDefault, error } =
+    useEnabledModels()
   const [query, setQuery] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [pending, setPending] = useState<Record<string, boolean>>({})
 
-  const enabledOf = (model: ModelOption) => pending[model.id] ?? model.enabled
   const needle = query.trim().toLowerCase()
   const visible = needle
     ? allModels.filter((model) => `${model.name} ${model.id}`.toLowerCase().includes(needle))
     : allModels
   const providers = [...new Set(visible.map((model) => model.provider))]
-  const enabledCount = allModels.filter(enabledOf).length
-
-  async function save(changes: Record<string, boolean>) {
-    const next = { ...pending, ...changes }
-    const ids = allModels.filter((model) => next[model.id] ?? model.enabled).map((model) => model.id)
-    if (ids.length === 0) {
-      setError('Keep at least one model enabled.')
-      return
-    }
-    setPending(next)
-    setError(null)
-    try {
-      await api.setEnabledModels(ids.length === allModels.length ? null : ids)
-      await refreshModels()
-    } catch (reason) {
-      setError(errorMessage(reason, 'Could not save the enabled models.'))
-    } finally {
-      setPending((current) => {
-        const rest = { ...current }
-        for (const id of Object.keys(changes)) delete rest[id]
-        return rest
-      })
-    }
-  }
-
-  async function enableAll() {
-    setError(null)
-    try {
-      await api.setEnabledModels(null)
-      await refreshModels()
-    } catch (reason) {
-      setError(errorMessage(reason, 'Could not enable every model.'))
-    }
-  }
-
-  async function makeDefault(id: string) {
-    setError(null)
-    try {
-      await api.setDefaultModel(id)
-      setModel(id)
-      await refreshModels()
-    } catch (reason) {
-      setError(errorMessage(reason, 'Could not set the default model.'))
-    }
-  }
 
   if (!modelsLoaded || allModels.length === 0) return null
 

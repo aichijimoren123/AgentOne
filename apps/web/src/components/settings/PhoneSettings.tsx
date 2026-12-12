@@ -8,8 +8,20 @@ import { chatRoutePath, navigate } from '@/hooks/use-hash-route'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/state/auth-context'
 import { usePrefs } from '@/state/prefs'
-import { sheetPageFor, useSettingsSheet, type SettingsSheetPage } from '@/state/settings-sheet'
+import { currentStack, sheetPageFor, useSettingsSheet, type SettingsSheetPage } from '@/state/settings-sheet'
+import { PhoneAccount } from './PhoneAccount'
+import { PhoneModels } from './PhoneModels'
+import { PhoneSheetNavContext, type PhoneSheetNav } from './phone-sheet-nav'
 import { useSettingsSections, type Section } from './settings-sections'
+
+/**
+ * Sections with pages built for the phone (DESIGN.md → Phone → Forms): one thing per page, collections and forms
+ * on pages of their own. Other sections show their desktop layout, which reflows to the phone's width.
+ */
+const PHONE_SECTIONS: Record<string, (props: { subpath: string }) => ReactNode> = {
+  models: PhoneModels,
+  account: PhoneAccount,
+}
 
 /**
  * A settings route on a phone (`#/settings`, `#/settings/<id>`, from a link or a reload): Settings is a sheet
@@ -28,7 +40,7 @@ export function PhoneSettingsRoute({ section }: { section: string | null }) {
   return <div className="h-dvh bg-grouped" />
 }
 
-/** History entries the sheet pushes: 1 for the sheet, 2 for a page inside it. */
+/** History entries the sheet pushes: 1 for the sheet, one more for each page opened inside it. */
 const SHEET_STATE = 'settingsSheet'
 
 function sheetDepth(): number {
@@ -55,7 +67,10 @@ type OptionPage = {
  * walks back inside the sheet, then closes it.
  */
 export function PhoneSettingsSheet() {
-  const { open, page, setPage, close } = useSettingsSheet()
+  const { open, page, stack: rawStack, close } = useSettingsSheet()
+  const stack = currentStack({ page, stack: rawStack })
+  const [barSlot, setBarSlot] = useState<HTMLElement | null>(null)
+  const content = useRef<HTMLDivElement>(null)
   const { sections, hostOffline } = useSettingsSections(null)
   const prefs = usePrefs()
   const wasOpen = useRef(false)
@@ -75,7 +90,7 @@ export function PhoneSettingsSheet() {
     function onPopState() {
       const depth = sheetDepth()
       if (depth === 0) useSettingsSheet.getState().close()
-      else if (depth === 1) useSettingsSheet.getState().setPage('root')
+      else useSettingsSheet.getState().unwindTo(depth)
     }
     // A link inside a section that opens another page (a chat, say) leaves Settings behind.
     function onHashChange() {
@@ -89,14 +104,27 @@ export function PhoneSettingsSheet() {
     }
   }, [open])
 
-  function openPage(next: SettingsSheetPage) {
-    if (sheetDepth() === 1) pushSheetEntry(2)
-    setPage(next)
+  // A new page starts at its top.
+  useEffect(() => {
+    content.current?.closest('.overflow-y-auto')?.scrollTo(0, 0)
+  }, [page])
+
+  /** Opens a page inside the sheet, with a history entry of its own so the system Back returns here. */
+  function openPage(next: SettingsSheetPage, title?: string) {
+    const depth = Math.max(1, sheetDepth()) + 1
+    pushSheetEntry(depth)
+    useSettingsSheet.getState().push({ page: next, depth, title })
   }
 
-  function back() {
-    if (sheetDepth() === 2) history.back()
-    else setPage('root')
+  /**
+   * Back this many pages. Pages with history entries of their own go back through history (popstate unwinds the
+   * stack); the page a deep link opened shares the sheet's entry and just leaves the stack.
+   */
+  function back(count = 1) {
+    const leaving = stack.slice(-count)
+    const entries = leaving.filter((entry) => entry.depth > 1).length
+    if (entries > 0) history.go(-entries)
+    else useSettingsSheet.getState().pop(count)
   }
 
   const options: Record<string, OptionPage> = {
@@ -161,10 +189,19 @@ export function PhoneSettingsSheet() {
   }
 
   const optionId = page.startsWith('option:') ? page.slice('option:'.length) : null
-  const sectionId = page.startsWith('section:') ? page.slice('section:'.length) : null
+  const sectionPath = page.startsWith('section:') ? page.slice('section:'.length) : null
+  const [sectionId = null, ...subparts] = sectionPath?.split('/') ?? []
+  const subpath = subparts.join('/')
   const option = optionId ? options[optionId] : undefined
   const section = sectionId ? sections.find((item) => item.id === sectionId) : undefined
+  const PhoneSection = section ? PHONE_SECTIONS[section.id] : undefined
   const sub = Boolean(option || section)
+  const title = (subpath ? stack.at(-1)?.title : undefined) ?? option?.title ?? section?.label ?? 'Settings'
+  const nav: PhoneSheetNav = {
+    push: (path, pageTitle) => section && openPage(`section:${section.id}/${path}`, pageTitle),
+    back,
+    barSlot,
+  }
 
   return (
     <PhoneSheet
@@ -172,28 +209,34 @@ export function PhoneSettingsSheet() {
       onOpenChange={(next) => {
         if (!next) close()
       }}
-      title={option?.title ?? section?.label ?? 'Settings'}
+      title={title}
       size="large"
       surface="grouped"
       leading={
         sub ? (
-          <PhoneCircleButton label="Back" onClick={back}>
+          <PhoneCircleButton label="Back" onClick={() => back()}>
             <ChevronLeft className="size-5" aria-hidden="true" />
           </PhoneCircleButton>
         ) : undefined
       }
       action={
         sub ? (
-          <button
-            type="button"
-            onClick={close}
-            className="inline-flex h-10 items-center rounded-full border border-border bg-card px-4 text-body transition-colors select-none active:bg-foreground/12 active:duration-0"
-          >
-            Done
-          </button>
+          // A page's own button (Save) goes in the slot and takes Done's place: Back and Save, never all three.
+          <div className="flex items-center has-[[data-bar-action]]:[&_[data-done]]:hidden">
+            <span ref={setBarSlot} className="contents" />
+            <button
+              type="button"
+              data-done=""
+              onClick={close}
+              className="inline-flex h-10 items-center rounded-full border border-border bg-card px-4 text-body transition-colors select-none active:bg-foreground/12 active:duration-0"
+            >
+              Done
+            </button>
+          </div>
         ) : undefined
       }
     >
+      <div ref={content} />
       {option ? (
         <OptionList
           option={option}
@@ -202,6 +245,16 @@ export function PhoneSettingsSheet() {
             back()
           }}
         />
+      ) : section && PhoneSection ? (
+        <PhoneSheetNavContext.Provider value={nav}>
+          {section.hostScoped && hostOffline ? (
+            <div className="px-4 pt-1 pb-8">
+              <HostOfflineNotice />
+            </div>
+          ) : (
+            <PhoneSection subpath={subpath} />
+          )}
+        </PhoneSheetNavContext.Provider>
       ) : section ? (
         <div className="px-4 pt-1 pb-8">
           {section.description ? (
@@ -210,7 +263,7 @@ export function PhoneSettingsSheet() {
           {section.hostScoped && hostOffline && section.id !== 'application' ? <HostOfflineNotice /> : section.render()}
         </div>
       ) : (
-        <SettingsRoot sections={sections} options={options} onOpen={openPage} />
+        <SettingsRoot sections={sections} options={options} onOpen={(next) => openPage(next)} />
       )}
     </PhoneSheet>
   )
