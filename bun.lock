@@ -54,6 +54,7 @@
       },
       "devDependencies": {
         "@happy-dom/global-registrator": "^17.0.0",
+        "@tailwindcss/node": "4.3.5",
         "@tailwindcss/vite": "^4.1.16",
         "@testing-library/dom": "^10.0.0",
         "@testing-library/react": "^16.0.0",

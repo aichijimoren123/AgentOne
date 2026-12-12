@@ -5,10 +5,9 @@ import { cn } from '@/lib/utils'
 type SquircleProps = ComponentProps<'div'> & SquircleOptions
 
 /**
- * A `div` with continuous corners, its edge and its lift drawn along them (lib/squircle.ts). Lisse draws the edge
- * and the shadow as a sibling of the element, inside its parent, so put this *inside* whatever animates (a popup
- * that zooms and fades, a sheet that slides): the drawing then moves with it. The parent must not clip
- * (`overflow-hidden`), or the shadow is cut at its box.
+ * A `div` with continuous corners, its edge and its lift drawn along them (lib/squircle.ts): the desktop composer
+ * tray. Lisse draws the edge and the shadow as a sibling of the element, inside its parent, so the parent must not
+ * clip (`overflow-hidden`), or the shadow is cut at its box.
  *
  * Its `border-radius` (the same token, as CSS) is the shape before the first measure.
  */

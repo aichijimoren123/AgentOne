@@ -34,7 +34,6 @@ import {
 import { useHighlightedCode } from '@/hooks/use-highlighted-code'
 import type { Message, ToolDecision, ToolInput } from '@/types'
 import { ExpandBody } from './ExpandBody'
-import { useSquircle } from '@/lib/squircle'
 
 type Decide = (toolId: string, decision: ToolDecision) => Promise<void>
 
@@ -466,11 +465,6 @@ function buildToolDetails(tool: Message): ReactNode {
 function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: Decide; workspace?: string }) {
   const [deciding, setDeciding] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
-  const card = useSquircle<HTMLDivElement>({
-    radius: '--radius-card',
-    edge: { token: '--border' },
-    shadow: '--shadow-card',
-  })
   const name = tool.toolName ?? 'tool'
   const input = tool.toolInput ?? {}
   const copy = copyFor(name, input)
@@ -496,8 +490,7 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
   ) : null
 
   return (
-    // The hairline and Card Lift are drawn along the continuous corners (lib/squircle.ts).
-    <Item ref={card} variant="outline" size="sm" className="my-1 rounded-(--radius-card) border-transparent bg-card">
+    <Item variant="outline" size="sm" className="my-1 rounded-(--radius-card) bg-card shadow-(--shadow-card)">
       <ItemMedia variant="icon" className="text-muted-foreground">
         <Icon />
       </ItemMedia>

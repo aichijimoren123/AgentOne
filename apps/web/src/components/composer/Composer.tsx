@@ -25,6 +25,7 @@ import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
 import { useSquircle } from '@/lib/squircle'
+import { Squircle } from '@/components/ui/squircle'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { usePrefs } from '@/state/prefs'
@@ -202,13 +203,9 @@ export function Composer() {
     [projectId],
   )
   // Desktop: the tray and the white card have continuous corners (--radius-composer, and 6px less for the card, so
-  // they stay concentric 6px apart). Their rings and lifts are drawn along those corners, so the focus ring is state here rather than `focus-within`.
+  // they stay concentric 6px apart). Their rings and lifts are drawn along those corners (lib/squircle.ts), so the
+  // focus ring is state here rather than `focus-within`.
   const [trayFocused, setTrayFocused] = useState(false)
-  const trayRef = useSquircle<HTMLDivElement>({
-    radius: '--radius-composer',
-    edge: { token: trayFocused ? '--border-strong' : '--hairline-composer', outside: true },
-    shadow: '--shadow-composer',
-  })
   const cardRef = useSquircle<HTMLFormElement>({
     radius: '--radius-composer',
     inset: 6,
@@ -802,7 +799,10 @@ export function Composer() {
         <div className="mb-2 flex empty:hidden">{queueButton}</div>
 
         {/* Two tiers, one object. The dock measures this tray: context and card stay inside it in both states. */}
-        <div
+        <Squircle
+          radius="--radius-composer"
+          edge={{ token: trayFocused ? '--border-strong' : '--hairline-composer', outside: true }}
+          shadow="--shadow-composer"
           data-slot="composer-frame"
           onDragOver={(event) => {
             if (event.dataTransfer.types.includes('Files')) event.preventDefault()
@@ -812,13 +812,11 @@ export function Composer() {
             event.preventDefault()
             void addFiles(event.dataTransfer.files)
           }}
-          ref={trayRef}
           onFocus={() => setTrayFocused(true)}
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTrayFocused(false)
           }}
-          // The ring and the lift are drawn along the tray's smooth corners (lib/squircle.ts), not by CSS.
-          className="relative rounded-(--radius-composer) bg-shell p-1.5"
+          className="bg-shell p-1.5"
         >
           {/* Where this chat runs, inside the tray on both pages; notices at its right. */}
           <ComposerContext notice={notice}>
@@ -976,7 +974,7 @@ export function Composer() {
               />
             </div>
           </form>
-        </div>
+        </Squircle>
       </div>
 
       {commandSheet}

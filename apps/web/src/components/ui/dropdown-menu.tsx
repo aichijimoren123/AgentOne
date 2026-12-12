@@ -1,12 +1,11 @@
 import * as React from 'react'
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
 import { cn } from '@/lib/utils'
-import { Squircle } from './squircle'
 import { ChevronRightIcon, CheckIcon } from 'lucide-react'
 import { HighlightFollower } from '@/components/ui/highlight-follower'
 
 const menuMotion =
-  'relative origin-(--transform-origin) duration-240 ease-(--ease-continuity) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95'
+  'relative origin-(--transform-origin) duration-240 ease-(--ease-continuity) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95'
 
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
   return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />
@@ -38,26 +37,17 @@ function DropdownMenuContent({
         side={side}
         sideOffset={sideOffset}
       >
-        {/* The popup moves (zoom, fade); the surface inside it has the continuous corners, so its edge and lift,
-            drawn beside it, move along (components/ui/squircle.tsx). */}
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
           className={cn(
-            'z-50 flex max-h-(--available-height) w-(--anchor-width) min-w-32 flex-col text-popover-foreground outline-none',
+            'z-50 max-h-(--available-height) w-(--anchor-width) min-w-32 overflow-x-hidden overflow-y-auto rounded-(--radius-popover) bg-popover p-1.5 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-hairline-popover outline-none',
             menuMotion,
             className,
           )}
           {...props}
         >
-          <Squircle
-            radius="--radius-popover"
-            edge={{ token: '--hairline-popover', outside: true }}
-            shadow="--shadow-popover"
-            className="min-h-0 overflow-x-hidden overflow-y-auto bg-popover p-1.5"
-          >
-            <HighlightFollower selector="[data-highlighted]" />
-            {children}
-          </Squircle>
+          <HighlightFollower selector="[data-highlighted]" />
+          {children}
         </MenuPrimitive.Popup>
       </MenuPrimitive.Positioner>
     </MenuPrimitive.Portal>

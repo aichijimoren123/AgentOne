@@ -3,13 +3,14 @@ import { parseBoxShadow, parseColor, type BorderConfig, type EffectsConfig, type
 import { useSmoothCorners } from '@lisse/react'
 
 /**
- * Smooth (continuous, "squircle") corners for the containers (DESIGN.md → Shapes → Continuous corners). Lisse (github.com/JaceThings/Lisse) clips the element to Figma's smoothed corner and draws its
- * edge and shadow as SVG that follows the same curve, because `clip-path` cuts off a CSS `border`, `box-shadow`
- * and `ring`. So a surface that uses this hook does not paint those itself: it names them here, as the same
- * tokens (`--border`, `--hairline-composer`, `--shadow-composer`), and they are re-read whenever the theme or contrast
- * changes on `<html>`.
+ * Smooth (continuous, "squircle") corners for the composers only (DESIGN.md → Shapes → Continuous corners).
+ * Lisse (github.com/JaceThings/Lisse) clips the element to Figma's smoothed corner and draws its edge and shadow
+ * as SVG that follows the same curve, because `clip-path` cuts off a CSS `border`, `box-shadow` and `ring`. So a
+ * surface that uses this hook does not paint those itself: it names them here, as tokens (`--hairline-composer`,
+ * `--shadow-composer`), and they are re-read whenever the theme or contrast changes on `<html>`.
  *
- * Keep the element's `rounded-*` class: it is what shows before the first measure and where clip-path is off.
+ * The production build rewrites the tokens (`#0a0a0c16`); `squircle.build.test.ts` checks that every token a
+ * surface names still parses after it. Keep the element's `rounded-*` class: it is the shape before the first measure.
  */
 
 /**

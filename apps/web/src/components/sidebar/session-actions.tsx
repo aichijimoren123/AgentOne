@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from 'react'
+import type { KeyboardEvent } from 'react'
 import { Bell, BellOff, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -10,28 +10,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
-import { HighlightFollower } from '@/components/ui/highlight-follower'
-import { Squircle } from '@/components/ui/squircle'
 import type { Session } from '@/types'
 
-/** The session actions popup: it moves (zoom, fade); `SessionActionSurface` inside it is the menu's surface. */
 export const sessionActionPopupClass =
-  'relative z-50 flex max-h-(--available-height) w-52 origin-(--transform-origin) flex-col text-popover-foreground outline-none duration-240 ease-(--ease-continuity) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95'
-
-/** The session actions menu's surface, with continuous corners like every menu (components/ui/squircle.tsx). */
-export function SessionActionSurface({ children }: { children: ReactNode }) {
-  return (
-    <Squircle
-      radius="--radius-popover"
-      edge={{ token: '--hairline-popover', outside: true }}
-      shadow="--shadow-popover"
-      className="min-h-0 overflow-x-hidden overflow-y-auto bg-popover p-1.5"
-    >
-      <HighlightFollower selector="[data-highlighted]" />
-      {children}
-    </Squircle>
-  )
-}
+  'z-50 max-h-(--available-height) w-52 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-(--radius-popover) bg-popover p-1.5 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-hairline-popover outline-none duration-240 ease-(--ease-continuity) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95'
 
 /** Rename, mute, and delete. Desktop and the phone session list both render this. */
 export function SessionActionItems({
