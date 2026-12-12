@@ -18,15 +18,21 @@ export type SquircleEdge =
   /** The ink at an alpha (`ring-ink/8`), drawn outside the edge like a ring. */
   | { ink: number; width?: number; outside?: boolean }
 
+/** A radius token from index.css (`--radius-popover`), read at runtime so the tokens stay the one source. */
+export type RadiusToken = `--radius-${string}`
+
 export type SquircleOptions = {
-  radius: number
+  /** A radius token, or px for a radius that comes from geometry rather than the scale (half a pill's height). */
+  radius: number | RadiusToken
+  /** Px taken off the radius: a surface nested inside another, concentric with it (the composer's card, 6px in). */
+  inset?: number
   /** Apple's continuous corner by default (0.65 on Figma's curve). */
   smoothing?: number
   edge?: SquircleEdge | null
   /** A shadow token such as `--shadow-composer`. */
   shadow?: string | null
   /** Per-corner radii where they differ from `radius` (a bottom sheet: round on top, square below). */
-  corners?: Partial<Record<Corner, number>>
+  corners?: Partial<Record<Corner, number | RadiusToken>>
 }
 
 type Corner = 'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft'
@@ -91,6 +97,22 @@ export function shadowConfig(token: string, read: (name: string) => string = rea
  * Returns a callback ref for the surface. Lisse attaches when the element mounts and lets go when it unmounts,
  * so a surface that only renders on one layout (the desktop composer) still gets its corners after a resize.
  */
+/** A radius in px: a token's value (minus `inset`), or the number as given. */
+export function resolveRadius(
+  radius: number | RadiusToken,
+  inset = 0,
+  read: (name: string) => string = readToken,
+): number {
+  const px = typeof radius === 'number' ? radius : parseFloat(read(radius))
+  return Number.isFinite(px) ? Math.max(0, px - inset) : 0
+}
+
+/** The CSS for the same radius, for the shape before the first measure. */
+export function radiusCss(radius: number | RadiusToken, inset = 0): string {
+  if (typeof radius === 'number') return `${Math.max(0, radius - inset)}px`
+  return inset ? `calc(var(${radius}) - ${inset}px)` : `var(${radius})`
+}
+
 export function useSquircle<T extends HTMLElement>(options: SquircleOptions): (node: T | null) => void {
   const [element, setElement] = useState<T | null>(null)
   const ref = useMemo(() => ({ current: element }), [element])
@@ -101,7 +123,9 @@ export function useSquircle<T extends HTMLElement>(options: SquircleOptions): (n
     setElement(node)
   }, [])
   const theme = useSyncExternalStore(subscribe, themeKey, () => '')
-  const { radius, smoothing = SQUIRCLE_SMOOTHING, edge = null, shadow = null, corners } = options
+  const { smoothing = SQUIRCLE_SMOOTHING, edge = null, shadow = null, corners, inset = 0 } = options
+  // Radius tokens do not change with the theme or contrast, so they are read once per token.
+  const radius = useMemo(() => resolveRadius(options.radius, inset), [options.radius, inset])
   const edgeKey = edge ? JSON.stringify(edge) : ''
 
   const effects = useMemo<EffectsConfig | undefined>(() => {
@@ -121,10 +145,19 @@ export function useSquircle<T extends HTMLElement>(options: SquircleOptions): (n
 
   const shape = corners
     ? {
-        topLeft: { radius: corners.topLeft ?? radius, smoothing },
-        topRight: { radius: corners.topRight ?? radius, smoothing },
-        bottomRight: { radius: corners.bottomRight ?? radius, smoothing },
-        bottomLeft: { radius: corners.bottomLeft ?? radius, smoothing },
+        topLeft: { radius: corners.topLeft === undefined ? radius : resolveRadius(corners.topLeft, inset), smoothing },
+        topRight: {
+          radius: corners.topRight === undefined ? radius : resolveRadius(corners.topRight, inset),
+          smoothing,
+        },
+        bottomRight: {
+          radius: corners.bottomRight === undefined ? radius : resolveRadius(corners.bottomRight, inset),
+          smoothing,
+        },
+        bottomLeft: {
+          radius: corners.bottomLeft === undefined ? radius : resolveRadius(corners.bottomLeft, inset),
+          smoothing,
+        },
       }
     : { radius, smoothing }
   useSmoothCorners(ref, shape, { autoEffects: false, effects })
@@ -141,9 +174,3 @@ export function assignRef<T>(ref: Ref<T> | undefined, node: T | null) {
   if (typeof ref === 'function') ref(node)
   else if (ref) (ref as { current: T | null }).current = node
 }
-
-/** The radius tokens (index.css) in px, for surfaces drawn with continuous corners. Keep in step with `--radius-*`. */
-export const POPOVER_RADIUS = 16
-export const CARD_RADIUS = 16
-export const DIALOG_RADIUS = 20
-export const BLOCK_RADIUS = 12

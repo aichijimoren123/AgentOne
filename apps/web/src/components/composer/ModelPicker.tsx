@@ -7,7 +7,6 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { thinkingLabel, thinkingLevelsOf } from '@/lib/thinking'
-import { POPOVER_RADIUS } from '@/lib/squircle'
 import { formatTokens } from '@/lib/tokens'
 import { Squircle } from '@/components/ui/squircle'
 import { cn } from '@/lib/utils'
@@ -128,7 +127,7 @@ function groupModels(models: ModelOption[], multipleProviders: boolean): GroupBu
 
 /** The picker's surfaces (the menu, the side panel): continuous corners, the picker lift, a `--border` ring. */
 const popupSquircle = {
-  radius: POPOVER_RADIUS,
+  radius: '--radius-popover',
   edge: { token: '--border', outside: true },
   shadow: '--shadow-picker',
 } as const

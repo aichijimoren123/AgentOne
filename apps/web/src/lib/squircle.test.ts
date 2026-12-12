@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
-import { edgeConfig, shadowConfig, tokenColor } from './squircle'
+import { edgeConfig, radiusCss, resolveRadius, shadowConfig, tokenColor } from './squircle'
 
 const tokens: Record<string, string> = {
   '--foreground': '#0A0A0C',
   '--border': 'rgb(10 10 12 / 0.085)',
   '--shadow-card': '0 1px 2px rgb(10 10 12 / 0.04), 0 4px 12px -6px rgb(10 10 12 / 0.08)',
   '--shadow-none': 'none',
+  '--radius-composer': '20px',
 }
 const read = (name: string) => tokens[name] ?? ''
 
@@ -40,4 +41,14 @@ test('a shadow token becomes its layers, and none is no shadow', () => {
   ])
   expect(shadowConfig('--shadow-none', read)).toBeNull()
   expect(shadowConfig('--missing', read)).toBeNull()
+})
+
+test('radii come from the radius tokens, a nested surface taking its inset off', () => {
+  expect(resolveRadius('--radius-composer', 0, read)).toBe(20)
+  expect(resolveRadius('--radius-composer', 6, read)).toBe(14)
+  expect(resolveRadius(25, 0, read)).toBe(25)
+  expect(resolveRadius('--radius-missing', 0, read)).toBe(0)
+  expect(radiusCss('--radius-composer', 6)).toBe('calc(var(--radius-composer) - 6px)')
+  expect(radiusCss('--radius-card')).toBe('var(--radius-card)')
+  expect(radiusCss(24)).toBe('24px')
 })

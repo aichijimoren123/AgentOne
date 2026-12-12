@@ -201,16 +201,17 @@ export function Composer() {
     },
     [projectId],
   )
-  // Desktop: the tray and the white card have continuous corners (20px and 14px, concentric 6px apart). Their
-  // rings and lifts are drawn along those corners, so the focus ring is state here rather than `focus-within`.
+  // Desktop: the tray and the white card have continuous corners (--radius-composer, and 6px less for the card, so
+  // they stay concentric 6px apart). Their rings and lifts are drawn along those corners, so the focus ring is state here rather than `focus-within`.
   const [trayFocused, setTrayFocused] = useState(false)
   const trayRef = useSquircle<HTMLDivElement>({
-    radius: 20,
+    radius: '--radius-composer',
     edge: { ink: trayFocused ? 0.14 : 0.08, outside: true },
     shadow: '--shadow-composer',
   })
   const cardRef = useSquircle<HTMLFormElement>({
-    radius: 14,
+    radius: '--radius-composer',
+    inset: 6,
     edge: { ink: 0.07, outside: true },
     shadow: '--shadow-card',
   })

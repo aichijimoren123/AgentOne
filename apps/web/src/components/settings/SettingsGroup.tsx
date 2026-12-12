@@ -2,7 +2,6 @@ import type { ComponentProps, ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Squircle } from '@/components/ui/squircle'
-import { CARD_RADIUS } from '@/lib/squircle'
 
 /**
  * A soft gray card of rows with an optional small label above it and a note below it.
@@ -28,7 +27,7 @@ export function SettingsGroup({
         </h2>
       ) : null}
       {/* Continuous corners, the hairline drawn along them (components/ui/squircle.tsx). */}
-      <Squircle radius={CARD_RADIUS} edge={{ token: '--border' }} className="border border-transparent bg-card px-4">
+      <Squircle radius="--radius-card" edge={{ token: '--border' }} className="border border-transparent bg-card px-4">
         <div className="divide-y divide-border-subtle">{children}</div>
       </Squircle>
       {footer ? (

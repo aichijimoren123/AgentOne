@@ -14,7 +14,7 @@ import { PhoneBackground } from './PhoneBackground'
 import { PhoneModels } from './PhoneModels'
 import { PhoneSheetNavContext, type PhoneSheetNav } from './phone-sheet-nav'
 import { useSettingsSections, type Section } from './settings-sections'
-import { CARD_RADIUS, useSquircle } from '@/lib/squircle'
+import { useSquircle } from '@/lib/squircle'
 
 /**
  * Sections with pages built for the phone (DESIGN.md → Phone → Forms): one thing per page, collections and forms
@@ -443,7 +443,7 @@ function SettingsRoot({
 
 /** iOS inset grouped: rows on a white card over the grouped background. */
 function Card({ label, children }: { label?: string; children: ReactNode }) {
-  const card = useSquircle<HTMLUListElement>({ radius: CARD_RADIUS })
+  const card = useSquircle<HTMLUListElement>({ radius: '--radius-card' })
   return (
     <ul ref={card} aria-label={label} className="overflow-hidden rounded-(--radius-card) bg-card">
       {children}

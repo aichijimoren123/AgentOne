@@ -1,6 +1,5 @@
 import * as React from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
-import { DIALOG_RADIUS } from '@/lib/squircle'
 import { cn } from '@/lib/utils'
 import { Squircle } from './squircle'
 
@@ -61,7 +60,7 @@ function DialogContent({
         {...props}
       >
         <Squircle
-          radius={DIALOG_RADIUS}
+          radius="--radius-dialog"
           edge={{ ink: 0.1, outside: true }}
           shadow="--shadow-modal"
           className={cn('grid min-h-0 gap-4 bg-popover p-5', surfaceClassName)}

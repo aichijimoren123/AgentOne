@@ -12,7 +12,6 @@ import {
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { HighlightFollower } from '@/components/ui/highlight-follower'
 import { Squircle } from '@/components/ui/squircle'
-import { POPOVER_RADIUS } from '@/lib/squircle'
 import type { Session } from '@/types'
 
 /** The session actions popup: it moves (zoom, fade); `SessionActionSurface` inside it is the menu's surface. */
@@ -23,7 +22,7 @@ export const sessionActionPopupClass =
 export function SessionActionSurface({ children }: { children: ReactNode }) {
   return (
     <Squircle
-      radius={POPOVER_RADIUS}
+      radius="--radius-popover"
       edge={{ ink: 0.1, outside: true }}
       shadow="--shadow-popover"
       className="min-h-0 overflow-x-hidden overflow-y-auto bg-popover p-1.5"

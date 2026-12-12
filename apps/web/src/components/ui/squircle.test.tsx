@@ -8,13 +8,18 @@ afterEach(() => {
 
 test('a squircle surface keeps its own data-slot and shows its radius before the first measure', () => {
   const { container } = render(
-    <Squircle data-slot="dropdown-surface" radius={16} edge={{ token: '--border' }} shadow="--shadow-popover">
+    <Squircle
+      data-slot="dropdown-surface"
+      radius="--radius-popover"
+      edge={{ token: '--border' }}
+      shadow="--shadow-popover"
+    >
       Menu
     </Squircle>,
   )
   const surface = container.firstElementChild as HTMLElement
   expect(surface.getAttribute('data-slot')).toBe('dropdown-surface')
-  expect(surface.style.borderRadius).toBe('16px')
+  expect(surface.style.borderRadius).toBe('var(--radius-popover)')
   expect(surface.className).toContain('relative')
 })
 

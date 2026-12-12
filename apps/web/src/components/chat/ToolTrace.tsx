@@ -34,7 +34,7 @@ import {
 import { useHighlightedCode } from '@/hooks/use-highlighted-code'
 import type { Message, ToolDecision, ToolInput } from '@/types'
 import { ExpandBody } from './ExpandBody'
-import { CARD_RADIUS, useSquircle } from '@/lib/squircle'
+import { useSquircle } from '@/lib/squircle'
 
 type Decide = (toolId: string, decision: ToolDecision) => Promise<void>
 
@@ -467,7 +467,7 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
   const [deciding, setDeciding] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const card = useSquircle<HTMLDivElement>({
-    radius: CARD_RADIUS,
+    radius: '--radius-card',
     edge: { token: '--border' },
     shadow: '--shadow-card',
   })

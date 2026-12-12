@@ -17,7 +17,6 @@ import { NewWorkspaceSheet } from '@/components/projects/NewWorkspaceSheet'
 import { folderName, joinPath, tildePath } from '@/lib/folder-path'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useMediaQuery } from '@/hooks/use-media-query'
-import { POPOVER_RADIUS } from '@/lib/squircle'
 import { cn } from '@/lib/utils'
 import { Squircle } from '@/components/ui/squircle'
 import { useChat } from '@/state/chat-context'
@@ -86,7 +85,7 @@ export function ProjectContext() {
                 className="relative flex w-[340px] max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col text-popover-foreground duration-240 ease-(--ease-continuity) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
               >
                 <Squircle
-                  radius={POPOVER_RADIUS}
+                  radius="--radius-popover"
                   edge={{ token: '--border', outside: true }}
                   shadow="--shadow-picker"
                   className="flex flex-col bg-popover"

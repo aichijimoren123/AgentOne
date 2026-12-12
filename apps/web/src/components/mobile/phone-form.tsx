@@ -3,7 +3,7 @@ import { AlertDialog } from '@base-ui/react/alert-dialog'
 import { Check, ChevronRight, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PhoneSwitchTrack } from './phone-controls'
-import { CARD_RADIUS, useSquircle } from '@/lib/squircle'
+import { useSquircle } from '@/lib/squircle'
 
 /*
  * Phone forms and settings pages (DESIGN.md → Phone → Forms), the way iOS Settings builds them: white inset-grouped
@@ -35,7 +35,7 @@ export function PhoneGroup({
 }) {
   const titleId = useId()
   // Continuous corners, like the settings cards (lib/squircle.ts).
-  const card = useSquircle<HTMLUListElement>({ radius: CARD_RADIUS })
+  const card = useSquircle<HTMLUListElement>({ radius: '--radius-card' })
   return (
     <section className={cn('pt-6 first:pt-2', className)}>
       {title ? (

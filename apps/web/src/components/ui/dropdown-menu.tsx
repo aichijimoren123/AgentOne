@@ -1,7 +1,6 @@
 import * as React from 'react'
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
 import { cn } from '@/lib/utils'
-import { POPOVER_RADIUS } from '@/lib/squircle'
 import { Squircle } from './squircle'
 import { ChevronRightIcon, CheckIcon } from 'lucide-react'
 import { HighlightFollower } from '@/components/ui/highlight-follower'
@@ -51,7 +50,7 @@ function DropdownMenuContent({
           {...props}
         >
           <Squircle
-            radius={POPOVER_RADIUS}
+            radius="--radius-popover"
             edge={{ ink: 0.1, outside: true }}
             shadow="--shadow-popover"
             className="min-h-0 overflow-x-hidden overflow-y-auto bg-popover p-1.5"

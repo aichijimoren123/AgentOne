@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ChevronRight, Ellipsis } from 'lucide-react'
 import { findFile, useTurnDiff } from '@/hooks/use-turn-diff'
 import { FileIcon } from '@/lib/file-icons'
-import { CARD_RADIUS, useSquircle } from '@/lib/squircle'
+import { useSquircle } from '@/lib/squircle'
 import type { TurnChanges } from '@/types'
 import { Counts, PhoneChangesSheet, type TurnRef } from './PhoneChangesSheet'
 
@@ -19,7 +19,7 @@ export function PhoneFilesChangedCard({ changes, turn }: { changes: TurnChanges;
   const { data } = useTurnDiff(turn)
   const [open, setOpen] = useState(false)
   const [startPath, setStartPath] = useState<string | null>(null)
-  const card = useSquircle<HTMLElement>({ radius: CARD_RADIUS, edge: { token: '--border' }, shadow: '--shadow-card' })
+  const card = useSquircle<HTMLElement>({ radius: '--radius-card', edge: { token: '--border' }, shadow: '--shadow-card' })
 
   const files = changes.files
   const shown = files.length <= SHOWN + 1 ? files : files.slice(0, SHOWN)

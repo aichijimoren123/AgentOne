@@ -1,5 +1,4 @@
 import { PreviewCard as PreviewCardPrimitive } from '@base-ui/react/preview-card'
-import { POPOVER_RADIUS } from '@/lib/squircle'
 import { cn } from '@/lib/utils'
 import { Squircle } from './squircle'
 
@@ -43,7 +42,7 @@ function HoverCardContent({
           {...props}
         >
           <Squircle
-            radius={POPOVER_RADIUS}
+            radius="--radius-popover"
             edge={{ ink: 0.1, outside: true }}
             shadow="--shadow-popover"
             className={cn('bg-popover p-1.5', surfaceClassName)}

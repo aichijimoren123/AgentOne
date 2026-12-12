@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useExpandFlip } from '@/hooks/use-expand-flip'
 import { AlertCircle, ChevronRight } from 'lucide-react'
 import { Markdown } from './Markdown'
-import { BLOCK_RADIUS, useSquircle } from '@/lib/squircle'
+import { useSquircle } from '@/lib/squircle'
 
 type AssistantMessageProps = {
   content: string
@@ -89,7 +89,7 @@ function ErrorCallout({ title, summary, rawDetails }: { title: string; summary: 
   const [expanded, setExpanded] = useState(false)
   const detailsRef = useExpandFlip(expanded)
   const strip = useSquircle<HTMLDivElement>({
-    radius: BLOCK_RADIUS,
+    radius: '--radius-block',
     edge: { token: '--border' },
     shadow: '--shadow-card',
   })
