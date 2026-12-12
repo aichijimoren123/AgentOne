@@ -16,6 +16,17 @@ test('token colors read as a hex and an opacity, whether written as hex or rgb()
   expect(tokenColor('')).toBeNull()
 })
 
+test('the minified tokens of a production build read the same as the authored ones', () => {
+  // The CSS minifier writes `rgb(10 10 12 / 0.085)` as `#0a0a0c16` and drops alpha into 4- and 8-digit hex.
+  expect(tokenColor('#0a0a0c16')).toEqual({ hex: '#0a0a0c', opacity: 0.086 })
+  expect(tokenColor('#0006')).toEqual({ hex: '#000000', opacity: 0.4 })
+  expect(shadowConfig('--min', () => '0 2px 6px -1px #0a0a0c0d, 0 12px 28px -10px #0a0a0c1f')).toEqual([
+    { offsetX: 0, offsetY: 2, blur: 6, spread: -1, color: '#0a0a0c', opacity: 0.051 },
+    { offsetX: 0, offsetY: 12, blur: 28, spread: -10, color: '#0a0a0c', opacity: 0.122 },
+  ])
+  expect(edgeConfig({ token: '--border' }, () => '#ededef1a')).toEqual({ width: 1, color: '#ededef', opacity: 0.102 })
+})
+
 test('an edge is a token drawn inside, or the ink at an alpha drawn outside like a ring', () => {
   expect(edgeConfig({ token: '--border' }, read)).toEqual({ width: 1, color: '#0a0a0c', opacity: 0.085 })
   expect(edgeConfig({ ink: 0.14, outside: true }, read)).toEqual({ width: 1, color: '#0a0a0c', opacity: 0.14 })

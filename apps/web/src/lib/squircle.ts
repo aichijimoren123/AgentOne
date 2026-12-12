@@ -49,17 +49,25 @@ function readToken(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 }
 
+/**
+ * Hex colors as `rgb(r g b / a)`. Lisse's parsers read computed colors, but the production CSS minifier writes the
+ * tokens as hex, alpha included (`rgb(10 10 12 / 0.085)` becomes `#0a0a0c16`), so every token goes through this.
+ */
+export function hexToRgb(value: string): string {
+  return value.replace(/#([0-9a-f]{3,8})\b/gi, (match, hex: string) => {
+    if (![3, 4, 6, 8].includes(hex.length)) return match
+    const full = hex.length <= 4 ? [...hex].map((c) => c + c).join('') : hex
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16))
+    const a = full.length === 8 ? Math.round((parseInt(full.slice(6, 8), 16) / 255) * 1000) / 1000 : 1
+    return `rgb(${r} ${g} ${b} / ${a})`
+  })
+}
+
 /** A token's color as Lisse takes it: a hex and an opacity. `null` when the token is unset or unreadable. */
 export function tokenColor(value: string): { hex: string; opacity: number } | null {
   if (!value) return null
-  // Lisse's parser reads computed colors (`rgb(...)`); tokens written as hex are taken as they are.
-  if (/^#[0-9a-f]{6}$/i.test(value)) return { hex: value.toLowerCase(), opacity: 1 }
-  if (/^#[0-9a-f]{3}$/i.test(value)) {
-    const [r, g, b] = value.slice(1)
-    return { hex: `#${r}${r}${g}${g}${b}${b}`.toLowerCase(), opacity: 1 }
-  }
   try {
-    return parseColor(value) ?? null
+    return parseColor(hexToRgb(value)) ?? null
   } catch {
     return null
   }
@@ -75,7 +83,7 @@ export function edgeConfig(edge: SquircleEdge, read: (name: string) => string = 
 export function shadowConfig(token: string, read: (name: string) => string = readToken): ShadowConfig[] | null {
   const value = read(token)
   if (!value || value === 'none') return null
-  const parsed = parseBoxShadow(value).shadow
+  const parsed = parseBoxShadow(hexToRgb(value)).shadow
   return parsed && parsed.length > 0 ? parsed : null
 }
 
