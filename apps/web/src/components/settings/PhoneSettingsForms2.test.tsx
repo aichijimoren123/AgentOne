@@ -95,6 +95,9 @@ const realFetch = globalThis.fetch
 const realMatchMedia = window.matchMedia
 
 beforeEach(() => {
+  // The page's own entry, as a browser has under any sheet: closing a sheet goes back to it. (Without one,
+  // happy-dom's history starts at about:blank, and going back lands there for every test after.)
+  window.history.pushState(null, '', 'http://localhost:3000/')
   calls = []
   localStorage.clear()
   useProjects.setState({ projects: [existing], folder: null })
@@ -137,8 +140,11 @@ beforeEach(() => {
   }) as typeof fetch
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  // A sheet that closed unwinds its history entries with history.go, which happy-dom applies a little later:
+  // let it land here rather than in the next test.
+  await new Promise((resolve) => setTimeout(resolve, 20))
   globalThis.fetch = realFetch
   window.matchMedia = realMatchMedia
   useSettingsSheet.setState({ open: false, page: 'root', stack: [] })
@@ -333,4 +339,36 @@ test('a new webhook: name, the chat it wakes from a list, Create in the title ba
     urgent: false,
   })
   expect(within(form).getByRole('button', { name: 'Copy secret' })).toBeTruthy()
+})
+
+/** The browser's Back to an entry: the state below, then popstate (happy-dom's history.back() does neither). */
+function systemBackTo(state: Record<string, unknown> | null) {
+  act(() => {
+    window.history.replaceState(state, '', window.location.href)
+    window.dispatchEvent(new PopStateEvent('popstate', { state }))
+  })
+}
+
+test('Add Workspace takes history entries, so the system Back leaves Type a Path, then closes the sheet', async () => {
+  window.history.pushState({ page: 'workspaces' }, '', '/#/hosts/host-1')
+  const { closed } = renderWorkspaceSheet()
+  const dialog = await screen.findByRole('dialog', { name: 'Add Workspace' })
+  // Opening pushed an entry over the workspaces page, which keeps its own state and URL.
+  expect(window.history.state).toEqual({ page: 'workspaces', workspaceSheet: 1 })
+  expect(window.location.hash).toBe('#/hosts/host-1')
+
+  act(() => {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Type a Path' }))
+  })
+  expect(screen.getByRole('dialog', { name: 'Type a Path' })).toBeTruthy()
+  expect(window.history.state).toEqual({ page: 'workspaces', workspaceSheet: 2 })
+
+  // Back from Type a Path: the folders again, the sheet still open.
+  systemBackTo({ page: 'workspaces', workspaceSheet: 1 })
+  expect(screen.getByRole('dialog', { name: 'Add Workspace' })).toBeTruthy()
+  expect(closed).toEqual([])
+
+  // Back once more: the sheet's own entry is gone, so it closes.
+  systemBackTo({ page: 'workspaces' })
+  expect(closed).toEqual([true])
 })

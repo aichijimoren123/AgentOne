@@ -12,9 +12,13 @@ import {
   PhonePage,
 } from '@/components/mobile/phone-form'
 import { PhoneSheet } from '@/components/mobile/PhoneSheet'
+import { useSheetHistory } from '@/hooks/use-sheet-history'
 import { folderName, joinPath, tildePath } from '@/lib/folder-path'
 import { useChat } from '@/state/chat-context'
 import { useProjects } from '@/state/projects-store'
+
+/** The history entries the sheet pushes (DESIGN.md → Phone → Add Workspace): 1 for the sheet, 2 for Type a Path. */
+const SHEET_STATE = 'workspaceSheet'
 
 type NewWorkspaceSheetProps = {
   open: boolean
@@ -54,22 +58,36 @@ export function NewWorkspaceSheet({ open, onOpenChange, onAdded }: NewWorkspaceS
     onOpenChange(next)
   }
 
+  // History, like the Settings sheet: an entry for the sheet and one for Type a Path, so the system Back goes
+  // from Type a Path to the folders, then closes the sheet and leaves the workspaces page as it was.
+  const sheetHistory = useSheetHistory(SHEET_STATE, open, (depth) => {
+    if (depth === 0) setOpen(false)
+    else if (depth === 1) setPage('browse')
+  })
+
+  function openTypePath() {
+    sheetHistory.pushPage()
+    setPage('type')
+  }
+
+  /** Closes the sheet, its history entries first, then opens the workspace on a clean history. */
+  function finish(projectId: string) {
+    sheetHistory.leave(() => onAdded(projectId))
+  }
+
   async function add(path: string, name: string) {
     const existing = projects.find((project) => project.workspacePath === path)
     if (existing) {
-      setOpen(false)
-      onAdded(existing.id)
+      finish(existing.id)
       return
     }
     setBusy(true)
     setError(null)
     try {
       const project = await addProject(name, path)
-      setOpen(false)
-      onAdded(project.id)
+      finish(project.id)
     } catch (reason) {
       setError(errorMessage(reason, 'Could not add that folder.'))
-    } finally {
       setBusy(false)
     }
   }
@@ -86,7 +104,7 @@ export function NewWorkspaceSheet({ open, onOpenChange, onAdded }: NewWorkspaceS
       surface="grouped"
       leading={
         page === 'type' ? (
-          <PhoneCircleButton label="Back" onClick={() => setPage('browse')}>
+          <PhoneCircleButton label="Back" onClick={() => sheetHistory.back()}>
             <ChevronLeft className="size-5" aria-hidden="true" />
           </PhoneCircleButton>
         ) : undefined
@@ -157,7 +175,7 @@ export function NewWorkspaceSheet({ open, onOpenChange, onAdded }: NewWorkspaceS
           {error ? <PhoneFormNote tone="error">{error}</PhoneFormNote> : null}
 
           <PhoneGroup label="Other ways">
-            <PhoneNavRow title="Type a Path" onClick={() => setPage('type')} />
+            <PhoneNavRow title="Type a Path" onClick={openTypePath} />
           </PhoneGroup>
         </PhonePage>
       )}
