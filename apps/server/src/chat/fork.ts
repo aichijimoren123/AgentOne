@@ -32,6 +32,23 @@ export function forkPoint(branch: SessionEntry[], entryId: string): ForkPoint {
   return { ok: true, leafId: branch[end]!.id, lastOnBranch: end === branch.length - 1 }
 }
 
+/**
+ * Forking the whole chat (the header's Fork chat): up to the end of its latest turn, or, while a turn is running,
+ * of the one before it, so the fork never starts in the middle of a reply.
+ */
+export function latestForkPoint(branch: SessionEntry[], running: boolean): ForkPoint {
+  let end = branch.length - 1
+  if (running) {
+    while (end >= 0 && !startsTurn(branch[end]!)) end -= 1
+    end -= 1
+  }
+  const replied = branch
+    .slice(0, end + 1)
+    .some((entry) => entry.type === 'message' && entry.message.role === 'assistant')
+  if (end < 0 || !replied) return { ok: false, reason: 'There is nothing to fork yet.' }
+  return forkPoint(branch, branch[end]!.id)
+}
+
 /** The fork's title: the chat's, marked, and never marked twice. */
 export function forkTitle(title: string) {
   const base = title.replace(/\s*\(fork\)$/, '').trim() || 'New chat'

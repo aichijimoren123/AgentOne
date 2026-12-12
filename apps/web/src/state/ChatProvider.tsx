@@ -442,7 +442,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [activeSessionId, model])
 
   const forkChat = useCallback(
-    async (messageId: string) => {
+    async (messageId?: string) => {
       if (!activeSessionId) throw new Error('Start the chat first.')
       const session = await api.forkSession(activeSessionId, messageId)
       setSessions((list) => upsertSession(list, session))
@@ -533,6 +533,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       forkChat,
       notice,
       dismissNotice,
+      notify,
     }),
     [
       projects,
@@ -582,6 +583,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       forkChat,
       notice,
       dismissNotice,
+      notify,
     ],
   )
 

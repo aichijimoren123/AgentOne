@@ -1,6 +1,17 @@
 import type { CSSProperties, RefObject } from 'react'
-import { ArrowLeft, PanelLeft, PanelRight, SquarePen } from 'lucide-react'
+import { ArrowLeft, Copy, Ellipsis, PanelLeft, PanelRight, SquarePen } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { copyText } from '@/lib/clipboard'
+import { worktreeCopies } from '@/lib/worktree'
+import type { Session } from '@/types'
+import { ForkChatItem } from './ForkChatItem'
 import { cn } from '@/lib/utils'
 import { MOBILE_STACK_STATE, chatRoutePath, navigate, newChatRoutePath, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
@@ -108,6 +119,11 @@ export function ChatHeader({
           </span>
         </div>
       ) : null}
+      {activeSession ? (
+        <div className="ml-auto flex shrink-0 items-center">
+          <ChatMoreMenu session={activeSession} />
+        </div>
+      ) : null}
       {/* Sits at the conversation's right edge, not the window's: when the panel opens it rides along with
           that edge and stays as the close button. */}
       <div
@@ -115,7 +131,8 @@ export function ChatHeader({
         inert={hidePanelToggle || undefined}
         style={{ '--panel-duration': panelDuration } as CSSProperties}
         className={cn(
-          'ml-auto flex shrink-0 items-center overflow-hidden transition-[width,opacity,transform] duration-(--panel-duration) ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:duration-150',
+          !activeSession && 'ml-auto',
+          'flex shrink-0 items-center overflow-hidden transition-[width,opacity,transform] duration-(--panel-duration) ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:duration-150',
           hidePanelToggle
             ? 'pointer-events-none w-0 translate-x-2 opacity-0 motion-reduce:translate-x-0'
             : 'w-7 touch:w-11 translate-x-0 opacity-100',
@@ -133,5 +150,37 @@ export function ChatHeader({
         </IconButton>
       </div>
     </header>
+  )
+}
+
+/** The chat's More menu at the header's right: Fork chat, and for a chat in its own worktree, what to copy. */
+function ChatMoreMenu({ session }: { session: Session }) {
+  const item = 'gap-2.5 [&_svg]:text-foreground/70'
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<IconButton label="More" data-touch-icon="" className="touch:size-11" tooltipSide="bottom" />}
+      >
+        <Ellipsis />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <ForkChatItem className={item} />
+        {session.worktree ? (
+          <>
+            <DropdownMenuSeparator />
+            {worktreeCopies(session).map((copy) => (
+              <DropdownMenuItem
+                key={copy.label}
+                className={item}
+                onClick={() => void copyText(copy.text).catch(() => {})}
+              >
+                <Copy aria-hidden="true" />
+                {copy.label}
+              </DropdownMenuItem>
+            ))}
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

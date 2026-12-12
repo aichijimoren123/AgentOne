@@ -397,6 +397,25 @@ test('forking a reply makes a new chat with the history up to that turn, and lea
   expect(missing.status).toBe(404)
 })
 
+test('forking without a reply copies the whole chat up to its latest turn', async () => {
+  faux.setResponses([fauxAssistantMessage('First answer.'), fauxAssistantMessage('Second answer.')])
+  const cookie = await pair()
+  const sessionId = await newSession(cookie, 'Whole')
+  const empty = await post(`/api/sessions/${sessionId}/fork`, {}, cookie)
+  expect(empty.status).toBe(409)
+  for (const content of ['First question', 'Second question']) {
+    await post(`/api/sessions/${sessionId}/messages`, { content, model: MODEL }, cookie)
+    await waitForSession(sessionId, cookie, (s) => s.status === 'settled')
+  }
+
+  const response = await post(`/api/sessions/${sessionId}/fork`, {}, cookie)
+  expect(response.status).toBe(201)
+  const fork = ((await response.json()) as { session: SessionDTO }).session
+  expect(fork.title).toBe('Whole (fork)')
+  const forked = ((await getJson(`/api/sessions/${fork.id}/messages`, cookie)) as { messages: MessageDTO[] }).messages
+  expect(forked.map((m) => m.content)).toEqual(['First question', 'First answer.', 'Second question', 'Second answer.'])
+})
+
 function from(address: string) {
   return { requestIP: () => ({ address, family: 'IPv4', port: 0 }) }
 }

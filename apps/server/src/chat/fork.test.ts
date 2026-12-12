@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
-import { forkPoint, forkTitle } from './fork.ts'
+import { forkPoint, forkTitle, latestForkPoint } from './fork.ts'
 
 function user(text: string) {
   return { role: 'user' as const, content: [{ type: 'text' as const, text }], timestamp: Date.now() }
@@ -48,6 +48,26 @@ test('a turn still waiting on a tool cannot be forked', () => {
     ok: false,
     reason: 'Wait for this turn to finish before forking from it.',
   })
+})
+
+test('forking the whole chat ends at its latest turn, or the one before it while a turn runs', () => {
+  const session = SessionManager.inMemory('/tmp')
+  expect(latestForkPoint(session.getBranch(), false)).toEqual({ ok: false, reason: 'There is nothing to fork yet.' })
+  session.appendMessage(user('first'))
+  expect(latestForkPoint(session.getBranch(), true).ok).toBe(false)
+  const first = session.appendMessage(fauxAssistantMessage('One.'))
+  session.appendMessage(user('second'))
+  const asking = session.appendMessage(
+    fauxAssistantMessage([fauxToolCall('bash', { command: 'ls' }, { id: 'call_1' })], { stopReason: 'toolUse' }),
+  )
+
+  const branch = session.getBranch()
+  // The second turn is still running: the fork stops after the first.
+  expect(latestForkPoint(branch, true)).toEqual({ ok: true, leafId: first, lastOnBranch: false })
+  session.appendMessage(toolResult('call_1'))
+  const done = session.appendMessage(fauxAssistantMessage('Two.'))
+  expect(latestForkPoint(session.getBranch(), false)).toEqual({ ok: true, leafId: done, lastOnBranch: true })
+  expect(asking).toBeTruthy()
 })
 
 test('a fork is named after its chat, marked once', () => {

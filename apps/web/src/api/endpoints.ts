@@ -636,8 +636,11 @@ export async function getContextUsage(sessionId: string, model?: string | null) 
   return payload.usage
 }
 
-/** A new chat with this one's history up to the end of the turn `messageId` belongs to. */
-export async function forkSession(sessionId: string, messageId: string) {
+/**
+ * A new chat with this one's history up to the end of the turn `messageId` belongs to, or, without one, up to the
+ * end of its latest finished turn.
+ */
+export async function forkSession(sessionId: string, messageId?: string) {
   const payload = await request<{ session: Session }>(`${sessionPath(sessionId)}/fork`, {
     method: 'POST',
     body: json({ messageId }),

@@ -11,11 +11,12 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { MOBILE_STACK_STATE, navigate, newChatRoutePath } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
+import { ForkChatItem } from '@/components/chat/ForkChatItem'
 import { PhoneCircleButton } from './phone-controls'
 
 /**
  * The phone chat page's top bar, in the same style as the session list: a circular Back, the chat's
- * title, and a circular More with New chat and Tools (the side panel). Permissions are in the composer's
+ * title, and a circular More with New chat, Fork chat, and Tools (the side panel). Permissions are in the composer's
  * "+" sheet, beside what else goes into a message. It floats over the transcript
  * on a translucent material, so the conversation scrolls under it; a hairline shows once there is
  * content above (DESIGN.md → Phone → Chat).
@@ -54,6 +55,7 @@ export function PhoneChatBar({
               <SquarePen aria-hidden="true" />
               New chat
             </DropdownMenuItem>
+            <ForkChatItem className="gap-3 [&_svg]:size-[18px] [&_svg]:text-foreground/70" />
             <DropdownMenuItem className="gap-3 [&_svg]:size-[18px] [&_svg]:text-foreground/70" onClick={onOpenTools}>
               <PanelRight aria-hidden="true" />
               Tools

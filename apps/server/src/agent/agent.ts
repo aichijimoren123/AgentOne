@@ -60,7 +60,7 @@ import type { TaskInput } from '../tasks/task-store.ts'
 import { taskToolNames, taskToolsExtension } from '../tasks/task-tools.ts'
 import { sourceSnapshot, type DisplaySource } from '../chat/message-projection.ts'
 import { estimateContextTokens, summarizeBranch } from '../chat/context-usage.ts'
-import { forkPoint, forkTitle } from '../chat/fork.ts'
+import { forkPoint, forkTitle, latestForkPoint } from '../chat/fork.ts'
 import {
   bindRestoredDisplaySources,
   createDisplaySource,
@@ -1537,24 +1537,31 @@ export function createAgent({
     },
 
     /**
-     * Copies a chat up to the end of one of its turns into a new chat, which then goes its own way. Pi writes
+     * Copies a chat up to the end of one of its turns (the latest finished one when no row is named) into a new
+     * chat, which then goes its own way. Pi writes
      * the fork as a file of its own (`createBranchedSession`, the entries keep their ids) and the new chat is
      * projected from it like any pi file. It keeps the project, the worktree (both chats share its folder),
      * the permissions and the model. Synchronous from opening the file to inserting the row, so the pi
      * indexer cannot pick the new file up first and make a second chat of it.
      */
-    forkSession(sessionId: string, messageId: string): SessionDTO {
+    forkSession(sessionId: string, messageId?: string | null): SessionDTO {
       const session = getSession(db, sessionId)
       if (!session) throw new HttpError(404, 'Session not found.')
-      const message = getMessage(db, messageId)
-      if (!message || message.sessionId !== sessionId) throw new HttpError(404, 'Message not found.')
-      const entryId = message.projection?.sourceEntryId
-      if (!entryId) throw new HttpError(409, 'This reply is not saved yet. Try again when the turn has finished.')
+      let entryId: string | null = null
+      if (messageId) {
+        const message = getMessage(db, messageId)
+        if (!message || message.sessionId !== sessionId) throw new HttpError(404, 'Message not found.')
+        entryId = message.projection?.sourceEntryId ?? null
+        if (!entryId) throw new HttpError(409, 'This reply is not saved yet. Try again when the turn has finished.')
+      }
       const file = getPiSessionFile(db, sessionId)
       if (!file || !existsSync(file)) throw new HttpError(409, 'This chat has no saved history to fork.')
 
       const manager = SessionManager.open(file)
-      const point = forkPoint(manager.getBranch(), entryId)
+      // No row named: the whole chat, up to its latest finished turn.
+      const point = entryId
+        ? forkPoint(manager.getBranch(), entryId)
+        : latestForkPoint(manager.getBranch(), running.has(sessionId))
       if (!point.ok) throw new HttpError(409, point.reason)
       if (point.lastOnBranch && running.has(sessionId)) {
         throw new HttpError(409, 'Wait for this turn to finish before forking from it.')
