@@ -11,6 +11,7 @@ import {
 import { openTurnReview } from '@/lib/open-turn-review'
 import { plainText } from '@/lib/plain-text'
 import { orderMessages } from '@/lib/transcript'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useTurnChanges } from '@/hooks/use-turn-changes'
 import { useChat } from '@/state/chat-context'
 import { useTerminals } from '@/state/terminal-context'
@@ -45,6 +46,8 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
   const turnChanges = useTurnChanges(activeSessionId)
   const changesByTurn = useMemo(() => new Map(turnChanges.map((turn) => [turn.id, turn])), [turnChanges])
   const { current: terminal } = useTerminals()
+  // A phone opens a turn's changes in a sheet over the chat, not the side panel.
+  const isPhone = useMediaQuery('(max-width: 767px)')
 
   /** "Review" or a file on a turn's card: the Changes tab on that turn, scrolled to the file. */
   function review(turnId: string, path?: string) {
@@ -117,6 +120,15 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
                         workspace={activeSession?.workspacePath}
                         changes={row.turn.userMessageId ? changesByTurn.get(row.turn.userMessageId) : undefined}
                         onReview={(path) => row.turn.userMessageId && review(row.turn.userMessageId, path)}
+                        phoneTurn={
+                          isPhone && activeSession && row.turn.userMessageId
+                            ? {
+                                projectId: activeSession.projectId,
+                                sessionId: activeSession.id,
+                                turnId: row.turn.userMessageId,
+                              }
+                            : null
+                        }
                         onFork={forkChat}
                         pinned={index === rows.length - 1}
                       />
