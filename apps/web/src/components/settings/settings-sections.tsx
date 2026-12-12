@@ -1,16 +1,5 @@
 import type { ReactNode } from 'react'
-import {
-  Activity,
-  AppWindow,
-  BellRing,
-  BookOpen,
-  Box,
-  Laptop,
-  Palette,
-  Settings,
-  User,
-  type LucideIcon,
-} from 'lucide-react'
+import { Activity, AppWindow, BellRing, Box, Laptop, Palette, Settings, User, type LucideIcon } from 'lucide-react'
 import { useTerminals } from '@/state/terminal-context'
 import { AccountSection } from './AccountSection'
 import { ActivitySection } from './ActivitySection'
@@ -103,8 +92,6 @@ export const ALL_SECTIONS: Section[] = [
     render: () => <AccountSection />,
   },
 ]
-
-export const LINKS = [{ label: 'pi docs', href: 'https://pi.dev/docs/latest', icon: BookOpen }]
 
 /**
  * The sections this desk shows, shared by the desktop sidebar and the phone list: hub-only ones on a hub,

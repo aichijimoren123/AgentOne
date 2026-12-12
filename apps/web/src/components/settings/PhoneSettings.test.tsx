@@ -153,3 +153,10 @@ test('on a phone the settings list and a settings page are panes of their own, a
   expect(stackDirection({ name: 'settings', section: null }, { name: 'settings', section: 'general' })).toBe('forward')
   expect(stackDirection({ name: 'settings', section: 'general' }, { name: 'settings', section: null })).toBe('back')
 })
+
+test('Settings has no pi docs link, on the phone sheet or anywhere in its list', async () => {
+  renderSettings(null)
+  await screen.findByRole('dialog')
+  expect(within(sheet()).queryByText('pi docs')).toBeNull()
+  expect(within(sheet()).getByRole('list', { name: 'About' }).textContent).toBe('Application')
+})
