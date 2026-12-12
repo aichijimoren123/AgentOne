@@ -675,7 +675,7 @@ export function Composer() {
             top={
               <>
                 {isNew ? (
-                  <div className="-mx-1.5 -mt-1">
+                  <div className="-mx-3.5 -mt-1">
                     <ComposerContext notice={notice}>
                       <ProjectContext />
                     </ComposerContext>

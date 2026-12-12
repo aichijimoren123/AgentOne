@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, FolderGit2, GitBranch } from 'lucide-react'
+import { Check, ChevronDown, FolderGit2, GitBranch } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
 import {
   DropdownMenu,
@@ -21,8 +21,14 @@ import { worktreeCopies } from '@/lib/worktree'
  * message; afterwards a worktree chat shows its branch.
  */
 
+// A control, so it says so: a chevron after the branch, the hover wash on a fine pointer, and the press wash.
 const chip =
-  'inline-flex h-7 max-w-48 min-w-0 shrink-0 items-center gap-1 rounded-(--radius-control) pr-2 pl-1.5 font-mono text-[13px] text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground'
+  'relative inline-flex h-7 max-w-48 min-w-0 shrink-0 items-center gap-1 rounded-(--radius-control) pr-1.5 pl-1.5 font-mono text-[13px] text-muted-foreground transition-colors hoverable:hover:bg-surface-hover hoverable:hover:text-foreground active:bg-foreground/12 active:text-foreground active:duration-0 aria-expanded:bg-surface-active aria-expanded:text-foreground touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-2'
+
+/** The chip's trailing chevron: the same as the project switcher's, so both read as things to press. */
+function Chevron() {
+  return <ChevronDown className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+}
 
 const UNCOMMITTED_NOTE = 'Uncommitted changes in the project folder stay there.'
 
@@ -62,6 +68,7 @@ export function WorktreeChoice({
       {worktree ? <FolderGit2 className="size-3.5 shrink-0" aria-hidden="true" /> : null}
       {worktree ? null : <GitBranch className="size-3.5 shrink-0" aria-hidden="true" />}
       <span className="truncate">{worktree ? 'New worktree' : branch}</span>
+      <Chevron />
     </>
   )
 
@@ -181,6 +188,7 @@ export function WorktreeLabel({
       >
         <FolderGit2 className="size-3.5 shrink-0" aria-hidden="true" />
         <span className={cn('truncate', copied && 'text-foreground')}>{copied ? 'Copied' : branch}</span>
+        <Chevron />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-56">
         {worktreeCopies(session).map((item) => (

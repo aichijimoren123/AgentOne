@@ -76,6 +76,18 @@ describe('choosing where a new chat works', () => {
   }
 })
 
+describe('the branch chip reads as a control', () => {
+  for (const phone of [false, true]) {
+    test(`${phone ? 'phone' : 'desktop'}: a chevron after the branch, and a press wash`, () => {
+      screenIs(phone)
+      render(<WorktreeChoice branch="main" worktree={false} onChange={() => {}} />)
+      const button = screen.getByRole('button', { name: /Work in: main/ })
+      expect(button.querySelector('.lucide-chevron-down')).not.toBeNull()
+      expect(button.className).toContain('active:bg-foreground/12')
+    })
+  }
+})
+
 describe('a chat in its own worktree', () => {
   test('shows its branch, and copies its name, a merge command and its folder', async () => {
     screenIs(false)
