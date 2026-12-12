@@ -7,11 +7,11 @@ import { expandHome } from '../projects/folders.ts'
 import {
   CHANGE_MODES,
   ChangesError,
-  changesPatch,
-  listChanges,
-  readChangedFile,
+  changesPatchAsync,
+  listChangesAsync,
+  readChangedFileAsync,
   repoRelative,
-  repoRoot,
+  repoRootAsync,
   type BranchBase,
   type ChangeList,
   type ChangeMode,
@@ -34,9 +34,9 @@ export function mountChangeRoutes(app: App, { db, piSync }: Services) {
    * Turns that wrote files, for the Changes panel. Git classifies which paths it can diff.
    * The transcript card does not call this.
    */
-  function turnsOf(sessionId: string, workspacePath: string): TurnFiles[] {
+  async function turnsOf(sessionId: string, workspacePath: string): Promise<TurnFiles[]> {
     if (!piSyncedRecently(sessionId)) syncSessionFromPiFile(piSync, sessionId)
-    const root = repoRoot(workspacePath)
+    const root = await repoRootAsync(workspacePath)
     const cwd = expandHome(workspacePath)
     const turns: TurnFiles[] = []
     for (const turn of listTurnRollup(db, sessionId, workspacePath)) {
@@ -74,10 +74,10 @@ export function mountChangeRoutes(app: App, { db, piSync }: Services) {
   }
 
   /** The chat turn a `turn`-mode request names (`turn=last` by default), or a 404 response. */
-  function requestedTurn(c: Context<AppEnv>, located: ChatRoot) {
+  async function requestedTurn(c: Context<AppEnv>, located: ChatRoot) {
     const session = located.session
     if (!session) return { error: c.json({ error: 'Chat not found in this project.' }, 404) }
-    const turns = turnsOf(session.id, session.workspacePath)
+    const turns = await turnsOf(session.id, session.workspacePath)
     const wanted = c.req.query('turn') || 'last'
     return { turn: wanted === 'last' ? turns.at(-1) : turns.find((item) => item.id === wanted) }
   }
@@ -87,24 +87,25 @@ export function mountChangeRoutes(app: App, { db, piSync }: Services) {
     throw error
   }
 
-  app.get('/api/projects/:id/changes', (c) => {
+  app.get('/api/projects/:id/changes', async (c) => {
     const located = target(c)
     if (!located) return c.json({ error: 'Project or chat not found.' }, 404)
     const { root } = located
     const mode = modeOf(c.req.query('mode'))
     if (!mode) return c.json({ error: `Use one of: ${[...CHANGE_MODES, 'turn'].join(', ')}.` }, 400)
-    if (mode !== 'turn') return c.json(listChanges(root, mode, { base: baseOf(located) }))
+    if (mode !== 'turn') return c.json(await listChangesAsync(root, mode, { base: baseOf(located) }))
 
-    const { turn, error } = requestedTurn(c, located)
+    const { turn, error } = await requestedTurn(c, located)
     if (error) return error
-    const all = listChanges(root, 'uncommitted')
+    // Only the turn's files are counted: the rest of the repository is not read.
+    const all = await listChangesAsync(root, 'uncommitted', { paths: turn?.paths ?? [] })
     if (!turn) return c.json({ ...narrow(all, []), turn: null })
     const [changes] = turnChanges([turn], all)
     return c.json({ ...narrow(all, turn.paths), turn: changes })
   })
 
   /** The diff text the Changes tab renders, for the same cut as the list. */
-  app.get('/api/projects/:id/changes/patch', (c) => {
+  app.get('/api/projects/:id/changes/patch', async (c) => {
     const located = target(c)
     if (!located) return c.json({ error: 'Project or chat not found.' }, 404)
     const { root } = located
@@ -113,20 +114,23 @@ export function mountChangeRoutes(app: App, { db, piSync }: Services) {
     const ignoreWhitespace = c.req.query('ignoreWhitespace') === '1'
     if (mode !== 'turn') {
       return c.json(
-        changesPatch(root, mode, { ignoreWhitespace, base: baseOf(located) }) ?? { patch: '', truncated: false },
+        (await changesPatchAsync(root, mode, { ignoreWhitespace, base: baseOf(located) })) ?? {
+          patch: '',
+          truncated: false,
+        },
       )
     }
-    const { turn, error } = requestedTurn(c, located)
+    const { turn, error } = await requestedTurn(c, located)
     if (error) return error
     // A renamed file is asked for under both names, so the rename shows whole.
-    const all = listChanges(root, 'uncommitted')
     const paths = new Set(turn?.paths ?? [])
+    const all = await listChangesAsync(root, 'uncommitted', { paths: [...paths] })
     if (all.git) for (const file of all.files) if (file.oldPath && paths.has(file.oldPath)) paths.add(file.path)
-    const patch = changesPatch(root, 'uncommitted', { paths: [...paths], ignoreWhitespace })
+    const patch = await changesPatchAsync(root, 'uncommitted', { paths: [...paths], ignoreWhitespace })
     return c.json(patch ?? { patch: '', truncated: false })
   })
 
-  app.get('/api/projects/:id/changes/file', (c) => {
+  app.get('/api/projects/:id/changes/file', async (c) => {
     const located = target(c)
     if (!located) return c.json({ error: 'Project or chat not found.' }, 404)
     const mode = modeOf(c.req.query('mode'))
@@ -136,7 +140,7 @@ export function mountChangeRoutes(app: App, { db, piSync }: Services) {
     try {
       const oldPath = c.req.query('oldPath') || undefined
       return c.json(
-        readChangedFile(located.root, mode === 'turn' ? 'uncommitted' : mode, path, oldPath, {
+        await readChangedFileAsync(located.root, mode === 'turn' ? 'uncommitted' : mode, path, oldPath, {
           base: baseOf(located),
         }),
       )

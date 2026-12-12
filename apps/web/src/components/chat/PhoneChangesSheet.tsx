@@ -1,27 +1,30 @@
-import { Suspense, useState } from 'react'
-import { ChevronLeft, ChevronRight, LoaderCircle } from 'lucide-react'
-import { PhoneCircleButton } from '@/components/mobile/phone-controls'
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronRight, LoaderCircle } from 'lucide-react'
 import { PhoneSheet } from '@/components/mobile/PhoneSheet'
 import { useSheetHistory } from '@/hooks/use-sheet-history'
-import { findFile, useTurnDiff, type TurnDiff } from '@/hooks/use-turn-diff'
+import { findFile, useTurnDiff, useTurnPatch, type TurnPatch, type TurnRef } from '@/hooks/use-turn-diff'
 import { formatCount, statusLabel } from '@/lib/changes'
 import { FileIcon } from '@/lib/file-icons'
 import { lazyNamed } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
 import type { ChangedFile } from '@/types'
 
-// The diff library is heavy; it loads when a file is first opened.
+export type { TurnRef } from '@/hooks/use-turn-diff'
+
+// The diff library is heavy; it loads when the sheet first opens, before a file is shown.
 const PhoneDiffView = lazyNamed(() => import('./PhoneDiffView'), 'PhoneDiffView')
 
-/** The history entries the sheet pushes: 1 for the file list, 2 for a file's diff. */
+/** The history entry the sheet pushes: one, since everything happens on its single page. */
 const SHEET_STATE = 'changesSheet'
-
-export type TurnRef = { projectId: string; sessionId: string; turnId: string }
+/** How long a file asked for stays at the top while the sheet and its diff settle. */
+const SETTLE_MS = 1200
 
 /**
  * A turn's changes on a phone (DESIGN.md → Phone → Changes): a large sheet over the chat instead of the desktop
- * side panel. Its first page lists the files with their line counts; a file opens its diff on a page of its own,
- * one column, lines wrapping. The system Back goes from a diff to the list, then closes the sheet.
+ * side panel, with one page. Every file the turn wrote is a row that opens its diff in place, under it (a
+ * disclosure row, `disclosure-controls.md`); the row sticks to the top while its diff scrolls under it, so it can
+ * always be closed. A file tapped on the card opens with only that file open, scrolled to. The system Back closes
+ * the sheet.
  */
 export function PhoneChangesSheet({
   turn,
@@ -31,62 +34,89 @@ export function PhoneChangesSheet({
 }: {
   turn: TurnRef
   open: boolean
-  /** Opens straight on this file's diff (a file tapped on the card). */
+  /** Opens with this file's diff showing (a file tapped on the card). */
   initialPath?: string | null
   onOpenChange: (open: boolean) => void
 }) {
-  const { data, error } = useTurnDiff(open ? turn : null, { withPatch: true })
-  const [path, setPath] = useState<string | null>(null)
-  const [startedOn, setStartedOn] = useState<string | null | undefined>(undefined)
+  const { data, error } = useTurnDiff(open ? turn : null)
+  const patch = useTurnPatch(open ? turn : null)
+  // Open or closed by repository path; files not in here follow the default (open when the turn wrote one file).
+  // Kept while the chat is on screen, so reopening the sheet finds the files as they were left.
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  // A file asked for when the sheet opened, until the list has it.
+  const [focus, setFocus] = useState<string | null>(null)
+  const [scrollTo, setScrollTo] = useState<{ path: string; nonce: number } | null>(null)
+  const [wasOpen, setWasOpen] = useState(false)
+  const listRef = useRef<HTMLUListElement>(null)
 
-  const sheetHistory = useSheetHistory(SHEET_STATE, open, (depth) => {
-    if (depth === 0) close()
-    else if (depth === 1) setPath(null)
+  useSheetHistory(SHEET_STATE, open, (depth) => {
+    if (depth === 0) onOpenChange(false)
   })
 
-  // Opened on a file: show its diff, with a page entry so Back goes to the list first.
-  if (open && startedOn !== initialPath) {
-    setStartedOn(initialPath)
-    if (initialPath) {
-      setPath(initialPath)
-      queueMicrotask(() => sheetHistory.pushPage())
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      void PhoneDiffView.preload()
+      setFocus(initialPath ?? null)
     }
   }
 
-  function close() {
-    setPath(null)
-    setStartedOn(undefined)
-    onOpenChange(false)
+  if (focus && data) {
+    setFocus(null)
+    const file = findFile(data, focus)
+    if (file) {
+      setExpanded((current) => ({ ...current, [file.path]: true }))
+      setScrollTo((current) => ({ path: file.path, nonce: (current?.nonce ?? 0) + 1 }))
+    }
   }
 
-  function openFile(file: ChangedFile) {
-    sheetHistory.pushPage()
-    setPath(file.path)
+  const isOpen = (file: ChangedFile) => expanded[file.path] ?? data?.files.length === 1
+  const allOpen = Boolean(data && data.files.length > 0 && data.files.every(isOpen))
+
+  // Brings a file's row to the top of the sheet (opened from the card, or closed while stuck). The sheet mounts and
+  // the diff lays out over a few frames, so it keeps the row there for a moment, until the person scrolls.
+  useEffect(() => {
+    if (!scrollTo) return
+    const until = performance.now() + SETTLE_MS
+    let frame = 0
+    const stop = () => cancelAnimationFrame(frame)
+    const place = () => {
+      const row = rowOf(listRef.current, scrollTo.path)
+      const scroller = row ? scrollParent(row) : null
+      if (row && scroller) scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+      if (performance.now() < until) frame = requestAnimationFrame(place)
+    }
+    frame = requestAnimationFrame(place)
+    const options = { capture: true, passive: true } as const
+    window.addEventListener('touchstart', stop, options)
+    window.addEventListener('wheel', stop, options)
+    return () => {
+      stop()
+      window.removeEventListener('touchstart', stop, options)
+      window.removeEventListener('wheel', stop, options)
+    }
+  }, [scrollTo])
+
+  function toggle(file: ChangedFile) {
+    const next = !isOpen(file)
+    // Closing a file whose row is stuck over its own diff: keep the row where the eye is, at the top.
+    if (!next) {
+      const row = rowOf(listRef.current, file.path)
+      const scroller = row ? scrollParent(row) : null
+      if (row && scroller && row.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
+        setScrollTo((current) => ({ path: file.path, nonce: (current?.nonce ?? 0) + 1 }))
+      }
+    }
+    setExpanded((current) => ({ ...current, [file.path]: next }))
   }
 
-  const file = path && data ? findFile(data, path) : null
-  const title = file
-    ? baseName(file.path)
-    : data
-      ? `${data.files.length} ${data.files.length === 1 ? 'File' : 'Files'} Changed`
-      : 'Changes'
+  function setAll(next: boolean) {
+    if (!data) return
+    setExpanded(Object.fromEntries(data.files.map((file) => [file.path, next])))
+  }
 
   return (
-    <PhoneSheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) close()
-      }}
-      title={title}
-      size="large"
-      leading={
-        path ? (
-          <PhoneCircleButton label="Back" onClick={() => sheetHistory.back()}>
-            <ChevronLeft className="size-5" aria-hidden="true" />
-          </PhoneCircleButton>
-        ) : undefined
-      }
-    >
+    <PhoneSheet open={open} onOpenChange={onOpenChange} title="Changes" size="large">
       {error && !data ? (
         <Note>{error}</Note>
       ) : !data ? (
@@ -94,96 +124,140 @@ export function PhoneChangesSheet({
           <LoaderCircle className="mx-auto mb-2 size-5 animate-spin" aria-hidden="true" />
           Reading changes…
         </Note>
-      ) : path ? (
-        file ? (
-          <FilePage file={file} data={data} />
-        ) : (
-          <Note>This file has no uncommitted changes now.</Note>
-        )
+      ) : data.files.length === 0 ? (
+        <Note>The files this turn wrote have no uncommitted changes now (committed or reverted since).</Note>
       ) : (
-        <FileList data={data} onOpen={openFile} />
+        <div className="pb-6">
+          <div className="flex min-h-11 items-center gap-3 pr-2 pl-4">
+            <p className="min-w-0 flex-1 truncate text-subhead text-muted-foreground">
+              {data.files.length} {data.files.length === 1 ? 'File' : 'Files'}
+              <span aria-hidden="true"> · </span>
+              <Counts additions={data.additions} deletions={data.deletions} />
+            </p>
+            {data.files.length > 1 ? (
+              <button
+                type="button"
+                onClick={() => setAll(!allOpen)}
+                className="flex min-h-11 shrink-0 items-center px-2 text-subhead text-accent-blue transition-opacity select-none active:opacity-50 active:duration-0"
+              >
+                {allOpen ? 'Collapse All' : 'Expand All'}
+              </button>
+            ) : null}
+          </div>
+          <ul ref={listRef} aria-label="Changed files" className="border-t border-border-subtle">
+            {data.files.map((file) => (
+              <FileSection key={file.path} file={file} open={isOpen(file)} onToggle={() => toggle(file)}>
+                <FileDiffBody file={file} patch={patch.patch} error={patch.error} />
+              </FileSection>
+            ))}
+          </ul>
+          {patch.patch?.truncated ? (
+            <p className="px-4 pt-3 text-footnote text-warning">
+              Too many changes to show them all; some diffs are left out.
+            </p>
+          ) : null}
+        </div>
       )}
     </PhoneSheet>
   )
 }
 
-function FileList({ data, onOpen }: { data: TurnDiff; onOpen: (file: ChangedFile) => void }) {
-  if (data.files.length === 0) {
-    return <Note>The files this turn wrote have no uncommitted changes now (committed or reverted since).</Note>
-  }
+/**
+ * One file: a 56px disclosure row (chevron, icon, Body name, status and folder in Footnote, counts in Subhead)
+ * that sticks to the top of the sheet while its diff, below it, scrolls.
+ */
+function FileSection({
+  file,
+  open,
+  onToggle,
+  children,
+}: {
+  file: ChangedFile
+  open: boolean
+  onToggle: () => void
+  children: ReactNode
+}) {
+  const name = baseName(file.path)
+  const status = statusLabel(file.status)
+  const bodyId = `changes-${file.path.replace(/[^\w-]/g, '_')}`
+  // The row is opaque (it covers the diff when stuck); the press wash is a layer under its content.
   return (
-    <div className="pb-6">
-      <p className="px-4 pb-2 text-subhead text-muted-foreground">
-        <Counts additions={data.additions} deletions={data.deletions} /> across {data.files.length}{' '}
-        {data.files.length === 1 ? 'file' : 'files'}
-      </p>
-      <ul aria-label="Changed files">
-        {data.files.map((file) => (
-          <li key={file.path} className="group">
-            <button
-              type="button"
-              onClick={() => onOpen(file)}
-              className="flex w-full items-stretch pl-4 text-left transition-colors select-none active:bg-foreground/12 active:duration-0"
-            >
-              <span className="flex shrink-0 items-center pr-3 [&_svg]:size-5">
-                <FileIcon name={baseName(file.path)} />
-              </span>
-              <span className="flex min-h-14 min-w-0 flex-1 items-center gap-3 border-b border-border-subtle py-2 pr-4 group-last:border-b-0">
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-body">{baseName(file.path)}</span>
-                  <span className="truncate text-footnote text-muted-foreground">
-                    {statusLabel(file.status) ? `${statusLabel(file.status)} · ` : ''}
-                    {dirName(file.path) || 'Project root'}
-                  </span>
-                </span>
-                <span className="shrink-0 text-subhead tabular-nums">
-                  {file.binary ? (
-                    <span className="text-muted-foreground">Binary</span>
-                  ) : (
-                    <Counts additions={file.additions} deletions={file.deletions} />
-                  )}
-                </span>
-                <ChevronRight className="size-[18px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {data.patchTruncated ? (
-        <p className="px-4 pt-3 text-footnote text-warning">
-          Too many changes to show them all; some diffs are left out.
-        </p>
+    <li data-path={file.path} className="border-b border-border-subtle">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? bodyId : undefined}
+        aria-label={name}
+        title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
+        onClick={onToggle}
+        className={cn(
+          'sticky top-0 z-10 isolate flex min-h-14 w-full items-center gap-3 bg-popover py-2 pr-4 pl-3 text-left select-none',
+          'before:pointer-events-none before:absolute before:inset-0 before:-z-10 active:before:bg-foreground/12 active:before:duration-0',
+          open && 'border-b border-border-subtle',
+        )}
+      >
+        <ChevronRight
+          aria-hidden="true"
+          strokeWidth={2}
+          className={cn(
+            'size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-(--ease-continuity) motion-reduce:transition-none',
+            open && 'rotate-90',
+          )}
+        />
+        <span className="flex shrink-0 [&_svg]:size-5">
+          <FileIcon name={name} />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-body">{name}</span>
+          <span className="truncate text-footnote text-muted-foreground">
+            {status ? `${status} · ` : ''}
+            {dirName(file.path) || 'Project root'}
+          </span>
+        </span>
+        <span className="shrink-0 text-subhead">
+          {file.binary ? (
+            <span className="text-muted-foreground">Binary</span>
+          ) : (
+            <Counts additions={file.additions} deletions={file.deletions} />
+          )}
+        </span>
+      </button>
+      {open ? (
+        <div id={bodyId} role="region" aria-label={`Diff of ${name}`}>
+          {children}
+        </div>
       ) : null}
-    </div>
+    </li>
   )
 }
 
-/** One file: its path and counts, then the diff, full width. */
-function FilePage({ file, data }: { file: ChangedFile; data: TurnDiff }) {
-  const diff = data.diffs?.get(file.path)
+/** A file's diff once the patch is in; until then, that it is loading (never that it was left out). */
+function FileDiffBody({ file, patch, error }: { file: ChangedFile; patch: TurnPatch | null; error: string | null }) {
+  if (file.binary) return <Note>A binary file; there is no text diff to show.</Note>
+  if (!patch) return error ? <Note>{error}</Note> : <Loading />
+  const diff = patch.diffs.get(file.path)
+  if (!diff) {
+    return (
+      <Note>
+        {patch.truncated
+          ? 'This diff was left out to keep the changes small enough to load.'
+          : 'No text changes to show.'}
+      </Note>
+    )
+  }
   return (
-    <div className="pb-8">
-      <div className="px-4 pb-3">
-        <p className="font-mono text-footnote break-all text-muted-foreground">{file.path}</p>
-        <p className="pt-0.5 text-subhead tabular-nums">
-          {statusLabel(file.status) ? (
-            <span className="text-muted-foreground">{statusLabel(file.status)} · </span>
-          ) : null}
-          <Counts additions={file.additions} deletions={file.deletions} />
-        </p>
-      </div>
-      {file.binary ? (
-        <Note>A binary file; there is no text diff to show.</Note>
-      ) : diff ? (
-        <div className="border-t border-border-subtle">
-          <Suspense fallback={<Note>Loading the diff…</Note>}>
-            <PhoneDiffView fileDiff={diff} />
-          </Suspense>
-        </div>
-      ) : (
-        <Note>This diff was left out to keep the changes small enough to load.</Note>
-      )}
-    </div>
+    <Suspense fallback={<Loading />}>
+      <PhoneDiffView fileDiff={diff} />
+    </Suspense>
+  )
+}
+
+function Loading() {
+  return (
+    <p className="flex items-center justify-center gap-2 px-6 py-6 text-subhead text-muted-foreground">
+      <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+      Loading diff…
+    </p>
   )
 }
 
@@ -204,8 +278,23 @@ export function Counts({
   )
 }
 
-function Note({ children }: { children: React.ReactNode }) {
+function Note({ children }: { children: ReactNode }) {
   return <p className="px-6 py-10 text-center text-subhead text-muted-foreground">{children}</p>
+}
+
+function rowOf(list: HTMLElement | null, path: string) {
+  if (!list) return null
+  for (const row of list.querySelectorAll<HTMLElement>('li[data-path]')) if (row.dataset.path === path) return row
+  return null
+}
+
+/** The sheet's scrolling content around `element`. */
+function scrollParent(element: HTMLElement) {
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node)
+    if (overflowY === 'auto' || overflowY === 'scroll') return node
+  }
+  return null
 }
 
 function baseName(path: string) {
