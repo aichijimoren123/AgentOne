@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
 import { NewProjectDialog } from '@/components/projects/NewProjectDialog'
+import { folderName, joinPath, tildePath } from '@/lib/folder-path'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
@@ -384,20 +385,4 @@ function filterProjects(projects: Project[], query: string) {
   return projects.filter(
     (project) => project.name.toLowerCase().includes(needle) || project.workspacePath.toLowerCase().includes(needle),
   )
-}
-
-/** `~/code/app` when the folder is under the home folder, so long paths stay readable. */
-function tildePath(path: string, home: string) {
-  if (!home || home === '/') return path
-  if (path === home) return '~'
-  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
-}
-
-function joinPath(parent: string, name: string) {
-  return parent === '/' ? `/${name}` : `${parent}/${name}`
-}
-
-function folderName(path: string) {
-  const trimmed = path.replace(/\/+$/, '')
-  return trimmed.split('/').at(-1) || path
 }

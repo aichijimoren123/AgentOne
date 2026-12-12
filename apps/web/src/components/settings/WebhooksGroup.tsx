@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { Input } from '@/components/ui/input'
@@ -6,8 +6,8 @@ import { Switch } from '@/components/ui/switch'
 import { copyText } from '@/lib/clipboard'
 import { formatRelative } from '@/lib/time'
 import { useChat } from '@/state/chat-context'
-import { useServerEvents } from '@/state/events-context'
 import type { Webhook } from '@/types'
+import { webhookExample, webhookUrl, useWebhooks } from './background-data'
 import { Mono, RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
 
 /**
@@ -16,39 +16,10 @@ import { Mono, RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
  */
 export function WebhooksGroup() {
   const { sessions } = useChat()
-  const [webhooks, setWebhooks] = useState<Webhook[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<string | null>(null)
+  const { webhooks, error, busy, act, reload: load } = useWebhooks()
   const [confirming, setConfirming] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [created, setCreated] = useState<{ webhook: Webhook; secret: string } | null>(null)
-
-  const load = useCallback(() => {
-    api
-      .listWebhooks()
-      .then((list) => {
-        setWebhooks(list)
-        setError(null)
-      })
-      .catch((reason: unknown) => setError(errorMessage(reason, 'Could not load webhooks.')))
-  }, [])
-  useEffect(load, [load])
-  useServerEvents((event) => {
-    if (event.type === 'webhooks' || event.type === 'session-deleted' || event.type === 'hello') load()
-  })
-
-  async function act(id: string, action: () => Promise<unknown>, failure: string) {
-    setBusy(id)
-    setError(null)
-    try {
-      await action()
-      load()
-    } catch (reason) {
-      setError(errorMessage(reason, failure))
-    } finally {
-      setBusy(null)
-    }
-  }
 
   return (
     <SettingsGroup
@@ -70,7 +41,7 @@ export function WebhooksGroup() {
               {hook.lastUsedAt ? `, last ${formatRelative(hook.lastUsedAt)}` : ''} · secret …{hook.secretHint}
               {hook.urgent ? ' · goes out during quiet hours' : ''}
               <br />
-              <Mono>{absolute(hook.path)}</Mono>
+              <Mono>{webhookUrl(hook.path)}</Mono>
             </>
           }
         >
@@ -236,8 +207,8 @@ function NewWebhookForm({
 
 /** The one time the secret is shown, with a ready-to-run example. */
 function CreatedWebhook({ created, onDone }: { created: { webhook: Webhook; secret: string }; onDone: () => void }) {
-  const url = absolute(created.webhook.path)
-  const example = `curl -X POST ${url} \\\n  -H 'Authorization: Bearer ${created.secret}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"title":"Deploy finished","status":"ok"}'`
+  const url = webhookUrl(created.webhook.path)
+  const example = webhookExample(url, created.secret)
   const [copied, setCopied] = useState<string | null>(null)
   const copy = (label: string, value: string) => {
     void copyText(value).then(() => setCopied(label))
@@ -264,8 +235,4 @@ function CreatedWebhook({ created, onDone }: { created: { webhook: Webhook; secr
       </div>
     </div>
   )
-}
-
-function absolute(path: string) {
-  return `${window.location.origin}${path}`
 }
