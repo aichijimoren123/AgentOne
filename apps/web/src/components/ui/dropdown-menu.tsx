@@ -51,7 +51,7 @@ function DropdownMenuContent({
         >
           <Squircle
             radius="--radius-popover"
-            edge={{ ink: 0.1, outside: true }}
+            edge={{ token: '--hairline-popover', outside: true }}
             shadow="--shadow-popover"
             className="min-h-0 overflow-x-hidden overflow-y-auto bg-popover p-1.5"
           >

@@ -206,13 +206,13 @@ export function Composer() {
   const [trayFocused, setTrayFocused] = useState(false)
   const trayRef = useSquircle<HTMLDivElement>({
     radius: '--radius-composer',
-    edge: { ink: trayFocused ? 0.14 : 0.08, outside: true },
+    edge: { token: trayFocused ? '--border-strong' : '--hairline-composer', outside: true },
     shadow: '--shadow-composer',
   })
   const cardRef = useSquircle<HTMLFormElement>({
     radius: '--radius-composer',
     inset: 6,
-    edge: { ink: 0.07, outside: true },
+    edge: { token: '--hairline-composer-card', outside: true },
     shadow: '--shadow-card',
   })
 

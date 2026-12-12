@@ -66,7 +66,7 @@ export function Segmented<T extends string>({
               'inline-flex h-7 items-center justify-center gap-1.5 rounded-(--radius-control) px-3 text-[13px] whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-md:h-9 max-md:text-subhead [&_svg]:size-4',
               selected
                 ? cn(
-                    'bg-card shadow-(--shadow-float) ring-1 ring-ink/6',
+                    'bg-card shadow-(--shadow-float) ring-1 ring-border-subtle',
                     option.caution ? 'text-destructive' : 'text-foreground',
                   )
                 : 'text-muted-foreground hoverable:hover:text-foreground active:bg-foreground/12 active:duration-0',

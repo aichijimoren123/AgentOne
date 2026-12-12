@@ -3,20 +3,20 @@ import { parseBoxShadow, parseColor, type BorderConfig, type EffectsConfig, type
 import { useSmoothCorners } from '@lisse/react'
 
 /**
- * Smooth (continuous, "squircle") corners for the few large surfaces where a circular corner reads as stiff:
- * the composers. Lisse (github.com/JaceThings/Lisse) clips the element to Figma's smoothed corner and draws its
+ * Smooth (continuous, "squircle") corners for the containers (DESIGN.md → Shapes → Continuous corners). Lisse (github.com/JaceThings/Lisse) clips the element to Figma's smoothed corner and draws its
  * edge and shadow as SVG that follows the same curve, because `clip-path` cuts off a CSS `border`, `box-shadow`
  * and `ring`. So a surface that uses this hook does not paint those itself: it names them here, as the same
- * tokens (`--border`, `--shadow-composer`, an ink alpha), and they are re-read whenever the theme or contrast
+ * tokens (`--border`, `--hairline-composer`, `--shadow-composer`), and they are re-read whenever the theme or contrast
  * changes on `<html>`.
  *
  * Keep the element's `rounded-*` class: it is what shows before the first measure and where clip-path is off.
  */
-export type SquircleEdge =
-  /** A color token such as `--border`, drawn inside the edge like a CSS border. */
-  | { token: string; width?: number; outside?: boolean }
-  /** The ink at an alpha (`ring-ink/8`), drawn outside the edge like a ring. */
-  | { ink: number; width?: number; outside?: boolean }
+
+/**
+ * A hairline token (`--border`, `--hairline-popover`), drawn inside the edge like a CSS border, or outside it like
+ * a ring (`outside`). Never a color or an alpha: those live in index.css, per theme and contrast.
+ */
+export type SquircleEdge = { token: string; width?: number; outside?: boolean }
 
 /** A radius token from index.css (`--radius-popover`), read at runtime so the tokens stay the one source. */
 export type RadiusToken = `--radius-${string}`
@@ -80,10 +80,9 @@ export function tokenColor(value: string): { hex: string; opacity: number } | nu
 }
 
 export function edgeConfig(edge: SquircleEdge, read: (name: string) => string = readToken): BorderConfig | null {
-  const color = 'token' in edge ? tokenColor(read(edge.token)) : tokenColor(read('--foreground'))
+  const color = tokenColor(read(edge.token))
   if (!color) return null
-  const opacity = 'ink' in edge ? edge.ink : color.opacity
-  return { width: edge.width ?? 1, color: color.hex, opacity }
+  return { width: edge.width ?? 1, color: color.hex, opacity: color.opacity }
 }
 
 export function shadowConfig(token: string, read: (name: string) => string = readToken): ShadowConfig[] | null {

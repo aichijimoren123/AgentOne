@@ -61,7 +61,7 @@ function DialogContent({
       >
         <Squircle
           radius="--radius-dialog"
-          edge={{ ink: 0.1, outside: true }}
+          edge={{ token: '--hairline-popover', outside: true }}
           shadow="--shadow-modal"
           className={cn('grid min-h-0 gap-4 bg-popover p-5', surfaceClassName)}
         >

@@ -26,7 +26,7 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS
 
 const levelColor = {
   unknown: 'text-faint',
-  ok: 'text-foreground/55',
+  ok: 'text-muted-foreground',
   high: 'text-warning',
   full: 'text-destructive',
 } as const
@@ -37,7 +37,7 @@ function Ring({ percent }: { percent: number | null }) {
   const fill = percent === null ? 0 : Math.min(Math.max(percent, 0), 100) / 100
   return (
     <svg width={RING} height={RING} viewBox={`0 0 ${RING} ${RING}`} aria-hidden="true" className="shrink-0 -rotate-90">
-      <circle cx={RING / 2} cy={RING / 2} r={RADIUS} fill="none" strokeWidth={STROKE} className="stroke-ink/12" />
+      <circle cx={RING / 2} cy={RING / 2} r={RADIUS} fill="none" strokeWidth={STROKE} className="stroke-control-fill" />
       <circle
         cx={RING / 2}
         cy={RING / 2}
@@ -100,12 +100,12 @@ export function ContextDetails({
           aria-valuemax={100}
           aria-valuenow={percent ?? undefined}
           aria-valuetext={contextSummary(usage)}
-          className="h-1.5 overflow-hidden rounded-full bg-ink/8"
+          className="h-1.5 overflow-hidden rounded-full bg-control-fill"
         >
           <div
             className={cn(
               'h-full rounded-full transition-[width] duration-300 ease-(--ease-continuity)',
-              level === 'full' ? 'bg-destructive' : level === 'high' ? 'bg-warning' : 'bg-foreground/55',
+              level === 'full' ? 'bg-destructive' : level === 'high' ? 'bg-warning' : 'bg-muted-foreground',
             )}
             style={{ width: `${percent ?? 0}%` }}
           />
