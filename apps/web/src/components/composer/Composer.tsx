@@ -24,6 +24,7 @@ import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
+import { useSquircle } from '@/lib/squircle'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { usePrefs } from '@/state/prefs'
@@ -200,6 +201,20 @@ export function Composer() {
     },
     [projectId],
   )
+  // Desktop: the tray and the white card have continuous corners (20px and 14px, concentric 6px apart). Their
+  // rings and lifts are drawn along those corners, so the focus ring is state here rather than `focus-within`.
+  const [trayFocused, setTrayFocused] = useState(false)
+  const trayRef = useSquircle<HTMLDivElement>({
+    radius: 20,
+    edge: { ink: trayFocused ? 0.14 : 0.08, outside: true },
+    shadow: '--shadow-composer',
+  })
+  const cardRef = useSquircle<HTMLFormElement>({
+    radius: 14,
+    edge: { ink: 0.07, outside: true },
+    shadow: '--shadow-card',
+  })
+
   // Fresh numbers when a chat or model is picked, when a turn starts or ends, and when someone looks.
   const [usageLook, setUsageLook] = useState(0)
   const usage = useContextUsage(activeSessionId, model, `${isWorking}:${catalogOpen}:${usageLook}`)
@@ -796,7 +811,13 @@ export function Composer() {
             event.preventDefault()
             void addFiles(event.dataTransfer.files)
           }}
-          className="relative rounded-(--radius-composer) bg-shell p-1.5 shadow-(--shadow-composer) ring-1 ring-ink/8 transition-[box-shadow] duration-200 focus-within:ring-ink/14"
+          ref={trayRef}
+          onFocus={() => setTrayFocused(true)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTrayFocused(false)
+          }}
+          // The ring and the lift are drawn along the tray's smooth corners (lib/squircle.ts), not by CSS.
+          className="relative rounded-(--radius-composer) bg-shell p-1.5"
         >
           {/* Where this chat runs, inside the tray on both pages; notices at its right. */}
           <ComposerContext notice={notice}>
@@ -822,7 +843,8 @@ export function Composer() {
               void submit(pointerDelivery())
             }}
             // The card is only an edge: two blocks inside it own their own padding.
-            className="relative rounded-[calc(var(--radius-composer)-6px)] bg-card shadow-(--shadow-card) ring-1 ring-ink/7"
+            ref={cardRef}
+            className="relative rounded-[calc(var(--radius-composer)-6px)] bg-card"
           >
             {/* Block one, the text: 8px above and below, 12px on the sides. */}
             <div data-slot="composer-input-block" data-focus-text className="px-3 py-2">

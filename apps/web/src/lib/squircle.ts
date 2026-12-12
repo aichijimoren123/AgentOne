@@ -1,0 +1,123 @@
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react'
+import { parseBoxShadow, parseColor, type BorderConfig, type EffectsConfig, type ShadowConfig } from '@lisse/core'
+import { useSmoothCorners } from '@lisse/react'
+
+/**
+ * Smooth (continuous, "squircle") corners for the few large surfaces where a circular corner reads as stiff:
+ * the composers. Lisse (github.com/JaceThings/Lisse) clips the element to Figma's smoothed corner and draws its
+ * edge and shadow as SVG that follows the same curve, because `clip-path` cuts off a CSS `border`, `box-shadow`
+ * and `ring`. So a surface that uses this hook does not paint those itself: it names them here, as the same
+ * tokens (`--border`, `--shadow-composer`, an ink alpha), and they are re-read whenever the theme or contrast
+ * changes on `<html>`.
+ *
+ * Keep the element's `rounded-*` class: it is what shows before the first measure and where clip-path is off.
+ */
+export type SquircleEdge =
+  /** A color token such as `--border`, drawn inside the edge like a CSS border. */
+  | { token: string; width?: number; outside?: boolean }
+  /** The ink at an alpha (`ring-ink/8`), drawn outside the edge like a ring. */
+  | { ink: number; width?: number; outside?: boolean }
+
+export type SquircleOptions = {
+  radius: number
+  /** Apple's continuous corner by default (0.65 on Figma's curve). */
+  smoothing?: number
+  edge?: SquircleEdge | null
+  /** A shadow token such as `--shadow-composer`. */
+  shadow?: string | null
+}
+
+export const SQUIRCLE_SMOOTHING = 0.65
+
+function subscribe(onChange: () => void) {
+  const observer = new MutationObserver(onChange)
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-contrast'] })
+  return () => observer.disconnect()
+}
+
+/** Changes whenever the tokens may have: the theme class or the contrast attribute on `<html>`. */
+function themeKey() {
+  const root = document.documentElement
+  return `${root.className}|${root.getAttribute('data-contrast') ?? ''}`
+}
+
+function readToken(name: string) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+}
+
+/** A token's color as Lisse takes it: a hex and an opacity. `null` when the token is unset or unreadable. */
+export function tokenColor(value: string): { hex: string; opacity: number } | null {
+  if (!value) return null
+  // Lisse's parser reads computed colors (`rgb(...)`); tokens written as hex are taken as they are.
+  if (/^#[0-9a-f]{6}$/i.test(value)) return { hex: value.toLowerCase(), opacity: 1 }
+  if (/^#[0-9a-f]{3}$/i.test(value)) {
+    const [r, g, b] = value.slice(1)
+    return { hex: `#${r}${r}${g}${g}${b}${b}`.toLowerCase(), opacity: 1 }
+  }
+  try {
+    return parseColor(value) ?? null
+  } catch {
+    return null
+  }
+}
+
+export function edgeConfig(edge: SquircleEdge, read: (name: string) => string = readToken): BorderConfig | null {
+  const color = 'token' in edge ? tokenColor(read(edge.token)) : tokenColor(read('--foreground'))
+  if (!color) return null
+  const opacity = 'ink' in edge ? edge.ink : color.opacity
+  return { width: edge.width ?? 1, color: color.hex, opacity }
+}
+
+export function shadowConfig(token: string, read: (name: string) => string = readToken): ShadowConfig[] | null {
+  const value = read(token)
+  if (!value || value === 'none') return null
+  const parsed = parseBoxShadow(value).shadow
+  return parsed && parsed.length > 0 ? parsed : null
+}
+
+/**
+ * Returns a callback ref for the surface. Lisse attaches when the element mounts and lets go when it unmounts,
+ * so a surface that only renders on one layout (the desktop composer) still gets its corners after a resize.
+ */
+export function useSquircle<T extends HTMLElement>(options: SquircleOptions): (node: T | null) => void {
+  const [element, setElement] = useState<T | null>(null)
+  const ref = useMemo(() => ({ current: element }), [element])
+  // Lisse marks the element `data-slot="smooth-corners"`; ours (`composer-frame`, which the dock measures) wins.
+  const slot = useRef<string | null>(null)
+  const attach = useCallback((node: T | null) => {
+    if (node) slot.current = node.getAttribute('data-slot')
+    setElement(node)
+  }, [])
+  const theme = useSyncExternalStore(subscribe, themeKey, () => '')
+  const { radius, smoothing = SQUIRCLE_SMOOTHING, edge = null, shadow = null } = options
+  const edgeKey = edge ? JSON.stringify(edge) : ''
+
+  const effects = useMemo<EffectsConfig | undefined>(() => {
+    if (typeof document === 'undefined') return undefined
+    const next: EffectsConfig = {}
+    const border = edge ? edgeConfig(edge) : null
+    if (border) {
+      if (edge?.outside) next.outerBorder = border
+      else next.innerBorder = border
+    }
+    const lift = shadow ? shadowConfig(shadow) : null
+    if (lift) next.shadow = lift
+    return next
+    // `theme` is the signal that the tokens behind `edge` and `shadow` may have changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edgeKey, shadow, theme])
+
+  useSmoothCorners(ref, { radius, smoothing }, { autoEffects: false, effects })
+  useLayoutEffect(() => {
+    if (!element) return
+    if (slot.current === null) element.removeAttribute('data-slot')
+    else element.setAttribute('data-slot', slot.current)
+  }, [element])
+  return attach
+}
+
+/** Points a ref the caller passed (a function or an object) at `node`, for a surface that also needs its own. */
+export function assignRef<T>(ref: Ref<T> | undefined, node: T | null) {
+  if (typeof ref === 'function') ref(node)
+  else if (ref) (ref as { current: T | null }).current = node
+}
