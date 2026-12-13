@@ -61,3 +61,22 @@ test('the row subtitle keeps only the details Customize left on', () => {
   expect(sessionSubtitle(older, older.updatedAt, true, false)).toBe('App')
   expect(sessionSubtitle(older, older.updatedAt, false, false)).toBe('')
 })
+
+test('date grouping uses the desktop buckets: Today, Last 7 Days, Last 30 Days, Older', () => {
+  const now = new Date(2026, 4, 15, 12, 0).getTime()
+  const day = 24 * 60 * 60_000
+  const today = session({ id: 'today', title: 'Today', updatedAt: new Date(2026, 4, 15, 0, 5).getTime() })
+  const yesterday = session({ id: 'yesterday', title: 'Yesterday', updatedAt: now - day })
+  const lastMonth = session({ id: 'month', title: 'Month', updatedAt: now - 12 * day })
+  const ancient = session({ id: 'ancient', title: 'Ancient', updatedAt: now - 90 * day })
+
+  const byDate = groupPhoneSessions([ancient, lastMonth, today, yesterday], 'date', now)
+  expect(byDate.map((group) => [group.id, group.label, group.sessions.map((item) => item.id)])).toEqual([
+    ['today', 'Today', ['today']],
+    ['week', 'Last 7 Days', ['yesterday']],
+    ['month', 'Last 30 Days', ['month']],
+    ['older', 'Older', ['ancient']],
+  ])
+  expect(groupPhoneSessions([yesterday], 'date', now).map((group) => group.label)).toEqual(['Last 7 Days'])
+  expect(groupPhoneSessions([], 'date', now)).toEqual([])
+})

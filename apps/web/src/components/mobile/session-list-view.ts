@@ -1,8 +1,14 @@
-import { formatAge } from '@/lib/time'
+import { formatAge, groupByRecency } from '@/lib/time'
 import type { Session } from '@/types'
 
-/** How the phone session list groups chats. Status puts working chats first. */
-export type PhoneGroupBy = 'status' | 'workspace' | 'none'
+/** How the phone session list groups chats. Status puts working chats first; Date matches the desktop sidebar. */
+export type PhoneGroupBy = 'status' | 'workspace' | 'date' | 'none'
+
+export const PHONE_GROUP_BYS: readonly PhoneGroupBy[] = ['status', 'workspace', 'date', 'none']
+
+export function isPhoneGroupBy(value: unknown): value is PhoneGroupBy {
+  return PHONE_GROUP_BYS.includes(value as PhoneGroupBy)
+}
 
 export type PhoneSessionGroup = {
   id: string
@@ -25,11 +31,19 @@ export function filterSessionsByTitle(sessions: Session[], query: string) {
 
 /**
  * Groups one host's sessions. Status is Working then Settled. Workspace follows the newest chat
- * in each project. None is one flat list. Every group is newest first.
+ * in each project. Date is Today, Last 7 Days, Last 30 Days, Older (the desktop sidebar's buckets).
+ * None is one flat list. Every group is newest first.
  */
-export function groupPhoneSessions(sessions: Session[], groupBy: PhoneGroupBy): PhoneSessionGroup[] {
+export function groupPhoneSessions(
+  sessions: Session[],
+  groupBy: PhoneGroupBy,
+  now: number = Date.now(),
+): PhoneSessionGroup[] {
   const sorted = sortSessionsByUpdated(sessions)
   if (groupBy === 'none') return sorted.length ? [{ id: 'all', label: '', sessions: sorted }] : []
+  if (groupBy === 'date') {
+    return groupByRecency(sorted, now).map((group) => ({ id: group.key, label: group.label, sessions: group.items }))
+  }
   if (groupBy === 'workspace') {
     const groups = new Map<string, PhoneSessionGroup>()
     for (const session of sorted) {

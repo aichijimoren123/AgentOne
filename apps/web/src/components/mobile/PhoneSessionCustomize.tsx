@@ -3,7 +3,7 @@ import { ArrowDownWideNarrow, Check, ChevronsUpDown, Clock, Folder, Layers, type
 import { PhoneSwitchTrack } from './phone-controls'
 import type { PhoneSessionPrefs } from './phone-session-prefs'
 import { PhoneSheet } from './PhoneSheet'
-import type { PhoneGroupBy } from './session-list-view'
+import { isPhoneGroupBy, type PhoneGroupBy } from './session-list-view'
 
 type PhoneSessionCustomizeProps = {
   open: boolean
@@ -15,6 +15,7 @@ type PhoneSessionCustomizeProps = {
 const GROUP_OPTIONS: { id: PhoneGroupBy; label: string; hint?: string }[] = [
   { id: 'status', label: 'Status', hint: 'Working first' },
   { id: 'workspace', label: 'Workspace' },
+  { id: 'date', label: 'Date', hint: 'Today, last 7 days, last 30 days' },
   { id: 'none', label: 'None' },
 ]
 
@@ -33,7 +34,7 @@ export function PhoneSessionCustomize({ open, onOpenChange, prefs, onChange }: P
           value={prefs.groupBy}
           options={GROUP_OPTIONS}
           onChange={(id) => {
-            if (id === 'status' || id === 'workspace' || id === 'none') onChange({ groupBy: id })
+            if (isPhoneGroupBy(id)) onChange({ groupBy: id })
           }}
         />
         <ChoiceRow

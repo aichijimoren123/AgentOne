@@ -52,7 +52,7 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
   const project = projectId ? projects.find((item) => item.id === projectId) : undefined
   const listed = projectId ? sessions.filter((session) => session.projectId === projectId) : sessions
   const title = project?.name ?? listed[0]?.projectName ?? 'Chats'
-  const groups = groupPhoneSessions(listed, prefs.groupBy)
+  const groups = groupPhoneSessions(listed, prefs.groupBy, now)
 
   function openChat(id: string) {
     setSearchOpen(false)
