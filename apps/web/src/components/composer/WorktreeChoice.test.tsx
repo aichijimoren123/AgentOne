@@ -64,7 +64,9 @@ describe('choosing where a new chat works', () => {
       const current = options.find((option) => /Work on main/.test(option.textContent ?? ''))
       const fresh = options.find((option) => /New worktree/.test(option.textContent ?? ''))
       expect(current?.getAttribute(phone ? 'aria-pressed' : 'aria-checked')).toBe('true')
-      expect(fresh?.textContent).toContain('Uncommitted changes in the project folder stay there')
+      // The menu explains each choice; the phone's sheet keeps to the titles.
+      if (phone) expect(fresh?.textContent).not.toContain('Uncommitted changes in the project folder stay there')
+      else expect(fresh?.textContent).toContain('Uncommitted changes in the project folder stay there')
       fireEvent.click(fresh as HTMLElement)
       expect(onChange).toHaveBeenCalledWith(true)
 
@@ -74,6 +76,78 @@ describe('choosing where a new chat works', () => {
       )
     })
   }
+})
+
+describe('a new worktree from another branch', () => {
+  test('phone: a second page lists the other branches, and choosing one starts the worktree there', async () => {
+    screenIs(true)
+    const onChange = mock<(worktree: boolean, base?: string) => void>(() => {})
+    const loadBranches = mock(async () => ['main', 'feature/login', 'fix/typo'])
+    const { rerender } = render(
+      <WorktreeChoice branch="main" worktree={false} onChange={onChange} loadBranches={loadBranches} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Work in: main/ }))
+    const list = await screen.findByRole('list', { name: 'Work in' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows.map((row) => row.textContent)).toEqual(['Work on main', 'New worktree from main', 'New worktree from…'])
+    // A hairline under each row but the last.
+    for (const row of rows) expect(row.querySelector('.border-b.group-last\\:border-b-0')).not.toBeNull()
+
+    fireEvent.click(within(list).getByRole('button', { name: /New worktree from…/ }))
+    const branches = await screen.findByRole('list', { name: 'Branches' })
+    expect(
+      within(branches)
+        .getAllByRole('button')
+        .map((row) => row.textContent),
+    ).toEqual(['feature/login', 'fix/typo'])
+    fireEvent.click(within(branches).getByRole('button', { name: 'feature/login' }))
+    expect(onChange).toHaveBeenLastCalledWith(true, 'feature/login')
+
+    rerender(
+      <WorktreeChoice branch="main" worktree base="feature/login" onChange={onChange} loadBranches={loadBranches} />,
+    )
+    const chip = screen.getByRole('button', { name: 'Work in: a new worktree from feature/login' })
+    expect(chip.querySelector('.lucide-folder-git-2')).not.toBeNull()
+    expect(chip.textContent).toBe('feature/login')
+    fireEvent.click(chip)
+    const chosen = await screen.findByRole('button', { name: /New worktree from feature\/login/ })
+    expect(chosen.querySelector('.lucide-check')).not.toBeNull()
+  })
+
+  test('phone: Back returns to the choices, and a failed load says why', async () => {
+    screenIs(true)
+    const loadBranches = mock(async (): Promise<string[]> => {
+      throw new Error('git is not installed')
+    })
+    render(<WorktreeChoice branch="main" worktree={false} onChange={() => {}} loadBranches={loadBranches} />)
+    fireEvent.click(screen.getByRole('button', { name: /Work in: main/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /New worktree from…/ }))
+    expect(await screen.findByText('git is not installed')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByRole('list', { name: 'Work in' })).toBeTruthy()
+  })
+
+  test('without a way to list branches, the sheet has only the two choices', async () => {
+    screenIs(true)
+    render(<WorktreeChoice branch="main" worktree={false} onChange={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /Work in: main/ }))
+    const list = await screen.findByRole('list', { name: 'Work in' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  test('desktop: a submenu lists the other branches', async () => {
+    screenIs(false)
+    const onChange = mock<(worktree: boolean, base?: string) => void>(() => {})
+    const loadBranches = mock(async () => ['main', 'feature/login'])
+    render(<WorktreeChoice branch="main" worktree={false} onChange={onChange} loadBranches={loadBranches} />)
+    fireEvent.click(screen.getByRole('button', { name: /Work in: main/ }))
+    const trigger = await screen.findByRole('menuitem', { name: /New worktree from…/ })
+    fireEvent.click(trigger)
+    const item = await screen.findByRole('menuitemradio', { name: 'feature/login' })
+    expect(screen.queryByRole('menuitemradio', { name: /^main$/ })).toBeNull()
+    fireEvent.click(item)
+    expect(onChange).toHaveBeenLastCalledWith(true, 'feature/login')
+  })
 })
 
 describe('the branch chip reads as a control', () => {

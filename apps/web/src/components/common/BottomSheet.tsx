@@ -8,6 +8,8 @@ type BottomSheetProps = {
   title: string
   /** Pinned under the title, above the scrolling body (a search field, for example). */
   header?: ReactNode
+  /** At the left of the title: Back on a picker's second page. */
+  leading?: ReactNode
   /** At the right of the title: a Done button for a sheet that is not a picker. */
   action?: ReactNode
   /** Extra classes for the sheet itself, such as a width cap where it also opens on a wide screen. */
@@ -19,7 +21,16 @@ type BottomSheetProps = {
  * A sheet that slides up from the bottom of the screen, for pickers on phones. Swipe down,
  * tap outside, or press Escape to close. The header stays put while the body scrolls.
  */
-export function BottomSheet({ open, onOpenChange, title, header, action, className, children }: BottomSheetProps) {
+export function BottomSheet({
+  open,
+  onOpenChange,
+  title,
+  header,
+  leading,
+  action,
+  className,
+  children,
+}: BottomSheetProps) {
   return (
     <Drawer.Root open={open} onOpenChange={onOpenChange}>
       <Drawer.VirtualKeyboardProvider>
@@ -36,6 +47,7 @@ export function BottomSheet({ open, onOpenChange, title, header, action, classNa
               <div className="shrink-0 px-4 pt-2.5 pb-2 select-none">
                 <div aria-hidden="true" className="mx-auto h-1 w-9 rounded-full bg-border-strong" />
                 <div className="relative mt-3 flex min-h-9 items-center justify-center">
+                  {leading ? <div className="absolute top-1/2 left-0 -translate-y-1/2">{leading}</div> : null}
                   <Drawer.Title className="text-center text-headline">{title}</Drawer.Title>
                   {action ? <div className="absolute top-1/2 right-0 -translate-y-1/2">{action}</div> : null}
                 </div>

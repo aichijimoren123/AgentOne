@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { createSession, listChanges, listProjectFiles, openShell, readChangedFile } from './endpoints'
+import { createSession, listBranches, listChanges, listProjectFiles, openShell, readChangedFile } from './endpoints'
 
 /**
  * What the browser asks for a chat in its own worktree (docs/plan/lody-m2.md §4): `worktree: true` when
@@ -33,6 +33,24 @@ describe('a new chat', () => {
       { projectId: 'p1', approvalMode: 'full' },
       { projectId: 'p1' },
     ])
+  })
+})
+
+describe('a new chat from another branch', () => {
+  test('names the branch its worktree starts from, and only with a worktree', async () => {
+    capture({ session: { id: 's1' } })
+    await createSession('p1', 'ask', { worktree: true, base: 'feature/x' })
+    await createSession('p1', 'ask', { worktree: false, base: 'feature/x' })
+    expect(sent.map((item) => item.body)).toEqual([
+      { projectId: 'p1', worktree: true, worktreeBase: 'feature/x' },
+      { projectId: 'p1' },
+    ])
+  })
+
+  test('lists the project’s branches', async () => {
+    capture({ current: 'main', branches: ['main', 'feature/x'] })
+    expect(await listBranches('p 1')).toEqual(['main', 'feature/x'])
+    expect(sent[0]?.url).toBe('/api/projects/p%201/branches')
   })
 })
 

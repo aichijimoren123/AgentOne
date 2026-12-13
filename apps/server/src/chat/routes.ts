@@ -91,12 +91,15 @@ export function mountChatRoutes(
     // A worktree of its own (docs/plan/lody-m2.md §3.3). If git cannot make one, the chat goes too:
     // no half-made chat that would quietly work in the project folder instead.
     if (body?.worktree === true) {
+      // What the worktree starts from: a local branch, or the project folder's commit when absent.
+      const base = clipText(body?.worktreeBase, 250) ?? undefined
       try {
         const made = createWorktree({
           projectPath: project.workspacePath,
           projectSlug: project.slug,
           sessionId: session.id,
           dataDir,
+          base,
         })
         session = setSessionWorktree(db, session.id, made) ?? session
       } catch (error) {

@@ -344,6 +344,14 @@ export async function listCommands(projectId: string) {
   return payload.commands
 }
 
+/** The project's local branches, most recently committed first: what a new worktree can start from. */
+export async function listBranches(projectId: string) {
+  const payload = await request<{ current: string | null; branches: string[] }>(
+    node(`/api/projects/${encodeURIComponent(projectId)}/branches`),
+  )
+  return payload.branches
+}
+
 export async function listSessions() {
   const payload = await request<{ sessions: Session[] }>(node('/api/sessions'))
   return payload.sessions
@@ -383,11 +391,14 @@ export async function getSessionMessage(sessionId: string, messageId: string) {
   return payload.message
 }
 
-/** `worktree`: start the chat in a git worktree of its own, on a new branch (docs/plan/lody-m2.md). */
+/**
+ * `worktree`: start the chat in a git worktree of its own, on a new branch (docs/plan/lody-m2.md).
+ * `base`: the local branch that worktree starts from; the project folder's commit when absent.
+ */
 export async function createSession(
   projectId: string,
   approvalMode?: ApprovalMode,
-  options: { worktree?: boolean } = {},
+  options: { worktree?: boolean; base?: string | null } = {},
 ) {
   const payload = await request<{ session: Session }>(node('/api/sessions'), {
     method: 'POST',
@@ -395,6 +406,7 @@ export async function createSession(
       projectId,
       ...(approvalMode && approvalMode !== 'ask' ? { approvalMode } : {}),
       ...(options.worktree ? { worktree: true } : {}),
+      ...(options.worktree && options.base ? { worktreeBase: options.base } : {}),
     }),
   })
   return payload.session
