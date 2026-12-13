@@ -15,24 +15,30 @@ export function formatAge(timestamp: number, now: number) {
 }
 
 export type RecencyGroup<T> = {
-  key: 'today' | 'month' | 'older'
+  key: 'today' | 'week' | 'month' | 'older'
   label: string
   items: T[]
 }
 
-/** Buckets items into Today / Last 30 Days / Older, dropping empty buckets. Keeps input order. */
+/**
+ * Buckets items into Today / Last 7 Days / Last 30 Days / Older, dropping empty buckets. Keeps input
+ * order. Today starts at local midnight; the other windows count back from `now`.
+ */
 export function groupByRecency<T extends { updatedAt: number }>(items: T[], now: number): RecencyGroup<T>[] {
   const startOfToday = new Date(now).setHours(0, 0, 0, 0)
+  const weekAgo = now - 7 * DAY
   const monthAgo = now - 30 * DAY
   const groups: RecencyGroup<T>[] = [
     { key: 'today', label: 'Today', items: [] },
+    { key: 'week', label: 'Last 7 Days', items: [] },
     { key: 'month', label: 'Last 30 Days', items: [] },
     { key: 'older', label: 'Older', items: [] },
   ]
   for (const item of items) {
     if (item.updatedAt >= startOfToday) groups[0].items.push(item)
-    else if (item.updatedAt >= monthAgo) groups[1].items.push(item)
-    else groups[2].items.push(item)
+    else if (item.updatedAt >= weekAgo) groups[1].items.push(item)
+    else if (item.updatedAt >= monthAgo) groups[2].items.push(item)
+    else groups[3].items.push(item)
   }
   return groups.filter((group) => group.items.length > 0)
 }

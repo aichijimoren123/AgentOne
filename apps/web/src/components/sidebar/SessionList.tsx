@@ -28,7 +28,7 @@ type SessionListProps = {
 /** How many chats a project shows before "Show more". */
 const PROJECT_PREVIEW = 5
 
-/** Chat history, either by date (Today / Last 30 Days / Older) or nested under projects. */
+/** Chat history, either by date (Today / Last 7 Days / Last 30 Days / Older) or nested under projects. */
 export function SessionList({ query, showActive = true, onSelect, onNewChat }: SessionListProps) {
   const { sessions, sessionsLoaded, projects, activeSessionId: openSessionId } = useChat()
   const activeSessionId = showActive ? openSessionId : null

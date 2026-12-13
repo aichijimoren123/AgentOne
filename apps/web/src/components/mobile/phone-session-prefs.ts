@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { readStored, writeStored } from '@/lib/storage'
-import type { PhoneGroupBy } from './session-list-view'
+import { isPhoneGroupBy, type PhoneGroupBy } from './session-list-view'
 
 export const PHONE_SESSION_PREFS_KEY = 'agent-desk.phone.session-list'
 
@@ -16,10 +16,6 @@ const DEFAULTS: PhoneSessionPrefs = {
   showUpdated: true,
 }
 
-function isGroupBy(value: unknown): value is PhoneGroupBy {
-  return value === 'status' || value === 'workspace' || value === 'none'
-}
-
 /** The last Customize choice on this browser. Missing or broken storage falls back to the defaults. */
 export function readPhoneSessionPrefs(): PhoneSessionPrefs {
   const raw = readStored(PHONE_SESSION_PREFS_KEY)
@@ -27,7 +23,7 @@ export function readPhoneSessionPrefs(): PhoneSessionPrefs {
   try {
     const parsed = JSON.parse(raw) as Partial<PhoneSessionPrefs>
     return {
-      groupBy: isGroupBy(parsed.groupBy) ? parsed.groupBy : DEFAULTS.groupBy,
+      groupBy: isPhoneGroupBy(parsed.groupBy) ? parsed.groupBy : DEFAULTS.groupBy,
       showWorkspace: parsed.showWorkspace !== false,
       showUpdated: parsed.showUpdated !== false,
     }
