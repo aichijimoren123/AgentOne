@@ -48,6 +48,21 @@ function installPhone() {
     }) as MediaQueryList
 }
 
+/**
+ * A visual viewport the test can move, the way the keyboard takes its height and gives it back. iOS reports
+ * the keyboard as a shorter visual viewport and does not blur the field when it goes away.
+ */
+function installViewport() {
+  const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 })
+  Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport })
+  return {
+    keyboard: (px: number) => {
+      viewport.height = window.innerHeight - px
+      viewport.dispatchEvent(new Event('resize'))
+    },
+  }
+}
+
 function renderComposer(overrides: Partial<ChatContextValue> = {}) {
   installPhone()
   const sendMessage = mock(async () => {})
@@ -91,6 +106,7 @@ async function wait(ms: number) {
 afterEach(() => {
   cleanup()
   window.matchMedia = realMatchMedia
+  Reflect.deleteProperty(window, 'visualViewport')
 })
 
 function frame() {
@@ -149,6 +165,52 @@ test('a draft keeps the card open after focus leaves, and a press inside does no
   fireEvent.pointerDown(frame())
   act(() => message().blur())
   await wait(200)
+  expect(frame().dataset.expanded).toBe('true')
+})
+
+test('putting the phone keyboard away lets the message go, so Back needs one tap and an empty card shuts', async () => {
+  const { keyboard } = installViewport()
+  renderComposer()
+  fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))
+  expect(document.activeElement).toBe(message())
+  await wait(20)
+  act(() => keyboard(320))
+  await wait(20)
+  // The keyboard's own dismiss key hides it without blurring the field: the message would keep focus, and the
+  // next tap (Back) would only leave it.
+  act(() => keyboard(0))
+  await wait(20)
+  expect(document.activeElement).not.toBe(message())
+  await wait(200)
+  expect(frame().dataset.expanded).toBe('false')
+  expect(screen.getByRole('button', { name: 'Follow up…' })).toBeTruthy()
+})
+
+test('a draft stays, unfocused, when the phone keyboard goes away', async () => {
+  const { keyboard } = installViewport()
+  renderComposer()
+  fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))
+  fireEvent.change(message(), { target: { value: 'keep this draft' } })
+  await wait(20)
+  act(() => keyboard(320))
+  await wait(20)
+  act(() => keyboard(0))
+  await wait(20)
+  expect(document.activeElement).not.toBe(message())
+  await wait(200)
+  expect(frame().dataset.expanded).toBe('true')
+  expect(message().value).toBe('keep this draft')
+})
+
+test('a keyboard that never opened leaves focus alone', async () => {
+  const { keyboard } = installViewport()
+  renderComposer()
+  fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))
+  await wait(20)
+  // The page scrolling under an open keyboard moves the visual viewport without the keyboard having gone.
+  act(() => keyboard(0))
+  await wait(20)
+  expect(document.activeElement).toBe(message())
   expect(frame().dataset.expanded).toBe('true')
 })
 

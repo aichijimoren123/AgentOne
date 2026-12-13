@@ -8,7 +8,7 @@ import { PhoneComposerSurface, PhonePlusButton } from '@/components/composer/Pho
 import { ProjectContext } from '@/components/composer/ProjectPicker'
 import { SendStopButton } from '@/components/composer/SendStopButton'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
-import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
+import { useKeyboardDismissed, useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
 import { cn } from '@/lib/utils'
@@ -66,6 +66,13 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
     const id = requestAnimationFrame(() => textareaRef.current?.focus())
     return () => cancelAnimationFrame(id)
   }, [expanded])
+
+  // Same as the chat page's card: iOS hides the keyboard without blurring the field, so the message kept focus
+  // and the first tap only left it. When the keyboard goes, focus goes too; an empty card shuts, a draft stays.
+  useKeyboardDismissed(expanded, () => {
+    if (document.activeElement === textareaRef.current) textareaRef.current?.blur()
+    if (!hasContent) onExpandedChange(false)
+  })
 
   useEffect(() => {
     if (!expanded) return
