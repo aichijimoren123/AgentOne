@@ -9,6 +9,7 @@ import { expandHome, listFolders } from './folders.ts'
 import { FileAccessError, listProjectFiles, readProjectFile, refreshProjectFiles, searchProjectFiles } from './files.ts'
 import { gitBranch } from './git.ts'
 import { createProject, getProject, listProjects } from './project-store.ts'
+import { listBranches } from './worktrees.ts'
 
 /** Projects: folders on this machine the agent works in, and browsing for one. */
 export function mountProjectRoutes(app: App, { db, hub, agent, admin, piSync }: Services) {
@@ -46,6 +47,13 @@ export function mountProjectRoutes(app: App, { db, hub, agent, admin, piSync }: 
     indexPiSessions(piSync, { syncBodies: false })
     hub.broadcast({ type: 'projects' })
     return c.json({ project: { ...project, branch: branchOf(project) } }, 201)
+  })
+
+  // The local branches a new chat's worktree can start from (docs/plan/lody-m2.md §4.1).
+  app.get('/api/projects/:id/branches', (c) => {
+    const project = getProject(db, c.req.param('id'))
+    if (!project) return c.json({ error: 'Project not found.' }, 404)
+    return c.json({ current: branchOf(project), branches: listBranches(project.workspacePath) })
   })
 
   app.get('/api/projects/:id/commands', async (c) => {

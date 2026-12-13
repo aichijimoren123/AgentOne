@@ -224,6 +224,23 @@ test('a project that is not a git repository cannot have one, and no chat is lef
   }
 })
 
+test('a chat can start its worktree from another branch, listed by the project', async () => {
+  repo.git('branch', 'feature')
+  const project = await t.project()
+  const listed = await t.json(t.get(`/api/projects/${project.id}/branches`))
+  expect(listed.current).toBe('main')
+  expect([...listed.branches].sort()).toEqual(['feature', 'main'])
+
+  const session = await t.newSession({ worktree: true, worktreeBase: 'feature' })
+  expect(session.worktree).toMatchObject({ baseRef: 'feature', missing: false })
+  expect(session.worktree?.baseCommit).toBe(repo.git('rev-parse', 'feature'))
+
+  const refused = await t.post('/api/sessions', { projectId: project.id, worktree: true, worktreeBase: 'gone' })
+  expect(refused.status).toBe(400)
+  expect(((await refused.json()) as { error: string }).error).toContain('There is no branch gone')
+  expect((await t.json(t.get('/api/sessions'))).sessions).toHaveLength(1)
+})
+
 test('a chat without a worktree is as before', async () => {
   const session = await t.newSession()
   expect(session.worktree).toBeNull()

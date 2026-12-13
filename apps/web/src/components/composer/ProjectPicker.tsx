@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
 import {
   ArrowUp,
@@ -12,6 +12,7 @@ import {
   LoaderCircle,
   Search,
 } from 'lucide-react'
+import * as api from '@/api/endpoints'
 import { NewProjectDialog } from '@/components/projects/NewProjectDialog'
 import { NewWorkspaceSheet } from '@/components/projects/NewWorkspaceSheet'
 import { folderName, joinPath, tildePath } from '@/lib/folder-path'
@@ -40,7 +41,9 @@ const row =
  * named after the folder, so the common case never asks for a name.
  */
 export function ProjectContext() {
-  const { newChatProject, setNewChatProject, newChatWorktree, setNewChatWorktree } = useChat()
+  const { newChatProject, setNewChatProject, newChatWorktree, newChatWorktreeBase, setNewChatWorktree } = useChat()
+  const projectId = newChatProject?.id
+  const loadBranches = useCallback(() => (projectId ? api.listBranches(projectId) : Promise.resolve([])), [projectId])
   const isPhone = useMediaQuery('(max-width: 767px)')
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -96,9 +99,15 @@ export function ProjectContext() {
         </PopoverPrimitive.Root>
       )}
 
-      {/* A git project: work on its branch, or in a new worktree from it (docs/plan/lody-m2.md §4.1). */}
+      {/* A git project: work on its branch, or in a new worktree from it or another branch (docs/plan/lody-m2.md §4.1). */}
       {newChatProject?.branch ? (
-        <WorktreeChoice branch={newChatProject.branch} worktree={newChatWorktree} onChange={setNewChatWorktree} />
+        <WorktreeChoice
+          branch={newChatProject.branch}
+          worktree={newChatWorktree}
+          base={newChatWorktreeBase}
+          onChange={setNewChatWorktree}
+          loadBranches={loadBranches}
+        />
       ) : null}
 
       {isPhone ? (

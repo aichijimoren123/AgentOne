@@ -28,7 +28,10 @@ export type ChatContextValue = {
    * Remembered per project in this browser.
    */
   newChatWorktree: boolean
-  setNewChatWorktree: (worktree: boolean) => void
+  /** The local branch that worktree starts from; null for the project folder's checked-out branch. Not stored. */
+  newChatWorktreeBase: string | null
+  /** `base`: start the worktree from this branch instead of the checked-out one. */
+  setNewChatWorktree: (worktree: boolean, base?: string | null) => void
   /** Makes the active chat's worktree folder again from its branch, after it was lost. */
   restoreWorktree: () => Promise<void>
   /** `null` means a new, unsaved chat: it is created on the first send. */

@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeRepo, type TestRepo } from '../fixtures/git-repo.ts'
-import { createWorktree, removeWorktree, restoreWorktree, WorktreeError } from './worktrees.ts'
+import { createWorktree, listBranches, removeWorktree, restoreWorktree, WorktreeError } from './worktrees.ts'
 
 /**
  * A chat's own git worktree (docs/plan/lody-m2.md §3.2): made from the project folder's latest commit
@@ -99,6 +99,56 @@ describe('making a worktree', () => {
     removeWorktree({ ...made, projectPath: repo.path })
     expect(readFileSync(join(repo.path, '.pi', 'mcp.json'), 'utf8')).toContain('mcpServers')
     expect(existsSync(join(repo.path, '.agents/skills/review/SKILL.md'))).toBe(true)
+  })
+
+  test('from another branch: its tip, whatever the project folder has checked out', () => {
+    repo.git('checkout', '-q', '-b', 'feature')
+    repo.write('src/app.ts', 'export const answer = 99\n')
+    repo.git('commit', '-q', '-am', 'feature')
+    const tip = repo.git('rev-parse', 'HEAD')
+    repo.git('checkout', '-q', 'main')
+    const made = createWorktree({
+      projectPath: repo.path,
+      projectSlug: 'app',
+      sessionId: 'sess_base00001',
+      dataDir,
+      base: 'feature',
+    })
+    expect(made.baseRef).toBe('feature')
+    expect(made.baseCommit).toBe(tip)
+    expect(made.branch).toBe('desk/base0000')
+    expect(readFileSync(join(made.path, 'src/app.ts'), 'utf8')).toContain('99')
+    expect(repo.git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('main')
+  })
+
+  test('a base that is not a local branch is refused, and nothing is made', () => {
+    for (const base of ['nope', '--help', 'HEAD~1']) {
+      expect(() =>
+        createWorktree({ projectPath: repo.path, projectSlug: 'app', sessionId: 'sess_nobase001', dataDir, base }),
+      ).toThrow(/There is no branch/)
+    }
+    expect(existsSync(join(dataDir, 'worktrees'))).toBe(false)
+  })
+
+  test('the branches to start from, most recently committed first', () => {
+    repo.git('branch', 'old')
+    repo.git('checkout', '-q', '-b', 'fresh')
+    repo.write('fresh.md', 'new\n')
+    repo.git('add', '-A')
+    repo.git('commit', '-q', '-m', 'fresh', '--date', '2100-01-01T00:00:00')
+    Bun.spawnSync(['git', 'commit', '-q', '--amend', '--no-edit'], {
+      cwd: repo.path,
+      env: {
+        ...process.env,
+        GIT_COMMITTER_DATE: '2100-01-01T00:00:00',
+        GIT_COMMITTER_NAME: 'T',
+        GIT_COMMITTER_EMAIL: 't@x',
+      },
+    })
+    const branches = listBranches(repo.path)
+    expect(branches[0]).toBe('fresh')
+    expect([...branches].sort()).toEqual(['fresh', 'main', 'old'])
+    expect(listBranches(join(repo.path, 'missing'))).toEqual([])
   })
 
   test('a tracked .pi is the worktree’s own copy, not a link', () => {

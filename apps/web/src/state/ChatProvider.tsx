@@ -75,6 +75,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   // The permissions a new chat starts with: Settings → General → Global Permissions (state/prefs.ts).
   const draftApprovalMode = usePrefs((state) => state.defaultApproval)
   const [worktreeDefaults, setWorktreeDefaults] = useState<Record<string, boolean>>(() => readWorktreeDefaults())
+  // The branch a new worktree starts from, per project, when it is not the checked-out one. Not stored:
+  // a branch may be gone by the next visit.
+  const [worktreeBases, setWorktreeBases] = useState<Record<string, string>>({})
   const [seen, setSeen] = useState<Record<string, number>>(() => readSeen())
   const { notice, notify, dismiss: dismissNotice } = useNotice()
   const { hub, current } = useTerminals()
@@ -311,13 +314,19 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   )
 
   const newChatWorktree = Boolean(newChatProject && newChatProject.branch && worktreeDefaults[newChatProject.id])
+  const newChatWorktreeBase = (newChatWorktree && newChatProject && worktreeBases[newChatProject.id]) || null
   const setNewChatWorktree = useCallback(
-    (worktree: boolean) => {
+    (worktree: boolean, base?: string | null) => {
       if (!newChatProject) return
+      const id = newChatProject.id
       setWorktreeDefaults((current) => {
-        const next = { ...current, [newChatProject.id]: worktree }
+        const next = { ...current, [id]: worktree }
         writeStored(WORKTREE_KEY, JSON.stringify(next))
         return next
+      })
+      setWorktreeBases((current) => {
+        const { [id]: _previous, ...rest } = current
+        return worktree && base && base !== newChatProject.branch ? { ...rest, [id]: base } : rest
       })
     },
     [newChatProject],
@@ -348,7 +357,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (!sessionId) {
         const projectId = newChatProject?.id
         if (!projectId) throw new Error('Add a project folder first.')
-        const session = await api.createSession(projectId, draftApprovalMode, { worktree: newChatWorktree })
+        const session = await api.createSession(projectId, draftApprovalMode, {
+          worktree: newChatWorktree,
+          base: newChatWorktreeBase,
+        })
         sessionId = session.id
         setSessions((list) => upsertSession(list, session))
         setTranscript({ sessionId, messages: [], nextCursor: null })
@@ -372,6 +384,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       model,
       newChatProject,
       newChatWorktree,
+      newChatWorktreeBase,
       selectedModel,
       thinkingLevel,
       updateMessages,
@@ -522,6 +535,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       deleteSession,
       setSessionWake,
       newChatWorktree,
+      newChatWorktreeBase,
       setNewChatWorktree,
       restoreWorktree,
       sendMessage,
@@ -572,6 +586,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       deleteSession,
       setSessionWake,
       newChatWorktree,
+      newChatWorktreeBase,
       setNewChatWorktree,
       restoreWorktree,
       sendMessage,

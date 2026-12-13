@@ -80,6 +80,7 @@ worktree: { branch: string; baseRef: string | null; baseCommit: string; missing:
 
 1. `git -C <projectPath> rev-parse --show-toplevel` 拿仓库根；不是 git 仓库 → 400“这个项目不是 git 仓库，不能开独立工作区”。顺带算出项目在仓库里的子路径 `sub`（通常为空）。
 2. 基准：`symbolic-ref --short HEAD` 得到 `base_ref`；detached 时为 NULL。`rev-parse HEAD` 得到 `base_commit`。空仓库（还没有提交）→ 400“先提交一次再开独立工作区”。
+   - 传了 `base`（某个本地分支名）时改用它：`base_ref = base`，`base_commit = rev-parse refs/heads/<base>`。不是本地分支（含以 `-` 开头的名字）→ 400“There is no branch …”。主文件夹检出的分支不变。
 3. 目录：`<dataDir>/worktrees/<项目 slug>/<会话 id 去掉前缀后的前 8 位，转小写>`，分支：`desk/<同样 8 位>`。转小写是因为 macOS 的文件系统不分大小写，git 的分支名在那里可能撞车。分支已存在时加 `-2`、`-3`。
 4. `git -C <仓库根> worktree add -b <branch> <目录> <base_commit>`。
 5. `worktree_path = <目录>/<sub>`，`worktree_root = <目录>`。
@@ -98,7 +99,8 @@ worktree: { branch: string; baseRef: string | null; baseCommit: string; missing:
 
 ### 3.3 接口
 
-- `POST /api/sessions` 加可选 `worktree: true`。为真时在 `createSession` 之后立刻建 worktree，失败则回滚删掉这条会话并返回错误，不会留下半截对话。返回的 `session` 已带 `worktree` 字段。
+- `GET /api/projects/:id/branches`：`{ current, branches }`，本地分支按最近提交时间倒序（`for-each-ref --sort=-committerdate refs/heads`），供“从其他分支新建工作区”选择。不是 git 仓库时为空数组。
+- `POST /api/sessions` 加可选 `worktree: true`，以及可选 `worktreeBase`（本地分支名，只在 `worktree: true` 时生效）。为真时在 `createSession` 之后立刻建 worktree，失败则回滚删掉这条会话并返回错误，不会留下半截对话。返回的 `session` 已带 `worktree` 字段。
   - 同步完成。普通仓库 `worktree add` 在一秒内；大仓库检出可能要几秒，前端发送按钮这期间显示进行中（§4.1）。超过 60 秒按失败处理。见 Q5。
 - `DELETE /api/sessions/:id`：多返回 `worktree: { branch, saved } | null`。
 - `POST /api/sessions/:id/worktree/restore`：见上。
@@ -125,10 +127,11 @@ worktree: { branch: string; baseRef: string | null; baseCommit: string; missing:
 - 输入框上方的上下文行里，项目后面的分支标签（`BranchLabel`）在新对话时变成一个可点的选择，两项：
   - **在 `main` 上工作**（默认）：直接用项目文件夹。
   - **新建工作区**：从 `main` 的最新提交开一条新分支。说明文字：“主文件夹里未提交的改动不会带过去。”
+  - **从其他分支新建工作区**（New worktree from…）：列出其他本地分支（每次打开选择时重新拉取），选中后新工作区从那条分支的最新提交开出。桌面是子菜单；手机是同一个抽屉里的第二页（左上角返回，超过 6 条带搜索）。所选分支只记在内存里，不写 localStorage（分支可能下次就没了）。
 - 项目不是 git 仓库时没有这个选择（`project.branch` 为空时，分支标签本来就不显示）。
 - 选择按项目记在浏览器里（localStorage `agent-desk.worktree-default`），下次新对话沿用。见 Q1。
-- 手机：同一个分支标签，点开是底部抽屉，两行，和 Permissions 页同样的样式（当前项打勾）。
-- 发出第一条消息时，`createSession(projectId, approvalMode, { worktree })`。建工作区期间发送按钮保持进行中；失败时错误显示在上下文行右侧，草稿保留。
+- 手机：同一个分支标签，点开是底部抽屉，三行（在 `main` 上工作 / 从 `main` 新建工作区 / 从其他分支新建工作区…），不带说明文字；每行下面一条从文字起头的细线，最后一行没有。当前项打勾。
+- 发出第一条消息时，`createSession(projectId, approvalMode, { worktree, base })`。建工作区期间发送按钮保持进行中；失败时错误显示在上下文行右侧，草稿保留。
 
 ### 4.2 对话里
 

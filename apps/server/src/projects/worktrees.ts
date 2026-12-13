@@ -83,18 +83,37 @@ function branchExists(top: string, branch: string) {
   return run(top, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).ok
 }
 
+/**
+ * The repository's local branches, most recently committed first, for choosing what a new worktree
+ * starts from. Empty when the folder is missing or not a git repository.
+ */
+export function listBranches(projectPath: string): string[] {
+  const folder = expandHome(projectPath)
+  if (!existsSync(folder)) return []
+  const result = run(folder, ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads'])
+  if (!result.ok) return []
+  return result.stdout.split('\n').filter(Boolean)
+}
+
+/**
+ * Makes the chat's worktree on a new branch. It starts from the project folder's checked-out commit,
+ * or from the tip of `base` (a local branch) when one is given.
+ */
 export function createWorktree(input: {
   projectPath: string
   projectSlug: string
   sessionId: string
   dataDir: string
+  base?: string
 }): Worktree {
   const { folder, top, sub } = repositoryOf(input.projectPath)
-  const head = run(folder, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])
+  const head = input.base ? baseOf(top, input.base) : run(folder, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])
   if (!head.ok || !head.stdout) {
     throw new WorktreeError('This repository has no commit yet. Commit once, then start a chat in a worktree.')
   }
-  const symbolic = run(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
+  const symbolic = input.base
+    ? { ok: true, stdout: input.base }
+    : run(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
   const id = shortId(input.sessionId)
 
   let n = 1
@@ -115,6 +134,14 @@ export function createWorktree(input: {
     baseRef: symbolic.ok && symbolic.stdout ? symbolic.stdout : null,
     baseCommit: head.stdout,
   }
+}
+
+/** The tip of a local branch a worktree starts from; a name that is not one is refused. */
+function baseOf(top: string, base: string) {
+  if (base.startsWith('-') || !branchExists(top, base)) {
+    throw new WorktreeError(`There is no branch ${base} in this repository.`)
+  }
+  return run(top, ['rev-parse', '--verify', '--quiet', `refs/heads/${base}^{commit}`])
 }
 
 /**
