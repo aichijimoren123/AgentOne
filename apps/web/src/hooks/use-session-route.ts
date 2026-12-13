@@ -1,7 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { currentTerminal } from '@/api/endpoints'
 import { useMediaQuery } from '@/hooks/use-media-query'
-import { MOBILE_STACK_STATE, navigate, sessionRoutePath, useHashRoute, type Route } from '@/hooks/use-hash-route'
+import {
+  MOBILE_STACK_STATE,
+  navigate,
+  sessionRoutePath,
+  targetRoute,
+  useHashRoute,
+  type Route,
+} from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 
 /**
@@ -68,6 +75,11 @@ export function useSessionRoute() {
     seenSession.current = activeSessionId
     if (!isPhone || route.name !== 'chat' || route.sessionId || route.compose) return
     if (!activeSessionId || activeSessionId === previous) return
+    // A tap opens the session and navigates in the same handler, but the URL is written only once the
+    // slide has snapshotted the list. Pushing it again from here would render the chat before that
+    // snapshot, and the chat would slide in over itself.
+    const target = targetRoute()
+    if (target.name === 'chat' && target.sessionId === activeSessionId) return
     const path = sessionRoutePath(
       activeSessionId,
       terminalFor(route),
