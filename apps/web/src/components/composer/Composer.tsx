@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { clearMessagePinKeyboard, markMessagePinFromKeyboard } from '@/components/ui/pin-scroll'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
-import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
+import { useKeyboardDismissed, useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { finishImage, startImage } from '@/lib/images'
 import { useSquircle } from '@/lib/squircle'
@@ -592,6 +592,13 @@ export function Composer() {
     document.addEventListener('pointerdown', onPointerDown, true)
     return () => document.removeEventListener('pointerdown', onPointerDown, true)
   }, [isPhone, phoneOpen])
+
+  // iOS puts the keyboard away without blurring the field (its own dismiss key, or dragging it down), so the
+  // message kept focus after the keyboard was gone, and Back took two taps: one to leave the field, one to go
+  // back. When the keyboard goes, so does focus: the card keeps a draft, and an empty one settles shut.
+  useKeyboardDismissed(isPhone && phoneOpen, () => {
+    if (document.activeElement === textareaRef.current) textareaRef.current?.blur()
+  })
 
   // Clicking the padding or the row's gaps should still focus the text.
   function onBoxClick(event: MouseEvent<HTMLFormElement>) {
