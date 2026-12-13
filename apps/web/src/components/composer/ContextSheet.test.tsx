@@ -131,6 +131,30 @@ describe('the Context sheet', () => {
     expect(photos.disabled).toBe(true)
     expect(photos.textContent).toContain('Model One cannot read images')
   })
+
+  test('with a files picker, Files follows Photos and opens it', async () => {
+    const onAttachFiles = mock(() => {})
+    const { props } = open({ onAttachFiles })
+    await settle()
+    const add = screen.getByRole('list', { name: 'Add' })
+    expect(rowsOf(add).map((row) => row.querySelector('[data-slot="row-label"]')?.textContent)).toEqual([
+      'Photos',
+      'Files',
+      'Skills',
+      'MCP Servers',
+      'Permissions',
+    ])
+    fireEvent.click(screen.getByRole('button', { name: /^Files/ }))
+    expect(onAttachFiles).toHaveBeenCalledTimes(1)
+    expect(props.onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  test('Files says why no more can be attached', () => {
+    open({ onAttachFiles: () => {}, filesDisabledReason: 'Attach at most 8 files' })
+    const files = screen.getByRole('button', { name: /^Files/ }) as HTMLButtonElement
+    expect(files.disabled).toBe(true)
+    expect(files.textContent).toContain('Attach at most 8 files')
+  })
 })
 
 describe('the Skills page', () => {

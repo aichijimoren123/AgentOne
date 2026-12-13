@@ -1,6 +1,6 @@
 # L10 任意文件附件：实施方案
 
-状态：已评审（§8 四项已定），待实施  
+状态：已实现（实现记录见 §9）  
 上级文档：`docs/plan/lody-gap.md` §5 L10、`docs/plan/desk-gaps.md` D8。参考 Lody（`github.com/LodyAI/Lody`）的 `apps/cli/src/lib/session-file-attachments.ts`、`message-handler.ts` 的 `materializeSessionFileAttachments`、`packages/shared/src/session-file.ts`。
 
 ## 0. 要解决什么
@@ -168,3 +168,23 @@ L10 之后：输入框可以附任意文件（点选、拖入、粘贴，桌面�
 - **Q4 预览**：本期只支持下载 + Files 面板看源码。以后要预览，用单独的源或者 `sandbox` iframe，另行评估。
 
 **以后的文件库**（另出文档，这里只记方向）：浏览全部上传、按类型和对话筛选；输入框“从文件库添加”，发消息时直接引用已有 id（走同一个 `files` 字段和 §4 的落盘流程）；上传时同 sha256 直接复用；代理 `share_file` 发回的文件也进库；在库里手动删除时才真正删文件。
+
+## 9. 实现记录
+
+| 步 | 提交 | 说明 |
+|---|---|---|
+| 1 | `c791320` | `chat/attachment-footer.ts`：尾注格式化 / 拆分、文件名清洗、MIME 规范化、大小格式化 |
+| 2 | `a6f966c` | `chat/uploads.ts`、`uploads` / `upload_refs` 表、`POST/DELETE /api/uploads`、下载头、草稿清理；中心转发白名单加 `x-file-name`、`content-security-policy`、`x-content-type-options` |
+| 3 | `6c7a3c1` | `chat/workspace-attachments.ts`：复制到 `.agentone/attachments/<id>/<name>`、写 `info/exclude`（worktree、子目录项目、非 git 目录都覆盖） |
+| 4、5 | `386ba5e` | 发消息带 `files`；`startTurn` 增加 `promptText`（pi 拿正文 + 尾注，行里只存正文）；排队 / 撤回 / 停止把文件交回为草稿；`pi-session-sync` 拆尾注、从尾注还原文件卡片 |
+| 6 | 本提交 | 前端：输入框“Attach files”（+ 菜单、`/files`、手机 + 面板的 Files 行）、拖入 / 粘贴分流、`useFileDrafts`、草稿卡片、消息里的文件卡片（在 Files 打开 / 下载）、队列卡片显示文件数 |
+
+与方案的出入：
+
+- `upload_refs` 多一列 `session_id`：转录重建会换掉消息行，靠它仍能知道文件属于哪个对话。
+- 撤回 / 停止的返回值只在有文件时才带 `files`，旧的返回形状不变（`queue.test.ts` 的断言因此不用改）。
+- 模型不支持图片时，图片不再被拒绝，而是作为文件发出去（代理按路径读）。
+- 手机列表页的输入框（`PhoneComposer`）的 + 直接打开不限类型的选择器，图片和文件按类型分流。
+
+已在浏览器里走过一遍（demo 模型）：上传两个文件 → 草稿卡片 → 发送 → pi 会话文件里有尾注、聊天里只有正文 → 工作区有副本、`git status` 干净 → html 下载带 `attachment` 和 `sandbox` → 刷新后卡片仍在 → 点卡片在 Files 里打开源码。
+

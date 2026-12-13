@@ -26,6 +26,7 @@ import type {
   Session,
   ThinkingLevel,
   ToolDecision,
+  Upload,
 } from '@/types'
 import { ChatContext, type ChatContextValue } from './chat-context'
 import { useServerEvents } from './events-context'
@@ -351,7 +352,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [activeSessionId])
 
   const sendMessage = useCallback(
-    async (content: string, images: ImageDraft[] = [], delivery?: QueueDelivery) => {
+    async (content: string, images: ImageDraft[] = [], delivery?: QueueDelivery, files: Upload[] = []) => {
       if (!model) throw new Error('No model is available. Add an API key in Settings → Models.')
       let sessionId = activeSessionId
       if (!sessionId) {
@@ -374,6 +375,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         images.map(({ mimeType, data, name }) => ({ mimeType, data, name })),
         selectedModel?.thinkingLevels ? thinkingLevel : undefined,
         delivery,
+        files.map((file) => file.id),
       )
       setSessions((list) => upsertSession(list, session))
       updateMessages(sessionId, (list) => upsertMessage(list, userMessage))
@@ -431,7 +433,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const withdrawQueued = useCallback(
     async (messageId: string) => {
       if (!activeSessionId) return ''
-      const { text } = await api.withdrawQueuedMessage(activeSessionId, messageId)
+      const { text, files } = await api.withdrawQueuedMessage(activeSessionId, messageId)
+      // Deleted, not put back in the box: its files would only wait for the hourly cleanup.
+      for (const file of files ?? []) void api.discardUpload(file.id).catch(() => {})
       return text
     },
     [activeSessionId],

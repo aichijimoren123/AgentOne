@@ -9,7 +9,18 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
-import { Cpu, FileText, FoldVertical, ImagePlus, Shield, Slash, Sparkles, Square, SquarePen } from 'lucide-react'
+import {
+  Cpu,
+  FileText,
+  FoldVertical,
+  ImagePlus,
+  Paperclip,
+  Shield,
+  Slash,
+  Sparkles,
+  Square,
+  SquarePen,
+} from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import {
@@ -23,6 +34,7 @@ import { clearMessagePinKeyboard, markMessagePinFromKeyboard } from '@/component
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { useKeyboardDismissed, useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { isComposerImage, MAX_FILES } from '@/lib/attachments'
 import { finishImage, startImage } from '@/lib/images'
 import { useSquircle } from '@/lib/squircle'
 import { Squircle } from '@/components/ui/squircle'
@@ -32,6 +44,7 @@ import { usePrefs } from '@/state/prefs'
 import * as api from '@/api/endpoints'
 import { navigate } from '@/hooks/use-hash-route'
 import type { ApprovalMode, ImageDraft, McpServer, QueueDelivery } from '@/types'
+import { DraftFiles } from '@/components/chat/FileAttachments'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
 import { PlusLarge } from '@/components/common/icons'
 import { ApprovalModePicker } from './ApprovalModePicker'
@@ -44,6 +57,7 @@ import { PHONE_MESSAGE_CLASS, phoneMessageA11y } from './phone-composer'
 import { PhoneComposerSurface, PhonePlusButton } from './PhoneComposerSurface'
 import { ComposerContext, ProjectLabel } from './ComposerContext'
 import { ContextMeter } from './ContextMeter'
+import { draftOfUpload, useFileDrafts } from './file-drafts'
 import { QueuedButton, QueueSheet } from './QueuedMessages'
 import { WorktreeLabel, WorktreeMissing } from './WorktreeChoice'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
@@ -90,6 +104,8 @@ export function Composer() {
   const [sending, setSending] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Any other file: uploaded as soon as it is picked, read by the agent from the chat's folder.
+  const fileDrafts = useFileDrafts(setError)
   /** The draft the user closed the slash menu on with Escape; it stays closed until the text changes. */
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null)
   const [slashIndex, setSlashIndex] = useState(0)
@@ -106,6 +122,8 @@ export function Composer() {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const submitKind = useRef<'keyboard' | 'pointer'>('pointer')
   const fileRef = useRef<HTMLInputElement>(null)
+  // State, not a ref: the slash menu's items hold the picker, and they are built during render.
+  const [anyFileInputNode, setAnyFileInputNode] = useState<HTMLInputElement | null>(null)
   const isPhone = useMediaQuery('(max-width: 767px)')
   const sendKey = usePrefs((state) => state.sendKey)
   const midTurn = usePrefs((state) => state.midTurn)
@@ -127,8 +145,9 @@ export function Composer() {
   const busy = sending || (isWorking && approvalWaiting)
   const noModels = modelsLoaded && models.length === 0
   const ready = images.filter((image) => image.state === 'done')
-  const preparing = images.some((image) => image.state === 'processing')
-  const hasContent = draft.trim().length > 0 || ready.length > 0
+  const preparing = images.some((image) => image.state === 'processing') || fileDrafts.uploading
+  const hasContent = draft.trim().length > 0 || ready.length > 0 || fileDrafts.ready.length > 0
+  const hasAttachments = images.length > 0 || fileDrafts.files.length > 0
   // One button, two jobs: with something to send it sends, otherwise (while working) it stops.
   const showStop = isWorking && activeSessionId !== null && !hasContent
   // A chat whose worktree folder is gone has nowhere to work until it is restored.
@@ -153,10 +172,10 @@ export function Composer() {
   const [phoneOpen, setPhoneOpen] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const pressingInside = useRef(false)
-  const phoneExpanded = isNew || phoneOpen || hasContent || images.length > 0 || error !== null
+  const phoneExpanded = isNew || phoneOpen || hasContent || hasAttachments || error !== null
   // Read by the delayed close, which runs after this render's values may have changed.
   const keepOpen = useRef(false)
-  const mustStayOpen = isNew || hasContent || images.length > 0 || error !== null
+  const mustStayOpen = isNew || hasContent || hasAttachments || error !== null
   useEffect(() => {
     keepOpen.current = mustStayOpen
   }, [mustStayOpen])
@@ -238,8 +257,12 @@ export function Composer() {
 
   /** Opens the system file picker; a stable function, so the slash menu can hold it. */
   const pickImages = useCallback(() => fileRef.current?.click(), [])
+  /** The picker for any file (docs/plan/file-attachments.md §6). */
+  const pickFiles = useCallback(() => anyFileInputNode?.click(), [anyFileInputNode])
+  const filesDisabledReason = fileDrafts.files.length >= MAX_FILES ? `Attach at most ${MAX_FILES} files` : null
 
   // Stable, so the slash menu's items (which offer Stop) are not rebuilt on every render.
+  const restoreFiles = fileDrafts.restore
   const onStop = useCallback(async () => {
     setStopping(true)
     try {
@@ -248,11 +271,13 @@ export function Composer() {
       const text = returned.map((item) => item.text).join('\n\n')
       const pictures = returned.reduce((sum, item) => sum + item.images, 0)
       if (text) setDraft((current) => (current.trim() ? `${current}\n\n${text}` : text))
+      // Files come back as drafts, already uploaded, ready to send again.
+      restoreFiles(returned.flatMap((item) => (item.files ?? []).map(draftOfUpload)))
       if (pictures) setError(`${pictures} ${pictures === 1 ? 'image was' : 'images were'} not sent.`)
     } finally {
       setStopping(false)
     }
-  }, [stop])
+  }, [stop, restoreFiles])
 
   const slashItems = useMemo<SlashItem[]>(() => {
     const percent = usage?.percent != null ? Math.round(usage.percent) : null
@@ -309,6 +334,16 @@ export function Composer() {
         disabledReason: attachDisabledReason,
         action: { type: 'run', run: pickImages },
       },
+      {
+        id: 'files',
+        trigger: 'files',
+        label: 'Attach files',
+        description: 'Add documents, PDFs, web pages, or any other file',
+        icon: Paperclip,
+        group: 'Commands',
+        disabledReason: filesDisabledReason,
+        action: { type: 'run', run: pickFiles },
+      },
     )
     if (isWorking && activeSessionId) {
       items.push({
@@ -350,6 +385,8 @@ export function Composer() {
     startNewChat,
     onStop,
     pickImages,
+    pickFiles,
+    filesDisabledReason,
     usage,
   ])
   const visibleSlash = useMemo(
@@ -358,13 +395,19 @@ export function Composer() {
   )
   const activeSlash = Math.min(slashIndex, Math.max(visibleSlash.length - 1, 0))
 
+  /**
+   * Pictures the model can see go in as images; everything else (and pictures for a model that reads none) goes
+   * as files the agent opens from the chat's folder.
+   */
   async function addFiles(files: Iterable<File>) {
-    const list = [...files].filter((file) => file.type.startsWith('image/'))
-    if (list.length === 0) return
-    if (!canAttach) {
-      setError(`${selected?.name ?? 'This model'} cannot read images. Pick another model to attach them.`)
-      return
+    const all = [...files]
+    const list = canAttach ? all.filter(isComposerImage) : []
+    const others = all.filter((file) => !list.includes(file))
+    if (others.length) {
+      setError(null)
+      fileDrafts.add(others)
     }
+    if (list.length === 0) return
     setError(null)
     const room = MAX_IMAGES - images.length
     if (list.length > room) setError(`Attach at most ${MAX_IMAGES} images.`)
@@ -401,17 +444,22 @@ export function Composer() {
     if (keyboard) markMessagePinFromKeyboard()
     else clearMessagePinKeyboard()
     const sentImages = ready
+    const sentFiles = fileDrafts.files.filter((item) => item.state === 'done' && item.upload)
     setSending(true)
     setError(null)
     setDraft('')
     setImages([])
+    fileDrafts.clear()
     try {
-      await sendMessage(content, sentImages, delivery)
+      const uploads = sentFiles.map((item) => item.upload!)
+      if (uploads.length) await sendMessage(content, sentImages, delivery, uploads)
+      else await sendMessage(content, sentImages, delivery)
       for (const image of images) URL.revokeObjectURL(image.preview)
     } catch (reason) {
       clearMessagePinKeyboard()
       setDraft((current) => current || content)
       setImages((current) => (current.length ? current : sentImages))
+      fileDrafts.restore(sentFiles)
       setError(errorMessage(reason, 'Could not send your message.'))
     } finally {
       setSending(false)
@@ -560,7 +608,7 @@ export function Composer() {
   }
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
-    const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'))
+    const files = [...event.clipboardData.files]
     if (files.length === 0) return
     event.preventDefault()
     void addFiles(files)
@@ -620,6 +668,19 @@ export function Composer() {
       }}
     />
   )
+  const anyFileInput = (
+    <input
+      ref={setAnyFileInputNode}
+      type="file"
+      name="files"
+      multiple
+      hidden
+      onChange={(event) => {
+        if (event.target.files) void addFiles([...event.target.files])
+        event.target.value = ''
+      }}
+    />
+  )
 
   const commandSheet = isPhone ? (
     <ContextSheet
@@ -631,6 +692,8 @@ export function Composer() {
       initialPage={contextPage}
       attachDisabledReason={attachDisabledReason}
       onAttach={() => fileRef.current?.click()}
+      onAttachFiles={pickFiles}
+      filesDisabledReason={filesDisabledReason}
       skills={contextSkills}
       skillsLoading={commandsLoading}
       onChooseSkill={(name) => {
@@ -710,6 +773,11 @@ export function Composer() {
                     <DraftAttachments images={images} onRemove={removeImage} />
                   </div>
                 ) : null}
+                {fileDrafts.files.length ? (
+                  <div className="pb-2">
+                    <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} />
+                  </div>
+                ) : null}
               </>
             }
             message={
@@ -777,6 +845,7 @@ export function Composer() {
           />
         </div>
         {fileInput}
+        {anyFileInput}
         {commandSheet}
         {queueSheet}
       </div>
@@ -855,6 +924,7 @@ export function Composer() {
             {/* Block one, the text: 8px above and below, 12px on the sides. */}
             <div data-slot="composer-input-block" data-focus-text className="px-3 py-2">
               <DraftAttachments images={images} onRemove={removeImage} />
+              <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} />
 
               <textarea
                 ref={textareaRef}
@@ -895,6 +965,7 @@ export function Composer() {
             {/* Block two, the controls: 8px on every side. */}
             <div data-slot="composer-toolbar" data-focus-text className="flex items-center gap-1.5 p-2">
               {fileInput}
+              {anyFileInput}
               {isPhone ? (
                 <Button
                   type="button"
@@ -940,6 +1011,19 @@ export function Composer() {
                         <span>Attach images</span>
                         {attachDisabledReason ? (
                           <span className="truncate text-[11.5px] text-muted-foreground">{attachDisabledReason}</span>
+                        ) : null}
+                      </span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={filesDisabledReason !== null}
+                      onClick={pickFiles}
+                      className="h-8 gap-2.5 px-2"
+                    >
+                      <Paperclip className="text-foreground/70" />
+                      <span className="flex min-w-0 flex-col">
+                        <span>Attach files</span>
+                        {filesDisabledReason ? (
+                          <span className="truncate text-[11.5px] text-muted-foreground">{filesDisabledReason}</span>
                         ) : null}
                       </span>
                     </DropdownMenuItem>

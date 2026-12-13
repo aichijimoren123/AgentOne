@@ -22,6 +22,13 @@ describe('the queued messages strip', () => {
     expect(queuedFor(list).map((item) => item.id)).toEqual(['c'])
   })
 
+  test('counts the pictures and the files a message carries apart', () => {
+    const pdf = { id: 'f', mimeType: 'application/pdf', name: 'a.pdf', size: 1, path: '.agentone/attachments/f/a.pdf' }
+    const png = { id: 'i', mimeType: 'image/png', name: 'a.png', size: 1 }
+    const list = [{ ...message('a', 'steer'), attachments: [png, pdf, pdf] }]
+    expect(queuedFor(list)).toEqual([{ id: 'a', content: 'a', queued: 'steer', images: 1, files: 2 }])
+  })
+
   test('an empty list has nothing to show', () => {
     expect(queuedFor([])).toEqual([])
   })

@@ -6,9 +6,11 @@ import type {
   ModelOption,
   Project,
   QueueDelivery,
+  ReturnedMessage,
   Session,
   ThinkingLevel,
   ToolDecision,
+  Upload,
 } from '@/types'
 
 export type ChatContextValue = {
@@ -88,14 +90,14 @@ export type ChatContextValue = {
    * Sends a message. While the agent is working, `delivery` says how it joins the turn: `steer` as
    * soon as the running step finishes, `followUp` after it. Idle, both just start a turn.
    */
-  sendMessage: (content: string, images?: ImageDraft[], delivery?: QueueDelivery) => Promise<void>
+  sendMessage: (content: string, images?: ImageDraft[], delivery?: QueueDelivery, files?: Upload[]) => Promise<void>
   decideToolCall: (toolId: string, decision: ToolDecision) => Promise<void>
   /**
    * Stops the turn. Resolves with the messages that were queued but never delivered, so the device
    * that stopped can put their text back in the composer.
    */
-  stop: () => Promise<{ text: string; images: number }[]>
-  /** Takes back one message queued while the agent was working. Resolves with its text. */
+  stop: () => Promise<ReturnedMessage[]>
+  /** Takes back one message queued while the agent was working. Resolves with its text; its files are discarded. */
   withdrawQueued: (messageId: string) => Promise<string>
   /** Sends a queued message now: it goes in once the running step's tools finish. */
   sendQueuedNow: (messageId: string) => Promise<void>
