@@ -420,6 +420,56 @@ function from(address: string) {
   return { requestIP: () => ({ address, family: 'IPv4', port: 0 }) }
 }
 
+test('a user message with a files footer shows its text, and its files as cards', async () => {
+  const sharedDir = ensurePiProjectSessionDir(workspace, agentDir)
+  const cli = SessionManager.create(workspace, sharedDir)
+  const footer = [
+    '<attachments>',
+    '- .agentone/attachments/att_abc123/report (final).pdf (1.2 MB, application/pdf)',
+    '- .agentone/attachments/att_def456/page.html (512 B, text/html)',
+    '</attachments>',
+  ].join('\n')
+  cli.appendMessage({
+    role: 'user',
+    content: [{ type: 'text', text: `Summarize the report\n\n${footer}` }],
+    timestamp: 1_700_000_001_000,
+  })
+  cli.appendMessage(fauxAssistantMessage('Done.', { timestamp: 1_700_000_002_000 }))
+
+  const cookie = await pair()
+  const { sessions } = (await getJson('/api/sessions', cookie)) as { sessions: SessionDTO[] }
+  expect(sessions[0]!.title).toBe('Summarize the report')
+  const read = async () =>
+    ((await getJson(`/api/sessions/${sessions[0]!.id}/messages`, cookie)) as { messages: MessageDTO[] }).messages
+  const messages = await read()
+  expect(messages[0]!.content).toBe('Summarize the report')
+  expect(messages[0]!.attachments).toEqual([
+    {
+      id: 'att_abc123',
+      mimeType: 'application/pdf',
+      name: 'report (final).pdf',
+      size: Math.round(1.2 * 1024 * 1024),
+      path: '.agentone/attachments/att_abc123/report (final).pdf',
+    },
+    {
+      id: 'att_def456',
+      mimeType: 'text/html',
+      name: 'page.html',
+      size: 512,
+      path: '.agentone/attachments/att_def456/page.html',
+    },
+  ])
+
+  // Read again after more lines: the rows are complete as they are, so nothing is rebuilt.
+  cli.appendMessage({ role: 'user', content: [{ type: 'text', text: 'And again' }], timestamp: 1_700_000_003_000 })
+  cli.appendMessage(fauxAssistantMessage('Again.', { timestamp: 1_700_000_004_000 }))
+  const before = messages[0]!.id
+  await getJson('/api/sessions', cookie)
+  const after = await read()
+  expect(after.map((m) => m.content)).toEqual(['Summarize the report', 'Done.', 'And again', 'Again.'])
+  expect(after[0]!.id).toBe(before)
+})
+
 async function pair() {
   let response = await post('/auth/register', {
     email: 'owner@example.com',

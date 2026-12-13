@@ -715,6 +715,7 @@ function parseAttachments(raw: string): AttachmentDTO[] {
     mimeType: String(i.mimeType),
     name: i.name ?? null,
     size: i.size ?? 0,
+    ...(typeof i.path === 'string' ? { path: i.path } : {}),
   }))
 }
 

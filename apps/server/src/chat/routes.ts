@@ -1,11 +1,16 @@
 import { rmSync } from 'node:fs'
+import { HttpError } from '../agent/agent.ts'
 import { approvalRank, isApprovalMode } from '../agent/permissions.ts'
 import { clipText, readJsonBody as readJson } from '../http/body.ts'
 import type { App, Services } from '../http/context.ts'
 import { isThinkingLevel } from '../models/models.ts'
 import { getProject } from '../projects/project-store.ts'
 import { createWorktree, removeWorktree, restoreWorktree, WorktreeError } from '../projects/worktrees.ts'
-import type { ApprovalMode } from '../types.ts'
+import { expandHome } from '../projects/folders.ts'
+import type { ApprovalMode, AttachmentDTO } from '../types.ts'
+import { formatFooter } from './attachment-footer.ts'
+import type { UploadDTO } from './uploads.ts'
+import { placeInWorkspace } from './workspace-attachments.ts'
 import {
   HistoryCursorError,
   MAX_PAGE_LIMIT,
@@ -255,9 +260,14 @@ export function mountChatRoutes(
     if (!session) return c.json({ error: 'Session not found.' }, 404)
     const body = await readJson(c)
     const images = attachments.parse(body?.images)
+    const files = parseFiles(body?.files)
     const raw = typeof body?.content === 'string' ? body.content.trim() : ''
     if (raw.length > 8000) return c.json({ error: 'That message is too long.' }, 400)
-    if (!raw && images.length === 0) return c.json({ error: 'Write a message first.' }, 400)
+    if (!raw && images.length === 0 && files.length === 0) return c.json({ error: 'Write a message first.' }, 400)
+    // A prompt template would take the footer as its arguments. Skills read the rest of the message, so they may.
+    if (files.length && raw.startsWith('/') && !raw.startsWith('/skill:')) {
+      return c.json({ error: 'Commands cannot carry files. Send the files in a message of their own.' }, 400)
+    }
     const model = typeof body?.model === 'string' ? body.model : ''
     if (!model) return c.json({ error: 'Pick a model first.' }, 400)
     const thinkingLevel = body?.thinkingLevel
@@ -268,14 +278,57 @@ export function mountChatRoutes(
     if (delivery !== undefined && delivery !== 'steer' && delivery !== 'followUp') {
       return c.json({ error: 'delivery must be steer or followUp.' }, 400)
     }
+    // Files go into the chat's folder first: the footer names where they are, and pi gets it with the text.
+    const placed = placeInWorkspace(
+      expandHome(session.workspacePath),
+      files.map((file) => ({ id: file.id, name: file.name, source: uploads.source(file.id)! })),
+    )
+    const fileAttachments: AttachmentDTO[] = files.map((file, index) => ({
+      id: file.id,
+      mimeType: file.mimeType,
+      name: file.name,
+      size: file.size,
+      path: placed[index]!.path,
+    }))
     const saved = await attachments.save(images)
     try {
-      return c.json(agent.startTurn(session.id, raw, model, images, saved, thinkingLevel, delivery), 202)
+      const started = agent.startTurn(
+        session.id,
+        raw,
+        model,
+        images,
+        [...saved, ...fileAttachments],
+        thinkingLevel,
+        delivery,
+        formatFooter(raw, files),
+      )
+      if (files.length)
+        uploads.addRefs(
+          session.id,
+          started.userMessage.id,
+          files.map((file) => file.id),
+        )
+      return c.json(started, 202)
     } catch (error) {
       attachments.remove(saved)
       throw error
     }
   })
+
+  /** The `files` of a message: upload ids, at most 8, each one known. */
+  function parseFiles(value: unknown): UploadDTO[] {
+    if (value === undefined || value === null) return []
+    if (!Array.isArray(value) || value.some((id) => typeof id !== 'string')) {
+      throw new HttpError(400, 'Files must be a list of upload ids.')
+    }
+    const ids = [...new Set(value as string[])]
+    if (ids.length > MAX_FILES) throw new HttpError(400, `Attach at most ${MAX_FILES} files.`)
+    return ids.map((id) => {
+      const upload = uploads.get(id)
+      if (!upload) throw new HttpError(400, 'A file is no longer available. Remove it and attach it again.')
+      return upload
+    })
+  }
 
   /** Sends a queued message now: it goes in once the running step's tools finish. 409 once delivered. */
   app.post('/api/sessions/:id/queued/:messageId/steer', async (c) =>
@@ -446,6 +499,9 @@ function describeApprovalAction(mode: ApprovalMode, title?: string) {
     ? `Grant Full access (run commands and edit any file without asking)${target}`
     : `Enable Auto-approve for safe workspace edits and commands${target}`
 }
+
+/** Files one message can carry (docs/plan/file-attachments.md §8 Q1). */
+const MAX_FILES = 8
 
 /** Types `/api/attachments/:id` shows in place: the images the composer attaches. */
 const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])

@@ -41,6 +41,7 @@ import {
   updateToolMessage,
 } from '../chat/session-store.ts'
 import type { AttachmentStore } from '../chat/attachments.ts'
+import type { UploadDTO, UploadStore } from '../chat/uploads.ts'
 import type { Hub } from '../events/hub.ts'
 import { recordTurnRollup } from '../changes/turn-rollup.ts'
 import { expandHome } from '../projects/folders.ts'
@@ -199,6 +200,8 @@ type AgentOptions = {
   /** Optional override directory; when omitted, shares `<agentDir>/sessions/<encoded-cwd>/` with the `pi` CLI. */
   sessionDir?: string
   attachments?: AttachmentStore
+  /** Files sent with messages: a message taken back hands its files back as drafts. */
+  uploads?: UploadStore
   /** Models to offer even when pi does not list them as available (tests, demo provider). */
   extraModels?: PiModel[]
   /** The agent created or cancelled a schedule with its tools. */
@@ -300,7 +303,10 @@ type Waiter = {
   resolve: (decision: Decision) => void
 }
 
-/** A message desk is holding because pi cannot take it yet: it has not started, or is compacting. */
+/** A message taken back before pi read it. `files` only when it had some, so older clients see the same shape. */
+type Unsent = { text: string; images: number; files?: UploadDTO[] }
+
+/** A message desk is holding because pi cannot take it yet: it has not started, or is compacting. `text` is what pi gets. */
 type HeldInput = {
   id: string
   text: string
@@ -315,6 +321,7 @@ export function createAgent({
   agentDir,
   sessionDir,
   attachments: attachmentStore,
+  uploads: uploadStore,
   extraModels = [],
   onSchedulesChanged = () => {},
   startTask = () => 'Background tasks are not available.',
@@ -1084,11 +1091,11 @@ export function createAgent({
     live.arriving = null
     const fromHeld = (held.get(sessionId) ?? []).map((input) => input.id)
     held.delete(sessionId)
-    const returned: { text: string; images: number }[] = []
+    const returned: Unsent[] = []
     for (const id of [...ids, ...fromHeld]) {
       const row = getMessage(db, id)
       if (!row || (row.queued !== 'steer' && row.queued !== 'followUp')) continue
-      returned.push({ text: row.content, images: row.attachments.length })
+      returned.push(unsentOf(row))
       if (attachmentStore) attachmentStore.remove(row.attachments)
       deleteMessage(db, id)
       hub.publish(sessionId, { type: 'message-removed', messageId: id })
@@ -1096,15 +1103,25 @@ export function createAgent({
     return returned
   }
 
+  /**
+   * A message that never reached pi, coming back to the composer: its text, how many images it lost (they are
+   * not kept), and its files, which go back to being drafts the composer can send again.
+   */
+  function unsentOf(row: MessageDTO): Unsent {
+    const images = row.attachments.filter((item) => !item.path).length
+    const files = uploadStore?.dropMessageRefs(row.id) ?? []
+    return files.length ? { text: row.content, images, files } : { text: row.content, images }
+  }
+
   /** A chat closed or unreachable: its held messages go, saying they were not sent. */
   function dropHeld(sessionId: string) {
     const list = held.get(sessionId) ?? []
     held.delete(sessionId)
-    const returned: { text: string; images: number }[] = []
+    const returned: Unsent[] = []
     for (const input of list) {
       const row = getMessage(db, input.id)
       if (!row) continue
-      returned.push({ text: row.content, images: row.attachments.length })
+      returned.push(unsentOf(row))
       if (attachmentStore) attachmentStore.remove(row.attachments)
       deleteMessage(db, input.id)
       hub.publish(sessionId, { type: 'message-removed', messageId: input.id })
@@ -1397,6 +1414,11 @@ export function createAgent({
       thinkingLevel?: ThinkingLevel,
       /** Only while the chat is working: how the message joins the turn. Idle, it starts a new one. */
       delivery?: QueueDelivery,
+      /**
+       * What pi gets, when it differs from what the chat shows: the text plus the files' footer
+       * (docs/plan/file-attachments.md §4). The row keeps `userText`.
+       */
+      promptText: string = userText,
     ) {
       const session = getSession(db, sessionId)
       if (!session) throw new HttpError(404, 'Session not found.')
@@ -1404,11 +1426,14 @@ export function createAgent({
       if (images.length && !acceptsImages(model)) {
         throw new HttpError(400, `${model.name || model.id} cannot read images. Pick another model or remove them.`)
       }
+      const firstFile = attachments.find((item) => item.path)?.name
       const title =
-        session.title === 'New chat' ? titleFromPrompt(userText || (images.length ? 'Image' : '')) : undefined
+        session.title === 'New chat'
+          ? titleFromPrompt(userText || (images.length ? 'Image' : (firstFile ?? '')))
+          : undefined
       const begin = (userMessageId: string) => {
         const next = claim(sessionId, () => setSessionStatus(db, sessionId, 'working', title))
-        void runTurn(sessionId, userText, model, images, userMessageId, thinkingLevel).catch((error) =>
+        void runTurn(sessionId, promptText, model, images, userMessageId, thinkingLevel).catch((error) =>
           console.error('pi turn failed', error),
         )
         return next
@@ -1435,7 +1460,7 @@ export function createAgent({
           queued: how,
         })
         publishMessage(waiting)
-        void enqueue(sessionId, { id: waiting.id, text: userText, images, delivery: how }, takesNow).catch((error) =>
+        void enqueue(sessionId, { id: waiting.id, text: promptText, images, delivery: how }, takesNow).catch((error) =>
           console.error('could not queue a message', error),
         )
         return { session, userMessage: waiting, queued: true, delivery: how }
@@ -1705,10 +1730,12 @@ export function createAgent({
             list.filter((input) => input.id !== messageId),
           )
       }
+      const files = uploadStore?.dropMessageRefs(messageId) ?? []
       if (attachmentStore) attachmentStore.remove(message.attachments)
       const removed = deleteMessage(db, messageId)
       hub.publish(sessionId, { type: 'message-removed', messageId })
-      return { ok: true as const, text: removed?.content ?? message.content }
+      const text = removed?.content ?? message.content
+      return files.length ? { ok: true as const, text, files } : { ok: true as const, text }
     },
 
     async closeSession(sessionId: string) {

@@ -75,7 +75,10 @@ export type SessionDTO = {
 /** Global rules for background updates. See `wake-policy.ts`. */
 export type { WakeHold, WakePolicy } from './wake/wake-policy.ts'
 
-/** An image the user attached to a message. The bytes are served from `/api/attachments/:id`. */
+/**
+ * An image or file the user attached to a message. The bytes are served from `/api/attachments/:id`.
+ * A file (anything with a `path`) was also copied into the chat's folder for the agent to read.
+ */
 export type AttachmentDTO = {
   id: string
   mimeType: string
@@ -83,6 +86,8 @@ export type AttachmentDTO = {
   name: string | null
   /** Bytes as stored. */
   size: number
+  /** Files only: where the agent finds it, relative to the chat's folder (`.agentone/attachments/<id>/<name>`). */
+  path?: string | null
 }
 
 /** Marks rows written in a turn a background event started, so the chat can say where they came from. */

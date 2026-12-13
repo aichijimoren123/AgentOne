@@ -129,6 +129,7 @@ export function createApp(options: CreateAppOptions) {
     modelRuntime: options.modelRuntime,
     agentDir: options.agentDir,
     attachments,
+    uploads,
     extraModels: options.extraModels,
     idleUnloadMs: options.idleUnloadMs,
     // Late-bound: the scheduler and the task runner are made after the agent they serve.
