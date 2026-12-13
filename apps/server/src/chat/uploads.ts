@@ -104,6 +104,12 @@ export function createUploadStore(db: Database, dataDir: string, now: () => numb
     return { handle, mimeType: found.mime_type, name: found.name }
   }
 
+  /** Where an upload's bytes are on disk, to copy into a chat's folder. */
+  function source(id: string): string | null {
+    const found = row(id)
+    return found ? join(dir, found.id, found.name) : null
+  }
+
   /** Removes an upload no message has sent. A sent one stays: 409. Unknown: 404. */
   function discard(id: string) {
     const found = row(id)
@@ -172,7 +178,7 @@ export function createUploadStore(db: Database, dataDir: string, now: () => numb
     db.query('DELETE FROM upload_refs WHERE session_id = ?').run(sessionId)
   }
 
-  return { save, get, file, discard, prune, addRefs, dropMessageRefs, dropSessionRefs }
+  return { save, get, file, source, discard, prune, addRefs, dropMessageRefs, dropSessionRefs }
 }
 
 export type UploadStore = ReturnType<typeof createUploadStore>
