@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { optimize } from '@tailwindcss/node'
 import { resolveRadius, shadowConfig, tokenColor } from './squircle'
 
@@ -88,5 +88,24 @@ for (const [theme, tokens] of Object.entries(THEMES)) {
         expect(tokenColor(value!), `${token} = ${value}`).not.toBeNull()
       }
     }
+  })
+}
+
+/**
+ * Lisse measured each observed element in a `requestAnimationFrame` behind its `ResizeObserver`, so a composer
+ * that grew took one frame to get the new `clip-path`: the bottom line of the card, its edge and its shadow were
+ * clipped for that frame on every wrap. `patches/@lisse/core@0.7.3.patch` measures inside the observer's own
+ * callback instead, before the frame paints. This holds the patch in place: if Lisse is upgraded or reinstalled
+ * without it, the composer flickers again, and this fails first.
+ */
+for (const file of ['index.js', 'index.cjs']) {
+  test(`Lisse measures a resized element before the frame paints: ${file}`, () => {
+    const path = join(dirname(Bun.resolveSync('@lisse/core', SRC)), file)
+    const code = readFileSync(path, 'utf8')
+    const start = code.indexOf('new ResizeObserver(')
+    expect(start, `no ResizeObserver in ${path}`).toBeGreaterThan(-1)
+    const observer = code.slice(start, code.indexOf('})),', start))
+    expect(observer).not.toContain('requestAnimationFrame')
+    expect(observer).toContain('cancelAnimationFrame')
   })
 }

@@ -9,6 +9,10 @@ import { useSmoothCorners } from '@lisse/react'
  * surface that uses this hook does not paint those itself: it names them here, as tokens (`--hairline-composer`,
  * `--shadow-composer`), and they are re-read whenever the theme or contrast changes on `<html>`.
  *
+ * Lisse ships a patch (`patches/@lisse/core@0.7.3.patch`): it measured a resized element one frame late, so the
+ * composer's card grew before its `clip-path` did and the bottom line flashed off on every wrap. Keep it applied
+ * when upgrading, and `squircle.build.test.ts` will say so if it is not.
+ *
  * The production build rewrites the tokens (`#0a0a0c16`); `squircle.build.test.ts` checks that every token a
  * surface names still parses after it. Keep the element's `rounded-*` class: it is the shape before the first measure.
  */
