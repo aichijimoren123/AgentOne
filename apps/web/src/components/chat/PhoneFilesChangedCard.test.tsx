@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { EventsContext } from '@/state/events-context'
-import type { TurnChanges } from '@/types'
+import type { StreamEvent, TurnChanges } from '@/types'
 import { FilesChangedCard } from './FilesChangedCard'
 import { PhoneFilesChangedCard } from './PhoneFilesChangedCard'
 
@@ -80,10 +80,13 @@ afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 20))
 })
 
-function renderCard() {
+function renderCard(
+  turnId = 'turn-1',
+  subscribe: (listener: (event: StreamEvent) => void) => () => void = () => () => {},
+) {
   return render(
-    <EventsContext.Provider value={{ subscribe: () => () => {} }}>
-      <PhoneFilesChangedCard changes={changes} turn={{ projectId: 'p1', sessionId: 's1', turnId: 'turn-1' }} />
+    <EventsContext.Provider value={{ subscribe }}>
+      <PhoneFilesChangedCard changes={changes} turn={{ projectId: 'p1', sessionId: 's1', turnId }} />
     </EventsContext.Provider>,
   )
 }
@@ -117,47 +120,57 @@ test('on a phone the changes card shows the turn’s counts and each file’s, a
   ).toContain('2 more')
 })
 
-test('a file on the card opens its diff in a sheet over the chat; Back goes to the list, then closes it', async () => {
+test('a file on the card opens the sheet over the chat with that file’s diff open; Back closes it', async () => {
   renderCard()
   const card = screen.getByRole('region', { name: '7 files changed' })
   await waitFor(() => expect(within(card).getByRole('button', { name: 'app.json' }).textContent).toContain('+15'))
   act(() => {
     fireEvent.click(within(card).getByRole('button', { name: 'app.json' }))
   })
-  // A sheet, not the side panel: the chat's URL stays, and the sheet takes history entries of its own.
-  const diff = await screen.findByRole('dialog', { name: 'app.json' })
-  expect(within(diff).getByText('app.json', { selector: 'p' })).toBeTruthy()
-  await waitFor(() => expect(window.history.state).toMatchObject({ changesSheet: 2 }))
+  // A sheet, not the side panel: the chat's URL stays, and the sheet takes one history entry of its own.
+  const sheet = await screen.findByRole('dialog', { name: 'Changes' })
+  expect(within(sheet).getByRole('button', { name: 'app.json' }).getAttribute('aria-expanded')).toBe('true')
+  expect(within(sheet).getByRole('region', { name: 'Diff of app.json' })).toBeTruthy()
+  await waitFor(() => expect(window.history.state).toMatchObject({ changesSheet: 1 }))
   expect(window.location.hash).toBe('#/w/p1/s/s1')
-  expect(requests).toContain('/api/projects/p1/changes/patch?turn&turn-1')
+  await waitFor(() => expect(requests).toContain('/api/projects/p1/changes/patch?turn&turn-1'))
 
-  // Back: the turn's file list, every file with its counts.
-  systemBackTo({ changesSheet: 1 })
-  const list = screen.getByRole('dialog', { name: '7 Files Changed' })
-  const rows = within(within(list).getByRole('list', { name: 'Changed files' })).getAllByRole('button')
+  // The same page lists every file with its counts; only the one tapped is open.
+  const rows = within(within(sheet).getByRole('list', { name: 'Changed files' })).getAllByRole('listitem')
   expect(rows).toHaveLength(7)
   expect(rows[1]!.textContent).toContain('_tokens.scss')
   expect(rows[1]!.textContent).toContain('+102')
+  expect(within(rows[1]!).getByRole('button', { name: '_tokens.scss' }).getAttribute('aria-expanded')).toBe('false')
 
-  // Back again: the sheet closes and the chat is where it was.
+  // Back: the sheet closes and the chat is where it was.
   systemBackTo(null)
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(window.location.hash).toBe('#/w/p1/s/s1')
 })
 
-test('the header opens the file list; a file there opens its diff with Back to the list', async () => {
+test('the header opens the file list; a file there opens its diff in place, with no page of its own', async () => {
   renderCard()
   act(() => {
     fireEvent.click(screen.getByRole('button', { name: 'Review 7 changed files' }))
   })
-  const list = await screen.findByRole('dialog', { name: '7 Files Changed' })
+  const sheet = await screen.findByRole('dialog', { name: 'Changes' })
   await waitFor(() => expect(window.history.state).toMatchObject({ changesSheet: 1 }))
+  const readme = within(sheet).getByRole('button', { name: 'README.md' })
+  expect(readme.getAttribute('aria-expanded')).toBe('false')
   act(() => {
-    fireEvent.click(within(list).getByRole('button', { name: /^README\.md/ }))
+    fireEvent.click(readme)
   })
-  const diff = screen.getByRole('dialog', { name: 'README.md' })
-  expect(window.history.state).toMatchObject({ changesSheet: 2 })
-  expect(within(diff).getByRole('button', { name: 'Back' })).toBeTruthy()
+  expect(readme.getAttribute('aria-expanded')).toBe('true')
+  expect(within(sheet).getByRole('region', { name: 'Diff of README.md' })).toBeTruthy()
+  // Still the one page: no history entry for the diff, and the sheet keeps Close rather than Back.
+  expect(window.history.state).toMatchObject({ changesSheet: 1 })
+  expect(within(sheet).queryByRole('button', { name: 'Back' })).toBeNull()
+  expect(within(sheet).getByRole('button', { name: 'Close' })).toBeTruthy()
+  act(() => {
+    fireEvent.click(readme)
+  })
+  expect(readme.getAttribute('aria-expanded')).toBe('false')
+  expect(within(sheet).queryByRole('region', { name: 'Diff of README.md' })).toBeNull()
 })
 
 test('the desktop card is unchanged: Review and a filename still go to the Changes panel', () => {
@@ -166,4 +179,100 @@ test('the desktop card is unchanged: Review and a filename still go to the Chang
   fireEvent.click(screen.getByRole('button', { name: 'Review' }))
   fireEvent.click(screen.getByRole('button', { name: 'app.json' }))
   expect(opened).toEqual([undefined, 'app.json'])
+})
+
+test('Expand All opens every file in place and Collapse All closes them', async () => {
+  renderCard()
+  act(() => {
+    fireEvent.click(screen.getByRole('button', { name: 'Review 7 changed files' }))
+  })
+  const sheet = await screen.findByRole('dialog', { name: 'Changes' })
+  const list = within(sheet).getByRole('list', { name: 'Changed files' })
+  const expandedRows = () =>
+    within(list)
+      .getAllByRole('listitem')
+      .map((row) => row.querySelector('button')!.getAttribute('aria-expanded'))
+  act(() => {
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Expand All' }))
+  })
+  expect(expandedRows()).toEqual(Array(7).fill('true'))
+  act(() => {
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Collapse All' }))
+  })
+  expect(expandedRows()).toEqual(Array(7).fill('false'))
+})
+
+test('an open file says its diff is loading until the patch arrives, never that it was left out', async () => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const stub = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/changes/patch')) await held
+    return stub(input, init)
+  }) as typeof fetch
+
+  renderCard('turn-slow')
+  const card = screen.getByRole('region', { name: '7 files changed' })
+  await waitFor(() => expect(within(card).getByRole('button', { name: 'app.json' }).textContent).toContain('+15'))
+  act(() => {
+    fireEvent.click(within(card).getByRole('button', { name: 'app.json' }))
+  })
+  const sheet = await screen.findByRole('dialog', { name: 'Changes' })
+  // The list is already there from the card; only the diff waits.
+  const diff = within(sheet).getByRole('region', { name: 'Diff of app.json' })
+  expect(diff.textContent).toContain('Loading diff…')
+  expect(diff.textContent).not.toContain('left out')
+  release()
+  await waitFor(
+    () =>
+      expect(within(sheet).getByRole('region', { name: 'Diff of app.json' }).textContent).not.toContain(
+        'Loading diff…',
+      ),
+    {
+      timeout: 3000,
+    },
+  )
+  expect(within(sheet).getByRole('region', { name: 'Diff of app.json' }).textContent).not.toContain('left out')
+})
+
+test('a turn’s counts are asked for once however many show them, and again only after a turn in the project ends', async () => {
+  const listeners: ((event: StreamEvent) => void)[] = []
+  const subscribe = (listener: (event: StreamEvent) => void) => {
+    listeners.push(listener)
+    return () => {
+      listeners.splice(listeners.indexOf(listener), 1)
+    }
+  }
+  const asked = () => requests.filter((request) => request === '/api/projects/p1/changes?turn&turn-once').length
+
+  const first = renderCard('turn-once', subscribe)
+  renderCard('turn-once', subscribe)
+  await waitFor(() =>
+    expect(screen.getAllByRole('button', { name: 'Review 7 changed files' })[1]!.textContent).toContain('+628'),
+  )
+  expect(asked()).toBe(1)
+
+  // Scrolled away and back (unmounted, mounted again): shown at once, not asked again.
+  first.unmount()
+  renderCard('turn-once', subscribe)
+  expect(screen.getAllByRole('button', { name: 'Review 7 changed files' })[1]!.textContent).toContain('+628')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(asked()).toBe(1)
+
+  // A turn in another project changes nothing here; one in this project reloads, once.
+  act(() => {
+    for (const listener of listeners) {
+      listener({ type: 'session', session: { projectId: 'p2', status: 'settled' } } as StreamEvent)
+    }
+  })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(asked()).toBe(1)
+  act(() => {
+    for (const listener of listeners) {
+      listener({ type: 'session', session: { projectId: 'p1', status: 'settled' } } as StreamEvent)
+    }
+  })
+  await waitFor(() => expect(asked()).toBe(2))
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(asked()).toBe(2)
 })
