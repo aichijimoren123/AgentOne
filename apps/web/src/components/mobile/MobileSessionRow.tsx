@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { BellOff, MoreHorizontal } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { HighlightFollower } from '@/components/ui/highlight-follower'
 import { formatAge } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
@@ -9,7 +10,6 @@ import type { Session } from '@/types'
 import {
   openActionsFromKeyboard,
   sessionActionPopupClass,
-  SessionActionSurface,
   SessionActionItems,
   SessionDeleteDialog,
 } from '@/components/sidebar/session-actions'
@@ -184,7 +184,8 @@ export function MobileSessionRow({ session, now, active, inset = false, onSelect
         <ContextMenu.Portal>
           <ContextMenu.Positioner className="isolate z-50 outline-none" align="start" sideOffset={4}>
             <ContextMenu.Popup className={sessionActionPopupClass}>
-              <SessionActionSurface>{actions()}</SessionActionSurface>
+              <HighlightFollower selector="[data-highlighted]" />
+              {actions()}
             </ContextMenu.Popup>
           </ContextMenu.Positioner>
         </ContextMenu.Portal>

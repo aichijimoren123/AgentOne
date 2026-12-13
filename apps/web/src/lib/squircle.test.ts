@@ -1,11 +1,13 @@
 import { expect, test } from 'bun:test'
-import { edgeConfig, shadowConfig, tokenColor } from './squircle'
+import { edgeConfig, radiusCss, resolveRadius, shadowConfig, tokenColor } from './squircle'
 
 const tokens: Record<string, string> = {
   '--foreground': '#0A0A0C',
   '--border': 'rgb(10 10 12 / 0.085)',
+  '--border-strong': 'rgb(10 10 12 / 0.14)',
   '--shadow-card': '0 1px 2px rgb(10 10 12 / 0.04), 0 4px 12px -6px rgb(10 10 12 / 0.08)',
   '--shadow-none': 'none',
+  '--radius-composer': '20px',
 }
 const read = (name: string) => tokens[name] ?? ''
 
@@ -27,9 +29,13 @@ test('the minified tokens of a production build read the same as the authored on
   expect(edgeConfig({ token: '--border' }, () => '#ededef1a')).toEqual({ width: 1, color: '#ededef', opacity: 0.102 })
 })
 
-test('an edge is a token drawn inside, or the ink at an alpha drawn outside like a ring', () => {
+test('an edge is a token drawn inside, or a hairline token drawn outside like a ring', () => {
   expect(edgeConfig({ token: '--border' }, read)).toEqual({ width: 1, color: '#0a0a0c', opacity: 0.085 })
-  expect(edgeConfig({ ink: 0.14, outside: true }, read)).toEqual({ width: 1, color: '#0a0a0c', opacity: 0.14 })
+  expect(edgeConfig({ token: '--border-strong', outside: true }, read)).toEqual({
+    width: 1,
+    color: '#0a0a0c',
+    opacity: 0.14,
+  })
   expect(edgeConfig({ token: '--missing' }, read)).toBeNull()
 })
 
@@ -40,4 +46,14 @@ test('a shadow token becomes its layers, and none is no shadow', () => {
   ])
   expect(shadowConfig('--shadow-none', read)).toBeNull()
   expect(shadowConfig('--missing', read)).toBeNull()
+})
+
+test('radii come from the radius tokens, a nested surface taking its inset off', () => {
+  expect(resolveRadius('--radius-composer', 0, read)).toBe(20)
+  expect(resolveRadius('--radius-composer', 6, read)).toBe(14)
+  expect(resolveRadius(25, 0, read)).toBe(25)
+  expect(resolveRadius('--radius-missing', 0, read)).toBe(0)
+  expect(radiusCss('--radius-composer', 6)).toBe('calc(var(--radius-composer) - 6px)')
+  expect(radiusCss('--radius-card')).toBe('var(--radius-card)')
+  expect(radiusCss(24)).toBe('24px')
 })

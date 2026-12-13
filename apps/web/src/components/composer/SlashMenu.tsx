@@ -92,7 +92,7 @@ export function SlashMenu({
       className={cn(
         // Same width as the composer, so the same corners (--radius-composer); rows are concentric inside
         // its 6px padding. The 12px gap is wider than either panel's padding, so they read as two objects.
-        'absolute inset-x-0 z-30 overflow-y-auto overscroll-contain rounded-(--radius-composer) bg-popover p-1.5 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-ink/6',
+        'absolute inset-x-0 z-30 overflow-y-auto overscroll-contain rounded-(--radius-composer) bg-popover p-1.5 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-border-subtle',
         side === 'top'
           ? 'bottom-full mb-3 max-h-[min(360px,50dvh)] origin-bottom'
           : 'top-full mt-3 max-h-[min(360px,40dvh)] origin-top',
