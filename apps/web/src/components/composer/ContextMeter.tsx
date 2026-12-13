@@ -3,9 +3,7 @@ import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
 import { FoldVertical } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
 import { contextLevel, contextSummary, formatCost, formatTokenCount } from '@/lib/tokens'
-import { POPOVER_RADIUS } from '@/lib/squircle'
 import { cn } from '@/lib/utils'
-import { Squircle } from '@/components/ui/squircle'
 import type { ContextUsage } from '@/types'
 
 type ContextMeterProps = {
@@ -27,7 +25,7 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS
 
 const levelColor = {
   unknown: 'text-faint',
-  ok: 'text-foreground/55',
+  ok: 'text-muted-foreground',
   high: 'text-warning',
   full: 'text-destructive',
 } as const
@@ -38,7 +36,7 @@ function Ring({ percent }: { percent: number | null }) {
   const fill = percent === null ? 0 : Math.min(Math.max(percent, 0), 100) / 100
   return (
     <svg width={RING} height={RING} viewBox={`0 0 ${RING} ${RING}`} aria-hidden="true" className="shrink-0 -rotate-90">
-      <circle cx={RING / 2} cy={RING / 2} r={RADIUS} fill="none" strokeWidth={STROKE} className="stroke-ink/12" />
+      <circle cx={RING / 2} cy={RING / 2} r={RADIUS} fill="none" strokeWidth={STROKE} className="stroke-control-fill" />
       <circle
         cx={RING / 2}
         cy={RING / 2}
@@ -101,12 +99,12 @@ export function ContextDetails({
           aria-valuemax={100}
           aria-valuenow={percent ?? undefined}
           aria-valuetext={contextSummary(usage)}
-          className="h-1.5 overflow-hidden rounded-full bg-ink/8"
+          className="h-1.5 overflow-hidden rounded-full bg-control-fill"
         >
           <div
             className={cn(
               'h-full rounded-full transition-[width] duration-300 ease-(--ease-continuity)',
-              level === 'full' ? 'bg-destructive' : level === 'high' ? 'bg-warning' : 'bg-foreground/55',
+              level === 'full' ? 'bg-destructive' : level === 'high' ? 'bg-warning' : 'bg-muted-foreground',
             )}
             style={{ width: `${percent ?? 0}%` }}
           />
@@ -238,16 +236,9 @@ export function ContextMeter({ usage, modelName, compactDisabledReason, onCompac
         <PopoverPrimitive.Positioner side="top" align="end" sideOffset={8} className="isolate z-50 outline-none">
           <PopoverPrimitive.Popup
             aria-label="Context"
-            className="relative w-64 origin-(--transform-origin) text-popover-foreground duration-150 ease-(--ease-continuity) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+            className="w-64 origin-(--transform-origin) rounded-(--radius-popover) bg-popover p-3 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-border duration-150 ease-(--ease-continuity) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
           >
-            <Squircle
-              radius={POPOVER_RADIUS}
-              edge={{ token: '--border', outside: true }}
-              shadow="--shadow-popover"
-              className="bg-popover p-3"
-            >
-              {details}
-            </Squircle>
+            {details}
           </PopoverPrimitive.Popup>
         </PopoverPrimitive.Positioner>
       </PopoverPrimitive.Portal>

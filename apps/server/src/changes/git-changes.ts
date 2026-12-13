@@ -69,53 +69,116 @@ const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
 type GitResult = { ok: boolean; stdout: Buffer }
 
-function git(cwd: string, args: string[]): GitResult {
+/** One git process a reader asks for. `plain` runs `argv` as given (no quoting config, the caller's env). */
+type GitCall = { cwd: string; argv: string[]; plain?: true }
+
+/**
+ * A reader written once as a generator that yields each git process it needs and is handed back the result.
+ * `runSync` answers with `Bun.spawnSync` (the exported functions, as before); `runAsync` with `Bun.spawn`, so
+ * the HTTP routes never block the server while git works (`…Async` exports).
+ */
+type GitSteps<T> = Generator<GitCall, T, GitResult>
+
+/** Never wait on a pager or a credential prompt. */
+const GIT_ENV = { GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }
+
+function spawnArgs(call: GitCall) {
+  const argv = call.plain ? call.argv : ['git', '-c', 'core.quotepath=off', ...call.argv]
+  const env = call.plain ? undefined : { ...process.env, ...GIT_ENV }
+  return { argv, options: { cwd: call.cwd, stdout: 'pipe', stderr: 'ignore', timeout: GIT_TIMEOUT_MS, env } as const }
+}
+
+function spawnGitSync(call: GitCall): GitResult {
   try {
-    const result = Bun.spawnSync(['git', '-c', 'core.quotepath=off', ...args], {
-      cwd,
-      stdout: 'pipe',
-      stderr: 'ignore',
-      timeout: GIT_TIMEOUT_MS,
-      // Never wait on a pager or a credential prompt.
-      env: { ...process.env, GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
-    })
+    const { argv, options } = spawnArgs(call)
+    const result = Bun.spawnSync(argv, options)
     return { ok: result.exitCode === 0, stdout: result.stdout ?? Buffer.alloc(0) }
   } catch {
     return { ok: false, stdout: Buffer.alloc(0) }
   }
 }
 
-function gitText(cwd: string, args: string[]) {
-  const result = git(cwd, args)
+/** Git processes running at once for the async readers; the rest wait their turn. */
+const MAX_GIT_PROCESSES = 6
+let running = 0
+const waiting: (() => void)[] = []
+
+async function spawnGitAsync(call: GitCall): Promise<GitResult> {
+  if (running >= MAX_GIT_PROCESSES) await new Promise<void>((resolve) => waiting.push(resolve))
+  running++
+  try {
+    const { argv, options } = spawnArgs(call)
+    const child = Bun.spawn(argv, options)
+    const [stdout, exitCode] = await Promise.all([new Response(child.stdout).arrayBuffer(), child.exited])
+    return { ok: exitCode === 0, stdout: Buffer.from(stdout) }
+  } catch {
+    return { ok: false, stdout: Buffer.alloc(0) }
+  } finally {
+    running--
+    waiting.shift()?.()
+  }
+}
+
+function runSync<T>(steps: GitSteps<T>): T {
+  let step = steps.next()
+  while (!step.done) step = steps.next(spawnGitSync(step.value))
+  return step.value
+}
+
+async function runAsync<T>(steps: GitSteps<T>): Promise<T> {
+  let step = steps.next()
+  while (!step.done) step = steps.next(await spawnGitAsync(step.value))
+  return step.value
+}
+
+function* git(cwd: string, args: string[]): GitSteps<GitResult> {
+  return yield { cwd, argv: args }
+}
+
+function* gitText(cwd: string, args: string[]): GitSteps<string | null> {
+  const result = yield* git(cwd, args)
   return result.ok ? result.stdout.toString().trim() || null : null
 }
 
 /** The repository's top folder, when `folder` is inside a git work tree. */
 export function repoRoot(workspacePath: string): string | null {
+  return runSync(repoRootSteps(workspacePath))
+}
+
+export function repoRootAsync(workspacePath: string): Promise<string | null> {
+  return runAsync(repoRootSteps(workspacePath))
+}
+
+function* repoRootSteps(workspacePath: string): GitSteps<string | null> {
   const folder = expandHome(workspacePath)
   if (!existsSync(folder)) return null
-  return gitText(folder, ['rev-parse', '--show-toplevel'])
+  return yield* gitText(folder, ['rev-parse', '--show-toplevel'])
 }
 
-function headCommit(root: string) {
-  return gitText(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])
+function* headCommit(root: string) {
+  return yield* gitText(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])
 }
 
-function currentBranch(root: string) {
+function* currentBranch(root: string) {
   return (
-    gitText(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']) ?? gitText(root, ['rev-parse', '--short', 'HEAD'])
+    (yield* gitText(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])) ??
+    (yield* gitText(root, ['rev-parse', '--short', 'HEAD']))
   )
 }
 
 /** What `branch` mode compares against: the upstream, else the remote's default, else main/master. */
 export function branchBase(root: string): string | null {
-  const upstream = gitText(root, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'])
+  return runSync(branchBaseSteps(root))
+}
+
+function* branchBaseSteps(root: string): GitSteps<string | null> {
+  const upstream = yield* gitText(root, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'])
   if (upstream) return upstream
-  const remoteHead = gitText(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'])
+  const remoteHead = yield* gitText(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'])
   if (remoteHead) return remoteHead
   for (const candidate of ['origin/main', 'origin/master', 'main', 'master']) {
-    if (gitText(root, ['rev-parse', '--verify', '--quiet', `${candidate}^{commit}`])) {
-      if (candidate !== currentBranch(root)) return candidate
+    if (yield* gitText(root, ['rev-parse', '--verify', '--quiet', `${candidate}^{commit}`])) {
+      if (candidate !== (yield* currentBranch(root))) return candidate
     }
   }
   return null
@@ -129,12 +192,12 @@ export function branchBase(root: string): string | null {
 export type BranchBase = { commit: string; label: string }
 
 /** The commit or tree a mode's "before" side is, and whether its "after" side is the work tree. */
-function sides(
+function* sides(
   root: string,
   mode: ChangeMode,
   known?: BranchBase,
-): { before: string | null; worktree: boolean; base: string | null } {
-  const head = headCommit(root) ?? EMPTY_TREE
+): GitSteps<{ before: string | null; worktree: boolean; base: string | null }> {
+  const head = (yield* headCommit(root)) ?? EMPTY_TREE
   switch (mode) {
     case 'uncommitted':
       return { before: head, worktree: true, base: null }
@@ -145,11 +208,11 @@ function sides(
       return { before: head, worktree: false, base: null }
     case 'branch': {
       if (known) {
-        const mergeBase = gitText(root, ['merge-base', 'HEAD', known.commit])
+        const mergeBase = yield* gitText(root, ['merge-base', 'HEAD', known.commit])
         return { before: mergeBase ?? known.commit, worktree: true, base: known.label }
       }
-      const base = branchBase(root)
-      const mergeBase = base ? gitText(root, ['merge-base', 'HEAD', base]) : null
+      const base = yield* branchBaseSteps(root)
+      const mergeBase = base ? yield* gitText(root, ['merge-base', 'HEAD', base]) : null
       return { before: mergeBase ?? head, worktree: true, base }
     }
   }
@@ -226,23 +289,71 @@ function untrackedEntry(root: string, path: string): ChangedFile {
   }
 }
 
-/** Everything that differs in `mode`, sorted by path. `null` when `workspacePath` is not in a git repository. */
-export function listChanges(workspacePath: string, mode: ChangeMode, options: { base?: BranchBase } = {}): ChangeList {
-  const root = repoRoot(workspacePath)
-  if (!root) return { git: false }
-  const { before, worktree, base } = sides(root, mode, options.base)
-  const args = diffArgs(mode, before)
+export type ListOptions = {
+  base?: BranchBase
+  /**
+   * Only these repository paths (a turn's files): line counts and untracked files are read for them alone, so a
+   * busy repository costs no more than the few files asked about. A renamed file is kept under either name.
+   */
+  paths?: string[]
+}
 
-  const statuses = parseNameStatus(git(root, [...args, '--name-status', '-z']).stdout.toString())
-  const counts = parseNumstat(git(root, [...args, '--numstat', '-z']).stdout.toString())
+/** Everything that differs in `mode`, sorted by path. `null` when `workspacePath` is not in a git repository. */
+export function listChanges(workspacePath: string, mode: ChangeMode, options: ListOptions = {}): ChangeList {
+  return runSync(listChangesSteps(workspacePath, mode, options))
+}
+
+/** `listChanges` without blocking the server while git runs. */
+export function listChangesAsync(workspacePath: string, mode: ChangeMode, options: ListOptions = {}) {
+  return runAsync(listChangesSteps(workspacePath, mode, options))
+}
+
+/** `-- :(literal)a :(literal)b`: paths exactly as given, no globbing. */
+function literalPathspec(paths: Iterable<string>) {
+  return ['--', ...[...paths].map((path) => `:(literal)${path}`)]
+}
+
+function* listChangesSteps(workspacePath: string, mode: ChangeMode, options: ListOptions): GitSteps<ChangeList> {
+  const root = yield* repoRootSteps(workspacePath)
+  if (!root) return { git: false }
+  const { before, worktree, base } = yield* sides(root, mode, options.base)
+  const args = diffArgs(mode, before)
+  const wanted = options.paths ? new Set(options.paths) : null
+
+  // Every changed path (cheap: no contents), so a rename is still matched by either of its names.
+  let statuses = parseNameStatus((yield* git(root, [...args, '--name-status', '-z'])).stdout.toString())
+  if (wanted) {
+    statuses = statuses.filter((entry) => wanted.has(entry.path) || (entry.oldPath && wanted.has(entry.oldPath)))
+  }
+  // Line counts read the contents, so only for the files kept.
+  const counted = new Set(statuses.flatMap((entry) => (entry.oldPath ? [entry.path, entry.oldPath] : [entry.path])))
+  const counts =
+    wanted && counted.size === 0
+      ? new Map<string, { additions: number; deletions: number; binary: boolean }>()
+      : parseNumstat(
+          (yield* git(root, [
+            ...args,
+            '--numstat',
+            '-z',
+            ...(wanted ? literalPathspec(counted) : []),
+          ])).stdout.toString(),
+        )
   const files: ChangedFile[] = statuses.map((entry) => ({
     ...entry,
     ...(counts.get(entry.path) ?? { additions: 0, deletions: 0, binary: false }),
   }))
 
-  if (worktree) {
-    const untracked = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).stdout.toString().split('\0')
-    for (const path of untracked) if (path) files.push(untrackedEntry(root, path))
+  if (worktree && (!wanted || wanted.size > 0)) {
+    const untracked = (yield* git(root, [
+      'ls-files',
+      '--others',
+      '--exclude-standard',
+      '-z',
+      ...(wanted ? literalPathspec(wanted) : []),
+    ])).stdout
+      .toString()
+      .split('\0')
+    for (const path of untracked) if (path && (!wanted || wanted.has(path))) files.push(untrackedEntry(root, path))
   }
 
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
@@ -250,7 +361,7 @@ export function listChanges(workspacePath: string, mode: ChangeMode, options: { 
   const shown = truncated ? files.slice(0, MAX_FILES) : files
   return {
     git: true,
-    branch: currentBranch(root),
+    branch: yield* currentBranch(root),
     base,
     prefix: repoRelative(root, root, expandHome(workspacePath)) ?? '',
     files: shown,
@@ -276,19 +387,30 @@ const MAX_UNTRACKED_PATCHES = 300
  * The patch for `mode`: what `git diff` prints, plus untracked files shown as added. `paths` limits
  * it to those files (a turn's share); `ignoreWhitespace` is `git diff -w`.
  */
-export function changesPatch(
+export function changesPatch(workspacePath: string, mode: ChangeMode, options: PatchOptions = {}): ChangePatch | null {
+  return runSync(changesPatchSteps(workspacePath, mode, options))
+}
+
+/** `changesPatch` without blocking the server while git runs. */
+export function changesPatchAsync(workspacePath: string, mode: ChangeMode, options: PatchOptions = {}) {
+  return runAsync(changesPatchSteps(workspacePath, mode, options))
+}
+
+type PatchOptions = { paths?: string[]; ignoreWhitespace?: boolean; base?: BranchBase }
+
+function* changesPatchSteps(
   workspacePath: string,
   mode: ChangeMode,
-  options: { paths?: string[]; ignoreWhitespace?: boolean; base?: BranchBase } = {},
-): ChangePatch | null {
-  const root = repoRoot(workspacePath)
+  options: PatchOptions,
+): GitSteps<ChangePatch | null> {
+  const root = yield* repoRootSteps(workspacePath)
   if (!root) return null
   if (options.paths && options.paths.length === 0) return { patch: '', truncated: false }
-  const { before, worktree } = sides(root, mode, options.base)
+  const { before, worktree } = yield* sides(root, mode, options.base)
   const flags = ['--no-color', '--no-ext-diff', '--patch', '-U3', ...(options.ignoreWhitespace ? ['-w'] : [])]
-  const pathspec = options.paths ? ['--', ...options.paths.map((path) => `:(literal)${path}`)] : []
+  const pathspec = options.paths ? literalPathspec(options.paths) : []
 
-  let patch = git(root, [...diffArgs(mode, before), ...flags, ...pathspec]).stdout.toString()
+  let patch = (yield* git(root, [...diffArgs(mode, before), ...flags, ...pathspec])).stdout.toString()
   let truncated = false
   if (patch.length > MAX_PATCH_BYTES) {
     patch = cutAtFile(patch, MAX_PATCH_BYTES)
@@ -297,8 +419,8 @@ export function changesPatch(
 
   if (worktree && !truncated) {
     const wanted = options.paths ? new Set(options.paths) : null
-    const untracked = git(root, ['ls-files', '--others', '--exclude-standard', '-z'])
-      .stdout.toString()
+    const untracked = (yield* git(root, ['ls-files', '--others', '--exclude-standard', '-z', ...pathspec])).stdout
+      .toString()
       .split('\0')
       .filter((path) => path && (!wanted || wanted.has(path)))
     for (const [index, path] of untracked.entries()) {
@@ -312,11 +434,10 @@ export function changesPatch(
         continue
       }
       // Exit status 1 means "they differ", which is the point; read the output either way.
-      const added = Bun.spawnSync(['git', 'diff', '--no-index', ...flags, '--', '/dev/null', path], {
+      const added = (yield {
         cwd: root,
-        stdout: 'pipe',
-        stderr: 'ignore',
-        timeout: GIT_TIMEOUT_MS,
+        argv: ['git', 'diff', '--no-index', ...flags, '--', '/dev/null', path],
+        plain: true,
       }).stdout.toString()
       if (patch.length + added.length > MAX_PATCH_BYTES) {
         truncated = true
@@ -355,8 +476,8 @@ function side(bytes: Buffer | null, name: string): ChangedFileSide | 'binary' | 
 }
 
 /** A blob at `ref:path` (`:path` is the index), or null when it is not there. */
-function blob(root: string, spec: string) {
-  const result = git(root, ['show', spec])
+function* blob(root: string, spec: string) {
+  const result = yield* git(root, ['show', spec])
   return result.ok ? result.stdout : null
 }
 
@@ -386,14 +507,36 @@ export function readChangedFile(
   oldPath?: string,
   options: { base?: BranchBase } = {},
 ): ChangedFileContents {
-  const root = repoRoot(workspacePath)
+  return runSync(readChangedFileSteps(workspacePath, mode, path, oldPath, options))
+}
+
+/** `readChangedFile` without blocking the server while git runs. */
+export function readChangedFileAsync(
+  workspacePath: string,
+  mode: ChangeMode,
+  path: string,
+  oldPath?: string,
+  options: { base?: BranchBase } = {},
+) {
+  return runAsync(readChangedFileSteps(workspacePath, mode, path, oldPath, options))
+}
+
+function* readChangedFileSteps(
+  workspacePath: string,
+  mode: ChangeMode,
+  path: string,
+  oldPath: string | undefined,
+  options: { base?: BranchBase },
+): GitSteps<ChangedFileContents> {
+  const root = yield* repoRootSteps(workspacePath)
   if (!root) throw new ChangesError('This project is not a git repository.', 404)
   const { clean, full } = checkedPath(root, path)
   const before = oldPath ? checkedPath(root, oldPath).clean : clean
-  const { before: ref, worktree } = sides(root, mode, options.base)
+  const { before: ref, worktree } = yield* sides(root, mode, options.base)
 
-  const oldBytes = ref === null ? blob(root, `:${before}`) : ref === EMPTY_TREE ? null : blob(root, `${ref}:${before}`)
-  const newBytes = worktree ? workTreeFile(full, root) : blob(root, `:${clean}`)
+  const oldBytes =
+    ref === null ? yield* blob(root, `:${before}`) : ref === EMPTY_TREE ? null : yield* blob(root, `${ref}:${before}`)
+  const newBytes = worktree ? workTreeFile(full, root) : yield* blob(root, `:${clean}`)
 
   const oldSide = side(oldBytes, before)
   const newSide = side(newBytes, clean)

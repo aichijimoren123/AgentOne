@@ -7,9 +7,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { thinkingLabel, thinkingLevelsOf } from '@/lib/thinking'
-import { POPOVER_RADIUS } from '@/lib/squircle'
 import { formatTokens } from '@/lib/tokens'
-import { Squircle } from '@/components/ui/squircle'
 import { cn } from '@/lib/utils'
 import { pickerClass } from './toolbar-styles'
 import type { ModelOption, ThinkingLevel } from '@/types'
@@ -126,12 +124,8 @@ function groupModels(models: ModelOption[], multipleProviders: boolean): GroupBu
   return [...map.entries()].map(([label, items]) => ({ label, items }))
 }
 
-/** The picker's surfaces (the menu, the side panel): continuous corners, the picker lift, a `--border` ring. */
-const popupSquircle = {
-  radius: POPOVER_RADIUS,
-  edge: { token: '--border', outside: true },
-  shadow: '--shadow-picker',
-} as const
+const popupSurface =
+  'rounded-(--radius-popover) bg-popover text-popover-foreground shadow-(--shadow-picker) ring-1 ring-border'
 
 /**
  * Models come from pi on the server: whatever its credentials can reach.
@@ -310,49 +304,39 @@ function ModelPopover({
             aria-label={listOnly ? 'Choose a model' : 'Model and effort'}
             className={cn(
               'relative flex max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col duration-240 ease-(--ease-continuity) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
-              'text-popover-foreground',
+              popupSurface,
               listOnly ? 'w-60' : 'w-56',
             )}
           >
             {effort === null ? (
-              <Squircle {...popupSquircle} className="flex flex-col bg-popover">
-                {modelList}
-              </Squircle>
+              modelList
             ) : (
               <>
-                <Squircle {...popupSquircle} className="bg-popover">
-                  <div
-                    ref={menuRef}
-                    role="menu"
-                    aria-label="Model and effort"
-                    className="p-1"
-                    onKeyDown={onMenuKeyDown}
-                  >
-                    <MenuRow
-                      id="effort"
-                      label="Effort"
-                      value={thinkingLabel(effort)}
-                      active={panel === 'effort'}
-                      onOpen={() => setPanel('effort')}
-                    />
-                    <div role="separator" className="mx-2 my-1 h-px bg-border-subtle" />
-                    <MenuRow
-                      id="model"
-                      label="Model"
-                      value={currentDisplay.base}
-                      active={panel === 'model'}
-                      onOpen={() => setPanel('model')}
-                    />
-                  </div>
-                </Squircle>
+                <div ref={menuRef} role="menu" aria-label="Model and effort" className="p-1" onKeyDown={onMenuKeyDown}>
+                  <MenuRow
+                    id="effort"
+                    label="Effort"
+                    value={thinkingLabel(effort)}
+                    active={panel === 'effort'}
+                    onOpen={() => setPanel('effort')}
+                  />
+                  <div role="separator" className="mx-2 my-1 h-px bg-border-subtle" />
+                  <MenuRow
+                    id="model"
+                    label="Model"
+                    value={currentDisplay.base}
+                    active={panel === 'model'}
+                    onOpen={() => setPanel('model')}
+                  />
+                </div>
 
                 {/* Side panel: to the left of the menu, bottom-aligned since the menu opens upward. */}
                 {shownPanel ? (
-                  <Squircle
+                  <div
                     ref={panelRef}
-                    {...popupSquircle}
                     className={cn(
-                      'absolute right-[calc(100%+6px)] bottom-0 flex flex-col bg-popover',
+                      'absolute right-[calc(100%+6px)] bottom-0 flex flex-col',
+                      popupSurface,
                       shownPanel === 'model' ? 'w-60' : 'w-44',
                     )}
                   >
@@ -366,7 +350,7 @@ function ModelPopover({
                         onBack={() => backToMenu('effort')}
                       />
                     )}
-                  </Squircle>
+                  </div>
                 ) : null}
               </>
             )}

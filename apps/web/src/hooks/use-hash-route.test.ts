@@ -1,9 +1,13 @@
 import { afterEach, expect, mock, test } from 'bun:test'
 import { act, renderHook } from '@testing-library/react'
-import { composeSessionAction } from './use-session-route'
+import { createElement, useState, type ReactNode } from 'react'
+import { ChatContext, type ChatContextValue } from '@/state/chat-context'
+import { composeSessionAction, useSessionRoute } from './use-session-route'
 import {
   backToHostList,
   browserAnimated,
+  MOBILE_STACK_STATE,
+  navigate,
   newChatRoutePath,
   paneKey,
   parseHashRoute,
@@ -127,4 +131,115 @@ test('a Back the browser already animated (iOS edge swipe) changes the page with
   })
   expect(result.current).toEqual({ name: 'chat' })
   expect(start).toHaveBeenCalledTimes(1)
+})
+
+/** startViewTransition as browsers run it: the update waits until the old page has been captured. */
+function deferredViewTransition() {
+  const pending: (() => void)[] = []
+  const start = mock((update: () => void) => {
+    pending.push(update)
+  })
+  ;(document as { startViewTransition?: unknown }).startViewTransition = start
+  return {
+    start,
+    /** Captures the old page (returns which route was on screen), then runs the update. */
+    capture(read: () => unknown) {
+      const update = pending.shift()
+      const old = read()
+      act(() => update?.())
+      return old
+    },
+  }
+}
+
+test('a Back renders the list only when the slide has captured the chat, in every route hook', () => {
+  window.history.replaceState(null, '', '/#/w/p1')
+  window.history.pushState(null, '', '/#/w/p1/s/s1')
+  const first = renderHook(() => useHashRoute())
+  const second = renderHook(() => useHashRoute())
+  // Bring the module's current route to the chat, without a slide.
+  act(() => {
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  expect(first.result.current).toEqual({ name: 'chat', projectId: 'p1', sessionId: 's1' })
+  const vt = deferredViewTransition()
+
+  // A browser Back: popstate, then the hashchange the browser queues after it.
+  act(() => {
+    window.history.replaceState(null, '', '/#/w/p1')
+    window.dispatchEvent(popstate(false))
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  expect(vt.start).toHaveBeenCalledTimes(1)
+  const old = vt.capture(() => [first.result.current, second.result.current])
+  expect(old).toEqual([
+    { name: 'chat', projectId: 'p1', sessionId: 's1' },
+    { name: 'chat', projectId: 'p1', sessionId: 's1' },
+  ])
+  expect(first.result.current).toEqual({ name: 'chat', projectId: 'p1' })
+  expect(second.result.current).toEqual({ name: 'chat', projectId: 'p1' })
+  first.unmount()
+  second.unmount()
+})
+
+test('tapping a second chat after Back slides once, from the list to that chat', () => {
+  const phone = window.matchMedia
+  window.matchMedia = ((query: string) => ({
+    matches: query === '(max-width: 767px)',
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia
+  window.history.replaceState(null, '', '/#/w/p1')
+
+  let open: (id: string) => void = () => {}
+  function Chat({ children }: { children: ReactNode }) {
+    const [activeSessionId, setActive] = useState<string | null>(null)
+    open = setActive
+    const value = { activeSessionId, openSession: setActive, startNewChat: () => setActive(null) }
+    return createElement(ChatContext.Provider, { value: value as unknown as ChatContextValue }, children)
+  }
+  const { result, unmount } = renderHook(
+    () => {
+      useSessionRoute()
+      return useHashRoute()
+    },
+    { wrapper: Chat },
+  )
+  act(() => {
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  const vt = deferredViewTransition()
+  const list = { name: 'chat', projectId: 'p1' }
+  /** A row tap: MobileSessionList opens the session and navigates in one handler. */
+  function tap(id: string) {
+    act(() => {
+      open(id)
+      navigate(sessionRoutePath(id, null, 'p1'), { state: MOBILE_STACK_STATE })
+    })
+  }
+
+  tap('s1')
+  expect(vt.start).toHaveBeenCalledTimes(1)
+  expect(vt.capture(() => result.current)).toEqual(list)
+  expect(result.current).toEqual({ ...list, sessionId: 's1' })
+
+  act(() => {
+    window.history.back()
+    window.dispatchEvent(popstate(false))
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  expect(vt.start).toHaveBeenCalledTimes(2)
+  expect(vt.capture(() => result.current)).toEqual({ ...list, sessionId: 's1' })
+  expect(result.current).toEqual(list)
+
+  // The chat opened before stays active on the list, so this tap changes it from s1 to s2.
+  tap('s2')
+  expect(vt.start).toHaveBeenCalledTimes(3)
+  expect(vt.capture(() => result.current)).toEqual(list)
+  expect(result.current).toEqual({ ...list, sessionId: 's2' })
+  expect(window.location.hash).toBe('#/w/p1/s/s2')
+  expect(window.history.state).toEqual(MOBILE_STACK_STATE)
+  unmount()
+  window.matchMedia = phone
 })

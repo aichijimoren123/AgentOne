@@ -74,10 +74,16 @@ export function newChatRoutePath(terminalId = currentTerminal()) {
 export function useHashRoute(): Route {
   const [hash, setHash] = useState(() => window.location.hash)
   useEffect(() => {
+    routeSetters.add(setHash)
     const onChange = (event: Event) => {
       const next = parseHashRoute(window.location.hash)
       const changedPane = paneKey(next) !== paneKey(currentRoute)
       currentRoute = next
+      // A slide has started but not yet snapshotted the page it leaves. Each hook listens for itself, so
+      // only the first one sees the pane change; the others (and a popstate's trailing hashchange) wait
+      // for the transition to render the URL. Rendering now would put the new page in the "before"
+      // snapshot, and the slide would show the new page sliding in over itself.
+      if (transitionPending && transitionDepth === 0 && !changedPane) return
       const update = () => flushSync(() => setHash(window.location.hash))
       // `navigate` dispatches this event itself, inside the transition it already started. After an iOS
       // edge swipe (or Android's predictive Back) the browser has already animated the page away, so a
@@ -87,13 +93,14 @@ export function useHashRoute(): Route {
         return
       }
       document.documentElement.dataset.nav = 'back'
-      runViewTransition(update)
+      runViewTransition(renderRoute)
     }
     // pushState does not emit hashchange; Back/Forward emit popstate, and browsers also emit
     // hashchange when the fragment changes. Either one is enough — the second sees the same pane.
     window.addEventListener('hashchange', onChange)
     window.addEventListener('popstate', onChange)
     return () => {
+      routeSetters.delete(setHash)
       window.removeEventListener('hashchange', onChange)
       window.removeEventListener('popstate', onChange)
     }
@@ -102,7 +109,25 @@ export function useHashRoute(): Route {
 }
 
 let transitionDepth = 0
+/** A view transition has started and its update has not run yet. */
+let transitionPending = false
 let currentRoute: Route = typeof window === 'undefined' ? { name: 'chat' } : parseHashRoute(window.location.hash)
+/** Every mounted `useHashRoute`, so a transition's update renders the URL in all of them at once. */
+const routeSetters = new Set<(hash: string) => void>()
+
+function renderRoute() {
+  flushSync(() => {
+    for (const setHash of routeSetters) setHash(window.location.hash)
+  })
+}
+
+/**
+ * The route the app is on or is heading to. During a page slide the URL is written only when the
+ * transition runs its update, so this can be ahead of what `useHashRoute` has rendered.
+ */
+export function targetRoute(): Route {
+  return currentRoute
+}
 
 /** True when the browser played its own Back/Forward animation for this history change (`hasUAVisualTransition`). */
 export function browserAnimated(event: Event) {
@@ -129,6 +154,9 @@ export function navigate(path: string, options?: NavigateOptions) {
     } finally {
       transitionDepth -= 1
     }
+    // A same-pane navigate while this slide was pending may have written the URL already, so `apply`
+    // found nothing to change and sent no event. Render it either way.
+    renderRoute()
   })
 }
 
@@ -228,7 +256,11 @@ function runViewTransition(update: () => void) {
     return
   }
   if (prefersReducedMotion()) document.documentElement.dataset.nav = 'reduced'
-  start(update)
+  transitionPending = true
+  start(() => {
+    transitionPending = false
+    update()
+  })
 }
 
 export function parseHashRoute(hash: string): Route {

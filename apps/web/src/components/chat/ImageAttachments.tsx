@@ -8,7 +8,7 @@ import type { Attachment as SentAttachment, ImageDraft } from '@/types'
 
 /** A square image tile: the picture alone, with an ink hairline so white images keep an edge. */
 const tile =
-  'block overflow-hidden bg-surface-subtle ring-1 ring-ink/8 outline-none transition-[box-shadow] focus-visible:ring-2 focus-visible:ring-ring'
+  'block overflow-hidden bg-surface-subtle ring-1 ring-hairline-composer outline-none transition-[box-shadow] focus-visible:ring-2 focus-visible:ring-ring'
 
 /**
  * Images waiting in the composer: only the picture, at 64px, so the draft stays about the words. A tap

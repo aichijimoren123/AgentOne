@@ -110,6 +110,9 @@
   --color-border: var(--border);
   --color-border-subtle: var(--border-subtle);
   --color-border-strong: var(--border-strong);
+  --color-hairline-popover: var(--hairline-popover);
+  --color-hairline-composer: var(--hairline-composer);
+  --color-hairline-composer-card: var(--hairline-composer-card);
   --color-input: var(--input);
   --color-ring: var(--ring);
 
@@ -228,6 +231,11 @@
   --border-subtle: rgb(10 10 12 / 0.06);
   --border: rgb(10 10 12 / 0.085);
   --border-strong: rgb(10 10 12 / 0.14);
+  /* Edges of things that float or sit on another surface (DESIGN.md → Colors → Hairlines): menus, dialogs and
+     hover cards; the composer tray at rest (focused it is --border-strong) and image tiles; the composer's card. */
+  --hairline-popover: rgb(10 10 12 / 0.1);
+  --hairline-composer: rgb(10 10 12 / 0.08);
+  --hairline-composer-card: rgb(10 10 12 / 0.07);
   --input: rgb(10 10 12 / 0.12);
   --ring: #2563eb;
 
@@ -301,6 +309,9 @@
   --border-subtle: rgb(237 237 239 / 0.07);
   --border: rgb(237 237 239 / 0.1);
   --border-strong: rgb(237 237 239 / 0.16);
+  --hairline-popover: rgb(237 237 239 / 0.12);
+  --hairline-composer: rgb(237 237 239 / 0.1);
+  --hairline-composer-card: rgb(237 237 239 / 0.09);
   --input: rgb(237 237 239 / 0.14);
   --ring: #5b93f7;
 
@@ -384,6 +395,9 @@ html[data-contrast='more'] {
   --border-subtle: rgb(10 10 12 / 0.1);
   --border: rgb(10 10 12 / 0.14);
   --border-strong: rgb(10 10 12 / 0.22);
+  --hairline-popover: rgb(10 10 12 / 0.16);
+  --hairline-composer: rgb(10 10 12 / 0.14);
+  --hairline-composer-card: rgb(10 10 12 / 0.12);
   --input: rgb(10 10 12 / 0.2);
   --sidebar-border: rgb(10 10 12 / 0.1);
 }
@@ -393,6 +407,9 @@ html.dark[data-contrast='more'] {
   --border-subtle: rgb(237 237 239 / 0.12);
   --border: rgb(237 237 239 / 0.16);
   --border-strong: rgb(237 237 239 / 0.26);
+  --hairline-popover: rgb(237 237 239 / 0.18);
+  --hairline-composer: rgb(237 237 239 / 0.16);
+  --hairline-composer-card: rgb(237 237 239 / 0.14);
   --input: rgb(237 237 239 / 0.22);
   --sidebar-border: rgb(237 237 239 / 0.12);
 }

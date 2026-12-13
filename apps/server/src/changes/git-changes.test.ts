@@ -5,10 +5,13 @@ import { join } from 'node:path'
 import {
   ChangesError,
   changesPatch,
+  changesPatchAsync,
   listChanges,
+  listChangesAsync,
   parseNameStatus,
   parseNumstat,
   readChangedFile,
+  readChangedFileAsync,
   repoRelative,
   type ChangeList,
 } from './git-changes.ts'
@@ -278,4 +281,60 @@ test('the patch has a section per changed file, untracked ones as added, and can
   expect(changesPatch(dir, 'staged')?.patch).toBe('')
   rmSync(join(dir, '.git'), { recursive: true, force: true })
   expect(changesPatch(dir, 'uncommitted')).toBeNull()
+})
+
+test('a list cut to some paths counts only those: a rename by either name, untracked files only when named', () => {
+  repo()
+  write('edit.ts', 'const a = 1\nconst b = 3\nconst c = 4\n')
+  write('keep.txt', 'one\n')
+  sh('mv', 'old-name.txt', 'new-name.txt')
+  write('src/new.ts', 'export {}\nexport const x = 1\n')
+  write('src/other.ts', 'not asked for\n')
+
+  const list = listChanges(dir, 'uncommitted', { paths: ['old-name.txt', 'src/new.ts', 'edit.ts', 'never.txt'] })
+  expect(files(list)).toEqual([
+    { path: 'edit.ts', status: 'modified', additions: 2, deletions: 1 },
+    { path: 'new-name.txt', status: 'renamed', additions: 0, deletions: 0, oldPath: 'old-name.txt' },
+    { path: 'src/new.ts', status: 'added', additions: 2, deletions: 0 },
+  ])
+  expect(list).toMatchObject({ git: true, branch: 'main', additions: 4, deletions: 1, truncated: false })
+  // The same file found under its new name, and nothing at all when no path is asked about.
+  expect(files(listChanges(dir, 'uncommitted', { paths: ['new-name.txt'] })).map((file) => file.path)).toEqual([
+    'new-name.txt',
+  ])
+  expect(listChanges(dir, 'uncommitted', { paths: [] })).toMatchObject({ git: true, files: [], additions: 0 })
+})
+
+test('the async readers the routes use answer exactly what the sync ones do', async () => {
+  expect(await listChangesAsync(dir, 'uncommitted')).toEqual({ git: false })
+  await expect(readChangedFileAsync(dir, 'uncommitted', 'a.txt')).rejects.toBeInstanceOf(ChangesError)
+
+  repo()
+  write('edit.ts', 'const a = 1\nconst b = 3\n')
+  sh('mv', 'old-name.txt', 'new-name.txt')
+  write('src/new.ts', 'export {}\n')
+  sh('add', 'edit.ts')
+  write('keep.txt', 'one\nTWO\nthree\n')
+
+  for (const mode of ['uncommitted', 'unstaged', 'staged', 'branch'] as const) {
+    expect(await listChangesAsync(dir, mode)).toEqual(listChanges(dir, mode))
+    expect(await changesPatchAsync(dir, mode)).toEqual(changesPatch(dir, mode))
+  }
+  const paths = ['keep.txt', 'src/new.ts']
+  expect(await listChangesAsync(dir, 'uncommitted', { paths })).toEqual(listChanges(dir, 'uncommitted', { paths }))
+  expect(await changesPatchAsync(dir, 'uncommitted', { paths, ignoreWhitespace: true })).toEqual(
+    changesPatch(dir, 'uncommitted', { paths, ignoreWhitespace: true }),
+  )
+  expect(await readChangedFileAsync(dir, 'uncommitted', 'new-name.txt', 'old-name.txt')).toEqual(
+    readChangedFile(dir, 'uncommitted', 'new-name.txt', 'old-name.txt'),
+  )
+  expect(await readChangedFileAsync(dir, 'staged', 'edit.ts')).toEqual(readChangedFile(dir, 'staged', 'edit.ts'))
+  await expect(readChangedFileAsync(dir, 'uncommitted', '../out.txt')).rejects.toThrow('Use a path inside the project.')
+})
+
+test('many async reads at once all finish, a few git processes at a time', async () => {
+  repo()
+  write('edit.ts', 'changed\n')
+  const lists = await Promise.all(Array.from({ length: 20 }, () => listChangesAsync(dir, 'uncommitted')))
+  for (const list of lists) expect(files(list).map((file) => file.path)).toEqual(['edit.ts'])
 })
