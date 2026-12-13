@@ -36,7 +36,7 @@ import {
 /** Chats: creating and changing them, sending messages, approvals, and their live streams. */
 export function mountChatRoutes(
   app: App,
-  { db, hub, agent, waker, tasks, attachments, admin, boundHost, piSync, streams, shells, dataDir }: Services,
+  { db, hub, agent, waker, tasks, attachments, uploads, admin, boundHost, piSync, streams, shells, dataDir }: Services,
 ) {
   // Index only: titles and previews, not transcript bodies. `fast=1` skips fs scan (SQLite state DB only).
   // Optional `limit` / `cursor` / `projectId` / `q` enable Codex-style keyset-paginated listing.
@@ -163,6 +163,8 @@ export function mountChatRoutes(
     tasks.discardSession(id)
     const worktree = await dropWorktree(id, existing.projectPath)
     const removed = deleteSession(db, id)
+    // Its uploads stay for the file library (docs/plan/file-attachments.md §8 Q2); only the links go.
+    uploads.dropSessionRefs(id)
     if (removed) {
       attachments.remove(removed.attachments)
       if (removed.piSessionFile) rmSync(removed.piSessionFile, { force: true })
@@ -285,16 +287,51 @@ export function mountChatRoutes(
     c.json(await agent.withdraw(c.req.param('id'), c.req.param('messageId'))),
   )
 
-  app.get('/api/attachments/:id', (c) => {
-    const found = attachments.file(c.req.param('id'))
-    if (!found) return c.json({ error: 'Not found.' }, 404)
-    return new Response(found.handle, {
-      headers: {
-        'content-type': found.mimeType,
-        'cache-control': 'private, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
-      },
+  /**
+   * One file for a message: the raw bytes are the body, the name is `X-File-Name` (percent-encoded), the type is
+   * `Content-Type`. It belongs to no chat until a message sends it (docs/plan/file-attachments.md §3).
+   */
+  app.post('/api/uploads', async (c) => {
+    let name: string
+    try {
+      name = decodeURIComponent(c.req.header('x-file-name') ?? '')
+    } catch {
+      return c.json({ error: 'The file name did not arrive intact.' }, 400)
+    }
+    const length = c.req.header('content-length')
+    const upload = await uploads.save({
+      name,
+      mimeType: c.req.header('content-type'),
+      body: c.req.raw.body,
+      declaredSize: length && /^\d+$/.test(length) ? Number(length) : null,
     })
+    return c.json({ upload }, 201)
+  })
+
+  /** Removes a file from the composer before it was sent. A sent file stays: 409. */
+  app.delete('/api/uploads/:id', (c) => {
+    uploads.discard(c.req.param('id'))
+    return c.json({ ok: true })
+  })
+
+  app.get('/api/attachments/:id', (c) => {
+    const id = c.req.param('id')
+    const image = attachments.file(id)
+    const upload = image ? null : uploads.file(id)
+    const found = image ?? upload
+    if (!found || found.handle.size === 0) return c.json({ error: 'Not found.' }, 404)
+    const headers: Record<string, string> = {
+      'content-type': found.mimeType,
+      'cache-control': 'private, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+    }
+    // Only the pictures the composer sends open in place. Anything else, html and svg included, downloads and
+    // runs nothing: opened on this origin it could act as the signed-in user.
+    if (!INLINE_TYPES.has(found.mimeType)) {
+      headers['content-disposition'] = contentDisposition(upload?.name ?? id)
+      headers['content-security-policy'] = 'sandbox'
+    }
+    return new Response(found.handle, { headers })
   })
 
   app.post('/api/sessions/:id/abort', async (c) => c.json(await agent.abort(c.req.param('id'))))
@@ -408,4 +445,17 @@ function describeApprovalAction(mode: ApprovalMode, title?: string) {
   return mode === 'full'
     ? `Grant Full access (run commands and edit any file without asking)${target}`
     : `Enable Auto-approve for safe workspace edits and commands${target}`
+}
+
+/** Types `/api/attachments/:id` shows in place: the images the composer attaches. */
+const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+
+/** `attachment` with the name as an ASCII fallback and, for anything else, RFC 5987 UTF-8. */
+export function contentDisposition(name: string) {
+  const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')
+  const encoded = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  )
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`
 }

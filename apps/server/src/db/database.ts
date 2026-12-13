@@ -201,6 +201,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   migratePushSubscriptions(db)
   migrateQueue(db)
   migrateWorktrees(db)
+  migrateUploads(db)
   settleInterruptedWork(db)
   const { n } = db.query(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }
   if (n === 0) createProject(db, basename(defaultWorkspace) || 'Workspace', defaultWorkspace)
@@ -244,6 +245,36 @@ function settleInterruptedWork(db: Database) {
  */
 function migrateQueue(db: Database) {
   addColumns(db, 'messages', [['queued', 'TEXT']])
+}
+
+/**
+ * Files uploaded for messages (docs/plan/file-attachments.md §3). `sent_at` is NULL while the upload is a
+ * draft in the composer. `upload_refs` says which chat and message sent it. It has no foreign keys to chats or
+ * messages: a transcript rebuild replaces message rows, and a deleted chat keeps its uploads for the file library.
+ */
+function migrateUploads(db: Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS uploads (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      sha256 TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      sent_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_uploads_sha256 ON uploads(sha256);
+    CREATE INDEX IF NOT EXISTS idx_uploads_drafts ON uploads(created_at) WHERE sent_at IS NULL;
+    CREATE TABLE IF NOT EXISTS upload_refs (
+      upload_id TEXT NOT NULL REFERENCES uploads(id) ON DELETE CASCADE,
+      session_id TEXT NOT NULL,
+      message_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (upload_id, message_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_upload_refs_message ON upload_refs(message_id);
+    CREATE INDEX IF NOT EXISTS idx_upload_refs_session ON upload_refs(session_id);
+  `)
 }
 
 /**

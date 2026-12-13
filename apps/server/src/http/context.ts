@@ -4,6 +4,7 @@ import type { Agent } from '../agent/agent.ts'
 import type { AdminGate } from '../auth/admin.ts'
 import type { AuthEnv } from '../auth/account-auth.ts'
 import type { AttachmentStore } from '../chat/attachments.ts'
+import type { UploadStore } from '../chat/uploads.ts'
 import type { SyncDeps } from '../chat/pi-session-sync.ts'
 import type { Hub } from '../events/hub.ts'
 import type { ModelService } from '../models/models.ts'
@@ -37,6 +38,8 @@ export type Services = {
   /** Signing in to OAuth-protected MCP servers, writing pi's `mcp-auth.json`. */
   mcpOAuth: McpOAuthService
   attachments: AttachmentStore
+  /** Files uploaded for messages: any type, kept in `<data>/attachments/<id>/`. */
+  uploads: UploadStore
   admin: AdminGate
   /**
    * This process is a host already bound to a hub account. Full access on it does not ask for

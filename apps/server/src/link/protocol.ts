@@ -43,6 +43,7 @@ export const FORWARDED_REQUEST_HEADERS = [
   'x-hub-signature-256',
   'x-github-event',
   'x-github-delivery',
+  'x-file-name',
   'user-agent',
 ]
 
@@ -53,6 +54,8 @@ export const FORWARDED_RESPONSE_HEADERS = [
   'content-disposition',
   'etag',
   'last-modified',
+  'content-security-policy',
+  'x-content-type-options',
 ]
 
 export type Headers_ = Record<string, string>

@@ -55,9 +55,10 @@ L10 之后：输入框可以附任意文件（点选、拖入、粘贴，桌面�
 **存储**
 
 - 字节：`<data>/attachments/<id>/<清洗后的原名>`。旧图片 `<data>/attachments/<id>.<ext>` 不动；`file(id)` 先找旧格式，再找目录。
-- 元数据：新表 `uploads(id TEXT PRIMARY KEY, name, mime_type, size, sha256, created_at)`，`sha256` 建索引。sha256 在写盘时顺手算。
-- 引用：新表 `upload_refs(upload_id, message_id, PRIMARY KEY (upload_id, message_id))`。一个上传可以被多条消息、多个对话引用：这是给以后的“文件库”留的（§8 Q2），本期每个上传只会被一条消息引用。
-- 清理：启动时和每小时一次，只删**从没被引用过**且 `created_at < now - 24h` 的上传（行和文件）。被引用过的上传不随对话删除而删除（§8 Q2），删对话只删 `upload_refs`。
+- 元数据：新表 `uploads(id TEXT PRIMARY KEY, name, mime_type, size, sha256, created_at, sent_at)`，`sha256` 建索引。sha256 在写盘时顺手算。`sent_at` 为空表示还是输入框里的草稿。
+- 引用：新表 `upload_refs(upload_id, session_id, message_id, created_at, PRIMARY KEY (upload_id, message_id))`。一个上传可以被多条消息、多个对话引用：这是给以后的“文件库”留的（§8 Q2），本期每个上传只会被一条消息引用。只对 `uploads` 加外键；不对 sessions / messages 加，因为转录重建会换掉消息行（`message_id` 会变旧，`session_id` 仍然有效），删对话也不该连带删上传。
+- 清理：启动时和每小时一次，只删 `sent_at IS NULL` 且 `created_at < now - 24h` 的上传（行和文件）；顺带删掉表里没有、超过 24h 的 `att_*` 目录（上传到一半崩溃留下的）。发出去的上传不随对话删除而删除（§8 Q2），删对话只删 `upload_refs`。撤回排队消息时，没有别的消息引用的上传变回草稿（`sent_at` 清空，`created_at` 重新计时）。
+- 中心转发：`link/protocol.ts` 的请求头白名单加 `x-file-name`，响应头白名单加 `content-security-policy`、`x-content-type-options`。
 
 **取消**：`DELETE /api/uploads/:id`，只能删还没发出去的。输入框里移除文件卡片时调用；调用失败不提示，交给定时清理。
 
