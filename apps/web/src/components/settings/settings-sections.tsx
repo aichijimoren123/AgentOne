@@ -1,5 +1,16 @@
 import type { ReactNode } from 'react'
-import { Activity, AppWindow, BellRing, Box, Laptop, Palette, Settings, User, type LucideIcon } from 'lucide-react'
+import {
+  Activity,
+  AppWindow,
+  BellRing,
+  Box,
+  FolderGit2,
+  Laptop,
+  Palette,
+  Settings,
+  User,
+  type LucideIcon,
+} from 'lucide-react'
 import { useTerminals } from '@/state/terminal-context'
 import { AccountSection } from './AccountSection'
 import { ActivitySection } from './ActivitySection'
@@ -9,6 +20,7 @@ import { BackgroundSection } from './BackgroundSection'
 import { GeneralSection } from './GeneralSection'
 import { ModelsSection } from './ModelsSection'
 import { TerminalsGroup } from './TerminalsGroup'
+import { WorktreesSection } from './WorktreesSection'
 
 export type Section = {
   id: string
@@ -75,6 +87,15 @@ export const ALL_SECTIONS: Section[] = [
     hostScoped: true,
     keywords: 'background tasks commands jobs running events history audit log',
     render: () => <ActivitySection />,
+  },
+  {
+    id: 'worktrees',
+    label: 'Worktrees',
+    description: 'The space chats’ worktrees take on disk, and freeing it.',
+    icon: FolderGit2,
+    hostScoped: true,
+    keywords: 'worktree git branch storage disk space size free clean up release delete idle automatic',
+    render: () => <WorktreesSection />,
   },
   {
     id: 'hosts',
