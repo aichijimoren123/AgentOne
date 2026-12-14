@@ -1,0 +1,52 @@
+# A pushed `v*` tag, normally from `bun run release publish` (AGENTS.md → 发版). The CI checks run on the tagged
+# commit; only when they pass is a GitHub Release made, titled with the tag and carrying the tag's notes.
+# A tag whose checks fail gets no Release: fix it on main and cut the next patch.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag matches the version
+        run: |
+          for file in package.json apps/server/package.json apps/web/package.json; do
+            version="$(jq -r .version "$file")"
+            if [ "v$version" != "$TAG" ]; then
+              echo "::error file=$file::$file says $version, the tag is $TAG"
+              exit 1
+            fi
+          done
+
+      - name: Notes from the tag
+        run: |
+          # The annotated tag object, not just the commit it points at.
+          git fetch --force --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG"
+          git for-each-ref "refs/tags/$TAG" --format='%(contents:body)' > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: GitHub Release
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+          fi
