@@ -15,6 +15,7 @@
 - `bun run lint` 不能有 error；warning 尽量不新增。
 - 不要在仓库外的配置下跑 Prettier（比如 `npx prettier` 不带本仓库配置），否则会把引号和分号改成默认风格。
 - 一次跑完所有检查：`bun run check`（格式、lint、类型、测试）。
+- PR 和推到 `main` 时，GitHub Actions 会自动跑同样的检查，外加前端构建（`.github/workflows/ci.yml`）。本地先跑 `bun run check` 能省一轮等待。
 - 纯格式化的提交记进 `.git-blame-ignore-revs`；本地执行一次 `git config blame.ignoreRevsFile .git-blame-ignore-revs`，`git blame` 就会跳过它们。
 
 ## 移动端适配
