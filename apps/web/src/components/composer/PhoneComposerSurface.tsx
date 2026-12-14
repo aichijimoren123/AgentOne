@@ -95,9 +95,10 @@ export function PhoneComposerSurface({
         </div>
       </div>
 
-      <div data-slot="composer-toolbar" className="flex h-12 items-center gap-1 px-2">
+      {/* The row's gaps and empty middle count as the message: a tap there focuses it (data-focus-text). */}
+      <div data-slot="composer-toolbar" data-focus-text className="flex h-12 items-center gap-1 px-2">
         {plus}
-        <div className="relative flex min-w-0 flex-1 items-center self-stretch">
+        <div data-focus-text className="relative flex min-w-0 flex-1 items-center self-stretch">
           <button
             type="button"
             data-new-chat-bar={expanded ? undefined : ''}

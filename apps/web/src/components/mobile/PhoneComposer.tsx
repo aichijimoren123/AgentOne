@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { errorMessage } from '@/api/client'
 import { DraftFiles } from '@/components/chat/FileAttachments'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
@@ -20,6 +20,8 @@ import { usePrefs } from '@/state/prefs'
 import type { ImageDraft } from '@/types'
 
 const MAX_IMAGES = 6
+/** How long after the photo picker closes a tap on the dimmed list is still the picker's, not the person's. */
+const PICKER_SETTLE_MS = 600
 
 type PhoneComposerProps = {
   expanded: boolean
@@ -43,6 +45,11 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const imagesRef = useRef(images)
+  /**
+   * Until when a click on the backdrop is ignored. iOS can land a stray click on the page as its photo picker
+   * closes, which shut the card on the images just chosen. Infinity while the picker is up.
+   */
+  const pickingUntil = useRef(0)
   const keyboardInset = useKeyboardInset(expanded)
   const touchKeyboard = useMediaQuery(TOUCH_KEYBOARD_QUERY)
   const sendKey = usePrefs((state) => state.sendKey)
@@ -63,6 +70,17 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
     return () => {
       for (const image of imagesRef.current) URL.revokeObjectURL(image.preview)
     }
+  }, [])
+
+  // The picker was dismissed without a choice. React has no prop for the input's `cancel` event.
+  useEffect(() => {
+    const input = fileRef.current
+    if (!input) return
+    const closed = () => {
+      pickingUntil.current = Date.now() + PICKER_SETTLE_MS
+    }
+    input.addEventListener('cancel', closed)
+    return () => input.removeEventListener('cancel', closed)
   }, [])
 
   useEffect(() => {
@@ -96,6 +114,8 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
 
   /** Pictures the model can see go in as images; anything else goes as a file (docs/plan/file-attachments.md §6). */
   async function addFiles(files: File[]) {
+    // Chosen from the shut row, or the card was shut meanwhile: the attachments live in the card, so open it.
+    if (files.length && !expanded) expand()
     const list = canAttach ? files.filter(isComposerImage) : []
     const others = files.filter((file) => !list.includes(file))
     if (others.length) {
@@ -154,6 +174,25 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
     textareaRef.current?.focus()
   }
 
+  function pickAttachments() {
+    if (!expanded) expand()
+    pickingUntil.current = Number.POSITIVE_INFINITY
+    fileRef.current?.click()
+  }
+
+  function pickerClosed() {
+    pickingUntil.current = Date.now() + PICKER_SETTLE_MS
+  }
+
+  /**
+   * A tap on the card's padding, the gap above the message, or the empty middle of the row focuses the message,
+   * so the keyboard comes up wherever the card is tapped, not only on the two lines of the field.
+   */
+  function onBoxClick(event: MouseEvent<HTMLFormElement>) {
+    const target = event.target as HTMLElement
+    if (target === event.currentTarget || target.dataset.focusText !== undefined) open()
+  }
+
   return (
     <>
       {expanded ? (
@@ -162,7 +201,14 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
           aria-label="Close composer"
           data-phone-composer-backdrop=""
           className="fixed inset-0 z-20 bg-black/40"
-          onClick={() => onExpandedChange(false)}
+          onPointerDown={() => {
+            // A real press: the picker is long gone even if it never said so (no change or cancel event).
+            if (pickingUntil.current === Number.POSITIVE_INFINITY) pickingUntil.current = 0
+          }}
+          onClick={() => {
+            if (Date.now() < pickingUntil.current) return
+            onExpandedChange(false)
+          }}
         />
       ) : null}
       <div
@@ -184,6 +230,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
             expanded={expanded}
             placeholder="Plan, ask, build..."
             onOpen={open}
+            onClick={onBoxClick}
             onSubmit={(event: FormEvent) => {
               event.preventDefault()
               void submit()
@@ -251,7 +298,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                 }}
               />
             }
-            plus={<PhonePlusButton label="Attach photos or files" onClick={() => fileRef.current?.click()} />}
+            plus={<PhonePlusButton label="Attach photos or files" onClick={pickAttachments} />}
             picker={
               <ModelPicker
                 models={models}
@@ -280,6 +327,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
             multiple
             hidden
             onChange={(event) => {
+              pickerClosed()
               if (event.target.files) void addFiles([...event.target.files])
               event.target.value = ''
             }}

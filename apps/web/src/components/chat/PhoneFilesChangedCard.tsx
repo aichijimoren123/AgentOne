@@ -67,7 +67,7 @@ export function PhoneFilesChangedCard({ changes, turn }: { changes: TurnChanges;
                   <span className="flex shrink-0 items-center pr-3 [&_svg]:size-5">
                     <FileIcon name={name} />
                   </span>
-                  <span className="flex min-h-12 min-w-0 flex-1 items-center gap-3 border-b border-border-subtle pr-4 group-last:border-b-0">
+                  <span className="flex min-h-12 min-w-0 flex-1 items-center gap-3 border-b border-border-subtle mr-4 group-last:border-b-0">
                     <span className="min-w-0 flex-1 truncate text-body">{name}</span>
                     {counted && !counted.binary ? (
                       <Counts

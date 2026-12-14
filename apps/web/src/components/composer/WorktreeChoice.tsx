@@ -388,7 +388,7 @@ function PhoneRow({
         <span className="flex shrink-0 items-center pr-3">
           <Icon className="size-5 text-foreground/60" aria-hidden="true" strokeWidth={1.75} />
         </span>
-        <span className="flex min-h-12 min-w-0 flex-1 items-center gap-3 border-b border-border-subtle py-2.5 pr-3 group-last:border-b-0">
+        <span className="flex min-h-12 min-w-0 flex-1 items-center gap-3 border-b border-border-subtle py-2.5 mr-3 group-last:border-b-0">
           <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
             <span className={cn('truncate text-body', mono && 'font-mono', value && 'shrink-0')}>{title}</span>
             {value ? <span className="min-w-0 truncate font-mono text-body text-muted-foreground">{value}</span> : null}
