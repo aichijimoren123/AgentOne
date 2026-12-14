@@ -452,7 +452,7 @@ function Card({ label, children }: { label?: string; children: ReactNode }) {
 /** A row: name, then a value and chevron, or a switch. The line starts at the name. */
 function Row({ row, onOpen }: { row: RootRow; onOpen: (page: SettingsSheetPage) => void }) {
   const line =
-    'flex min-h-12 min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 pr-4 group-last:border-b-0'
+    'flex min-h-12 min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 mr-4 group-last:border-b-0'
   const rowClass =
     'flex w-full items-stretch pl-4 text-left transition-colors select-none active:bg-foreground/12 active:duration-0'
   const name = <span className="min-w-0 flex-1 truncate text-body">{row.label}</span>
@@ -508,7 +508,7 @@ function OptionList({ option, onChoose }: { option: OptionPage; onChoose: (value
                 onClick={() => onChoose(item.value)}
                 className="flex w-full items-stretch pl-4 text-left transition-colors select-none active:bg-foreground/12 active:duration-0"
               >
-                <span className="flex min-h-12 min-w-0 flex-1 items-center gap-3 border-b border-border-subtle py-2.5 pr-4 group-last:border-b-0">
+                <span className="flex min-h-12 min-w-0 flex-1 items-center gap-3 border-b border-border-subtle py-2.5 mr-4 group-last:border-b-0">
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className={cn('text-body', item.caution && 'text-destructive')}>{item.title}</span>
                     {item.description ? (

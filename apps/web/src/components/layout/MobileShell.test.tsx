@@ -64,6 +64,7 @@ const me: Me = {
 function renderShell(options?: {
   sessions?: Session[]
   model?: string | null
+  models?: ChatContextValue['models']
   panelOpen?: boolean
   onPanelOpenChange?: (open: boolean) => void
   /** The chat on screen; none by default. */
@@ -91,7 +92,7 @@ function renderShell(options?: {
     isStreaming: false,
     isWorking: false,
     unreadIds: new Set<string>(),
-    models: [],
+    models: options?.models ?? [],
     allModels: [],
     defaultModel: null,
     allEnabled: true,
@@ -241,6 +242,86 @@ test('the session-list composer expands in place into one card and sends from th
   fireEvent.click(screen.getByRole('button', { name: 'Close composer' }))
   expect(screen.getByRole('button', { name: 'Plan, ask, build...' })).toBeTruthy()
   expect(document.querySelector('[data-phone-composer-card]')).toBeNull()
+})
+
+const imageModel = [{ id: 'm1', name: 'Model One', provider: 'p', images: true }]
+
+function chooseImage() {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"][name="attachments"]')!
+  const file = new File(['GIF89a'], 'shot.gif', { type: 'image/gif' })
+  Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+  fireEvent.change(input)
+}
+
+test('the session-list composer’s + opens the card from the shut row, so the chosen images show', async () => {
+  window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
+  const { startNewChat } = renderShell({ model: 'm1', models: imageModel })
+  const input = document.querySelector<HTMLInputElement>('input[type="file"][name="attachments"]')!
+  const picked = mock(() => {})
+  input.click = picked
+
+  fireEvent.click(screen.getByRole('button', { name: 'Attach photos or files' }))
+  expect(picked).toHaveBeenCalledTimes(1)
+  expect(startNewChat).toHaveBeenCalledTimes(1)
+  expect(document.querySelector('[data-phone-composer-card]')).toBeTruthy()
+
+  await act(async () => chooseImage())
+  expect(document.querySelector('[data-phone-composer-card]')).toBeTruthy()
+  expect(screen.getByRole('button', { name: /Remove shot\.gif/ })).toBeTruthy()
+})
+
+test('a stray click on the dimmed list as the photo picker closes keeps the card open', async () => {
+  window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
+  renderShell({ model: 'm1', models: imageModel })
+  const input = document.querySelector<HTMLInputElement>('input[type="file"][name="attachments"]')!
+  input.click = () => {}
+  fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Attach photos or files' }))
+
+  // While the picker is up, and just after it closes, a click on the backdrop is the picker's, not a tap.
+  fireEvent.click(screen.getByRole('button', { name: 'Close composer' }))
+  expect(document.querySelector('[data-phone-composer-card]')).toBeTruthy()
+  await act(async () => chooseImage())
+  fireEvent.click(screen.getByRole('button', { name: 'Close composer' }))
+  expect(document.querySelector('[data-phone-composer-card]')).toBeTruthy()
+
+  // A real press later still shuts it.
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 650)))
+  fireEvent.click(screen.getByRole('button', { name: 'Close composer' }))
+  expect(document.querySelector('[data-phone-composer-card]')).toBeNull()
+})
+
+test('a real press on the backdrop shuts the card even when the picker never reported back', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
+  renderShell({ model: 'm1', models: imageModel })
+  const input = document.querySelector<HTMLInputElement>('input[type="file"][name="attachments"]')!
+  input.click = () => {}
+  fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Attach photos or files' }))
+
+  const backdrop = screen.getByRole('button', { name: 'Close composer' })
+  fireEvent.pointerDown(backdrop)
+  fireEvent.click(backdrop)
+  expect(document.querySelector('[data-phone-composer-card]')).toBeNull()
+})
+
+test('tapping the open card outside the field still focuses the message', () => {
+  window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
+  renderShell({ model: 'm1' })
+  fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
+  const message = screen.getByLabelText('Message')
+  const card = document.querySelector<HTMLElement>('[data-phone-composer-card]')!
+
+  for (const target of [
+    card,
+    card.querySelector<HTMLElement>('[data-slot="composer-toolbar"]')!,
+    card.querySelector<HTMLElement>('[data-slot="composer-toolbar"] > [data-focus-text]')!,
+  ]) {
+    message.blur()
+    expect(document.activeElement).not.toBe(message)
+    fireEvent.click(target)
+    expect(document.activeElement).toBe(message)
+  }
 })
 
 test('search filters this host by title and opens the matching session', async () => {

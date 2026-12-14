@@ -326,7 +326,7 @@ function McpRow({
       <Plug className="my-auto mr-3 size-5 shrink-0 text-foreground/60" aria-hidden="true" />
       <div
         data-slot="row-line"
-        className="flex min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 pr-4 group-last:border-b-0"
+        className="flex min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 mr-4 group-last:border-b-0"
       >
         <span className="min-w-0 flex-1 truncate text-body">{server.name}</span>
         {dot ? (
@@ -413,7 +413,7 @@ function Row({
         ) : null}
         <span
           data-slot="row-line"
-          className="flex min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 pr-4 group-last:border-b-0"
+          className="flex min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 mr-4 group-last:border-b-0"
         >
           <span className="flex min-w-0 flex-1 flex-col">
             <span data-slot="row-label" className={cn('truncate text-body', caution && 'text-destructive')}>

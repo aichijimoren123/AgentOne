@@ -54,9 +54,9 @@ export function PhoneGroup({
 
 const rowButton =
   'flex w-full items-stretch pl-4 text-left transition-colors select-none active:bg-foreground/12 active:duration-0 disabled:opacity-40 disabled:active:bg-transparent'
-/** The row's content; the hairline starts where the text does, like iOS. */
+/** The row's content; the hairline starts where the text does and stops 16px short of the edge, like iOS. */
 const rowLine =
-  'flex min-h-12 min-w-0 flex-1 items-center gap-3 border-b border-border-subtle py-2.5 pr-4 group-last:border-b-0'
+  'flex min-h-12 min-w-0 flex-1 items-center gap-3 border-b border-border-subtle py-2.5 mr-4 group-last:border-b-0'
 
 function RowText({ title, subtitle, tone }: { title: ReactNode; subtitle?: ReactNode; tone?: 'muted' }) {
   return (
