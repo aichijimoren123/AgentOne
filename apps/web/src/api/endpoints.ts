@@ -39,6 +39,7 @@ import type {
   ThinkingLevel,
   ReturnedMessage,
   Upload,
+  WorktreeOverview,
 } from '@/types'
 import { deviceLabel } from '@/lib/device-label'
 import { request } from './client'
@@ -433,6 +434,22 @@ export function deleteSession(id: string) {
 export async function restoreWorktree(id: string) {
   const payload = await request<{ session: Session }>(`${sessionPath(id)}/worktree/restore`, { method: 'POST' })
   return payload.session
+}
+
+/** Chats' worktrees on the host and what each takes on disk (Settings → Worktrees). */
+export function listWorktrees() {
+  return request<WorktreeOverview>(node('/api/worktrees'))
+}
+
+/**
+ * Frees a worktree's disk. Work left in it is committed to its branch first; its chats stay and can restore it.
+ * `discard`: delete a folder git no longer knows, whose work cannot be saved.
+ */
+export function releaseWorktree(root: string, options: { discard?: boolean } = {}) {
+  return request<{ released: { root: string; branch: string | null; saved: boolean; sessions: Session[] } }>(
+    node('/api/worktrees/release'),
+    { method: 'POST', body: json({ root, ...(options.discard ? { discard: true } : {}) }) },
+  )
 }
 
 /** Whether background events may make this chat speak up. */

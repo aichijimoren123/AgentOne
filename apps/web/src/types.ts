@@ -155,6 +155,27 @@ export type Worktree = {
   missing: boolean
 }
 
+/**
+ * A worktree folder on the host, for Settings → Worktrees. `sessions`: the chats working there; empty for a
+ * folder no chat knows (left behind when removing it failed).
+ */
+export type WorktreeEntry = {
+  root: string
+  /** Null when detached, or when git no longer knows the folder. */
+  branch: string | null
+  projectName: string | null
+  sessions: { id: string; title: string }[]
+  /** On disk; null when it could not be measured. */
+  bytes: number | null
+  lastActiveAt: number
+  /** A chat there is working, or one of its terminals is open: it cannot be released now. */
+  inUse: boolean
+}
+
+export type WorktreeOverview = {
+  worktrees: WorktreeEntry[]
+}
+
 export type Session = {
   id: string
   projectId: string
@@ -614,3 +635,5 @@ export type GlobalEvent =
   | { type: 'terminals' }
   /** A terminal (shell) in a project opened, exited, or closed. */
   | { type: 'shells' }
+  /** A worktree was released (Settings → Worktrees). */
+  | { type: 'worktrees' }

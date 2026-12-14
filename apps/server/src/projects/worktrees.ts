@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { expandHome } from './folders.ts'
 
@@ -179,24 +179,78 @@ export function removeWorktree(input: Worktree & { projectPath: string }): { bra
   const { top } = repositoryOf(input.projectPath)
   let saved = false
   if (existsSync(input.root)) {
-    const status = run(input.root, ['status', '--porcelain'])
-    if (status.ok && status.stdout) {
-      must(input.root, ['add', '-A'], 'Could not save the work in the worktree')
-      const identity = run(input.root, ['config', 'user.email']).stdout
-        ? []
-        : ['-c', 'user.name=Agent Desk', '-c', 'user.email=desk@localhost']
-      must(
-        input.root,
-        [...identity, '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', SAVE_MESSAGE],
-        'Could not save the work in the worktree',
-      )
-      saved = true
-    }
+    saved = saveWork(input.root)
     // Git removes links, never what they point at: the project's own .pi stays.
     must(top, ['worktree', 'remove', '--force', input.root], 'Could not remove the worktree')
   }
   run(top, ['worktree', 'prune'])
   return { branch: input.branch, saved }
+}
+
+/** Commits whatever is left in the worktree to its branch. True when there was something to commit. */
+function saveWork(root: string) {
+  const status = run(root, ['status', '--porcelain'])
+  if (!status.ok || !status.stdout) return false
+  must(root, ['add', '-A'], 'Could not save the work in the worktree')
+  const identity = run(root, ['config', 'user.email']).stdout
+    ? []
+    : ['-c', 'user.name=Agent Desk', '-c', 'user.email=desk@localhost']
+  must(
+    root,
+    [...identity, '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', SAVE_MESSAGE],
+    'Could not save the work in the worktree',
+  )
+  return true
+}
+
+/**
+ * Removes a worktree folder no chat knows about (its chat was deleted while the removal failed, or the
+ * desk's database was reset). Same as `removeWorktree`: work left in it goes to its branch first. The
+ * repository is found from the worktree itself. When git no longer knows the folder (its repository
+ * was moved or deleted) nothing can be saved; the folder is deleted only with `discardBroken`.
+ */
+export function removeLooseWorktree(
+  root: string,
+  options: { discardBroken?: boolean } = {},
+): { branch: string | null; saved: boolean } {
+  if (!existsSync(root)) return { branch: null, saved: false }
+  const common = run(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+  const inside = run(root, ['rev-parse', '--show-toplevel'])
+  if (!common.ok || !inside.ok || realpathSync(inside.stdout) !== realpathSync(root)) {
+    if (!options.discardBroken) {
+      throw new WorktreeError('Git no longer knows this folder, so its work cannot be saved to a branch.', 409)
+    }
+    rmSync(root, { recursive: true, force: true })
+    return { branch: null, saved: false }
+  }
+  const symbolic = run(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
+  const saved = saveWork(root)
+  // From the repository's git folder: git does not remove the worktree it is run in.
+  must(common.stdout, ['worktree', 'remove', '--force', root], 'Could not remove the worktree')
+  run(common.stdout, ['worktree', 'prune'])
+  return { branch: symbolic.ok && symbolic.stdout ? symbolic.stdout : null, saved }
+}
+
+/** The branch a worktree folder is on, or null (detached, or not a worktree). */
+export function worktreeBranch(root: string) {
+  if (!existsSync(root)) return null
+  const symbolic = run(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
+  return symbolic.ok && symbolic.stdout ? symbolic.stdout : null
+}
+
+/** What a folder takes on disk, in bytes (`du`, so hard links and sparse files count as the disk sees them). */
+export async function folderBytes(path: string): Promise<number | null> {
+  if (!existsSync(path)) return null
+  try {
+    const child = Bun.spawn(['du', '-sk', path], { stdout: 'pipe', stderr: 'ignore' })
+    const [text, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
+    const kib = Number.parseInt(text.trim().split(/\s+/)[0] ?? '', 10)
+    // du exits 1 when a few files could not be read; the total is still worth showing.
+    if (!Number.isFinite(kib) || (code !== 0 && code !== 1)) return null
+    return kib * 1024
+  } catch {
+    return null
+  }
 }
 
 /** Makes the worktree folder again from its branch, after it was removed or lost. */

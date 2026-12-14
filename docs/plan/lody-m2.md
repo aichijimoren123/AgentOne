@@ -216,3 +216,13 @@ worktree: { branch: string; baseRef: string | null; baseCommit: string; missing:
 - **侧栏的对话行没有加分支图标**（§4.2 最后一条），留到 L6 归档改侧栏时一起看。
 - **新增测试工具**：`fixtures/git-repo.ts`（临时仓库）、`fixtures/test-desk.ts`（带登录和请求函数的 desk）。旧测试文件保持自己的搭建代码不动。
 - 在隔离的 desk（演示模型、临时数据目录）上实际走过一遍：选择、建工作区、分支标签、终端开在工作区、切到新对话时面板回到项目文件夹。手机 More 菜单没能用自动化浏览器点开，靠组件测试覆盖。
+
+## 10. 释放存储空间（Settings → Worktrees）
+
+§8 Q4 的后续。独立工作区是一份完整的检出，代理装过依赖、跑过构建之后往往几百 MB；对话不删，目录就一直占着。现在可以只释放目录、保留对话：
+
+- **释放**：和删除对话时一样（§3.2），先把目录里剩下的改动提交到分支，再 `git worktree remove`；**对话和分支都留着**。对话的 `worktree.missing` 随之为真，打开对话时输入框上方出现已有的“恢复”提示，从分支重新检出（依赖和构建产物不会回来，需要时让代理重装）。释放前关掉 cwd 在其中的终端，卸载这些对话的 pi 实例；有对话正在跑（一轮或后台任务）或有浏览器开着那里的终端时拒绝（409）。
+- **没有对话认领的目录**（删除对话时移除失败、或数据库重置留下的）：照样列出，通过 worktree 自己的 git 目录（`--git-common-dir`）提交并移除。git 已不认识的目录（仓库被移走或删掉）无法保存，只有用户明确选择“Delete, unsaved”（`discard: true`）才删。
+- **只能手动**：不做定时扫描、不做按天数自动释放。列表只在打开设置页（或收到 `worktrees` / `hello` 事件）时读一次。
+- **接口**：`GET /api/worktrees`（每个目录：所在分支、项目、对话、`du` 量出的大小、最后活动时间、是否在用；按大小排序）、`POST /api/worktrees/release { root, discard? }`（只接受 `<dataDir>/worktrees/` 下的目录）。释放后广播 `worktrees` 事件。
+- **代码**：`chat/worktree-manager.ts`（列出、释放）、`chat/worktree-routes.ts`、`projects/worktrees.ts` 新增 `removeLooseWorktree`、`worktreeBranch`、`folderBytes`；前端 `components/settings/WorktreesSection.tsx`。

@@ -16,6 +16,7 @@ import type { Scheduler } from '../schedule/scheduler.ts'
 import type { ShellManager } from '../shells/shells.ts'
 import type { TaskRunner } from '../tasks/tasks.ts'
 import type { Waker } from '../wake/wake.ts'
+import type { WorktreeManager } from '../chat/worktree-manager.ts'
 import type { Streams } from './streams.ts'
 
 export type AppEnv = AuthEnv
@@ -53,4 +54,6 @@ export type Services = {
   shells: ShellManager
   /** This desk's data folder; chats' worktrees live in `worktrees/` under it (docs/plan/lody-m2.md). */
   dataDir: string
+  /** Chats' worktrees on disk: listing them and releasing them by hand. */
+  worktrees: WorktreeManager
 }

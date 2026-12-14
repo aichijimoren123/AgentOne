@@ -371,7 +371,7 @@ function SettingsRoot({
         },
       ],
     },
-    { label: 'Agent', rows: ['models', 'background', 'activity', 'hosts'].map(sectionRow) },
+    { label: 'Agent', rows: ['models', 'background', 'activity', 'worktrees', 'hosts'].map(sectionRow) },
     {
       label: 'About',
       rows: [has('application') ? sectionRow('application') : null],
