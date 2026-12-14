@@ -12,6 +12,8 @@ import { mountSecurityRoutes } from './auth/routes.ts'
 import { createAttachmentStore, type AttachmentStore } from './chat/attachments.ts'
 import { createUploadStore, type UploadStore } from './chat/uploads.ts'
 import { mountChangeRoutes } from './changes/routes.ts'
+import type { GhRunner } from './github/pull-requests.ts'
+import { mountPullRequestRoutes } from './github/routes.ts'
 import { mountChatRoutes } from './chat/routes.ts'
 import { findWakeReply, getSession } from './chat/session-store.ts'
 import { createWorktreeManager, type WorktreeManager } from './chat/worktree-manager.ts'
@@ -77,6 +79,8 @@ type BuildOptions = {
   identity: Identity
   shells: ShellManager
   worktrees: WorktreeManager
+  /** Runs the GitHub CLI for a chat's pull request. Tests pass a fake. */
+  gh?: GhRunner
 }
 
 export type CreateAppOptions = {
@@ -101,6 +105,8 @@ export type CreateAppOptions = {
   idleUnloadMs?: number
   /** Turns shorter than this do not notify when they finish. Default 10s; tests shorten it. */
   shortTurnMs?: number
+  /** Runs the GitHub CLI for a chat's pull request. Default: the machine's `gh`; tests pass a fake. */
+  gh?: GhRunner
 }
 
 export function createApp(options: CreateAppOptions) {
@@ -212,6 +218,7 @@ export function createApp(options: CreateAppOptions) {
     identity,
     shells,
     worktrees,
+    gh: options.gh,
   })
 
   return {
@@ -351,6 +358,7 @@ export function buildApp(options: BuildOptions) {
   mountSecurityRoutes(app, services)
   mountShellRoutes(app, services)
   mountChangeRoutes(app, services)
+  mountPullRequestRoutes(app, services, options.gh)
   mountWorktreeRoutes(app, services)
 
   function deviceProfile(c: Context, device: DeviceDTO) {

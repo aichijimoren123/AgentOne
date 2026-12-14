@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Composer } from '@/components/composer/Composer'
+import { ViewPrButton } from '@/components/pull-request/ViewPrButton'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
@@ -23,6 +25,7 @@ export function ChatView() {
   const { hub, current } = useTerminals()
   const hostOffline = hub && current !== null && !current.online
   const isEmpty = messagesLoaded && messages.length === 0
+  const isPhone = useMediaQuery('(max-width: 767px)')
   const columnRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const dockAnimation = useRef<Animation | null>(null)
@@ -132,6 +135,10 @@ export function ChatView() {
             isEmpty ? 'my-auto pb-[10vh] md:pb-0' : 'pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]',
           )}
         >
+          {/* A phone chat whose branch has a pull request: View PR above the composer (DESIGN.md → Phone → Pull request). */}
+          {isPhone && !isEmpty && activeSessionId ? (
+            <ViewPrButton sessionId={activeSessionId} className="mb-2" />
+          ) : null}
           <Composer />
         </ChatColumn>
       )}

@@ -9,8 +9,9 @@ import { SidePanel } from '@/components/side-panel/SidePanel'
 import { MobileSessionList } from '@/components/mobile/MobileSessionList'
 import { MobileWorkspaces } from '@/components/mobile/MobileWorkspaces'
 import { PhoneChatBar } from '@/components/mobile/PhoneChatBar'
+import { PhonePullRequestPage } from '@/components/pull-request/PhonePullRequestPage'
 import { PhoneSettingsSheet } from '@/components/settings/PhoneSettings'
-import { backToMobileList, useHashRoute } from '@/hooks/use-hash-route'
+import { backFromPullRequest, backToMobileList, useHashRoute } from '@/hooks/use-hash-route'
 import { useChat } from '@/state/chat-context'
 import { useTerminals } from '@/state/terminal-context'
 import { Toast } from './Toast'
@@ -137,6 +138,10 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
       >
         {page}
       </div>
+      {/* The chat's pull request is pushed over the chat, which stays mounted so its scroll and draft wait under it. */}
+      {screen === 'thread' && route.name === 'chat' && route.pr && route.sessionId ? (
+        <PhonePullRequestPage key={route.sessionId} sessionId={route.sessionId} onBack={backFromPullRequest} />
+      ) : null}
       {panelOpen && screen === 'thread' ? (
         <div className="fixed inset-0 z-40 flex flex-col bg-shell pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
           <SidePanel className="h-full w-full" project={project} isDesktop={false} onCollapse={closePanel} />

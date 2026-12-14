@@ -4,6 +4,7 @@ import { createElement, useState, type ReactNode } from 'react'
 import { ChatContext, type ChatContextValue } from '@/state/chat-context'
 import { composeSessionAction, useSessionRoute } from './use-session-route'
 import {
+  backFromPullRequest,
   backToHostList,
   browserAnimated,
   MOBILE_STACK_STATE,
@@ -11,6 +12,7 @@ import {
   newChatRoutePath,
   paneKey,
   parseHashRoute,
+  pullRequestRoutePath,
   sessionRoutePath,
   stackDirection,
   useHashRoute,
@@ -80,6 +82,35 @@ test('backToHostList pops a phone host push and replaces a deep link', () => {
   window.history.replaceState(null, '', '/#/hosts/abc')
   backToHostList()
   expect(window.location.hash).toBe('')
+  window.history.pushState(null, '', '/')
+})
+
+test("a chat's pull request is a page one step past the chat", () => {
+  expect(parseHashRoute('#/hosts/abc/w/proj/s/sess/pr')).toEqual({
+    name: 'chat',
+    hostId: 'abc',
+    projectId: 'proj',
+    sessionId: 'sess',
+    pr: true,
+  })
+  expect(parseHashRoute(`#${pullRequestRoutePath('sess 1', 'host')}`)).toEqual({
+    name: 'chat',
+    hostId: 'host',
+    sessionId: 'sess 1',
+    pr: true,
+  })
+  expect(pullRequestRoutePath('sess', null, 'proj')).toBe('/w/proj/s/sess/pr')
+  const thread = { name: 'chat' as const, hostId: 'h', sessionId: 's' }
+  const pr = { ...thread, pr: true }
+  expect(paneKey(pr)).toBe('chat:h:s:s:pr')
+  expect(stackDirection(thread, pr)).toBe('forward')
+  expect(stackDirection(pr, thread)).toBe('back')
+})
+
+test('backFromPullRequest replaces a deep link with its chat', () => {
+  window.history.replaceState(null, '', '/#/hosts/abc/w/proj/s/sess/pr')
+  backFromPullRequest()
+  expect(window.location.hash).toBe('#/hosts/abc/w/proj/s/sess')
   window.history.pushState(null, '', '/')
 })
 

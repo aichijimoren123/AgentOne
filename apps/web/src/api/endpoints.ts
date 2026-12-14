@@ -40,6 +40,9 @@ import type {
   ReturnedMessage,
   Upload,
   WorktreeOverview,
+  PullRequestDetail,
+  PullRequestFiles,
+  PullRequestSummary,
 } from '@/types'
 import { deviceLabel } from '@/lib/device-label'
 import { request } from './client'
@@ -286,6 +289,27 @@ export function readChangedFile(
   if (oldPath) query.set('oldPath', oldPath)
   if (sessionId) query.set('session', sessionId)
   return request<ChangedFileContents>(projectPath(projectId, `/changes/file?${query}`))
+}
+
+/** The pull request opened from the branch the chat works on, or null. `fresh` asks GitHub again. */
+export async function sessionPullRequest(sessionId: string, fresh = false) {
+  const payload = await request<{ pullRequest: PullRequestSummary | null }>(
+    `${sessionPath(sessionId)}/pull-request${fresh ? '?fresh=1' : ''}`,
+  )
+  return payload.pullRequest
+}
+
+/** A pull request's description, commits, and conversation. */
+export async function pullRequestDetail(sessionId: string, number: number, fresh = false) {
+  const payload = await request<{ pullRequest: PullRequestDetail }>(
+    `${sessionPath(sessionId)}/pull-request/${number}${fresh ? '?fresh=1' : ''}`,
+  )
+  return payload.pullRequest
+}
+
+/** Every file of a pull request with its diff. */
+export function pullRequestFiles(sessionId: string, number: number, fresh = false) {
+  return request<PullRequestFiles>(`${sessionPath(sessionId)}/pull-request/${number}/files${fresh ? '?fresh=1' : ''}`)
 }
 
 /** Filenames each turn wrote. Does not ask git; Review loads the diff in Changes. */

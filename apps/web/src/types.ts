@@ -637,3 +637,61 @@ export type GlobalEvent =
   | { type: 'shells' }
   /** A worktree was released (Settings → Worktrees). */
   | { type: 'worktrees' }
+
+/** A chat's pull request on GitHub, read with the server machine's `gh` (docs/plan/desk-gaps.md D18). */
+export type PullRequestState = 'open' | 'closed' | 'merged'
+
+export type GitHubUser = { login: string; name: string | null }
+
+export type PullRequestSummary = {
+  number: number
+  title: string
+  url: string
+  state: PullRequestState
+  draft: boolean
+  headRefName: string
+  baseRefName: string
+}
+
+export type PullRequestCommit = {
+  oid: string
+  headline: string
+  body: string
+  authoredAt: number
+  author: GitHubUser | null
+}
+
+export type PullRequestComment = {
+  id: string
+  kind: 'comment' | 'review'
+  author: GitHubUser | null
+  body: string
+  createdAt: number
+  reviewState?: 'approved' | 'changes_requested' | 'commented' | 'dismissed'
+}
+
+export type PullRequestDetail = PullRequestSummary & {
+  body: string
+  additions: number
+  deletions: number
+  changedFiles: number
+  author: GitHubUser | null
+  createdAt: number
+  mergedAt: number | null
+  mergedBy: GitHubUser | null
+  closedAt: number | null
+  commits: PullRequestCommit[]
+  discussion: PullRequestComment[]
+}
+
+export type PullRequestFile = {
+  path: string
+  oldPath?: string
+  status: ChangeStatus
+  additions: number
+  deletions: number
+  /** GitHub's hunks (no `diff --git` header); null for a binary file or one too large to show. */
+  patch: string | null
+}
+
+export type PullRequestFiles = { files: PullRequestFile[]; truncated: boolean }
