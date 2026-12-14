@@ -225,6 +225,15 @@ export function otherSessionsOnWorktree(db: Database, root: string, exceptId: st
     .map((row) => row.id)
 }
 
+/** Every chat with a worktree, oldest first, with where it is: the worktree manager groups them by `root`. */
+export function listWorktreeSessions(db: Database): { id: string; root: string }[] {
+  return db
+    .query<{ id: string; root: string }, []>(
+      'SELECT id, worktree_root AS root FROM sessions WHERE worktree_root IS NOT NULL ORDER BY created_at ASC',
+    )
+    .all()
+}
+
 /** The chat that works in `path`, for a pi CLI chat whose cwd is a worktree. */
 export function findSessionByWorktreePath(db: Database, path: string): { id: string; projectId: string } | null {
   const row = db

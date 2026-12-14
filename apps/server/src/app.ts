@@ -14,6 +14,8 @@ import { createUploadStore, type UploadStore } from './chat/uploads.ts'
 import { mountChangeRoutes } from './changes/routes.ts'
 import { mountChatRoutes } from './chat/routes.ts'
 import { findWakeReply, getSession } from './chat/session-store.ts'
+import { createWorktreeManager, type WorktreeManager } from './chat/worktree-manager.ts'
+import { mountWorktreeRoutes } from './chat/worktree-routes.ts'
 import { openDatabase } from './db/database.ts'
 import { createHub, type Hub } from './events/hub.ts'
 import type { AppEnv, Services } from './http/context.ts'
@@ -74,6 +76,7 @@ type BuildOptions = {
   onPasswordResetCode?: (notice: PasswordResetNotice) => void
   identity: Identity
   shells: ShellManager
+  worktrees: WorktreeManager
 }
 
 export type CreateAppOptions = {
@@ -185,6 +188,7 @@ export function createApp(options: CreateAppOptions) {
   const tasks = createTaskRunner({ db, hub, enqueue: (input) => waker.enqueue(input) })
   const scheduler = createScheduler({ db, hub, waker, startTasks: () => tasks.pump() })
   const shells = createShellManager({ ...options.shells, onChange: () => hub.broadcast({ type: 'shells' }) })
+  const worktrees = createWorktreeManager({ db, hub, agent, shells, dataDir: options.dataDir })
 
   const app = buildApp({
     db,
@@ -207,6 +211,7 @@ export function createApp(options: CreateAppOptions) {
     onPasswordResetCode: options.onPasswordResetCode,
     identity,
     shells,
+    worktrees,
   })
 
   return {
@@ -218,6 +223,7 @@ export function createApp(options: CreateAppOptions) {
     tasks,
     pusher,
     shells,
+    worktrees,
     close: async () => {
       clearInterval(pruneTimer)
       await shells.dispose()
@@ -333,6 +339,7 @@ export function buildApp(options: BuildOptions) {
     streams,
     shells,
     dataDir: options.dataDir,
+    worktrees: options.worktrees,
   }
   mountModelRoutes(app, services)
   mountPluginRoutes(app, services)
@@ -344,6 +351,7 @@ export function buildApp(options: BuildOptions) {
   mountSecurityRoutes(app, services)
   mountShellRoutes(app, services)
   mountChangeRoutes(app, services)
+  mountWorktreeRoutes(app, services)
 
   function deviceProfile(c: Context, device: DeviceDTO) {
     return {

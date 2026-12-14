@@ -3,7 +3,16 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeRepo, type TestRepo } from '../fixtures/git-repo.ts'
-import { createWorktree, listBranches, removeWorktree, restoreWorktree, WorktreeError } from './worktrees.ts'
+import {
+  createWorktree,
+  folderBytes,
+  listBranches,
+  removeLooseWorktree,
+  removeWorktree,
+  restoreWorktree,
+  WorktreeError,
+  worktreeBranch,
+} from './worktrees.ts'
 
 /**
  * A chat's own git worktree (docs/plan/lody-m2.md §3.2): made from the project folder's latest commit
@@ -208,4 +217,34 @@ describe('restoring a worktree', () => {
     repo.git('branch', '-D', made.branch)
     expect(() => restoreWorktree({ ...made, projectPath: repo.path })).toThrow(/no longer exists/)
   })
+})
+
+describe('a worktree no chat knows', () => {
+  test('is removed through its own repository, its work saved to its branch', () => {
+    const made = make()
+    writeFileSync(join(made.path, 'left.txt'), 'left behind\n')
+    expect(worktreeBranch(made.root)).toBe(made.branch)
+    expect(removeLooseWorktree(made.root)).toEqual({ branch: made.branch, saved: true })
+    expect(existsSync(made.root)).toBe(false)
+    expect(repo.git('show', `${made.branch}:left.txt`)).toBe('left behind')
+    expect(repo.git('worktree', 'list')).not.toContain(made.root)
+  })
+
+  test('a folder git no longer knows is only deleted when asked to discard it', () => {
+    const loose = join(dataDir, 'worktrees', 'app', 'lost1234')
+    mkdirSync(loose, { recursive: true })
+    writeFileSync(join(loose, 'notes.txt'), 'unsaved\n')
+    expect(worktreeBranch(loose)).toBeNull()
+    expect(() => removeLooseWorktree(loose)).toThrow(WorktreeError)
+    expect(existsSync(loose)).toBe(true)
+    expect(removeLooseWorktree(loose, { discardBroken: true })).toEqual({ branch: null, saved: false })
+    expect(existsSync(loose)).toBe(false)
+  })
+})
+
+test('a folder’s size on disk, and none for a folder that is not there', async () => {
+  const made = make()
+  writeFileSync(join(made.path, 'big.bin'), Buffer.alloc(256 * 1024))
+  expect((await folderBytes(made.root)) ?? 0).toBeGreaterThanOrEqual(256 * 1024)
+  expect(await folderBytes(join(dataDir, 'nowhere'))).toBeNull()
 })

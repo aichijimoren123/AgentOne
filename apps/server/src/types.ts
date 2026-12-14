@@ -45,6 +45,29 @@ export type WorktreeDTO = {
   missing: boolean
 }
 
+/**
+ * A worktree folder on disk, for Settings → Worktrees. `sessions` are the chats working there (a pi CLI
+ * chat can share one); empty for a folder no chat knows, left behind when removing it failed.
+ */
+export type WorktreeEntryDTO = {
+  /** The folder; what releasing it takes. */
+  root: string
+  /** The branch it is on; null when detached or no longer a git worktree. */
+  branch: string | null
+  projectName: string | null
+  sessions: { id: string; title: string }[]
+  /** On disk, in bytes; null when it could not be measured. */
+  bytes: number | null
+  /** When a chat there last changed, or the folder's own time for a folder no chat knows. */
+  lastActiveAt: number
+  /** A chat there is working (a turn or a background task), or a terminal there is open in a browser. */
+  inUse: boolean
+}
+
+export type WorktreeOverviewDTO = {
+  worktrees: WorktreeEntryDTO[]
+}
+
 export type SessionDTO = {
   id: string
   projectId: string
@@ -448,6 +471,8 @@ export type GlobalEvent =
   | { type: 'terminals' }
   /** A terminal (shell) in a project opened, exited, or closed. */
   | { type: 'shells' }
+  /** A worktree was released (Settings → Worktrees). */
+  | { type: 'worktrees' }
 
 /** A terminal open in a project folder: a shell on a PTY (`shells/shells.ts`). */
 export type ShellDTO = {
