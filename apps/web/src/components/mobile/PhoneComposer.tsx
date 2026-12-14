@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { errorMessage } from '@/api/client'
+import { DraftFiles } from '@/components/chat/FileAttachments'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
 import { enterSends, TOUCH_KEYBOARD_QUERY } from '@/components/composer/composer-keys'
+import { useFileDrafts } from '@/components/composer/file-drafts'
 import { ModelPicker } from '@/components/composer/ModelPicker'
 import { PHONE_MESSAGE_CLASS, phoneMessageA11y } from '@/components/composer/phone-composer'
 import { PhoneComposerSurface, PhonePlusButton } from '@/components/composer/PhoneComposerSurface'
@@ -10,6 +12,7 @@ import { SendStopButton } from '@/components/composer/SendStopButton'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { useKeyboardDismissed, useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { isComposerImage } from '@/lib/attachments'
 import { finishImage, startImage } from '@/lib/images'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
@@ -36,6 +39,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
   const [images, setImages] = useState<ImageDraft[]>([])
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const fileDrafts = useFileDrafts(setError)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const imagesRef = useRef(images)
@@ -47,8 +51,8 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
   const selected = models.find((item) => item.id === model)
   const canAttach = Boolean(selected?.images)
   const ready = images.filter((image) => image.state === 'done')
-  const preparing = images.some((image) => image.state === 'processing')
-  const hasContent = draft.trim().length > 0 || ready.length > 0
+  const preparing = images.some((image) => image.state === 'processing') || fileDrafts.uploading
+  const hasContent = draft.trim().length > 0 || ready.length > 0 || fileDrafts.ready.length > 0
   const canSend = hasContent && !sending && !preparing && model !== null
 
   useEffect(() => {
@@ -90,13 +94,15 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
     onExpandedChange(true)
   }
 
+  /** Pictures the model can see go in as images; anything else goes as a file (docs/plan/file-attachments.md §6). */
   async function addFiles(files: File[]) {
-    const list = [...files].filter((file) => file.type.startsWith('image/'))
-    if (list.length === 0) return
-    if (!canAttach) {
-      setError(`${selected?.name ?? 'This model'} cannot read images. Pick another model to attach them.`)
-      return
+    const list = canAttach ? files.filter(isComposerImage) : []
+    const others = files.filter((file) => !list.includes(file))
+    if (others.length) {
+      setError(null)
+      fileDrafts.add(others)
     }
+    if (list.length === 0) return
     setError(null)
     const room = MAX_IMAGES - images.length
     if (list.length > room) setError(`Attach at most ${MAX_IMAGES} images.`)
@@ -126,12 +132,17 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
     setError(null)
     setDraft('')
     setImages([])
+    const sentFiles = fileDrafts.files.filter((item) => item.state === 'done' && item.upload)
+    fileDrafts.clear()
     try {
-      await sendMessage(content, sentImages)
+      const uploads = sentFiles.map((item) => item.upload!)
+      if (uploads.length) await sendMessage(content, sentImages, undefined, uploads)
+      else await sendMessage(content, sentImages)
       for (const image of sentImages) URL.revokeObjectURL(image.preview)
     } catch (reason) {
       setDraft((current) => current || content)
       setImages((current) => (current.length ? current : sentImages))
+      fileDrafts.restore(sentFiles)
       setError(errorMessage(reason, 'Could not send your message.'))
     } finally {
       setSending(false)
@@ -192,6 +203,11 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                     <DraftAttachments images={images} onRemove={removeImage} />
                   </div>
                 ) : null}
+                {fileDrafts.files.length ? (
+                  <div className="pb-2">
+                    <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} />
+                  </div>
+                ) : null}
               </>
             }
             message={
@@ -228,14 +244,14 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                   }
                 }}
                 onPaste={(event) => {
-                  const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'))
+                  const files = [...event.clipboardData.files]
                   if (files.length === 0) return
                   event.preventDefault()
                   void addFiles(files)
                 }}
               />
             }
-            plus={<PhonePlusButton label="Attach images" onClick={() => fileRef.current?.click()} />}
+            plus={<PhonePlusButton label="Attach photos or files" onClick={() => fileRef.current?.click()} />}
             picker={
               <ModelPicker
                 models={models}
@@ -259,8 +275,8 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
           <input
             ref={fileRef}
             type="file"
-            name="images"
-            accept="image/png,image/jpeg,image/webp,image/gif"
+            // Any file: pictures the model can see become images, the rest go as files.
+            name="attachments"
             multiple
             hidden
             onChange={(event) => {

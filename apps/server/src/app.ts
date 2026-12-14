@@ -10,6 +10,7 @@ import { mountAccountAuth, type PasswordResetNotice } from './auth/account-auth.
 import { trustsPairedDevices } from './auth/device-store.ts'
 import { mountSecurityRoutes } from './auth/routes.ts'
 import { createAttachmentStore, type AttachmentStore } from './chat/attachments.ts'
+import { createUploadStore, type UploadStore } from './chat/uploads.ts'
 import { mountChangeRoutes } from './changes/routes.ts'
 import { mountChatRoutes } from './chat/routes.ts'
 import { findWakeReply, getSession } from './chat/session-store.ts'
@@ -65,6 +66,7 @@ type BuildOptions = {
   mcpOAuth: McpOAuthService
   skills: SkillService
   attachments: AttachmentStore
+  uploads: UploadStore
   admin: AdminGate
   dataDir: string
   agentDir: string
@@ -102,6 +104,18 @@ export function createApp(options: CreateAppOptions) {
   const db = openDatabase(options.dataDir, options.defaultWorkspace)
   const hub = createHub()
   const attachments = createAttachmentStore(options.dataDir)
+  const uploads = createUploadStore(db, options.dataDir)
+  // Drafts nobody sent: once at start, then hourly. A failure is logged and tried again next hour.
+  const pruneUploads = () => {
+    try {
+      uploads.prune()
+    } catch (error) {
+      console.error('could not prune uploads', error)
+    }
+  }
+  pruneUploads()
+  const pruneTimer = setInterval(pruneUploads, 60 * 60 * 1000)
+  pruneTimer.unref?.()
   // Late-bound like the rest: the pusher is made below, and a turn only signals once it is running.
   let notifyUser: (message: PushMessage) => void = () => {}
   const turnNotifier = createTurnNotifier({
@@ -115,6 +129,7 @@ export function createApp(options: CreateAppOptions) {
     modelRuntime: options.modelRuntime,
     agentDir: options.agentDir,
     attachments,
+    uploads,
     extraModels: options.extraModels,
     idleUnloadMs: options.idleUnloadMs,
     // Late-bound: the scheduler and the task runner are made after the agent they serve.
@@ -184,6 +199,7 @@ export function createApp(options: CreateAppOptions) {
     mcpOAuth,
     skills,
     attachments,
+    uploads,
     admin,
     dataDir: options.dataDir,
     agentDir: options.agentDir,
@@ -203,6 +219,7 @@ export function createApp(options: CreateAppOptions) {
     pusher,
     shells,
     close: async () => {
+      clearInterval(pruneTimer)
       await shells.dispose()
       scheduler.dispose()
       await waker.dispose()
@@ -228,6 +245,7 @@ export function buildApp(options: BuildOptions) {
     mcpOAuth,
     skills,
     attachments,
+    uploads,
     admin,
     identity,
     shells,
@@ -299,6 +317,7 @@ export function buildApp(options: BuildOptions) {
     mcpOAuth,
     skills,
     attachments,
+    uploads,
     admin,
     // A terminal only runs after `link.json` exists, so every request here is to an already-bound host.
     boundHost: identity === 'link',
@@ -343,7 +362,15 @@ export function buildApp(options: BuildOptions) {
 }
 
 function statusOf(status: number): ContentfulStatusCode {
-  if (status === 400 || status === 401 || status === 403 || status === 404 || status === 409 || status === 500) {
+  if (
+    status === 400 ||
+    status === 401 ||
+    status === 403 ||
+    status === 404 ||
+    status === 409 ||
+    status === 413 ||
+    status === 500
+  ) {
     return status
   }
   return 500

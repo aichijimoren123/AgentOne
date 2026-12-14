@@ -359,6 +359,28 @@ test('the hub forwards requests to the terminal, names the device itself, and ke
   expect(tables).not.toContain('messages')
 })
 
+test('a file uploads through the hub with its name, and downloads with its safety headers', async () => {
+  const cookie = await pair('Phone')
+  const id = await joinAndConnect(cookie)
+  const base = `/api/terminals/${id}`
+
+  const created = await fetch(`${hubUrl}${base}/uploads`, {
+    method: 'POST',
+    headers: { cookie, 'content-type': 'text/html', 'x-file-name': encodeURIComponent('页面.html') },
+    body: '<p>hi</p>',
+  })
+  expect(created.status).toBe(201)
+  const { upload } = await json(created)
+  expect(upload).toMatchObject({ name: '页面.html', size: 9, mimeType: 'text/html' })
+
+  const file = await call(`${base}/attachments/${upload.id}`, cookie)
+  expect(file.status).toBe(200)
+  expect(await file.text()).toBe('<p>hi</p>')
+  expect(file.headers.get('content-disposition')).toStartWith('attachment;')
+  expect(file.headers.get('content-security-policy')).toBe('sandbox')
+  expect(file.headers.get('x-content-type-options')).toBe('nosniff')
+})
+
 test('a terminal on a hub machine streams through the link and is killed from the browser', async () => {
   const cookie = await pair('Phone')
   const id = await joinAndConnect(cookie)

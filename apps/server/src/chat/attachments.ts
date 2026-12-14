@@ -71,7 +71,8 @@ export function createAttachmentStore(dataDir: string) {
   }
 
   function remove(attachments: AttachmentDTO[]) {
-    for (const item of attachments) rmSync(pathOf(item.id, item.mimeType), { force: true })
+    // Files (with a `path`) are uploads: they outlive the message for the file library (file-attachments.md §8).
+    for (const item of attachments) if (!item.path) rmSync(pathOf(item.id, item.mimeType), { force: true })
   }
 
   /** The file for an attachment id, or null. Ids are generated here, so anything else is rejected. */

@@ -307,7 +307,28 @@ export type Attachment = {
   name: string | null
   /** Bytes as stored. */
   size: number
+  /** Files only (not images): where the agent finds it, relative to the chat's folder. */
+  path?: string | null
 }
+
+/** A file uploaded for a message, before or after it is sent (docs/plan/file-attachments.md §3). */
+export type Upload = { id: string; name: string; size: number; mimeType: string }
+
+/**
+ * A file picked in the composer. It uploads at once: `uploading`, then `done` (with `upload`) or `error`.
+ */
+export type FileDraft = {
+  id: string
+  name: string
+  size: number
+  mimeType: string
+  state: 'uploading' | 'done' | 'error'
+  upload: Upload | null
+  error: string | null
+}
+
+/** A queued message taken back: its text, how many images were dropped, and its files (drafts again). */
+export type ReturnedMessage = { text: string; images: number; files?: Upload[] }
 
 /**
  * An image picked in the composer. It shows up at once as `processing` while the browser reads and

@@ -37,6 +37,8 @@ import type {
   Terminal,
   TerminalProfile,
   ThinkingLevel,
+  ReturnedMessage,
+  Upload,
 } from '@/types'
 import { deviceLabel } from '@/lib/device-label'
 import { request } from './client'
@@ -598,11 +600,34 @@ export function sendMessage(
   images: { mimeType: string; data: string; name: string }[] = [],
   thinkingLevel?: ThinkingLevel,
   delivery?: QueueDelivery,
+  /** Upload ids (`uploadFile`). Left out of the request when there are none. */
+  files: string[] = [],
 ) {
   return request<{ session: Session; userMessage: Message; queued?: boolean; delivery?: QueueDelivery }>(
     `${sessionPath(sessionId)}/messages`,
-    { method: 'POST', body: json({ content, model, images, thinkingLevel, delivery }) },
+    {
+      method: 'POST',
+      body: json({ content, model, images, thinkingLevel, delivery, ...(files.length ? { files } : {}) }),
+    },
   )
+}
+
+/** Uploads one file for a message: the raw bytes, its name in a header. It belongs to no chat until sent. */
+export async function uploadFile(file: Blob & { name?: string }) {
+  const payload = await request<{ upload: Upload }>(node('/api/uploads'), {
+    method: 'POST',
+    headers: {
+      'content-type': file.type || 'application/octet-stream',
+      'x-file-name': encodeURIComponent(file.name ?? ''),
+    },
+    body: file,
+  })
+  return payload.upload
+}
+
+/** Removes a file from the composer before it was sent. */
+export function discardUpload(id: string) {
+  return request<{ ok: true }>(node(`/api/uploads/${encodeURIComponent(id)}`), { method: 'DELETE' })
 }
 
 export function attachmentUrl(id: string) {
@@ -618,7 +643,7 @@ export function decideToolCall(toolId: string, decision: ToolDecision) {
 
 /** Stops the turn. `returned` is what was queued and never delivered: the text goes back in the box. */
 export function stopSession(sessionId: string) {
-  return request<{ ok: true; returned?: { text: string; images: number }[] }>(`${sessionPath(sessionId)}/abort`, {
+  return request<{ ok: true; returned?: ReturnedMessage[] }>(`${sessionPath(sessionId)}/abort`, {
     method: 'POST',
   })
 }
@@ -633,9 +658,10 @@ export function sendQueuedNow(sessionId: string, messageId: string) {
 
 /** Takes back a message queued while the agent was working. 409 once pi has delivered it. */
 export function withdrawQueuedMessage(sessionId: string, messageId: string) {
-  return request<{ ok: true; text: string }>(`${sessionPath(sessionId)}/queued/${encodeURIComponent(messageId)}`, {
-    method: 'DELETE',
-  })
+  return request<{ ok: true; text: string; files?: Upload[] }>(
+    `${sessionPath(sessionId)}/queued/${encodeURIComponent(messageId)}`,
+    { method: 'DELETE' },
+  )
 }
 
 /**

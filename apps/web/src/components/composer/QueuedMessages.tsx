@@ -1,5 +1,6 @@
 import { ArrowUp, Trash2 } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
+import { isFileAttachment } from '@/lib/attachments'
 import { cn } from '@/lib/utils'
 import type { Message, QueueDelivery } from '@/types'
 
@@ -11,7 +12,7 @@ import type { Message, QueueDelivery } from '@/types'
  */
 
 /** A row the sheet can show. */
-export type QueuedMessage = Pick<Message, 'id' | 'content'> & { queued: QueueDelivery; images: number }
+export type QueuedMessage = Pick<Message, 'id' | 'content'> & { queued: QueueDelivery; images: number; files?: number }
 
 /**
  * The queue in the order pi delivers it: steers first (they go in after the running step), then
@@ -29,15 +30,19 @@ export function queuedFor(messages: readonly Message[]): QueuedMessage[] {
         id: message.id,
         content: message.content,
         queued: delivery,
-        images: message.attachments.length,
+        images: message.attachments.filter((item) => !isFileAttachment(item)).length,
+        files: message.attachments.filter(isFileAttachment).length,
       }))
   return [...of('steer'), ...of('followUp')]
 }
 
-/** What a row says when it has no text: the pictures it carries. */
+/** What a row says when it has no text: the pictures and files it carries. */
 function labelOf(message: QueuedMessage) {
   if (message.content) return message.content
-  return message.images === 1 ? '1 image' : `${message.images} images`
+  const parts: string[] = []
+  if (message.images || !message.files) parts.push(message.images === 1 ? '1 image' : `${message.images} images`)
+  if (message.files) parts.push(message.files === 1 ? '1 file' : `${message.files} files`)
+  return parts.join(', ')
 }
 
 /** Above the composer while anything waits. Nothing is drawn when the queue is empty. */

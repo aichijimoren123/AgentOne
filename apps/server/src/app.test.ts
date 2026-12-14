@@ -1308,6 +1308,102 @@ test('images attached to a message reach the model and are served back', async (
   expect(messages.at(-1).content).toBe('A single pixel.')
 })
 
+test('any file can be uploaded, downloaded without running, and discarded before it is sent', async () => {
+  const cookie = await pair()
+  const upload = (body: string | null, headers: Record<string, string>) =>
+    desk.app.request('/api/uploads', { method: 'POST', headers: { cookie, ...headers }, body }, from(LOCAL))
+
+  const html = '<script>alert(document.cookie)</script>'
+  const created = await upload(html, {
+    'content-type': 'text/html; charset=utf-8',
+    'x-file-name': encodeURIComponent('报告 "v2".html'),
+  })
+  expect(created.status).toBe(201)
+  const { upload: page } = await readJson(created)
+  expect(page).toEqual({
+    id: expect.stringMatching(/^att_/),
+    name: '报告 "v2".html',
+    size: html.length,
+    mimeType: 'text/html',
+  })
+
+  // Downloaded, never shown in place: on this origin it could act as the signed-in user.
+  const file = await desk.app.request(`/api/attachments/${page.id}`, { headers: { cookie } }, from(LOCAL))
+  expect(file.status).toBe(200)
+  expect(await file.text()).toBe(html)
+  expect(file.headers.get('content-type')).toBe('text/html')
+  expect(file.headers.get('content-disposition')).toBe(
+    `attachment; filename="__ _v2_.html"; filename*=UTF-8''%E6%8A%A5%E5%91%8A%20%22v2%22.html`,
+  )
+  expect(file.headers.get('content-security-policy')).toBe('sandbox')
+  expect(file.headers.get('x-content-type-options')).toBe('nosniff')
+
+  // Signed out: nothing, in or out.
+  expect((await desk.app.request(`/api/attachments/${page.id}`, {}, from(LOCAL))).status).toBe(401)
+  expect((await desk.app.request('/api/uploads', { method: 'POST', body: 'x' }, from(LOCAL))).status).toBe(401)
+
+  // Bad input says what went wrong.
+  expect((await upload(null, { 'x-file-name': 'empty.txt' })).status).toBe(400)
+  expect((await upload('x', { 'x-file-name': '%E0%A4%A' })).status).toBe(400)
+  const tooBig = await upload('x', { 'x-file-name': 'big.bin', 'content-length': String(50 * 1024 * 1024 + 1) })
+  expect(tooBig.status).toBe(413)
+  expect(await readJson(tooBig)).toEqual({ error: 'Each file must be under 50 MB.' })
+
+  // A name-less file still gets one; a PDF downloads too.
+  const { upload: pdf } = await readJson(await upload('%PDF-1.7', { 'content-type': 'application/pdf' }))
+  expect(pdf.name).toBe('file')
+  const pdfFile = await desk.app.request(`/api/attachments/${pdf.id}`, { headers: { cookie } }, from(LOCAL))
+  expect(pdfFile.headers.get('content-disposition')).toStartWith('attachment;')
+
+  // Taken out of the composer before sending: gone.
+  const removed = await desk.app.request(
+    `/api/uploads/${page.id}`,
+    { method: 'DELETE', headers: { cookie } },
+    from(LOCAL),
+  )
+  expect(removed.status).toBe(200)
+  expect((await desk.app.request(`/api/attachments/${page.id}`, { headers: { cookie } }, from(LOCAL))).status).toBe(404)
+  const again = await desk.app.request(
+    `/api/uploads/${page.id}`,
+    { method: 'DELETE', headers: { cookie } },
+    from(LOCAL),
+  )
+  expect(again.status).toBe(404)
+})
+
+test('a file a chat sent outlives the chat', async () => {
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+  const created = await desk.app.request(
+    '/api/uploads',
+    { method: 'POST', headers: { cookie, 'x-file-name': 'notes.md' }, body: '# notes' },
+    from(LOCAL),
+  )
+  const { upload } = await readJson(created)
+  // Step 4 sends files with a message; until then, link it the way that will.
+  desk.db
+    .query('INSERT INTO upload_refs (upload_id, session_id, message_id, created_at) VALUES (?, ?, ?, ?)')
+    .run(upload.id, sessionId, 'msg_x', Date.now())
+  desk.db.query('UPDATE uploads SET sent_at = ? WHERE id = ?').run(Date.now(), upload.id)
+
+  const refused = await desk.app.request(
+    `/api/uploads/${upload.id}`,
+    { method: 'DELETE', headers: { cookie } },
+    from(LOCAL),
+  )
+  expect(refused.status).toBe(409)
+  const deleted = await desk.app.request(
+    `/api/sessions/${sessionId}`,
+    { method: 'DELETE', headers: { cookie } },
+    from(LOCAL),
+  )
+  expect(deleted.status).toBe(200)
+  expect(desk.db.query('SELECT COUNT(*) AS n FROM upload_refs').get()).toEqual({ n: 0 })
+  const file = await desk.app.request(`/api/attachments/${upload.id}`, { headers: { cookie } }, from(LOCAL))
+  expect(file.status).toBe(200)
+  expect(await file.text()).toBe('# notes')
+})
+
 test('slash commands list project prompts and skills, and a template expands when sent', async () => {
   mkdirSync(join(workspace, '.pi', 'prompts'), { recursive: true })
   writeFileSync(

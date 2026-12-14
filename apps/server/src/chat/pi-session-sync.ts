@@ -5,6 +5,7 @@ import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { SessionManager, type FileEntry, type SessionEntry, type SessionHeader } from '@earendil-works/pi-coding-agent'
 import type { Database } from 'bun:sqlite'
 import type { AttachmentStore } from './attachments.ts'
+import { splitFooter } from './attachment-footer.ts'
 import { recordTurnRollup, turnRollupMissing } from '../changes/turn-rollup.ts'
 import { createProject, listProjects } from '../projects/project-store.ts'
 import {
@@ -371,8 +372,8 @@ function peekPiFile(
         const m = RE_TEXT_FALLBACK.exec(line.slice(0, 8192))?.[1]
         if (!m) return
         try {
-          const text = String(JSON.parse(`"${m}"`))
-            .trim()
+          const text = splitFooter(String(JSON.parse(`"${m}"`)))
+            .text.trim()
             .replace(/\s+/g, ' ')
           if (isHead && !title && text && /"role"\s*:\s*"user"/.test(line.slice(0, 512))) title = shortenTitle(text)
           if (text) preview = clipPreview(text)
@@ -388,7 +389,8 @@ function peekPiFile(
       if (p.type === 'session' && needHeader && !header && typeof p.id === 'string') header = p
       else if (p.type === 'session_info' && p.name?.trim()) namedTitle = shortenTitle(p.name)
       else if (p.type === 'message' && (p.message.role === 'user' || p.message.role === 'assistant')) {
-        const text = extractText(p.message.content).trim().replace(/\s+/g, ' ')
+        const raw = extractText(p.message.content)
+        const text = (p.message.role === 'user' ? splitFooter(raw).text : raw).trim().replace(/\s+/g, ' ')
         if (isHead && !title && p.message.role === 'user' && text) title = shortenTitle(text)
         preview = clipPreview(text) ?? preview
       }
@@ -438,7 +440,7 @@ function isProjectionComplete(db: Database, sessionId: string, branch: SessionEn
   for (const e of branch) {
     if (e.type !== 'message') continue
     if (e.message.role === 'assistant' && !bound.has(e.id)) return false
-    if (e.message.role === 'user' && extractText(e.message.content).trim() !== dbUsers[ui++]) return false
+    if (e.message.role === 'user' && userText(e.message.content).text.trim() !== dbUsers[ui++]) return false
   }
   return ui === dbUsers.length
 }
@@ -525,13 +527,13 @@ function projectAtomic(
           activeWake = null
           const createdAt = typeof msg.timestamp === 'number' ? msg.timestamp : parseIso(entry.timestamp)
           latestAt = Math.max(latestAt, createdAt)
-          const text = extractText(msg.content)
+          const { text, files } = userText(msg.content)
           const prev = rebuild ? prevUsers[prevUserIdx] : undefined
           const reused =
             prev && prev.content === text
               ? (prevUserIdx++, prev.attachments.length ? prev.attachments : undefined)
               : undefined
-          const attachments = reused ?? extractPiImages(deps.attachments, entry.id, msg.content)
+          const attachments = reused ?? [...extractPiImages(deps.attachments, entry.id, msg.content), ...files]
           if (!firstTitle) firstTitle = shortenTitle(text || (attachments.length ? 'Image' : ''))
           append({ role: 'user', content: text, attachments, createdAt })
           if (text.trim()) latestPreview = text
@@ -616,8 +618,26 @@ function firstUserTitle(branch: SessionEntry[]): string | undefined {
   const u = branch.find(
     (e): e is Extract<SessionEntry, { type: 'message' }> => e.type === 'message' && e.message.role === 'user',
   )
-  const text = u && u.message.role === 'user' ? extractText(u.message.content) : ''
+  const text = u && u.message.role === 'user' ? userText(u.message.content).text : ''
   return text ? shortenTitle(text) : undefined
+}
+
+/**
+ * What a user message shows: pi keeps the text with the files' footer (docs/plan/file-attachments.md §4), Desk
+ * shows the text and draws the files as cards. Files come back from the footer for chats Desk did not send.
+ */
+function userText(content: unknown): { text: string; files: AttachmentDTO[] } {
+  const split = splitFooter(extractText(content))
+  return {
+    text: split.text,
+    files: split.files.map((file) => ({
+      id: file.id,
+      mimeType: file.mimeType,
+      name: file.name,
+      size: file.size,
+      path: file.path,
+    })),
+  }
 }
 
 function extractText(content: unknown): string {

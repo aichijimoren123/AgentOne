@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Check, ChevronLeft, ChevronRight, Image, Plug, Sparkles, type LucideIcon } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Image, Paperclip, Plug, Sparkles, type LucideIcon } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import { PhoneSheet } from '@/components/mobile/PhoneSheet'
 import { PhoneCircleButton } from '@/components/mobile/phone-controls'
@@ -9,8 +9,8 @@ import type { ApprovalMode, McpServer } from '@/types'
 import { APPROVAL_MODE_OPTIONS } from './approval-modes'
 
 /**
- * The phone composer's "+" (DESIGN.md → Phone → Chat). One Add list: Photos, Skills, MCP Servers and
- * Permissions. Skills, MCP Servers and Permissions open a page of their own inside the same sheet,
+ * The phone composer's "+" (DESIGN.md → Phone → Chat). One Add list: Photos, Files (when offered), Skills,
+ * MCP Servers and Permissions. Skills, MCP Servers and Permissions open a page of their own inside the same sheet,
  * with Back on the left and Done on the right. There are no modes and no command search: commands
  * and prompts are still typed after "/".
  */
@@ -26,6 +26,10 @@ type ContextSheetProps = {
   /** Why images cannot be attached now (the model reads none), or null. */
   attachDisabledReason: string | null
   onAttach: () => void
+  /** Any file, for the agent to read from the chat's folder (docs/plan/file-attachments.md §6). No row without it. */
+  onAttachFiles?: () => void
+  /** Why no more files can be attached now, or null. */
+  filesDisabledReason?: string | null
   skills: ContextSkill[]
   skillsLoading: boolean
   /** Puts `/skill:<name> ` in the message. */
@@ -133,6 +137,18 @@ export function ContextSheet(props: ContextSheetProps) {
               props.onAttach()
             }}
           />
+          {props.onAttachFiles ? (
+            <Row
+              icon={Paperclip}
+              label="Files"
+              detail={props.filesDisabledReason ?? null}
+              disabled={Boolean(props.filesDisabledReason)}
+              onClick={() => {
+                close()
+                props.onAttachFiles?.()
+              }}
+            />
+          ) : null}
           <Row
             icon={Sparkles}
             label="Skills"
