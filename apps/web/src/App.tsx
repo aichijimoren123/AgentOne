@@ -1,6 +1,7 @@
 import { Suspense, useEffect } from 'react'
 import { AdminConfirmProvider } from '@/components/admin/AdminConfirmProvider'
 import { AuthGate } from '@/components/auth/AuthGate'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { HostsPage } from '@/components/hosts/HostsPage'
 import { RemoteControlPage } from '@/components/mobile/RemoteControlPage'
 import { SettingsPage } from '@/components/settings/SettingsPage'
@@ -39,9 +40,11 @@ export function Workspace() {
 
   return (
     <ChatProvider key={current?.id ?? 'desk'}>
-      <Suspense fallback={<div className="h-full bg-background" />}>
-        <AppShell />
-      </Suspense>
+      <ErrorBoundary className="h-full bg-background">
+        <Suspense fallback={<div className="h-full bg-background" />}>
+          <AppShell />
+        </Suspense>
+      </ErrorBoundary>
     </ChatProvider>
   )
 }

@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, LoaderCircle } from 'lucide-react'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { PhoneSheet } from '@/components/mobile/PhoneSheet'
 import { useSheetHistory } from '@/hooks/use-sheet-history'
 import { findFile, useTurnDiff, useTurnPatch, type TurnPatch, type TurnRef } from '@/hooks/use-turn-diff'
@@ -246,9 +247,11 @@ function FileDiffBody({ file, patch, error }: { file: ChangedFile; patch: TurnPa
     )
   }
   return (
-    <Suspense fallback={<Loading />}>
-      <PhoneDiffView fileDiff={diff} />
-    </Suspense>
+    <ErrorBoundary>
+      <Suspense fallback={<Loading />}>
+        <PhoneDiffView fileDiff={diff} />
+      </Suspense>
+    </ErrorBoundary>
   )
 }
 

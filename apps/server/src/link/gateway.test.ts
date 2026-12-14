@@ -600,6 +600,13 @@ test('the hub serves the built web app with the right types and never outside it
     const route = await get('/settings/devices')
     expect(route.headers.get('content-type')).toBe('text/html; charset=utf-8')
     expect(await route.text()).toContain('<title>desk</title>')
+    for (const path of ['/assets/app-0.js', '/favicon.png']) {
+      // A file the build no longer has (an open tab asking for an old chunk) is a 404, never the page.
+      const missing = await get(path)
+      expect(missing.status).toBe(404)
+      expect(missing.headers.get('content-type')).not.toContain('text/html')
+      expect(missing.headers.get('cache-control')).toBe('no-store')
+    }
     for (const path of ['/../secret.txt', '/%2e%2e/secret.txt', '/assets/../../secret.txt']) {
       expect(await (await get(path)).text()).not.toContain('not for the web')
     }

@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import App from './App.tsx'
 import './index.css'
@@ -33,7 +34,10 @@ void stylesheetsLoaded().then(() =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <TooltipProvider delay={400}>
-        <App />
+        {/* Last line of defence: whatever a nearer boundary missed shows a Reload notice, never a white page. */}
+        <ErrorBoundary className="h-full bg-background">
+          <App />
+        </ErrorBoundary>
       </TooltipProvider>
     </StrictMode>,
   ),

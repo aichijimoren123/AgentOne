@@ -664,6 +664,14 @@ export function createGateway(options: GatewayOptions) {
       const cache = file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache'
       return new Response(Bun.file(file), { headers: { 'content-type': type, 'cache-control': cache } })
     }
+    // Only page routes fall back to the page. A missing file (an old build's chunk after a deploy) must fail as
+    // a 404: answered with index.html, the browser reports a MIME error instead and the app cannot tell why.
+    if (path.startsWith('/assets/') || extname(path) !== '') {
+      return new Response('Not found.', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+      })
+    }
     return new Response(Bun.file(join(root, 'index.html')), {
       headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' },
     })

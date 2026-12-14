@@ -1,6 +1,7 @@
 import { Suspense, useMemo, useState, type Ref, type RefObject } from 'react'
 import { ArrowLeft, FolderOpen, PanelRight } from 'lucide-react'
 import * as api from '@/api/endpoints'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { IconButton } from '@/components/common/IconButton'
 import { useOpenTerminal } from '@/hooks/use-open-terminal'
 import { lazyNamed } from '@/lib/lazy'
@@ -157,38 +158,41 @@ export function SidePanel({
             onCollapse={onCollapse}
           />
           <div className={CONTENT}>
-            <Suspense fallback={<div className="min-h-0 flex-1" />}>
-              {activeTab.tool === 'files' ? (
-                <FilesTab
-                  key={activeTab.id}
-                  panelKey={key}
-                  project={project}
-                  scope={scope}
-                  rootPath={rootPath}
-                  panel={panel}
-                  tab={activeTab}
-                  isDesktop={isDesktop}
-                />
-              ) : activeTab.tool === 'changes' ? (
-                <ChangesTab key={activeTab.id} panelKey={key} project={project} scope={scope} tab={activeTab} />
-              ) : activeTab.tool === 'terminal' && activeTab.shellId ? (
-                <TerminalTab
-                  key={activeTab.id}
-                  project={project}
-                  scope={scope}
-                  shellId={activeTab.shellId}
-                  visible
-                  onDropped={() => {
-                    if (closeTab(key, activeTab.id) === 0) onCollapse()
-                  }}
-                />
-              ) : (
-                <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
-                  <span className="[&_svg]:size-6 [&_svg]:text-foreground/50">{tool?.icon}</span>
-                  <p className="text-sm">{tool?.label} is coming soon.</p>
-                </div>
-              )}
-            </Suspense>
+            {/* Keyed by tab: a tab that failed to load doesn't take the panel (or the app) down, and another tab starts fresh. */}
+            <ErrorBoundary key={activeTab.id}>
+              <Suspense fallback={<div className="min-h-0 flex-1" />}>
+                {activeTab.tool === 'files' ? (
+                  <FilesTab
+                    key={activeTab.id}
+                    panelKey={key}
+                    project={project}
+                    scope={scope}
+                    rootPath={rootPath}
+                    panel={panel}
+                    tab={activeTab}
+                    isDesktop={isDesktop}
+                  />
+                ) : activeTab.tool === 'changes' ? (
+                  <ChangesTab key={activeTab.id} panelKey={key} project={project} scope={scope} tab={activeTab} />
+                ) : activeTab.tool === 'terminal' && activeTab.shellId ? (
+                  <TerminalTab
+                    key={activeTab.id}
+                    project={project}
+                    scope={scope}
+                    shellId={activeTab.shellId}
+                    visible
+                    onDropped={() => {
+                      if (closeTab(key, activeTab.id) === 0) onCollapse()
+                    }}
+                  />
+                ) : (
+                  <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
+                    <span className="[&_svg]:size-6 [&_svg]:text-foreground/50">{tool?.icon}</span>
+                    <p className="text-sm">{tool?.label} is coming soon.</p>
+                  </div>
+                )}
+              </Suspense>
+            </ErrorBoundary>
           </div>
         </>
       ) : (
