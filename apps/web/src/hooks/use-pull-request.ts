@@ -41,8 +41,9 @@ function load<T>(key: string, fetcher: () => Promise<T>, options: { force?: bool
     })
 }
 
-function useSlot<T>(key: string | null): Slot<T> | undefined {
-  const [, setVersion] = useState(0)
+/** Re-renders on any answer; the version lets an effect load again after the cache was dropped. */
+function useSlot<T>(key: string | null): [Slot<T> | undefined, number] {
+  const [version, setVersion] = useState(0)
   useEffect(() => {
     const listener = () => setVersion((n) => n + 1)
     listeners.add(listener)
@@ -50,7 +51,7 @@ function useSlot<T>(key: string | null): Slot<T> | undefined {
       listeners.delete(listener)
     }
   }, [])
-  return key ? (slots.get(key) as Slot<T> | undefined) : undefined
+  return [key ? (slots.get(key) as Slot<T> | undefined) : undefined, version]
 }
 
 const summaryKey = (sessionId: string) => `summary|${sessionId}`
@@ -60,10 +61,10 @@ const filesKey = (sessionId: string, number: number) => `files|${sessionId}|${nu
 /** The pull request opened from the chat's branch; null when there is none, undefined until known. */
 export function useSessionPullRequest(sessionId: string | null) {
   const key = sessionId ? summaryKey(sessionId) : null
-  const slot = useSlot<PullRequestSummary | null>(key)
+  const [slot, version] = useSlot<PullRequestSummary | null>(key)
   useEffect(() => {
     if (sessionId) load(summaryKey(sessionId), () => api.sessionPullRequest(sessionId))
-  }, [sessionId])
+  }, [sessionId, version])
   useServerEvents((event) => {
     if (!sessionId) return
     const ended = event.type === 'session' && event.session.id === sessionId && event.session.status === 'settled'
@@ -80,17 +81,19 @@ export function cachedPullRequest(sessionId: string) {
 }
 
 /** Everything the PR page shows except the files, with a `refresh` that asks GitHub again. */
-export function usePullRequestDetail(sessionId: string, number: number | null) {
+export function usePullRequestDetail(sessionId: string, pr: PullRequestSummary | null) {
+  const number = pr?.number ?? null
+  const repo = pr?.repo ?? ''
   const key = number ? detailKey(sessionId, number) : null
-  const slot = useSlot<PullRequestDetail>(key)
+  const [slot, version] = useSlot<PullRequestDetail>(key)
   useEffect(() => {
-    if (number) load(detailKey(sessionId, number), () => api.pullRequestDetail(sessionId, number))
-  }, [sessionId, number])
+    if (number) load(detailKey(sessionId, number), () => api.pullRequestDetail(sessionId, number, repo))
+  }, [sessionId, number, repo, version])
   const refresh = useCallback(() => {
     if (!number) return
-    load(detailKey(sessionId, number), () => api.pullRequestDetail(sessionId, number, true), { force: true })
-    load(filesKey(sessionId, number), () => api.pullRequestFiles(sessionId, number, true), { force: true })
-  }, [sessionId, number])
+    load(detailKey(sessionId, number), () => api.pullRequestDetail(sessionId, number, repo, true), { force: true })
+    load(filesKey(sessionId, number), () => api.pullRequestFiles(sessionId, number, repo, true), { force: true })
+  }, [sessionId, number, repo])
   return {
     detail: slot?.value ?? null,
     error: slot?.value ? null : (slot?.error ?? null),
@@ -100,16 +103,22 @@ export function usePullRequestDetail(sessionId: string, number: number | null) {
 }
 
 /** The pull request's files with their diffs; a large pull request takes a few seconds. */
-export function usePullRequestFiles(sessionId: string, number: number | null) {
+export function usePullRequestFiles(sessionId: string, pr: PullRequestSummary | null) {
+  const number = pr?.number ?? null
+  const repo = pr?.repo ?? ''
   const key = number ? filesKey(sessionId, number) : null
-  const slot = useSlot<PullRequestFiles>(key)
+  const [slot, version] = useSlot<PullRequestFiles>(key)
   useEffect(() => {
-    if (number) load(filesKey(sessionId, number), () => api.pullRequestFiles(sessionId, number))
-  }, [sessionId, number])
+    if (number) load(filesKey(sessionId, number), () => api.pullRequestFiles(sessionId, number, repo))
+  }, [sessionId, number, repo, version])
   return { files: slot?.value ?? null, error: slot?.value ? null : (slot?.error ?? null) }
 }
 
-/** Tests start from nothing. */
+/**
+ * Forgets every answer and asks again for what is on screen: after the GitHub token changed in Settings (a
+ * chat that had no pull request without a token may have one now). Tests start from nothing with it too.
+ */
 export function resetPullRequestCache() {
   slots.clear()
+  emit()
 }

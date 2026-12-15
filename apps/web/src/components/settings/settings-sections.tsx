@@ -5,6 +5,7 @@ import {
   BellRing,
   Box,
   FolderGit2,
+  GitPullRequestArrow,
   Laptop,
   Palette,
   Settings,
@@ -18,6 +19,7 @@ import { AppearanceSection } from './AppearanceSection'
 import { ApplicationSection } from './ApplicationSection'
 import { BackgroundSection } from './BackgroundSection'
 import { GeneralSection } from './GeneralSection'
+import { GitHubSection } from './GitHubSection'
 import { ModelsSection } from './ModelsSection'
 import { TerminalsGroup } from './TerminalsGroup'
 import { WorktreesSection } from './WorktreesSection'
@@ -96,6 +98,15 @@ export const ALL_SECTIONS: Section[] = [
     hostScoped: true,
     keywords: 'worktree git branch storage disk space size free clean up release delete idle automatic',
     render: () => <WorktreesSection />,
+  },
+  {
+    id: 'github',
+    label: 'GitHub',
+    description: 'The token this host reads chats’ pull requests with.',
+    icon: GitPullRequestArrow,
+    hostScoped: true,
+    keywords: 'github pull request pr token personal access code review view pr connect',
+    render: () => <GitHubSection />,
   },
   {
     id: 'hosts',

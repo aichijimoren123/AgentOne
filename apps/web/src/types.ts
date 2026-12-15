@@ -638,10 +638,21 @@ export type GlobalEvent =
   /** A worktree was released (Settings → Worktrees). */
   | { type: 'worktrees' }
 
-/** A chat's pull request on GitHub, read with the server machine's `gh` (docs/plan/desk-gaps.md D18). */
+/** A chat's pull request on GitHub, read through GitHub's API with the token in Settings → GitHub (D18). */
 export type PullRequestState = 'open' | 'closed' | 'merged'
 
-export type GitHubUser = { login: string; name: string | null }
+export type GitHubUser = { login: string; avatarUrl: string | null }
+
+/** Settings → GitHub. The token itself never comes back from the server. */
+export type GitHubStatus = {
+  connected: boolean
+  /** `stored`: pasted in Settings; `env`: `AGENT_DESK_GITHUB_TOKEN` on the host. */
+  source: 'stored' | 'env' | null
+  user: GitHubUser | null
+  /** A classic token's scopes; null for a fine-grained token. */
+  scopes: string[] | null
+  error?: string
+}
 
 export type PullRequestSummary = {
   number: number
@@ -651,6 +662,8 @@ export type PullRequestSummary = {
   draft: boolean
   headRefName: string
   baseRefName: string
+  /** `owner/name` of the repository the pull request is in. */
+  repo: string
 }
 
 export type PullRequestCommit = {

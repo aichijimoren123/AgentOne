@@ -45,7 +45,7 @@ export function middleTruncate(text: string, max: number) {
 
 /** The name GitHub shows for an account: the login. */
 export function userName(user: GitHubUser | null) {
-  return user?.login || user?.name || 'Someone'
+  return user?.login || 'Someone'
 }
 
 /** A unified diff for one file, from GitHub's hunks. */

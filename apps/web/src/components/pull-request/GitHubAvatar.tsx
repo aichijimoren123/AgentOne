@@ -3,8 +3,8 @@ import { cn } from '@/lib/utils'
 import type { GitHubUser } from '@/types'
 
 /**
- * A GitHub account's picture, from github.com (`<login>.png`), in a circle; the first letter on Control Fill
- * when there is no picture (a bot, no network).
+ * A GitHub account's picture in a circle, from the avatar URL GitHub gave; the first letter on Control Fill when
+ * there is none (a commit author with no GitHub account) or it does not load.
  */
 export function GitHubAvatar({
   user,
@@ -16,23 +16,22 @@ export function GitHubAvatar({
   className?: string
 }) {
   const login = user?.login ?? ''
+  const src = avatarSource(user, size)
   const [failed, setFailed] = useState<string | null>(null)
   const style = { width: size, height: size }
-  const showImage = login && failed !== login && /^[\w-]+$/.test(login)
-  if (showImage) {
+  if (src && failed !== src) {
     return (
       <img
-        src={`https://github.com/${encodeURIComponent(login)}.png?size=${size * 3}`}
+        src={src}
         alt=""
         aria-hidden="true"
         loading="lazy"
         style={style}
-        onError={() => setFailed(login)}
+        onError={() => setFailed(src)}
         className={cn('shrink-0 rounded-full bg-control-fill object-cover ring-1 ring-border', className)}
       />
     )
   }
-  const letter = (user?.name || login || '?').slice(0, 1).toUpperCase()
   return (
     <span
       aria-hidden="true"
@@ -42,7 +41,18 @@ export function GitHubAvatar({
         className,
       )}
     >
-      {letter}
+      {(login || '?').slice(0, 1).toUpperCase()}
     </span>
   )
+}
+
+function avatarSource(user: GitHubUser | null, size: number) {
+  if (!user?.avatarUrl) return null
+  try {
+    const url = new URL(user.avatarUrl)
+    url.searchParams.set('s', String(size * 3))
+    return url.toString()
+  } catch {
+    return null
+  }
 }

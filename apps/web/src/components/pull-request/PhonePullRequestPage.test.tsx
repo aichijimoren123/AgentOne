@@ -22,6 +22,7 @@ const summary: PullRequestSummary = {
   draft: false,
   headRefName: 'cursor/vendor-pstack-skills-31cd',
   baseRefName: 'main',
+  repo: 'acme/app',
 }
 
 const HOUR = 3_600_000
@@ -32,10 +33,10 @@ const detail: PullRequestDetail = {
   additions: 19791,
   deletions: 0,
   changedFiles: 2,
-  author: { login: 'octo', name: 'Octo Cat' },
+  author: { login: 'octo', avatarUrl: null },
   createdAt: Date.now() - 12 * HOUR,
   mergedAt: Date.now() - 9 * HOUR,
-  mergedBy: { login: 'lead', name: null },
+  mergedBy: { login: 'lead', avatarUrl: null },
   closedAt: Date.now() - 9 * HOUR,
   commits: [
     {
@@ -43,14 +44,14 @@ const detail: PullRequestDetail = {
       headline: 'chore: vendor pstack 0.15.51 skills',
       body: '',
       authoredAt: Date.now() - 12 * HOUR,
-      author: { login: 'octo', name: 'Octo Cat' },
+      author: { login: 'octo', avatarUrl: null },
     },
   ],
   discussion: [
     {
       id: 'r1',
       kind: 'review',
-      author: { login: 'lead', name: null },
+      author: { login: 'lead', avatarUrl: null },
       body: 'Ship it',
       createdAt: Date.now() - 10 * HOUR,
       reviewState: 'approved',
@@ -166,8 +167,8 @@ test('the page reads state, counts, title, branches, and who merged it', async (
   expect(screen.getByRole('heading', { name: 'Summary' })).toBeTruthy()
   expect(requests).toEqual([
     '/api/sessions/s1/pull-request',
-    '/api/sessions/s1/pull-request/57',
-    '/api/sessions/s1/pull-request/57/files',
+    '/api/sessions/s1/pull-request/57?repo=acme%2Fapp',
+    '/api/sessions/s1/pull-request/57/files?repo=acme%2Fapp',
   ])
 
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))

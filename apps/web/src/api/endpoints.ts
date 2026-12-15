@@ -40,6 +40,7 @@ import type {
   ReturnedMessage,
   Upload,
   WorktreeOverview,
+  GitHubStatus,
   PullRequestDetail,
   PullRequestFiles,
   PullRequestSummary,
@@ -299,17 +300,39 @@ export async function sessionPullRequest(sessionId: string, fresh = false) {
   return payload.pullRequest
 }
 
-/** A pull request's description, commits, and conversation. */
-export async function pullRequestDetail(sessionId: string, number: number, fresh = false) {
+function pullRequestQuery(repo: string, fresh: boolean) {
+  const query = new URLSearchParams({ repo })
+  if (fresh) query.set('fresh', '1')
+  return query
+}
+
+/** A pull request's description, commits, and conversation. `repo` is the summary's `owner/name`. */
+export async function pullRequestDetail(sessionId: string, number: number, repo: string, fresh = false) {
   const payload = await request<{ pullRequest: PullRequestDetail }>(
-    `${sessionPath(sessionId)}/pull-request/${number}${fresh ? '?fresh=1' : ''}`,
+    `${sessionPath(sessionId)}/pull-request/${number}?${pullRequestQuery(repo, fresh)}`,
   )
   return payload.pullRequest
 }
 
 /** Every file of a pull request with its diff. */
-export function pullRequestFiles(sessionId: string, number: number, fresh = false) {
-  return request<PullRequestFiles>(`${sessionPath(sessionId)}/pull-request/${number}/files${fresh ? '?fresh=1' : ''}`)
+export function pullRequestFiles(sessionId: string, number: number, repo: string, fresh = false) {
+  return request<PullRequestFiles>(
+    `${sessionPath(sessionId)}/pull-request/${number}/files?${pullRequestQuery(repo, fresh)}`,
+  )
+}
+
+/** Settings → GitHub: whether this host has a token, and whose. `fresh` asks GitHub again. */
+export function githubStatus(fresh = false) {
+  return request<GitHubStatus>(node(`/api/github${fresh ? '?fresh=1' : ''}`))
+}
+
+/** Checks the token with GitHub, then keeps it on the host. */
+export function saveGitHubToken(token: string) {
+  return request<GitHubStatus>(node('/api/github/token'), { method: 'PUT', body: json({ token }) })
+}
+
+export function removeGitHubToken() {
+  return request<GitHubStatus>(node('/api/github/token'), { method: 'DELETE' })
 }
 
 /** Filenames each turn wrote. Does not ask git; Review loads the diff in Changes. */

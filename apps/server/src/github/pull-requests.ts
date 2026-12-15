@@ -1,14 +1,15 @@
 import type { ChangeStatus } from '../changes/git-changes.ts'
+import type { GitHubApi } from './github-api.ts'
+import type { GitHubRepo, RepoRemotes } from './repo.ts'
 
 /**
- * A chat's pull request on GitHub, read with the machine's `gh` command line (docs/plan/desk-gaps.md D18).
- * Read-only: the desk never creates, comments on, or merges a pull request here. `gh` must be installed and
- * signed in; when it is not, or the branch has no pull request, the chat simply has none.
+ * A chat's pull request on GitHub, read through the REST API (docs/plan/desk-gaps.md D18). Read-only: the desk
+ * never creates, comments on, or merges a pull request here.
  */
 
 export type PullRequestState = 'open' | 'closed' | 'merged'
 
-export type GitHubUser = { login: string; name: string | null }
+export type GitHubUser = { login: string; avatarUrl: string | null }
 
 /** Enough to show the chat's View PR button and the page's header before the rest loads. */
 export type PullRequestSummary = {
@@ -19,6 +20,8 @@ export type PullRequestSummary = {
   draft: boolean
   headRefName: string
   baseRefName: string
+  /** `owner/name` of the repository the pull request is in, which the detail and files are read from. */
+  repo: string
 }
 
 export type PullRequestCommit = {
@@ -68,88 +71,66 @@ export type PullRequestFile = {
 
 export type PullRequestFiles = { files: PullRequestFile[]; truncated: boolean }
 
-export type GhResult = { ok: boolean; stdout: string; stderr: string }
-/** Runs `gh <args>` in `cwd`. Tests pass a fake. */
-export type GhRunner = (args: string[], cwd: string) => Promise<GhResult>
-
-/** `gh` is missing or not signed in: the chat cannot show pull requests on this machine. */
-export class GhUnavailableError extends Error {}
-
-const GH_TIMEOUT_MS = 30_000
 /** Past this much patch text the rest of the files come without their diffs. */
 const MAX_PATCH_BYTES = 6 * 1024 * 1024
+/** GitHub lists at most 3,000 files of a pull request, 100 a page. */
+const FILE_PAGES = 30
+/** Commits, comments and reviews: the first 300 of each. */
+const THREAD_PAGES = 3
 
-export const runGh: GhRunner = async (args, cwd) => {
-  try {
-    const child = Bun.spawn(['gh', ...args], {
-      cwd,
-      stdout: 'pipe',
-      stderr: 'pipe',
-      timeout: GH_TIMEOUT_MS,
-      // No prompts, colors, or update checks: the output is parsed.
-      env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', CLICOLOR: '0' },
-    })
-    const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ])
-    return { ok: exitCode === 0, stdout, stderr }
-  } catch (error) {
-    // Bun throws when the executable is not on PATH.
-    throw new GhUnavailableError(`GitHub CLI (gh) is not available: ${error instanceof Error ? error.message : error}`)
-  }
-}
-
-const SUMMARY_FIELDS = 'number,title,url,state,isDraft,headRefName,baseRefName'
-const DETAIL_FIELDS = `${SUMMARY_FIELDS},body,additions,deletions,changedFiles,author,createdAt,mergedAt,mergedBy,closedAt,commits,comments,reviews`
+type Raw = Record<string, unknown>
 
 /**
- * The pull request whose head is `branch`, open or not (`gh pr view <branch>` prefers an open one).
- * Null when there is none; throws `GhUnavailableError` when `gh` cannot answer at all.
+ * The pull request opened from `branch`: in `upstream` when the folder is a fork, else in `origin`, with the head
+ * on `origin`'s owner. An open one wins over closed ones; otherwise the newest. Null when there is none.
  */
-export async function findPullRequest(run: GhRunner, cwd: string, branch: string): Promise<PullRequestSummary | null> {
-  const result = await run(['pr', 'view', branch, '--json', SUMMARY_FIELDS], cwd)
-  if (!result.ok) {
-    if (unavailable(result.stderr)) throw new GhUnavailableError(result.stderr.trim())
-    return null
+export async function findPullRequest(
+  api: GitHubApi,
+  remotes: RepoRemotes,
+  branch: string,
+): Promise<PullRequestSummary | null> {
+  const head = `${remotes.origin.owner}:${branch}`
+  for (const repo of [remotes.upstream, remotes.origin]) {
+    if (!repo) continue
+    const pulls = await api.get<Raw[]>(`${repoPath(repo)}/pulls?state=all&per_page=20&head=${encodeURIComponent(head)}`)
+    if (!pulls || pulls.length === 0) continue
+    const chosen = pulls.find((pull) => pull.state === 'open') ?? pulls[0]
+    return summaryOf(chosen, repo)
   }
-  return summaryOf(parseJson(result.stdout))
+  return null
 }
 
-export async function readPullRequest(run: GhRunner, cwd: string, number: number): Promise<PullRequestDetail> {
-  const result = await run(['pr', 'view', String(number), '--json', DETAIL_FIELDS], cwd)
-  if (!result.ok) throw ghError(result, `Could not read pull request #${number}.`)
-  return detailOf(parseJson(result.stdout))
+export async function readPullRequest(api: GitHubApi, repo: GitHubRepo, number: number): Promise<PullRequestDetail> {
+  const base = `${repoPath(repo)}`
+  const [pull, commits, comments, reviews] = await Promise.all([
+    api.get<Raw>(`${base}/pulls/${number}`),
+    api.list<Raw>(`${base}/pulls/${number}/commits?per_page=100`, THREAD_PAGES),
+    api.list<Raw>(`${base}/issues/${number}/comments?per_page=100`, THREAD_PAGES),
+    api.list<Raw>(`${base}/pulls/${number}/reviews?per_page=100`, THREAD_PAGES),
+  ])
+  if (!pull) throw new PullRequestNotFound(`Pull request #${number} is not in ${repo.owner}/${repo.name}.`)
+  return detailOf(pull, repo, commits.items, comments.items, reviews.items)
 }
 
-/**
- * Every file of the pull request with its diff, from the REST API (up to GitHub's 3,000), one JSON object a
- * line. `gh pr view --json files` stops at 100 files and has no diffs.
- */
-export async function readPullRequestFiles(run: GhRunner, cwd: string, number: number): Promise<PullRequestFiles> {
-  const result = await run(
-    [
-      'api',
-      `repos/{owner}/{repo}/pulls/${number}/files?per_page=100`,
-      '--paginate',
-      '--jq',
-      '.[] | {filename, previous_filename, status, additions, deletions, patch}',
-    ],
-    cwd,
-  )
-  if (!result.ok) throw ghError(result, `Could not read the files of pull request #${number}.`)
-  return filesOf(result.stdout)
+/** Every file of the pull request with its diff (up to GitHub's 3,000), the pages read in parallel. */
+export async function readPullRequestFiles(
+  api: GitHubApi,
+  repo: GitHubRepo,
+  number: number,
+): Promise<PullRequestFiles> {
+  const { items, complete } = await api.list<Raw>(`${repoPath(repo)}/pulls/${number}/files?per_page=100`, FILE_PAGES)
+  const files = filesOf(items)
+  return { files: files.files, truncated: files.truncated || !complete }
 }
 
-export function filesOf(stdout: string): PullRequestFiles {
+export class PullRequestNotFound extends Error {}
+
+export function filesOf(raw: Raw[]): PullRequestFiles {
   const files: PullRequestFile[] = []
   let bytes = 0
   let truncated = false
-  for (const line of stdout.split('\n')) {
-    if (!line.trim()) continue
-    const raw = parseJson(line) as Record<string, unknown>
-    let patch = typeof raw.patch === 'string' ? raw.patch : null
+  for (const item of raw) {
+    let patch = typeof item.patch === 'string' ? item.patch : null
     if (patch) {
       bytes += patch.length
       if (bytes > MAX_PATCH_BYTES) {
@@ -157,13 +138,13 @@ export function filesOf(stdout: string): PullRequestFiles {
         truncated = true
       }
     }
-    const oldPath = typeof raw.previous_filename === 'string' ? raw.previous_filename : undefined
+    const oldPath = typeof item.previous_filename === 'string' ? item.previous_filename : undefined
     files.push({
-      path: String(raw.filename ?? ''),
+      path: String(item.filename ?? ''),
       ...(oldPath ? { oldPath } : {}),
-      status: fileStatus(raw.status),
-      additions: num(raw.additions),
-      deletions: num(raw.deletions),
+      status: fileStatus(item.status),
+      additions: num(item.additions),
+      deletions: num(item.deletions),
       patch,
     })
   }
@@ -177,64 +158,72 @@ function fileStatus(value: unknown): ChangeStatus {
   return 'modified'
 }
 
-export function summaryOf(raw: unknown): PullRequestSummary {
-  const data = (raw ?? {}) as Record<string, unknown>
+export function summaryOf(raw: Raw, repo: GitHubRepo): PullRequestSummary {
+  const head = (raw.head ?? {}) as Raw
+  const base = (raw.base ?? {}) as Raw
   return {
-    number: num(data.number),
-    title: String(data.title ?? ''),
-    url: String(data.url ?? ''),
-    state: data.state === 'MERGED' ? 'merged' : data.state === 'CLOSED' ? 'closed' : 'open',
-    draft: data.isDraft === true,
-    headRefName: String(data.headRefName ?? ''),
-    baseRefName: String(data.baseRefName ?? ''),
+    number: num(raw.number),
+    title: String(raw.title ?? ''),
+    url: String(raw.html_url ?? ''),
+    state: raw.merged_at ? 'merged' : raw.state === 'closed' ? 'closed' : 'open',
+    draft: raw.draft === true,
+    headRefName: String(head.ref ?? ''),
+    baseRefName: String(base.ref ?? ''),
+    repo: `${repo.owner}/${repo.name}`,
   }
 }
 
-export function detailOf(raw: unknown): PullRequestDetail {
-  const data = (raw ?? {}) as Record<string, unknown>
-  const commits = Array.isArray(data.commits) ? (data.commits as Record<string, unknown>[]) : []
-  const comments = Array.isArray(data.comments) ? (data.comments as Record<string, unknown>[]) : []
-  const reviews = Array.isArray(data.reviews) ? (data.reviews as Record<string, unknown>[]) : []
+export function detailOf(
+  pull: Raw,
+  repo: GitHubRepo,
+  commits: Raw[],
+  comments: Raw[],
+  reviews: Raw[],
+): PullRequestDetail {
   const discussion: PullRequestComment[] = [
     ...comments.map((comment, index) => ({
-      id: String(comment.id ?? `comment-${index}`),
+      id: `comment-${comment.id ?? index}`,
       kind: 'comment' as const,
-      author: userOf(comment.author),
+      author: userOf(comment.user),
       body: cleanBody(comment.body),
-      createdAt: time(comment.createdAt) ?? 0,
+      createdAt: time(comment.created_at) ?? 0,
     })),
-    // A review with no text and no verdict (a pending one, or the wrapper of inline comments) says nothing here.
+    // A review with no text that only "commented" is the wrapper of line comments: nothing to show here.
     ...reviews
       .map((review, index) => ({
-        id: String(review.id ?? `review-${index}`),
+        id: `review-${review.id ?? index}`,
         kind: 'review' as const,
-        author: userOf(review.author),
+        author: userOf(review.user),
         body: cleanBody(review.body),
-        createdAt: time(review.submittedAt) ?? 0,
+        createdAt: time(review.submitted_at) ?? 0,
         reviewState: reviewState(review.state),
       }))
-      .filter((review) => review.body || (review.reviewState && review.reviewState !== 'commented')),
+      .filter((review) => review.reviewState && (review.body || review.reviewState !== 'commented')),
   ].sort((a, b) => a.createdAt - b.createdAt)
 
   return {
-    ...summaryOf(data),
-    body: cleanBody(data.body),
-    additions: num(data.additions),
-    deletions: num(data.deletions),
-    changedFiles: num(data.changedFiles),
-    author: userOf(data.author),
-    createdAt: time(data.createdAt) ?? 0,
-    mergedAt: time(data.mergedAt),
-    mergedBy: userOf(data.mergedBy),
-    closedAt: time(data.closedAt),
-    commits: commits.map((commit) => {
-      const authors = Array.isArray(commit.authors) ? commit.authors : []
+    ...summaryOf(pull, repo),
+    body: cleanBody(pull.body),
+    additions: num(pull.additions),
+    deletions: num(pull.deletions),
+    changedFiles: num(pull.changed_files),
+    author: userOf(pull.user),
+    createdAt: time(pull.created_at) ?? 0,
+    mergedAt: time(pull.merged_at),
+    mergedBy: userOf(pull.merged_by),
+    closedAt: time(pull.closed_at),
+    commits: commits.map((item) => {
+      const commit = (item.commit ?? {}) as Raw
+      const gitAuthor = (commit.author ?? {}) as Raw
+      const message = String(commit.message ?? '')
+      const [headline, ...rest] = message.split('\n')
       return {
-        oid: String(commit.oid ?? ''),
-        headline: String(commit.messageHeadline ?? ''),
-        body: String(commit.messageBody ?? ''),
-        authoredAt: time(commit.authoredDate) ?? 0,
-        author: userOf(authors[0]),
+        oid: String(item.sha ?? ''),
+        headline,
+        body: rest.join('\n').trim(),
+        authoredAt: time(gitAuthor.date) ?? 0,
+        // The GitHub account when the email is linked to one; else the name git recorded.
+        author: userOf(item.author) ?? (gitAuthor.name ? { login: String(gitAuthor.name), avatarUrl: null } : null),
       }
     }),
     discussion,
@@ -246,16 +235,20 @@ function reviewState(value: unknown): PullRequestComment['reviewState'] {
   if (value === 'CHANGES_REQUESTED') return 'changes_requested'
   if (value === 'DISMISSED') return 'dismissed'
   if (value === 'COMMENTED') return 'commented'
+  // PENDING: a review not submitted yet, which only its author sees.
   return undefined
 }
 
-function userOf(value: unknown): GitHubUser | null {
+export function userOf(value: unknown): GitHubUser | null {
   if (!value || typeof value !== 'object') return null
-  const user = value as Record<string, unknown>
+  const user = value as Raw
   const login = typeof user.login === 'string' ? user.login : ''
-  const name = typeof user.name === 'string' && user.name ? user.name : null
-  if (!login && !name) return null
-  return { login, name }
+  if (!login) return null
+  return { login, avatarUrl: typeof user.avatar_url === 'string' ? user.avatar_url : null }
+}
+
+export function repoPath(repo: GitHubRepo) {
+  return `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`
 }
 
 /** Markdown as written, without the HTML comments tools leave in pull request bodies. */
@@ -264,28 +257,11 @@ function cleanBody(value: unknown) {
 }
 
 function time(value: unknown): number | null {
-  if (typeof value !== 'string' || !value || value.startsWith('0001-')) return null
+  if (typeof value !== 'string' || !value) return null
   const at = Date.parse(value)
   return Number.isNaN(at) ? null : at
 }
 
 function num(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch {
-    throw new Error('GitHub CLI returned something that is not JSON.')
-  }
-}
-
-function unavailable(stderr: string) {
-  return /gh auth login|not logged in|authentication|GH_TOKEN/i.test(stderr)
-}
-
-function ghError(result: GhResult, fallback: string) {
-  const message = result.stderr.trim().split('\n')[0] || fallback
-  return unavailable(result.stderr) ? new GhUnavailableError(message) : new Error(message)
 }
