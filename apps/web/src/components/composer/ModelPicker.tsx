@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
 import { Check, ChevronDown, ChevronRight, Search, ShieldAlert } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
@@ -19,8 +19,9 @@ type ModelPickerProps = {
   /** Selected thinking level; with `onThinkingLevelChange`, reasoning models get an Effort choice. */
   thinkingLevel?: ThinkingLevel
   onThinkingLevelChange?: (level: ThinkingLevel) => void
-  /** Bump to open the picker from elsewhere (the `/model` command). */
-  openRequest?: number
+  /** Controlled by the composer, so the `/model` command opens the same menu. */
+  open: boolean
+  onOpenChange: (open: boolean) => void
   /** Phones only: the chat runs with Full access, so the trigger carries the warning the permissions control used to. */
   fullAccess?: boolean
 }
@@ -139,14 +140,15 @@ export function ModelPicker({
   onChange,
   thinkingLevel,
   onThinkingLevelChange,
-  openRequest = 0,
+  open,
+  onOpenChange,
   fullAccess,
 }: ModelPickerProps) {
   const isPhone = useMediaQuery('(max-width: 767px)')
   const current = models.find((model) => model.id === value)
   if (!current) return null
 
-  const props = { models, current, onChange, thinkingLevel, onThinkingLevelChange, openRequest }
+  const props = { models, current, onChange, thinkingLevel, onThinkingLevelChange, open, onOpenChange }
   if (isPhone) return <ModelSheet {...props} fullAccess={fullAccess} />
   return <ModelPopover {...props} />
 }
@@ -157,7 +159,8 @@ type PickerInnerProps = {
   onChange: (model: string) => void
   thinkingLevel?: ThinkingLevel
   onThinkingLevelChange?: (level: ThinkingLevel) => void
-  openRequest: number
+  open: boolean
+  onOpenChange: (open: boolean) => void
 }
 
 type Panel = 'effort' | 'model' | null
@@ -168,9 +171,9 @@ function ModelPopover({
   onChange,
   thinkingLevel,
   onThinkingLevelChange,
-  openRequest,
+  open,
+  onOpenChange,
 }: PickerInnerProps) {
-  const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<Panel>(null)
   const [shownPanel, setShownPanel] = useState<Panel>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -220,7 +223,7 @@ function ModelPopover({
   const listOnly = effort === null
 
   function handleOpenChange(next: boolean, nextPanel: Panel = null) {
-    setOpen(next)
+    onOpenChange(next)
     setPanel(next ? nextPanel : null)
     if (next && !listOnly && nextPanel === null) {
       requestAnimationFrame(() => menuRef.current?.querySelector<HTMLElement>('[data-menu-row]')?.focus())
@@ -236,14 +239,6 @@ function ModelPopover({
     onThinkingLevelChange?.(level)
     handleOpenChange(false)
   }
-
-  const handledRequest = useRef(openRequest)
-  useEffect(() => {
-    if (openRequest === handledRequest.current) return
-    handledRequest.current = openRequest
-    handleOpenChange(true, 'model')
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request should open it
-  }, [openRequest])
 
   /** Back from a side panel to its row in the menu. */
   function backToMenu(from: Exclude<Panel, null>) {
@@ -408,10 +403,6 @@ function EffortPanel({
 }) {
   const listRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    listRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true })
-  }, [])
-
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const items = [...(listRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])]
     const index = items.indexOf(document.activeElement as HTMLElement)
@@ -435,6 +426,7 @@ function EffortPanel({
             type="button"
             role="menuitemradio"
             aria-checked={selected}
+            autoFocus={selected}
             onClick={() => onChoose(level)}
             className="flex h-8 w-full items-center justify-between gap-2 rounded-(--radius-popover-item) px-2 text-left text-[13px] text-foreground/90 transition-colors outline-none hover:bg-accent focus-visible:bg-accent"
           >
@@ -481,16 +473,11 @@ function ModelListPanel({
   const clampedIndex = flatVisible.length === 0 ? -1 : Math.min(activeIndex, flatVisible.length - 1)
   const searchable = models.length > 5
 
-  useEffect(() => {
-    const id = requestAnimationFrame(() => (searchable ? inputRef.current : listRef.current)?.focus())
-    return () => cancelAnimationFrame(id)
-  }, [searchable])
-
-  useEffect(() => {
-    if (clampedIndex < 0) return
-    const item = listRef.current?.querySelector<HTMLElement>(`[data-index="${clampedIndex}"]`)
-    item?.scrollIntoView({ block: 'nearest' })
-  }, [clampedIndex])
+  // Mount focus: the search field when there is one, otherwise the list itself.
+  // The selected row scrolls into view when it gets the ref (first render and on every arrow move).
+  const scrollActiveIntoView = useCallback((node: HTMLButtonElement | null) => {
+    node?.scrollIntoView({ block: 'nearest' })
+  }, [])
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key === 'ArrowDown') {
@@ -525,6 +512,7 @@ function ModelListPanel({
           <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <input
             ref={inputRef}
+            autoFocus
             type="search"
             value={query}
             placeholder="Search models"
@@ -541,6 +529,7 @@ function ModelListPanel({
 
       <div
         ref={listRef}
+        autoFocus={!searchable}
         role="listbox"
         aria-label="Available models"
         tabIndex={searchable ? undefined : -1}
@@ -561,6 +550,7 @@ function ModelListPanel({
                   <button
                     key={model.id}
                     type="button"
+                    ref={active ? scrollActiveIntoView : undefined}
                     role="option"
                     aria-selected={selected}
                     tabIndex={-1}
@@ -607,18 +597,16 @@ function ModelSheet({
   onChange,
   thinkingLevel,
   onThinkingLevelChange,
-  openRequest,
+  open,
+  onOpenChange,
   fullAccess,
 }: PickerInnerProps & { fullAccess?: boolean }) {
-  const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
 
-  const handledRequest = useRef(openRequest)
-  useEffect(() => {
-    if (openRequest === handledRequest.current) return
-    handledRequest.current = openRequest
-    setOpen(true)
-  }, [openRequest])
+  function setOpen(next: boolean) {
+    if (!next) setQuery('')
+    onOpenChange(next)
+  }
 
   const multipleProviders = useMemo(() => new Set(models.map((m) => m.provider)).size > 1, [models])
   const visible = useMemo(() => filterModels(models, query), [models, query])
@@ -654,10 +642,7 @@ function ModelSheet({
 
       <BottomSheet
         open={open}
-        onOpenChange={(next) => {
-          setOpen(next)
-          if (!next) setQuery('')
-        }}
+        onOpenChange={setOpen}
         title="Model"
         header={
           effort || models.length > 5 ? (

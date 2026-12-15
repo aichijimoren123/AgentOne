@@ -42,6 +42,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fileDrafts = useFileDrafts(setError)
+  const [modelOpen, setModelOpen] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const imagesRef = useRef(images)
@@ -306,6 +307,8 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
                 onChange={setModel}
                 thinkingLevel={thinkingLevel}
                 onThinkingLevelChange={setThinkingLevel}
+                open={modelOpen}
+                onOpenChange={setModelOpen}
                 fullAccess={approvalMode === 'full'}
               />
             }

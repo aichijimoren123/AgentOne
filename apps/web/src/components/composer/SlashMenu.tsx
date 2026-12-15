@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useCallback, useLayoutEffect, useRef } from 'react'
 import { HighlightFollower } from '@/components/ui/highlight-follower'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { cn } from '@/lib/utils'
@@ -23,9 +23,9 @@ type SlashMenuProps = {
  * The list that opens next to the composer while the message is a bare `/query`. The text box keeps
  * focus the whole time: arrows move, Enter or Tab picks, Escape closes (handled by the composer).
  *
- * It is anchored to the tray, so opening upward it clears the context line inside the frame.
- * The side is decided by layout, not measured: a new chat centres the composer with empty space
- * below it, a running chat docks it at the bottom under the messages. Height is capped in CSS so a
+ * It is anchored to the composer's tab and card, so opening upward it clears the tab. The side is decided
+ * by layout, not measured: the desktop composer is always at the bottom, so it opens upward; a phone's new
+ * chat centres the composer with empty space below it, a running chat docks it under the messages. Height is capped in CSS so a
  * short window just scrolls the list.
  */
 export function SlashMenu({
@@ -76,9 +76,10 @@ export function SlashMenu({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, side])
 
-  useEffect(() => {
-    listRef.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)?.scrollIntoView({ block: 'nearest' })
-  }, [activeIndex])
+  // The active row scrolls into view when it gets the ref: on open and on every arrow move.
+  const scrollActiveIntoView = useCallback((node: HTMLDivElement | null) => {
+    node?.scrollIntoView({ block: 'nearest' })
+  }, [])
 
   let index = -1
   return (
@@ -114,6 +115,7 @@ export function SlashMenu({
             return (
               <div
                 key={item.id}
+                ref={active ? scrollActiveIntoView : undefined}
                 id={`slash-${item.id}`}
                 role="option"
                 aria-selected={active}

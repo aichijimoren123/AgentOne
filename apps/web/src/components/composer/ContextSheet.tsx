@@ -56,13 +56,6 @@ export function ContextSheet(props: ContextSheetProps) {
   const [serverError, setServerError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
 
-  // Each opening starts on its own page: the list, or Permissions for /permissions.
-  const [openedAt, setOpenedAt] = useState<{ open: boolean; page: ContextPage }>({ open, page: initialPage })
-  if (openedAt.open !== open || (open && openedAt.page !== initialPage)) {
-    setOpenedAt({ open, page: initialPage })
-    if (open) setPage(initialPage)
-  }
-
   const { loadMcpServers } = props
   useEffect(() => {
     if (!open) return

@@ -38,6 +38,12 @@ export type ChatContextValue = {
   restoreWorktree: () => Promise<void>
   /** `null` means a new, unsaved chat: it is created on the first send. */
   activeSessionId: string | null
+  /**
+   * The chat a first send just created from the new-chat page, until the transcript's opening travel has
+   * taken it (`finishOpening`). Lets ChatView animate the first message up from the composer.
+   */
+  openingSessionId: string | null
+  finishOpening: () => void
   activeSession: Session | null
   /** Messages of the active chat, unordered. Older pages are included once the reader scrolls up. */
   messages: Message[]

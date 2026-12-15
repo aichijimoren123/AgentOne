@@ -32,7 +32,7 @@ const row =
   'flex min-h-8 w-full items-center gap-2 rounded-(--radius-popover-item) px-2 py-1 text-left text-sm transition-colors outline-none'
 
 /**
- * A new chat's side of the context line inside the composer tray: which project it starts in (switchable)
+ * A new chat's side of the context line (on the desktop composer's tab): which project it starts in (switchable)
  * and that folder's current git branch. The switcher is a popover on wide screens and, on phones, a picker
  * sheet (`PhoneProjectSheet`) whose Add Workspace opens the folder-browsing Add Workspace sheet. `ComposerContext` lays it out; a thread shows `ProjectLabel` in the same place.
  *
