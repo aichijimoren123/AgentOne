@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react'
+import type { RefObject } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
 import { Button } from '@/components/ui/button'
@@ -20,23 +20,13 @@ type ApprovalModePickerProps = {
   value: ApprovalMode
   onChange: (mode: ApprovalMode) => void | Promise<void>
   returnFocus?: RefObject<HTMLElement | null>
-  /** Bump to open the picker from elsewhere (e.g. `/permissions`). */
-  openRequest?: number
+  /** Controlled by the composer, so `/permissions` opens the same menu and a layout flip closes it. */
+  open: boolean
+  onOpenChange: (open: boolean) => void
 }
 
-export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }: ApprovalModePickerProps) {
-  const [open, setOpen] = useState(false)
-  const [lastRequest, setLastRequest] = useState(openRequest)
+export function ApprovalModePicker({ value, onChange, returnFocus, open, onOpenChange }: ApprovalModePickerProps) {
   const isPhone = useMediaQuery('(max-width: 767px)')
-
-  if (openRequest !== lastRequest) {
-    setLastRequest(openRequest)
-    if (openRequest) setOpen(true)
-  }
-
-  useEffect(() => {
-    setOpen(false)
-  }, [isPhone])
 
   const current = APPROVAL_MODE_OPTIONS.find((item) => item.value === value) ?? APPROVAL_MODE_OPTIONS[0]
   const CurrentIcon = current.icon
@@ -64,18 +54,18 @@ export function ApprovalModePicker({ value, onChange, returnFocus, openRequest }
           aria-label={`Permissions: ${current.title}`}
           aria-haspopup="dialog"
           aria-expanded={open}
-          onClick={() => setOpen(true)}
+          onClick={() => onOpenChange(true)}
           className={pillClasses}
         >
           {label}
         </Button>
-        <ApprovalModeSheet open={open} onOpenChange={setOpen} value={value} onChange={onChange} />
+        <ApprovalModeSheet open={open} onOpenChange={onOpenChange} value={value} onChange={onChange} />
       </>
     )
   }
 
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
         render={
           <Button

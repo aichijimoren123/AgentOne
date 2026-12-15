@@ -9,19 +9,21 @@ import { useTerminals } from '@/state/terminal-context'
 import { ChatColumn } from './ChatColumn'
 import { HostOfflineNotice } from './HostOfflineNotice'
 import { MessageList } from './MessageList'
+import { NewChatGreeting } from './NewChatGreeting'
 import { foldTranslateIntoScroll, nudgeOpeningShift, registerOpeningRelease } from './opening-motion'
 
 /** Same curve as `--ease-continuity`. Fast out, slow settle. */
 const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
 
 /**
- * An empty chat shows the composer centered on the page; once there are messages it docks at the bottom.
+ * An empty chat: on desktop a question fills the page and the composer waits at the bottom, where it stays; on
+ * phones the composer is centered. Once there are messages it docks at the bottom.
  * The composer keeps the same position in the tree so the draft survives that switch.
  * The column flips between those two spots with a transform, so the frame itself never jumps.
  * The first message rides that same motion up to the pin, instead of fading in and jumping afterward.
  */
 export function ChatView() {
-  const { activeSessionId, messages, messagesLoaded } = useChat()
+  const { activeSessionId, openingSessionId, finishOpening, messages, messagesLoaded } = useChat()
   const { hub, current } = useTerminals()
   const hostOffline = hub && current !== null && !current.online
   const isEmpty = messagesLoaded && messages.length === 0
@@ -32,15 +34,12 @@ export function ChatView() {
   // Resting top of the composer frame from the previous layout. Resize keeps it current; an in-flight
   // dock reads the painted position instead, so a reverse starts from the frame on screen.
   const prevRef = useRef<{ isEmpty: boolean; top: number } | null>(null)
-  // The render that leaves the empty composer on this same chat. The flags are updated in the effect
-  // below, so this render still sees the previous chat. The scroller pins in that same commit.
-  const openingSettle = openingWasEmpty && !isEmpty && messages.length > 0 && openingSession === activeSessionId
+  // The first message of a chat just created from the new-chat page (recorded by the provider when it sent).
+  const openingSettle = openingSessionId !== null && openingSessionId === activeSessionId && messages.length > 0
 
   useLayoutEffect(() => {
     const column = columnRef.current
     if (!column) return
-    openingSession = activeSessionId
-    openingWasEmpty = isEmpty
 
     const nextTop = frameTop(column)
     const prev = prevRef.current
@@ -76,10 +75,10 @@ export function ChatView() {
 
     const list = listRef.current
     if (!isEmpty && prev.isEmpty && list) {
-      if (openingSettle) playOpeningTravel(list, prev.top, reduced, duration)
+      if (openingSettle) playOpeningTravel(list, prev.top, reduced, duration, finishOpening)
       else fadeListIn(list, reduced, duration)
-    }
-  }, [activeSessionId, isEmpty, messages.length, openingSettle])
+    } else if (!isEmpty && prev.isEmpty && openingSettle) finishOpening()
+  }, [activeSessionId, finishOpening, isEmpty, messages.length, openingSettle])
 
   useEffect(() => {
     const column = columnRef.current
@@ -116,7 +115,9 @@ export function ChatView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {isEmpty ? null : (
+      {isEmpty ? (
+        <NewChatGreeting className="max-md:hidden" />
+      ) : (
         <div ref={listRef} className="flex min-h-0 flex-1 flex-col">
           <MessageList key={activeSessionId ?? 'new'} openingSettle={openingSettle} />
         </div>
@@ -129,10 +130,10 @@ export function ChatView() {
           ref={columnRef}
           className={cn(
             // Phones: 12px either side, the same as the list pages' composer; the messages keep the column's 16px.
-            'shrink-0 max-md:px-3',
-            // Desktop: centered under the header row, which puts the card a little below the vessel's middle.
-            // Phones keep the lift, so the keyboard does not cover it.
-            isEmpty ? 'my-auto pb-[10vh] md:pb-0' : 'pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]',
+            'shrink-0 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] max-md:px-3',
+            // Desktop: the bottom of the vessel in both states, so the first message does not move the composer.
+            // Phones: an empty chat centers it, lifted 10vh so the keyboard does not cover it.
+            isEmpty && 'max-md:my-auto max-md:pt-0 max-md:pb-[10vh]',
           )}
         >
           {/* A phone chat whose branch has a pull request: View PR above the composer (DESIGN.md → Phone → Pull request). */}
@@ -146,11 +147,19 @@ export function ChatView() {
   )
 }
 
-let openingWasEmpty = true
-let openingSession: string | null = null
 let releaseActiveOpening: ((force: boolean) => void) | null = null
 
-function playOpeningTravel(list: HTMLElement, composerTop: number, reduced: boolean, duration: number) {
+/**
+ * The first message rises from the composer to its pin. `onDone` clears the provider's opening marker once
+ * the travel ends (or is taken over), so the transcript keeps `data-opening-settle` while the scroller measures.
+ */
+function playOpeningTravel(
+  list: HTMLElement,
+  composerTop: number,
+  reduced: boolean,
+  duration: number,
+  onDone: () => void,
+) {
   releaseActiveOpening?.(true)
   const question = list.querySelector<HTMLElement>('[data-scroll-anchor="true"]')
   const questionTop = (question ?? list).getBoundingClientRect().top
@@ -158,6 +167,7 @@ function playOpeningTravel(list: HTMLElement, composerTop: number, reduced: bool
   const viewport = list.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')
   if (reduced || Math.abs(delta) < 1) {
     fadeListIn(list, true, reduced ? 150 : duration)
+    onDone()
     return
   }
   viewport?.setAttribute('data-opening-motion', 'true')
@@ -176,6 +186,7 @@ function playOpeningTravel(list: HTMLElement, composerTop: number, reduced: bool
     unregister()
     if (releaseActiveOpening === stop) releaseActiveOpening = null
     stopOpeningTravel(list, animation, force)
+    onDone()
   }
   detach = attachOpeningInput(list, animation, viewport, () => stop(false))
   releaseActiveOpening = stop
@@ -189,6 +200,7 @@ function playOpeningTravel(list: HTMLElement, composerTop: number, reduced: bool
     detach()
     unregister()
     releaseActiveOpening = null
+    onDone()
   }
 }
 
@@ -295,7 +307,7 @@ function dockMs() {
   return window.matchMedia('(max-width: 767px)').matches ? 380 : 260
 }
 
-/** The tray the eye follows. Context lives inside it in both states, so a wrapping notice grows the frame downward and the measured top stays put. */
+/** The composer frame the eye follows: on desktop the tab and the card, on phones the card. */
 function frameTop(column: HTMLElement) {
   const frame = column.querySelector<HTMLElement>('[data-slot="composer-frame"]')
   return (frame ?? column).getBoundingClientRect().top

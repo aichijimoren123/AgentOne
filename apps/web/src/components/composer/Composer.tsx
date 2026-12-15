@@ -37,7 +37,6 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { isComposerImage, MAX_FILES } from '@/lib/attachments'
 import { finishImage, startImage } from '@/lib/images'
 import { useSquircle } from '@/lib/squircle'
-import { Squircle } from '@/components/ui/squircle'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { usePrefs } from '@/state/prefs'
@@ -67,12 +66,11 @@ import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type Slas
 const MAX_IMAGES = 6
 
 /**
- * Two tiers, one object: a tray-tinted frame, and 6px in, the project line and a white card.
- * The card holds attached images, the message, and a row with "+" (attach images, commands) on
- * the left and the model and a round button on the right that turns from send into stop.
- * The project and branch sit inside the tray, above the card, in a new chat and a thread alike
- * (switchable before the first message, read-only after), with any error at the right of that line.
- * Typing "/" opens a command menu under a new chat's tray and over a thread's.
+ * Desktop: a white card with a tinted tab tucked behind its top edge. The tab holds the project and branch
+ * (switchable before the first message, read-only after) with any notice at its right; the card holds attached
+ * images, the message, and a row with "+" (attach images, commands) and permissions on the left and the model
+ * and a round button on the right that turns from send into stop. It sits at the bottom of the vessel in a new
+ * chat and a thread alike, so typing "/" opens the command menu above it.
  */
 export function Composer() {
   const {
@@ -109,35 +107,44 @@ export function Composer() {
   /** The draft the user closed the slash menu on with Escape; it stays closed until the text changes. */
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null)
   const [slashIndex, setSlashIndex] = useState(0)
-  const [sheetOpen, setSheetOpen] = useState(false)
-  /** The Queue sheet. It stays open when its last message goes; it closes when asked to, or on a chat switch. */
-  const [queueOpen, setQueueOpen] = useState(false)
-  const [queueFor, setQueueFor] = useState(activeSessionId)
-  if (queueFor !== activeSessionId) {
-    setQueueFor(activeSessionId)
-    setQueueOpen(false)
-  }
-  const [modelRequest, setModelRequest] = useState(0)
-  const [approvalRequest, setApprovalRequest] = useState(0)
+  /** The "+" sheet: which page to open on, and a key so each opening starts fresh. */
+  const [sheet, setSheet] = useState<{ open: boolean; page: ContextPage; seq: number }>({
+    open: false,
+    page: 'root',
+    seq: 0,
+  })
+  const openSheet = useCallback((page: ContextPage = 'root') => {
+    setSheet((current) => ({ open: true, page, seq: current.seq + 1 }))
+  }, [])
+  const setSheetOpen = useCallback((open: boolean) => {
+    setSheet((current) => ({ ...current, open }))
+  }, [])
+  /** Which chat the Queue sheet was opened in; switching chats closes it without an effect. */
+  const [queueOpenFor, setQueueOpenFor] = useState<string | null>(null)
+  const queueOpen = queueOpenFor !== null && queueOpenFor === activeSessionId
+  const [modelOpen, setModelOpen] = useState(false)
+  const [approvalOpenIn, setApprovalOpenIn] = useState<object | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const submitKind = useRef<'keyboard' | 'pointer'>('pointer')
   const fileRef = useRef<HTMLInputElement>(null)
   // State, not a ref: the slash menu's items hold the picker, and they are built during render.
   const [anyFileInputNode, setAnyFileInputNode] = useState<HTMLInputElement | null>(null)
   const isPhone = useMediaQuery('(max-width: 767px)')
+  /**
+   * The permissions menu remembers the layout token it was opened in: a breakpoint flip mints a new token,
+   * so the menu closes and does not reopen when the width comes back.
+   */
+  const layoutToken = useMemo(() => ({ phone: isPhone }), [isPhone])
+  const approvalOpen = approvalOpenIn !== null && approvalOpenIn === layoutToken
   const sendKey = usePrefs((state) => state.sendKey)
   const midTurn = usePrefs((state) => state.midTurn)
   const touchKeyboard = useMediaQuery(TOUCH_KEYBOARD_QUERY)
+  const finePointer = useMediaQuery('(pointer: fine)')
   useAutosizeTextarea(textareaRef, draft)
 
   const isNew = activeSessionId === null
   const selected = models.find((item) => item.id === model)
   const canAttach = Boolean(selected?.images)
-
-  // Put the cursor in the box when switching chats (skipped on touch screens, where it pops the keyboard).
-  useEffect(() => {
-    if (window.matchMedia('(pointer: fine)').matches) textareaRef.current?.focus()
-  }, [activeSessionId])
 
   // A working chat takes a message: it joins the turn (docs/plan/lody-m1.md, L1). A tool waiting for
   // approval does not: answering that cancels a command the user may still want.
@@ -173,29 +180,13 @@ export function Composer() {
   const formRef = useRef<HTMLFormElement>(null)
   const pressingInside = useRef(false)
   const phoneExpanded = isNew || phoneOpen || hasContent || hasAttachments || error !== null
-  // Read by the delayed close, which runs after this render's values may have changed.
-  const keepOpen = useRef(false)
-  const mustStayOpen = isNew || hasContent || hasAttachments || error !== null
-  useEffect(() => {
-    keepOpen.current = mustStayOpen
-  }, [mustStayOpen])
   const keyboardInset = useKeyboardInset(isPhone && phoneExpanded)
-  /** The page the "+" sheet opens on: its list, or Permissions for `/permissions`. */
-  const [contextPage, setContextPage] = useState<ContextPage>('root')
-  const [lastApprovalRequest, setLastApprovalRequest] = useState(approvalRequest)
-  if (approvalRequest !== lastApprovalRequest) {
-    setLastApprovalRequest(approvalRequest)
-    if (isPhone && approvalRequest) {
-      setContextPage('permissions')
-      setSheetOpen(true)
-    }
-  }
 
   const query = slashQuery(draft)
   const slashOpen = query !== null && draft !== slashDismissed
   const [slashShown, setSlashShown] = useState(false)
   if (slashOpen && !slashShown) setSlashShown(true)
-  const catalogOpen = slashOpen || sheetOpen
+  const catalogOpen = slashOpen || sheet.open
   const projectId = activeSession?.projectId ?? newChatProject?.id ?? null
   const { commands: piCommands, loading: commandsLoading } = usePiCommands(projectId, catalogOpen)
   // The "+" sheet's Skills page: every skill pi would expand for this project.
@@ -221,16 +212,15 @@ export function Composer() {
     },
     [projectId],
   )
-  // Desktop: the tray and the white card have continuous corners (--radius-composer, and 6px less for the card, so
-  // they stay concentric 6px apart). Their rings and lifts are drawn along those corners (lib/squircle.ts), so the
-  // focus ring is state here rather than `focus-within`.
-  const [trayFocused, setTrayFocused] = useState(false)
+  // Desktop: the white card has continuous corners (--radius-composer). Its ring and lift are drawn along them
+  // (lib/squircle.ts), so the focus ring is state here rather than `focus-within`.
+  const [cardFocused, setCardFocused] = useState(false)
   const cardRef = useSquircle<HTMLFormElement>({
     radius: '--radius-composer',
-    inset: 6,
-    edge: { token: '--hairline-composer-card', outside: true },
-    shadow: '--shadow-card',
+    edge: { token: cardFocused ? '--border-strong' : '--hairline-composer', outside: true },
+    shadow: '--shadow-composer',
   })
+  const hasContext = isNew || Boolean(project) || notice !== null
 
   // Fresh numbers when a chat or model is picked, when a turn starts or ends, and when someone looks.
   const [usageLook, setUsageLook] = useState(0)
@@ -304,7 +294,7 @@ export function Composer() {
         icon: Cpu,
         group: 'Commands',
         disabledReason: models.length === 0 ? 'No models yet' : null,
-        action: { type: 'run', run: () => setModelRequest((count) => count + 1) },
+        action: { type: 'run', run: () => setModelOpen(true) },
       },
       {
         id: 'permissions',
@@ -313,7 +303,10 @@ export function Composer() {
         description: `How actions are approved (now ${approvalModeTitle(approvalMode)})`,
         icon: Shield,
         group: 'Commands',
-        action: { type: 'run', run: () => setApprovalRequest((count) => count + 1) },
+        action: {
+          type: 'run',
+          run: () => (isPhone ? openSheet('permissions') : setApprovalOpenIn(layoutToken)),
+        },
       },
       {
         id: 'new',
@@ -377,8 +370,11 @@ export function Composer() {
     busy,
     compact,
     isNew,
+    isPhone,
     isWorking,
+    layoutToken,
     models.length,
+    openSheet,
     piCommands,
     projectId,
     selected,
@@ -504,11 +500,11 @@ export function Composer() {
     />
   ) : null
 
-  const queueButton = <QueuedButton messages={messages} onOpen={() => setQueueOpen(true)} />
+  const queueButton = <QueuedButton messages={messages} onOpen={() => setQueueOpenFor(activeSessionId)} />
   const queueSheet = (
     <QueueSheet
       open={queueOpen}
-      onOpenChange={setQueueOpen}
+      onOpenChange={(open) => setQueueOpenFor(open ? activeSessionId : null)}
       messages={messages}
       onSendNow={(id) => void sendNow(id)}
       onDelete={(id) => void deleteQueued(id)}
@@ -559,7 +555,7 @@ export function Composer() {
 
   function openCommands() {
     if (isPhone) {
-      setSheetOpen(true)
+      openSheet()
       return
     }
     setSlashDismissed(null)
@@ -621,9 +617,10 @@ export function Composer() {
    */
   function settlePhone(delay = 120) {
     window.setTimeout(() => {
-      if (pressingInside.current || keepOpen.current) return
+      if (pressingInside.current) return
       if (document.querySelector('[role="dialog"]')) return
       if (formRef.current?.contains(document.activeElement)) return
+      // A draft, an image, an error or a new chat keeps the card expanded on its own (`phoneExpanded`).
       setPhoneOpen(false)
     }, delay)
   }
@@ -684,12 +681,10 @@ export function Composer() {
 
   const commandSheet = isPhone ? (
     <ContextSheet
-      open={sheetOpen}
-      onOpenChange={(next) => {
-        setSheetOpen(next)
-        if (!next) setContextPage('root')
-      }}
-      initialPage={contextPage}
+      key={sheet.seq}
+      open={sheet.open}
+      onOpenChange={setSheetOpen}
+      initialPage={sheet.page}
       attachDisabledReason={attachDisabledReason}
       onAttach={() => fileRef.current?.click()}
       onAttachFiles={pickFiles}
@@ -815,8 +810,8 @@ export function Composer() {
               <PhonePlusButton
                 label="Add photos, skills, and more"
                 aria-haspopup="dialog"
-                aria-expanded={sheetOpen}
-                onClick={() => setSheetOpen(true)}
+                aria-expanded={sheet.open}
+                onClick={() => openSheet()}
               />
             }
             picker={
@@ -828,7 +823,8 @@ export function Composer() {
                   onChange={setModel}
                   thinkingLevel={thinkingLevel}
                   onThinkingLevelChange={setThinkingLevel}
-                  openRequest={modelRequest}
+                  open={modelOpen}
+                  onOpenChange={setModelOpen}
                   fullAccess={approvalMode === 'full'}
                 />
               </>
@@ -854,12 +850,12 @@ export function Composer() {
 
   return (
     <div>
-      {/* The slash menu's anchor: the whole tray, so a menu opening upward clears the context line inside it. */}
+      {/* The slash menu's anchor: the tab and the card, so the menu opening upward clears the tab. */}
       <div data-slot="composer" className="relative">
         {slashShown ? (
           <SlashMenu
             open={slashOpen}
-            side={isNew ? 'bottom' : 'top'}
+            side="top"
             items={visibleSlash}
             activeIndex={activeSlash}
             query={query ?? ''}
@@ -874,11 +870,8 @@ export function Composer() {
         {/* Sent while working, not delivered yet: they wait here rather than in the transcript. */}
         <div className="mb-2 flex empty:hidden">{queueButton}</div>
 
-        {/* Two tiers, one object. The dock measures this tray: context and card stay inside it in both states. */}
-        <Squircle
-          radius="--radius-composer"
-          edge={{ token: trayFocused ? '--border-strong' : '--hairline-composer', outside: true }}
-          shadow="--shadow-composer"
+        {/* One object: the tab tucked behind the card's top edge, and the card. The dock measures this frame. */}
+        <div
           data-slot="composer-frame"
           onDragOver={(event) => {
             if (event.dataTransfer.types.includes('Files')) event.preventDefault()
@@ -888,30 +881,37 @@ export function Composer() {
             event.preventDefault()
             void addFiles(event.dataTransfer.files)
           }}
-          onFocus={() => setTrayFocused(true)}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTrayFocused(false)
-          }}
-          className="bg-shell p-1.5"
         >
-          {/* Where this chat runs, inside the tray on both pages; notices at its right. */}
-          <ComposerContext notice={notice}>
-            {isNew ? (
-              <ProjectContext />
-            ) : project ? (
-              <>
-                <ProjectLabel name={project.name} path={project.workspacePath} />
-                {activeSession?.worktree ? (
-                  <WorktreeLabel session={activeSession} />
-                ) : project.branch ? (
-                  <BranchLabel branch={project.branch} />
+          {/* Where this chat runs, on a tab 12px in from the card's sides; notices at its right. The card covers
+              its bottom 12px, so the two read as one object. A thread with no project and no notice has no tab. */}
+          {hasContext ? (
+            <div
+              data-slot="composer-tab"
+              className="mx-3 -mb-3 rounded-t-[14px] bg-shell px-1 pt-0.5 pb-3 ring-1 ring-hairline-composer"
+            >
+              <ComposerContext notice={notice}>
+                {isNew ? (
+                  <ProjectContext />
+                ) : project ? (
+                  <>
+                    <ProjectLabel name={project.name} path={project.workspacePath} />
+                    {activeSession?.worktree ? (
+                      <WorktreeLabel session={activeSession} />
+                    ) : project.branch ? (
+                      <BranchLabel branch={project.branch} />
+                    ) : null}
+                  </>
                 ) : null}
-              </>
-            ) : null}
-          </ComposerContext>
+              </ComposerContext>
+            </div>
+          ) : null}
 
-          {/* The white card, 6px in: attachments, the message, and the controls. Its corners stay concentric. */}
+          {/* The white card: attachments, the message, and the controls. */}
           <form
+            onFocus={() => setCardFocused(true)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setCardFocused(false)
+            }}
             onClick={onBoxClick}
             onSubmit={(event: FormEvent) => {
               event.preventDefault()
@@ -919,7 +919,7 @@ export function Composer() {
             }}
             // The card is only an edge: two blocks inside it own their own padding.
             ref={cardRef}
-            className="relative rounded-[calc(var(--radius-composer)-6px)] bg-card"
+            className="relative z-1 rounded-(--radius-composer) bg-card"
           >
             {/* Block one, the text: 8px above and below, 12px on the sides. */}
             <div data-slot="composer-input-block" data-focus-text className="px-3 py-2">
@@ -927,10 +927,13 @@ export function Composer() {
               <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} />
 
               <textarea
+                // Remounted per chat, so switching puts the cursor here on fine pointers without an effect.
+                key={activeSessionId ?? 'new'}
+                autoFocus={finePointer}
                 ref={textareaRef}
-                rows={1}
+                rows={2}
                 value={draft}
-                placeholder={isNew ? 'Ask, plan, or build something' : 'Send follow-up'}
+                placeholder={isNew ? 'Ask, plan, or build. Type / for commands' : 'Send follow-up'}
                 aria-label="Message"
                 name="message"
                 // 15px on every screen; index.css leaves it out of the 16px phone floor (iOS zoom is handled in index.html).
@@ -943,10 +946,10 @@ export function Composer() {
                 }
                 aria-autocomplete="list"
                 enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-                // A new chat and a thread both rest at one 24px line, so the card stays the same height when the
+                // A new chat and a thread both rest at two 24px lines, so the card stays the same height when the
                 // first message docks it. The field still grows with the draft up to 240px.
                 className={cn(
-                  'block field-sizing-content max-h-[240px] min-h-[24px]',
+                  'block field-sizing-content max-h-[240px] min-h-[48px]',
                   'w-full resize-none overflow-y-auto bg-transparent px-0 py-0 text-(length:--prose-size) leading-[1.6] outline-none placeholder:text-muted-foreground/80',
                 )}
                 onChange={(event) => {
@@ -973,8 +976,8 @@ export function Composer() {
                   size="icon-xs"
                   aria-label="Attach images or run a command"
                   aria-haspopup="dialog"
-                  aria-expanded={sheetOpen}
-                  onClick={() => setSheetOpen(true)}
+                  aria-expanded={sheet.open}
+                  onClick={() => openSheet()}
                   className={plusClass}
                 >
                   <PlusLarge className="size-4" strokeWidth={2} />
@@ -1040,7 +1043,8 @@ export function Composer() {
                 value={approvalMode}
                 onChange={changeApprovalMode}
                 returnFocus={textareaRef}
-                openRequest={approvalRequest}
+                open={approvalOpen}
+                onOpenChange={(open) => setApprovalOpenIn(open ? layoutToken : null)}
               />
 
               <div data-focus-text className="min-w-0 flex-1" />
@@ -1053,7 +1057,8 @@ export function Composer() {
                 onChange={setModel}
                 thinkingLevel={thinkingLevel}
                 onThinkingLevelChange={setThinkingLevel}
-                openRequest={modelRequest}
+                open={modelOpen}
+                onOpenChange={setModelOpen}
               />
 
               <SendStopButton
@@ -1065,7 +1070,7 @@ export function Composer() {
               />
             </div>
           </form>
-        </Squircle>
+        </div>
       </div>
 
       {commandSheet}

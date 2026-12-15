@@ -55,6 +55,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [sessions, setSessions] = useState<Session[]>([])
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(() => takePendingOpen())
+  const [openingSessionId, setOpeningSessionId] = useState<string | null>(null)
+  const finishOpening = useCallback(() => setOpeningSessionId(null), [])
   const activeSessionIdRef = useRef<string | null>(activeSessionId)
   useEffect(() => {
     activeSessionIdRef.current = activeSessionId
@@ -366,6 +368,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setSessions((list) => upsertSession(list, session))
         setTranscript({ sessionId, messages: [], nextCursor: null })
         setActiveSessionId(sessionId)
+        setOpeningSessionId(sessionId)
       }
 
       const { session, userMessage } = await api.sendMessage(
@@ -510,6 +513,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       sessions,
       sessionsLoaded,
       activeSessionId,
+      openingSessionId,
+      finishOpening,
       activeSession,
       messages,
       messagesLoaded,
@@ -561,6 +566,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       sessions,
       sessionsLoaded,
       activeSessionId,
+      openingSessionId,
+      finishOpening,
       activeSession,
       messages,
       messagesLoaded,
