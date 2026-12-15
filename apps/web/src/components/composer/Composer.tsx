@@ -887,7 +887,7 @@ export function Composer() {
           {hasContext ? (
             <div
               data-slot="composer-tab"
-              className="mx-3 -mb-3 rounded-t-[14px] bg-shell px-1 pt-0.5 pb-3 ring-1 ring-hairline-composer"
+              className="mx-3 -mb-3 rounded-t-[14px] bg-composer-tab px-1 pt-0.5 pb-3 ring-1 ring-hairline-composer"
             >
               <ComposerContext notice={notice}>
                 {isNew ? (
@@ -919,7 +919,7 @@ export function Composer() {
             }}
             // The card is only an edge: two blocks inside it own their own padding.
             ref={cardRef}
-            className="relative z-1 rounded-(--radius-composer) bg-card"
+            className="relative z-1 rounded-(--radius-composer) bg-composer"
           >
             {/* Block one, the text: 8px above and below, 12px on the sides. */}
             <div data-slot="composer-input-block" data-focus-text className="px-3 py-2">
@@ -1083,4 +1083,6 @@ const actionClass = 'size-8 rounded-full border-0 md:size-6'
 const plusClass = cn(
   actionClass,
   'bg-secondary text-foreground/65 hover:bg-surface-active hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground',
+  // Dark: Secondary Fill is nearly the composer's own fill, so the circle takes the Control Fill wash instead.
+  'dark:bg-control-fill dark:hover:bg-foreground/15 dark:aria-expanded:bg-foreground/15',
 )
