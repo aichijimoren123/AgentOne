@@ -921,8 +921,8 @@ export function Composer() {
             ref={cardRef}
             className="relative z-1 rounded-(--radius-composer) bg-composer"
           >
-            {/* Block one, the text: 8px above and below, 12px on the sides. */}
-            <div data-slot="composer-input-block" data-focus-text className="px-3 py-2">
+            {/* Block one, the text: 12px above and on the sides, 8px down to the controls. */}
+            <div data-slot="composer-input-block" data-focus-text className="px-3 pt-3 mb-2">
               <DraftAttachments images={images} onRemove={removeImage} />
               <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} />
 
@@ -965,8 +965,8 @@ export function Composer() {
               />
             </div>
 
-            {/* Block two, the controls: 8px on every side. */}
-            <div data-slot="composer-toolbar" data-focus-text className="flex items-center gap-1.5 p-2">
+            {/* Block two, the controls: 12px from the card's sides and bottom, the same inset as the text. */}
+            <div data-slot="composer-toolbar" data-focus-text className="flex items-center gap-1.5 px-3 pb-3">
               {fileInput}
               {anyFileInput}
               {isPhone ? (
