@@ -113,6 +113,8 @@
   --color-hairline-popover: var(--hairline-popover);
   --color-hairline-composer: var(--hairline-composer);
   --color-hairline-composer-card: var(--hairline-composer-card);
+  --color-composer: var(--composer);
+  --color-composer-tab: var(--composer-tab);
   --color-input: var(--input);
   --color-ring: var(--ring);
 
@@ -236,6 +238,10 @@
   --hairline-popover: rgb(10 10 12 / 0.1);
   --hairline-composer: rgb(10 10 12 / 0.08);
   --hairline-composer-card: rgb(10 10 12 / 0.07);
+  /* The composer's own surfaces: the card you type in, and the tab behind its top edge. Light, the card is the
+     vessel's white and the tab the tray; dark, both step up from the vessel so the composer reads as lifted. */
+  --composer: #ffffff;
+  --composer-tab: #fafafa;
   --input: rgb(10 10 12 / 0.12);
   --ring: #2563eb;
 
@@ -312,6 +318,8 @@
   --hairline-popover: rgb(237 237 239 / 0.12);
   --hairline-composer: rgb(237 237 239 / 0.1);
   --hairline-composer-card: rgb(237 237 239 / 0.09);
+  --composer: #232326;
+  --composer-tab: #1c1c1f;
   --input: rgb(237 237 239 / 0.14);
   --ring: #5b93f7;
 
