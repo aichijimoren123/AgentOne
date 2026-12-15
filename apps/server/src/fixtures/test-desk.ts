@@ -65,6 +65,7 @@ export async function openTestDesk(options: { workspace?: string } & Partial<Cre
   const cookie = await pair()
   const get = (path: string) => request('GET', path, undefined, cookie)
   const post = (path: string, body: unknown = {}) => request('POST', path, body, cookie)
+  const put = (path: string, body: unknown = {}) => request('PUT', path, body, cookie)
   const del = (path: string) => request('DELETE', path, undefined, cookie)
 
   /** A JSON body, after checking the status. Typed loosely on purpose: tests read what they assert. */
@@ -118,6 +119,7 @@ export async function openTestDesk(options: { workspace?: string } & Partial<Cre
     cookie,
     get,
     post,
+    put,
     del,
     json,
     project,

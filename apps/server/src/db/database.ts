@@ -538,3 +538,7 @@ export function setSetting(db: Database, key: string, value: string) {
     'INSERT INTO desk_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
   ).run(key, value)
 }
+
+export function deleteSetting(db: Database, key: string) {
+  db.query('DELETE FROM desk_settings WHERE key = ?').run(key)
+}

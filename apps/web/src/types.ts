@@ -637,3 +637,74 @@ export type GlobalEvent =
   | { type: 'shells' }
   /** A worktree was released (Settings → Worktrees). */
   | { type: 'worktrees' }
+
+/** A chat's pull request on GitHub, read through GitHub's API with the token in Settings → GitHub (D18). */
+export type PullRequestState = 'open' | 'closed' | 'merged'
+
+export type GitHubUser = { login: string; avatarUrl: string | null }
+
+/** Settings → GitHub. The token itself never comes back from the server. */
+export type GitHubStatus = {
+  connected: boolean
+  /** `stored`: pasted in Settings; `env`: `AGENT_DESK_GITHUB_TOKEN` on the host. */
+  source: 'stored' | 'env' | null
+  user: GitHubUser | null
+  /** A classic token's scopes; null for a fine-grained token. */
+  scopes: string[] | null
+  error?: string
+}
+
+export type PullRequestSummary = {
+  number: number
+  title: string
+  url: string
+  state: PullRequestState
+  draft: boolean
+  headRefName: string
+  baseRefName: string
+  /** `owner/name` of the repository the pull request is in. */
+  repo: string
+}
+
+export type PullRequestCommit = {
+  oid: string
+  headline: string
+  body: string
+  authoredAt: number
+  author: GitHubUser | null
+}
+
+export type PullRequestComment = {
+  id: string
+  kind: 'comment' | 'review'
+  author: GitHubUser | null
+  body: string
+  createdAt: number
+  reviewState?: 'approved' | 'changes_requested' | 'commented' | 'dismissed'
+}
+
+export type PullRequestDetail = PullRequestSummary & {
+  body: string
+  additions: number
+  deletions: number
+  changedFiles: number
+  author: GitHubUser | null
+  createdAt: number
+  mergedAt: number | null
+  mergedBy: GitHubUser | null
+  closedAt: number | null
+  commits: PullRequestCommit[]
+  discussion: PullRequestComment[]
+}
+
+export type PullRequestFile = {
+  path: string
+  oldPath?: string
+  status: ChangeStatus
+  additions: number
+  deletions: number
+  /** GitHub's hunks (no `diff --git` header); null for a binary file or one too large to show. */
+  patch: string | null
+}
+
+export type PullRequestFiles = { files: PullRequestFile[]; truncated: boolean }

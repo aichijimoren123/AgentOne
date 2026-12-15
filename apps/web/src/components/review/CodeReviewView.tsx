@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { GitPullRequestArrow } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { navigate } from '@/hooks/use-hash-route'
+import { useMediaQuery } from '@/hooks/use-media-query'
+import { sheetPageFor, useSettingsSheet } from '@/state/settings-sheet'
 
 const GLYPHS =
   'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン0123456789ABCDEFHIMNTUVWXYZ*+=.:'
@@ -128,10 +131,14 @@ function GitLabMark() {
   )
 }
 
-/** Code review landing page: connect a Git host before reviews can run. */
+/** Code review landing page: connect a Git host before reviews can run. GitHub opens Settings → GitHub. */
 export function CodeReviewView() {
   const [pending, setPending] = useState<string | null>(null)
+  const isPhone = useMediaQuery('(max-width: 767px)')
   const comingSoon = (host: string) => setPending(host)
+  // On a phone Settings is a sheet over this page; on a computer it is a page of its own.
+  const setUpGitHub = () =>
+    isPhone ? useSettingsSheet.getState().show(sheetPageFor('github')) : navigate('/settings/github')
 
   return (
     <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
@@ -145,11 +152,7 @@ export function CodeReviewView() {
         </h1>
         <p className="mt-3 text-[15px] text-foreground/80">Review code, catch issues, and make fixes with your agent</p>
         <div className="mt-6 flex w-[220px] flex-col gap-2.5">
-          <Button
-            size="lg"
-            className="h-11 rounded-full text-[15px] [&_svg]:size-4"
-            onClick={() => comingSoon('GitHub')}
-          >
+          <Button size="lg" className="h-11 rounded-full text-[15px] [&_svg]:size-4" onClick={setUpGitHub}>
             <GitHubMark />
             Set up GitHub
           </Button>

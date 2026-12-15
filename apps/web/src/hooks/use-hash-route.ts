@@ -13,6 +13,7 @@ import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
  * - `#/hosts/<id>/w/<projectId>` and `#/w/<projectId>`: that workspace's sessions
  * - `#/hosts/<id>/s/<sessionId>` and `#/s/<sessionId>`: one chat
  * - `#/hosts/<id>/w/<projectId>/s/<sessionId>`: a chat opened from that workspace
+ * - `…/s/<sessionId>/pr`: that chat's pull request, a page pushed over the chat on a phone
  * - `#/hosts/<id>/new` and `#/new`: a new chat
  * - `#/review`: code review
  * - `#/plugins/<tab>`: MCP servers & skills
@@ -21,7 +22,7 @@ import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 export type PluginTab = 'mcps' | 'skills'
 
 export type Route =
-  | { name: 'chat'; hostId?: string; projectId?: string; sessionId?: string; compose?: boolean }
+  | { name: 'chat'; hostId?: string; projectId?: string; sessionId?: string; compose?: boolean; pr?: boolean }
   | { name: 'hosts' }
   | { name: 'review' }
   | { name: 'plugins'; tab: PluginTab }
@@ -29,6 +30,9 @@ export type Route =
 
 /** History state set when mobile pushes a page on top of the session list, so Back can pop it. */
 export const MOBILE_STACK_STATE = { mobileStack: 'thread' } as const
+
+/** History state set when a phone pushes a chat's pull request page on top of the chat. */
+export const MOBILE_PR_STATE = { mobileStack: 'pr' } as const
 
 /** History state set when a phone pushes a host's workspaces page on top of Remote Control. */
 export const MOBILE_HOST_STATE = { mobileStack: 'host' } as const
@@ -63,6 +67,11 @@ export function sessionRoutePath(sessionId: string, terminalId = currentTerminal
   if (projectId) return `${workspaceSessionsPath(projectId, terminalId)}/${segment}`
   const base = terminalId ? `/hosts/${encodeURIComponent(terminalId)}` : ''
   return base ? `${base}/${segment}` : `/${segment}`
+}
+
+/** A chat's pull request page. */
+export function pullRequestRoutePath(sessionId: string, terminalId = currentTerminal(), projectId?: string | null) {
+  return `${sessionRoutePath(sessionId, terminalId, projectId)}/pr`
 }
 
 /** An empty composer, pushed above the session list on mobile. */
@@ -180,6 +189,24 @@ export function backToMobileList() {
 }
 
 /**
+ * Leaves a chat's pull request page for the chat. Browser Back does the same when the visit pushed a history
+ * entry; a deep link replaces the URL.
+ */
+export function backFromPullRequest() {
+  const state = history.state as { mobileStack?: string } | null
+  if (state?.mobileStack === 'pr') {
+    history.back()
+    return
+  }
+  const route = parseHashRoute(window.location.hash)
+  if (route.name !== 'chat' || !route.sessionId) {
+    navigate(chatRoutePath(), { replace: true })
+    return
+  }
+  navigate(sessionRoutePath(route.sessionId, route.hostId ?? currentTerminal(), route.projectId), { replace: true })
+}
+
+/**
  * Leaves one workspace's sessions for the workspaces page. Browser Back does the same when the
  * visit pushed a history entry; a deep link replaces the URL.
  */
@@ -216,7 +243,7 @@ export function paneKey(route: Route) {
   if (route.name === 'settings') return phoneViewport() && route.section ? 'settings:page' : 'settings'
   if (route.name !== 'chat') return route.name
   const thread = route.sessionId
-    ? `s:${route.sessionId}`
+    ? `s:${route.sessionId}${route.pr ? ':pr' : ''}`
     : route.compose
       ? 'new'
       : route.projectId
@@ -228,6 +255,7 @@ export function paneKey(route: Route) {
 function depth(route: Route) {
   if (route.name === 'hosts') return 0
   if (route.name === 'chat') {
+    if (route.sessionId && route.pr) return 4
     if (route.sessionId || route.compose) return 3
     if (route.projectId) return 2
     return 1
@@ -278,7 +306,10 @@ export function parseHashRoute(hash: string): Route {
 
 function parseThread(base: { hostId?: string; projectId?: string }, rest: string[]): Route {
   if (rest[0] === 'w' && rest[1]) return parseThread({ ...base, projectId: decodeURIComponent(rest[1]) }, rest.slice(2))
-  if (rest[0] === 's' && rest[1]) return { name: 'chat', ...base, sessionId: decodeURIComponent(rest[1]) }
+  if (rest[0] === 's' && rest[1]) {
+    const sessionId = decodeURIComponent(rest[1])
+    return rest[2] === 'pr' ? { name: 'chat', ...base, sessionId, pr: true } : { name: 'chat', ...base, sessionId }
+  }
   if (rest[0] === 'new') return { name: 'chat', ...base, compose: true }
   return { name: 'chat', ...base }
 }

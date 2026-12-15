@@ -11,6 +11,7 @@ import { usePrefs } from '@/state/prefs'
 import { currentStack, sheetPageFor, useSettingsSheet, type SettingsSheetPage } from '@/state/settings-sheet'
 import { PhoneAccount } from './PhoneAccount'
 import { PhoneBackground } from './PhoneBackground'
+import { PhoneGitHub } from './PhoneGitHub'
 import { PhoneModels } from './PhoneModels'
 import { PhoneSheetNavContext, type PhoneSheetNav } from './phone-sheet-nav'
 import { useSettingsSections, type Section } from './settings-sections'
@@ -23,6 +24,7 @@ const PHONE_SECTIONS: Record<string, (props: { subpath: string }) => ReactNode> 
   models: PhoneModels,
   account: PhoneAccount,
   background: PhoneBackground,
+  github: PhoneGitHub,
 }
 
 /**
@@ -371,7 +373,7 @@ function SettingsRoot({
         },
       ],
     },
-    { label: 'Agent', rows: ['models', 'background', 'activity', 'worktrees', 'hosts'].map(sectionRow) },
+    { label: 'Agent', rows: ['models', 'background', 'activity', 'worktrees', 'github', 'hosts'].map(sectionRow) },
     {
       label: 'About',
       rows: [has('application') ? sectionRow('application') : null],
