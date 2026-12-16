@@ -41,6 +41,21 @@ describe('computeKeyboardInset', () => {
   test('browser chrome alone is not a keyboard', () => {
     expect(computeKeyboardInset({ innerHeight: 772, height: 720, offsetTop: 0 }, 772)).toBe(0)
   })
+
+  test('when the layout viewport did not shrink, offsetTop still subtracts from the overlap', () => {
+    // Regression: layoutFollows had an inverted sign (innerHeight - small <= 80), which treated an unshrunk
+    // layout viewport (innerHeight === small) as shrunk, ignored offsetTop, and jumped by offsetTop when the
+    // URL bar collapsed past small + 80.
+    expect(computeKeyboardInset({ innerHeight: 772, height: 411, offsetTop: 200 }, 772)).toBe(161)
+    expect(computeKeyboardInset({ innerHeight: 852, height: 411, offsetTop: 200 }, 772)).toBe(241)
+    expect(computeKeyboardInset({ innerHeight: 853, height: 411, offsetTop: 200 }, 772)).toBe(242)
+  })
+
+  test('when the layout viewport shrank with the keyboard, offsetTop drift never moves the lift', () => {
+    expect(computeKeyboardInset({ innerHeight: 470, height: 411, offsetTop: 260 }, 772)).toBe(59)
+    expect(computeKeyboardInset({ innerHeight: 470, height: 411, offsetTop: 302 }, 772)).toBe(59)
+    expect(computeKeyboardInset({ innerHeight: 470, height: 411, offsetTop: 340 }, 772)).toBe(59)
+  })
 })
 
 describe('keyboardIsUp', () => {

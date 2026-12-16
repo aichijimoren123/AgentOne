@@ -130,10 +130,13 @@ export function ChatView() {
           ref={columnRef}
           className={cn(
             // Phones: 12px either side, the same as the list pages' composer; the messages keep the column's 16px.
-            'shrink-0 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] max-md:px-3',
+            // Drop safe-area bottom padding while the software keyboard is open so it does not stack above keyboardInset.
+            'shrink-0 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] max-md:px-3 has-data-keyboard-open:max-md:pb-2',
             // Desktop: the bottom of the vessel in both states, so the first message does not move the composer.
-            // Phones: an empty chat centers it, lifted 10vh so the keyboard does not cover it.
-            isEmpty && 'max-md:my-auto max-md:pt-0 max-md:pb-[10vh]',
+            // Phones: an empty chat centers it at rest (10svh stays stable when browser chrome toggles), and docks it
+            // above the keyboard once typing so line wraps do not shift both edges symmetrically via my-auto.
+            isEmpty &&
+              'max-md:my-auto max-md:pt-0 max-md:pb-[10svh] has-data-keyboard-open:max-md:mt-auto has-data-keyboard-open:max-md:mb-0 has-data-keyboard-open:max-md:pb-2',
           )}
         >
           {/* A phone chat whose branch has a pull request: View PR above the composer (DESIGN.md → Phone → Pull request). */}

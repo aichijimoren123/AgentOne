@@ -86,7 +86,9 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
 
   useEffect(() => {
     if (!expanded) return
-    const id = requestAnimationFrame(() => textareaRef.current?.focus())
+    const id = requestAnimationFrame(() => {
+      if (document.activeElement !== textareaRef.current) textareaRef.current?.focus({ preventScroll: true })
+    })
     return () => cancelAnimationFrame(id)
   }, [expanded])
 
@@ -172,7 +174,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
 
   function open() {
     if (!expanded) expand()
-    textareaRef.current?.focus()
+    textareaRef.current?.focus({ preventScroll: true })
   }
 
   function pickAttachments() {

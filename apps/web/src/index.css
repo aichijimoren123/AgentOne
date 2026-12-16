@@ -444,6 +444,16 @@ html.dark[data-contrast='more'] {
   #root {
     height: 100%;
   }
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+  /* Lock document scroll while the phone shell is mounted so iOS cannot scroll PhoneChatBar off-screen
+     or rubber-band the whole page behind the visual viewport while typing. */
+  html:has([data-phone-page]),
+  body:has([data-phone-page]) {
+    overflow: hidden;
+  }
   html {
     @apply font-sans;
     color-scheme: light;
