@@ -1,5 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { KeyboardDebugHud } from '@/components/dev/KeyboardDebugHud'
+import { keyboardDebugEnabled } from '@/components/dev/keyboard-debug'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import App from './App.tsx'
 import './index.css'
@@ -34,6 +36,8 @@ void stylesheetsLoaded().then(() =>
     <StrictMode>
       <TooltipProvider delay={400}>
         <App />
+        {/* `?kbdebug` on a phone: what Safari reports while the keyboard is up (docs: the HUD's comment). */}
+        {keyboardDebugEnabled() ? <KeyboardDebugHud /> : null}
       </TooltipProvider>
     </StrictMode>,
   ),
