@@ -44,6 +44,12 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
   const [error, setError] = useState<string | null>(null)
   const fileDrafts = useFileDrafts(setError)
   const [modelOpen, setModelOpen] = useState(false)
+  const [backdropShown, setBackdropShown] = useState(expanded)
+  const [wasExpanded, setWasExpanded] = useState(expanded)
+  if (expanded !== wasExpanded) {
+    setWasExpanded(expanded)
+    if (expanded) setBackdropShown(true)
+  }
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const imagesRef = useRef(images)
@@ -188,6 +194,12 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
     pickingUntil.current = Date.now() + PICKER_SETTLE_MS
   }
 
+  useEffect(() => {
+    if (expanded || !backdropShown) return
+    const timer = window.setTimeout(() => setBackdropShown(false), 350)
+    return () => window.clearTimeout(timer)
+  }, [expanded, backdropShown])
+
   /**
    * A tap on the card's padding, the gap above the message, or the empty middle of the row focuses the message,
    * so the keyboard comes up wherever the card is tapped, not only on the two lines of the field.
@@ -199,12 +211,20 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
 
   return (
     <>
-      {expanded ? (
+      {backdropShown ? (
         <button
           type="button"
-          aria-label="Close composer"
-          data-phone-composer-backdrop=""
-          className="fixed inset-0 z-20 bg-black/40"
+          aria-label={expanded ? 'Close composer' : undefined}
+          aria-hidden={!expanded || undefined}
+          tabIndex={expanded ? undefined : -1}
+          data-phone-composer-backdrop={expanded ? '' : undefined}
+          className={cn(
+            'fixed inset-0 z-20 bg-black/40 transition-opacity duration-300 ease-(--ease-continuity) starting:opacity-0 motion-reduce:duration-150',
+            expanded ? 'opacity-100' : 'pointer-events-none opacity-0',
+          )}
+          onTransitionEnd={() => {
+            if (!expanded) setBackdropShown(false)
+          }}
           onPointerDown={() => {
             // A real press: the picker is long gone even if it never said so (no change or cancel event).
             if (pickingUntil.current === Number.POSITIVE_INFINITY) pickingUntil.current = 0
