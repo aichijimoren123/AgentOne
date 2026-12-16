@@ -116,7 +116,7 @@ export function PhoneChangesSheet({
   }
 
   return (
-    <PhoneSheet open={open} onOpenChange={onOpenChange} title="Changes" size="large">
+    <PhoneSheet open={open} onOpenChange={onOpenChange} title="Changes">
       {error && !data ? (
         <Note>{error}</Note>
       ) : !data ? (

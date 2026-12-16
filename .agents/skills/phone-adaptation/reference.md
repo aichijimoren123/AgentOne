@@ -22,8 +22,8 @@ Paths are under `apps/web/src/`. Read the file before using a piece; the comment
 
 ## Sheets
 
-- **`PhoneSheet`** (`components/mobile/PhoneSheet.tsx`): the large phone sheet. `size="medium"` (~75%) or `"large"` (~92%); `surface="grouped"` for settings-style pages; `leading` replaces ✕ (put Back there on inner pages); `action` sits at the right of the title (Done, or a `PhoneBarAction`). Swipe down closes it.
-- **`BottomSheet`** (`components/common/BottomSheet.tsx`): the picker sheet (grab handle, centered title, optional `header` pinned above the scrolling body, max 85%). Pass `className="h-[calc(85dvh+3rem)]"` when a search field narrows the list, so the sheet does not shrink under the finger.
+- **`PhoneSheet`** (`components/mobile/PhoneSheet.tsx`): the large phone sheet, always ~92% of the screen (there is no size option: every phone sheet is one height); `surface="grouped"` for settings-style pages; `leading` replaces ✕ (put Back there on inner pages); `action` sits at the right of the title (Done, or a `PhoneBarAction`). Swipe down closes it.
+- **`BottomSheet`** (`components/common/BottomSheet.tsx`): the picker sheet (grab handle, centered title, optional `header` pinned above the scrolling body, always ~92% on a phone, like `PhoneSheet`, so its rows clear the keyboard and a search never shrinks it; on desktop it fits its rows up to 85%, as before).
 - **`useSheetHistory(key, open, onDepth)`** (`hooks/use-sheet-history.ts`): history entries under `key` in `history.state`. `onDepth(0)` means close, `1` the first page, and so on. Returns `pushPage()` (before showing an inner page), `back()` (the Back button), and `leave(then)` (close, unwind, then run `then`). Use a unique key per sheet (`settingsSheet`, `workspaceSheet`, `changesSheet`).
 - **Settings sheet pages** (`components/settings/PhoneSettings.tsx`): register a phone section in `PHONE_SECTIONS` as `(props: { subpath: string }) => ReactNode`. Inside it, `usePhoneSheetNav()` (`phone-sheet-nav.ts`) gives `push(subpath, title)` and `back(count)`; `<PhoneBarSlot>` (`PhoneBarSlot.tsx`) puts a `PhoneBarAction` in place of Done. Route on `subpath.split('/')`.
 

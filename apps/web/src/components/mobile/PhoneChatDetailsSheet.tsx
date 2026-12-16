@@ -81,7 +81,6 @@ export function PhoneChatDetailsSheet({
       open={open && activeSession !== null}
       onOpenChange={onOpenChange}
       title={renaming ? 'Rename' : 'Details'}
-      size="large"
       surface="grouped"
       leading={
         renaming && pushed ? (

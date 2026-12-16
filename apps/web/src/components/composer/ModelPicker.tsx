@@ -644,9 +644,6 @@ function ModelSheet({
         open={open}
         onOpenChange={setOpen}
         title="Model"
-        // With a search field the sheet keeps its full height, so a search that leaves one or two models does
-        // not shrink it down under the finger.
-        className={models.length > 5 ? 'h-[calc(85dvh+3rem)]' : undefined}
         header={
           effort || models.length > 5 ? (
             <div className="flex flex-col gap-3">
