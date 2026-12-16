@@ -1,6 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { ChevronLeft, ChevronRight, XIcon } from 'lucide-react'
-import type { KeyboardEvent, MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { cn } from '@/lib/utils'
 
 export type LightboxImage = { src: string; alt: string }
@@ -11,6 +12,28 @@ type ImageLightboxProps = {
   index: number | null
   onIndexChange: (index: number) => void
   onClose: () => void
+  /** Optional thumbnail rect lookup for shared-element expand/collapse motion. */
+  getOriginRect?: (index: number) => DOMRect | null
+}
+
+const CONTINUITY_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
+
+function isRectInViewport(rect: DOMRect | null): rect is DOMRect {
+  if (!rect || rect.width <= 0 || rect.height <= 0) return false
+  if (typeof window === 'undefined') return false
+  return rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth
+}
+
+function lightboxTransform(origin: DOMRect, target: DOMRect) {
+  const dx = origin.left + origin.width / 2 - (target.left + target.width / 2)
+  const dy = origin.top + origin.height / 2 - (target.top + target.height / 2)
+  const scale = Math.max(origin.width / target.width, origin.height / target.height)
+  return `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`
+}
+
+function zoomDuration() {
+  if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches) return 400
+  return 260
 }
 
 /** Round controls floating on the dark backdrop. */
@@ -21,10 +44,104 @@ const control =
  * Images open full size over the page, instead of in a new tab. Click outside the image or press Escape
  * to close; with several images, the side arrows and the ← → keys step through them.
  */
-export function ImageLightbox({ images, index, onIndexChange, onClose }: ImageLightboxProps) {
+export function ImageLightbox({ images, index, onIndexChange, onClose, getOriginRect }: ImageLightboxProps) {
   const open = index !== null && images[index] !== undefined
   const current = open ? images[index] : null
   const many = images.length > 1
+  const imgRef = useRef<HTMLImageElement>(null)
+  const backdropRef = useRef<HTMLDivElement>(null)
+  const prevOpenRef = useRef(false)
+  const [closing, setClosing] = useState(false)
+  const closeAnimRef = useRef<{ cancel: () => void } | null>(null)
+  const getOriginRef = useRef(getOriginRect)
+  getOriginRef.current = getOriginRect
+
+  useEffect(() => {
+    if (open) {
+      setClosing(false)
+      closeAnimRef.current?.cancel()
+      closeAnimRef.current = null
+    }
+  }, [open])
+
+  useLayoutEffect(() => {
+    const wasOpen = prevOpenRef.current
+    prevOpenRef.current = open
+    if (!open || wasOpen || index === null) return
+    const img = imgRef.current
+    if (!img || !img.animate || prefersReducedMotion()) return
+    const origin = getOriginRef.current?.(index) ?? null
+    if (!isRectInViewport(origin)) return
+    const target = img.getBoundingClientRect()
+    if (target.width <= 0 || target.height <= 0) return
+
+    for (const anim of img.getAnimations?.() ?? []) anim.cancel()
+    const anim = img.animate(
+      [
+        { transform: lightboxTransform(origin, target), borderRadius: '16px', opacity: 0.75 },
+        { transform: 'none', borderRadius: '8px', opacity: 1 },
+      ],
+      { duration: zoomDuration(), easing: CONTINUITY_EASE, fill: 'both' },
+    )
+    anim.onfinish = () => anim.cancel()
+  }, [open, index])
+
+  function requestClose() {
+    if (!open || index === null) {
+      onClose()
+      return
+    }
+    if (closing) {
+      closeAnimRef.current?.cancel()
+      closeAnimRef.current = null
+      setClosing(false)
+      onClose()
+      return
+    }
+    const img = imgRef.current
+    const origin = getOriginRef.current?.(index) ?? null
+    if (!img || !img.animate || prefersReducedMotion() || !isRectInViewport(origin)) {
+      onClose()
+      return
+    }
+    const target = img.getBoundingClientRect()
+    if (target.width <= 0 || target.height <= 0) {
+      onClose()
+      return
+    }
+
+    setClosing(true)
+    const duration = zoomDuration()
+    for (const anim of img.getAnimations?.() ?? []) anim.cancel()
+    const imgAnim = img.animate(
+      [
+        { transform: 'none', borderRadius: '8px', opacity: 1 },
+        { transform: lightboxTransform(origin, target), borderRadius: '16px', opacity: 0 },
+      ],
+      { duration, easing: CONTINUITY_EASE, fill: 'forwards' },
+    )
+    const backdrop = backdropRef.current
+    const backdropAnim = backdrop?.animate?.([{ opacity: 1 }, { opacity: 0 }], {
+      duration,
+      easing: CONTINUITY_EASE,
+      fill: 'forwards',
+    })
+    let finished = false
+    const cancel = () => {
+      if (finished) return
+      finished = true
+      imgAnim.cancel()
+      backdropAnim?.cancel()
+    }
+    closeAnimRef.current = { cancel }
+    imgAnim.onfinish = () => {
+      if (finished) return
+      finished = true
+      closeAnimRef.current = null
+      setClosing(false)
+      onClose()
+    }
+  }
 
   function step(delta: number) {
     if (index === null || !many) return
@@ -43,18 +160,21 @@ export function ImageLightbox({ images, index, onIndexChange, onClose }: ImageLi
 
   // The popup fills the screen, so a click on its empty area counts as a click outside the image.
   function onBackgroundClick(event: MouseEvent) {
-    if (event.target === event.currentTarget) onClose()
+    if (event.target === event.currentTarget) requestClose()
   }
 
   return (
     <Dialog.Root
       open={open}
       onOpenChange={(next) => {
-        if (!next) onClose()
+        if (!next) requestClose()
       }}
     >
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/80 transition-opacity duration-200 ease-(--ease-continuity) data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:duration-150" />
+        <Dialog.Backdrop
+          ref={backdropRef}
+          className="fixed inset-0 z-50 bg-black/80 transition-opacity duration-200 ease-(--ease-continuity) data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:duration-150"
+        />
         <Dialog.Popup
           aria-label={current?.alt || 'Image preview'}
           onKeyDown={onKeyDown}
@@ -64,6 +184,7 @@ export function ImageLightbox({ images, index, onIndexChange, onClose }: ImageLi
           <Dialog.Title className="sr-only">{current?.alt || 'Image preview'}</Dialog.Title>
           {current ? (
             <img
+              ref={imgRef}
               key={current.src}
               src={current.src}
               alt={current.alt}
