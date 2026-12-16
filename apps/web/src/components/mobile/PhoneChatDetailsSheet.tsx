@@ -82,6 +82,8 @@ export function PhoneChatDetailsSheet({
       onOpenChange={onOpenChange}
       title={renaming ? 'Rename' : 'Details'}
       surface="grouped"
+      pageKey={page}
+      pageDirection={renaming ? 'forward' : 'back'}
       leading={
         renaming && pushed ? (
           <PhoneCircleButton label="Back" onClick={() => sheetHistory.back()}>

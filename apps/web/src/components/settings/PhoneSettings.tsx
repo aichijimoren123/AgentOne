@@ -74,10 +74,23 @@ export function PhoneSettingsSheet() {
   const { open, page, stack: rawStack, close } = useSettingsSheet()
   const stack = currentStack({ page, stack: rawStack })
   const [barSlot, setBarSlot] = useState<HTMLElement | null>(null)
-  const content = useRef<HTMLDivElement>(null)
   const { sections, hostOffline } = useSettingsSections(null)
   const prefs = usePrefs()
   const wasOpen = useRef(false)
+  const [prevNav, setPrevNav] = useState<{
+    page: SettingsSheetPage
+    depth: number
+    direction: 'forward' | 'back'
+  }>({
+    page,
+    depth: stack.length,
+    direction: 'forward',
+  })
+  let pageDirection = prevNav.direction
+  if (prevNav.page !== page) {
+    pageDirection = stack.length < prevNav.depth || page === 'root' ? 'back' : 'forward'
+    setPrevNav({ page, depth: stack.length, direction: pageDirection })
+  }
 
   // History: an entry when the sheet opens, another for a page inside it, so the system Back walks back.
   useEffect(() => {
@@ -107,11 +120,6 @@ export function PhoneSettingsSheet() {
       window.removeEventListener('hashchange', onHashChange)
     }
   }, [open])
-
-  // A new page starts at its top.
-  useEffect(() => {
-    content.current?.closest('.overflow-y-auto')?.scrollTo(0, 0)
-  }, [page])
 
   /** Opens a page inside the sheet, with a history entry of its own so the system Back returns here. */
   function openPage(next: SettingsSheetPage, title?: string) {
@@ -215,6 +223,8 @@ export function PhoneSettingsSheet() {
       }}
       title={title}
       surface="grouped"
+      pageKey={page}
+      pageDirection={pageDirection}
       leading={
         sub ? (
           <PhoneCircleButton label="Back" onClick={() => back()}>
@@ -239,7 +249,6 @@ export function PhoneSettingsSheet() {
         ) : undefined
       }
     >
-      <div ref={content} />
       {option ? (
         <OptionList
           option={option}

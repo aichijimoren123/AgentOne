@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Drawer } from '@base-ui/react/drawer'
 import { X } from 'lucide-react'
+import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { cn } from '@/lib/utils'
 import { PhoneCircleButton } from './phone-controls'
 
@@ -14,7 +15,38 @@ type PhoneSheetProps = {
   action?: ReactNode
   /** `grouped` puts white cards on the grouped background, like iOS Settings. */
   surface?: 'popover' | 'grouped'
+  /** Changing this key while open slides the inner page horizontally and resets scroll to the top. */
+  pageKey?: string
+  /** Subpage transition direction ('forward' enters from right, 'back' enters from left). */
+  pageDirection?: 'forward' | 'back'
   children: ReactNode
+}
+
+function slidePage(element: HTMLElement | null, distance: number, duration: number) {
+  if (!element || typeof element.animate !== 'function') return
+  const reduced = prefersReducedMotion()
+  const existing = element.getAnimations?.() ?? []
+  let fromOpacity = 0
+  let fromX = reduced ? 0 : distance
+  if (existing.some((animation) => animation.playState === 'running')) {
+    const style = getComputedStyle(element)
+    const opacity = Number(style.opacity)
+    if (Number.isFinite(opacity)) fromOpacity = opacity
+    if (!reduced) fromX = new DOMMatrix(style.transform).m41
+  }
+  for (const animation of existing) animation.cancel()
+  const animation = element.animate(
+    [
+      { opacity: fromOpacity, transform: reduced ? 'none' : `translate3d(${fromX}px, 0, 0)` },
+      { opacity: 1, transform: 'none' },
+    ],
+    {
+      duration: reduced ? 150 : duration,
+      easing: reduced ? 'ease' : 'cubic-bezier(0.32, 0.72, 0, 1)',
+      fill: 'both',
+    },
+  )
+  animation.onfinish = () => animation.cancel()
 }
 
 /**
@@ -29,8 +61,25 @@ export function PhoneSheet({
   leading,
   action,
   surface = 'popover',
+  pageKey,
+  pageDirection = 'forward',
   children,
 }: PhoneSheetProps) {
+  const contentRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const lastPage = useRef<{ open: boolean; pageKey?: string }>({ open, pageKey })
+
+  useLayoutEffect(() => {
+    const prev = lastPage.current
+    lastPage.current = { open, pageKey }
+    if (!open || !prev.open || pageKey === undefined || prev.pageKey === pageKey) return
+    contentRef.current?.scrollTo(0, 0)
+    const sign = pageDirection === 'back' ? -1 : 1
+    slidePage(bodyRef.current, sign * 24, 320)
+    slidePage(titleRef.current, sign * 8, 220)
+  }, [open, pageKey, pageDirection])
+
   return (
     <Drawer.Root open={open} onOpenChange={onOpenChange}>
       <Drawer.VirtualKeyboardProvider>
@@ -50,12 +99,20 @@ export function PhoneSheet({
                     <X className="size-5" aria-hidden="true" />
                   </PhoneCircleButton>
                 )}
-                <Drawer.Title className="pointer-events-none absolute inset-x-24 truncate text-center text-headline">
+                <Drawer.Title
+                  ref={titleRef}
+                  className="pointer-events-none absolute inset-x-24 truncate text-center text-headline"
+                >
                   {title}
                 </Drawer.Title>
                 {action ? <div className="ml-auto pr-1">{action}</div> : null}
               </div>
-              <Drawer.Content className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</Drawer.Content>
+              <Drawer.Content
+                ref={contentRef}
+                className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+              >
+                <div ref={bodyRef}>{children}</div>
+              </Drawer.Content>
             </Drawer.Popup>
           </Drawer.Viewport>
         </Drawer.Portal>
