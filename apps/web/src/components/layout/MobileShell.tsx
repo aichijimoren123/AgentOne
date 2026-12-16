@@ -140,7 +140,12 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
       </div>
       {/* The chat's pull request is pushed over the chat, which stays mounted so its scroll and draft wait under it. */}
       {screen === 'thread' && route.name === 'chat' && route.pr && route.sessionId ? (
-        <PhonePullRequestPage key={route.sessionId} sessionId={route.sessionId} onBack={backFromPullRequest} />
+        <PhonePullRequestPage
+          key={`${route.sessionId}:${route.prNumber ?? ''}`}
+          sessionId={route.sessionId}
+          number={route.prNumber ?? null}
+          onBack={backFromPullRequest}
+        />
       ) : null}
       {panelOpen && screen === 'thread' ? (
         <div className="fixed inset-0 z-40 flex flex-col bg-shell pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">

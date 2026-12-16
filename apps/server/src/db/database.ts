@@ -198,6 +198,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   migrateDisplayProjection(db)
   migrateWake(db)
   migrateTurnRollup(db)
+  migrateSessionPullRequests(db)
   migratePushSubscriptions(db)
   migrateQueue(db)
   migrateWorktrees(db)
@@ -496,6 +497,26 @@ function migrateTurnRollup(db: Database) {
     CREATE INDEX IF NOT EXISTS idx_turn_changes_session ON turn_changes(session_id, created_at);
   `)
   addColumns(db, 'sessions', [['turn_rollup_at', 'INTEGER']])
+}
+
+/** Pull requests a chat made or pushed the branch for (github/session-links.ts). */
+function migrateSessionPullRequests(db: Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS session_pull_requests (
+      session_id TEXT NOT NULL,
+      repo TEXT NOT NULL,
+      number INTEGER,
+      head TEXT,
+      source TEXT NOT NULL CHECK (source IN ('created', 'pushed', 'branch', 'manual')),
+      message_id TEXT,
+      hidden INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_session_pr_number
+      ON session_pull_requests(session_id, repo, number) WHERE number IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_session_pr_head
+      ON session_pull_requests(session_id, repo, head) WHERE number IS NULL;
+  `)
 }
 
 function migratePushSubscriptions(db: Database) {

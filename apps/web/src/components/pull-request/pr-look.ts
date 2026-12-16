@@ -1,6 +1,6 @@
 import type { ComponentType, SVGProps } from 'react'
 import { GitMerge, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft } from 'lucide-react'
-import type { GitHubUser, PullRequestFile, PullRequestSummary } from '@/types'
+import type { GitHubUser, PullRequestFile, PullRequestSource, PullRequestSummary } from '@/types'
 
 type Icon = ComponentType<SVGProps<SVGSVGElement> & { strokeWidth?: number }>
 
@@ -54,4 +54,12 @@ export function patchText(file: PullRequestFile) {
   const from = file.status === 'added' ? '/dev/null' : `a/${before}`
   const to = file.status === 'deleted' ? '/dev/null' : `b/${file.path}`
   return `diff --git a/${before} b/${file.path}\n--- ${from}\n+++ ${to}\n${file.patch ?? ''}\n`
+}
+
+/** Where a chat's pull request came from, for the picker. */
+export const SOURCE_LABEL: Record<PullRequestSource, string> = {
+  created: 'Opened in this chat',
+  pushed: 'From a branch this chat pushed',
+  branch: 'On this chat’s branch',
+  manual: 'Linked by hand',
 }

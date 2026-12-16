@@ -13,7 +13,8 @@ import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
  * - `#/hosts/<id>/w/<projectId>` and `#/w/<projectId>`: that workspace's sessions
  * - `#/hosts/<id>/s/<sessionId>` and `#/s/<sessionId>`: one chat
  * - `#/hosts/<id>/w/<projectId>/s/<sessionId>`: a chat opened from that workspace
- * - `…/s/<sessionId>/pr`: that chat's pull request, a page pushed over the chat on a phone
+ * - `…/s/<sessionId>/pr` and `…/s/<sessionId>/pr/<number>`: that chat's (main or numbered) pull request, a page
+ *   pushed over the chat on a phone
  * - `#/hosts/<id>/new` and `#/new`: a new chat
  * - `#/review`: code review
  * - `#/plugins/<tab>`: MCP servers & skills
@@ -22,7 +23,15 @@ import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 export type PluginTab = 'mcps' | 'skills'
 
 export type Route =
-  | { name: 'chat'; hostId?: string; projectId?: string; sessionId?: string; compose?: boolean; pr?: boolean }
+  | {
+      name: 'chat'
+      hostId?: string
+      projectId?: string
+      sessionId?: string
+      compose?: boolean
+      pr?: boolean
+      prNumber?: number
+    }
   | { name: 'hosts' }
   | { name: 'review' }
   | { name: 'plugins'; tab: PluginTab }
@@ -69,9 +78,14 @@ export function sessionRoutePath(sessionId: string, terminalId = currentTerminal
   return base ? `${base}/${segment}` : `/${segment}`
 }
 
-/** A chat's pull request page. */
-export function pullRequestRoutePath(sessionId: string, terminalId = currentTerminal(), projectId?: string | null) {
-  return `${sessionRoutePath(sessionId, terminalId, projectId)}/pr`
+/** A chat's pull request page: its main one, or the one numbered. */
+export function pullRequestRoutePath(
+  sessionId: string,
+  terminalId = currentTerminal(),
+  projectId?: string | null,
+  number?: number,
+) {
+  return `${sessionRoutePath(sessionId, terminalId, projectId)}/pr${number ? `/${number}` : ''}`
 }
 
 /** An empty composer, pushed above the session list on mobile. */
@@ -243,7 +257,7 @@ export function paneKey(route: Route) {
   if (route.name === 'settings') return phoneViewport() && route.section ? 'settings:page' : 'settings'
   if (route.name !== 'chat') return route.name
   const thread = route.sessionId
-    ? `s:${route.sessionId}${route.pr ? ':pr' : ''}`
+    ? `s:${route.sessionId}${route.pr ? `:pr${route.prNumber ? `:${route.prNumber}` : ''}` : ''}`
     : route.compose
       ? 'new'
       : route.projectId
@@ -308,7 +322,11 @@ function parseThread(base: { hostId?: string; projectId?: string }, rest: string
   if (rest[0] === 'w' && rest[1]) return parseThread({ ...base, projectId: decodeURIComponent(rest[1]) }, rest.slice(2))
   if (rest[0] === 's' && rest[1]) {
     const sessionId = decodeURIComponent(rest[1])
-    return rest[2] === 'pr' ? { name: 'chat', ...base, sessionId, pr: true } : { name: 'chat', ...base, sessionId }
+    if (rest[2] !== 'pr') return { name: 'chat', ...base, sessionId }
+    const number = Number(rest[3])
+    return Number.isInteger(number) && number > 0
+      ? { name: 'chat', ...base, sessionId, pr: true, prNumber: number }
+      : { name: 'chat', ...base, sessionId, pr: true }
   }
   if (rest[0] === 'new') return { name: 'chat', ...base, compose: true }
   return { name: 'chat', ...base }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { insertMessage } from '../chat/session-store.ts'
 import { makeRepo, type TestRepo } from '../fixtures/git-repo.ts'
 import { openTestDesk, type TestDesk } from '../fixtures/test-desk.ts'
 import type { GitHubFetch } from './github-api.ts'
@@ -175,4 +176,139 @@ test('Settings → GitHub: a token is checked, saved without ever being sent bac
 
   const removed = await t.json(t.del('/api/github/token'))
   expect(removed.connected).toBe(false)
+})
+
+/** A tool call in the chat's transcript, as the agent's bash tool records it. */
+function ranCommand(sessionId: string, command: string, output: string) {
+  insertMessage(t.desk.db, {
+    sessionId,
+    role: 'tool',
+    toolName: 'bash',
+    toolInput: { command },
+    toolStatus: 'done',
+    content: output,
+    status: 'complete',
+  })
+}
+
+const pull = (number: number, extra: Record<string, unknown> = {}) => ({
+  ...PULL,
+  number,
+  html_url: `https://github.com/acme/app/pull/${number}`,
+  ...extra,
+})
+
+test('a chat keeps the PRs it created after its folder goes back to main', async () => {
+  await connect()
+  repo.git('checkout', '-q', 'main')
+  const session = await t.newSession()
+  ranCommand(session.id, 'gh pr create --fill', 'https://github.com/acme/app/pull/62\n')
+  ranCommand(session.id, 'gh pr view 57', 'https://github.com/acme/app/pull/57\n')
+  ranCommand(session.id, 'gh pr create --fill', 'https://github.com/acme/app/pull/64\n')
+  answer = (path) => {
+    if (path === '/repos/acme/app/pulls/62')
+      return Response.json(pull(62, { state: 'closed', merged_at: '2026-12-15T10:06:17Z' }))
+    if (path === '/repos/acme/app/pulls/64') return Response.json(pull(64))
+    return Response.json([])
+  }
+
+  const body = await t.json(t.get(`/api/sessions/${session.id}/pull-requests`))
+  expect(body.unavailable).toBeUndefined()
+  expect(
+    body.pullRequests.map((item: { number: number; source: string; summary: { state: string } }) => [
+      item.number,
+      item.source,
+      item.summary.state,
+    ]),
+  ).toEqual([
+    [62, 'created', 'merged'],
+    [64, 'created', 'open'],
+  ])
+  // Only viewed, not made here: #57 is not the chat's.
+  expect(calls.some((call) => call.includes('/pulls/57'))).toBe(false)
+  // The main one: the open PR wins over the newer-or-older merged one.
+  expect((await t.json(t.get(`/api/sessions/${session.id}/pull-request`))).pullRequest.number).toBe(64)
+})
+
+test('without a token, the PRs the chat made are still listed, with their links', async () => {
+  const session = await t.newSession()
+  ranCommand(session.id, 'gh pr create --fill', 'https://github.com/acme/app/pull/62\n')
+  const body = await t.json(t.get(`/api/sessions/${session.id}/pull-requests`))
+  expect(body.unavailable).toContain('Connect GitHub')
+  expect(body.pullRequests).toEqual([
+    { repo: 'acme/app', number: 62, url: 'https://github.com/acme/app/pull/62', source: 'created', summary: null },
+  ])
+  expect(calls).toHaveLength(0)
+})
+
+test('a pushed branch finds the PR opened from it later; the branch’s PR is kept as the chat’s', async () => {
+  await connect()
+  const session = await t.newSession()
+  ranCommand(
+    session.id,
+    'git push -u origin fix/dark',
+    "remote: Create a pull request for 'fix/dark' on GitHub by visiting:\nremote:      https://github.com/acme/app/pull/new/fix/dark\n",
+  )
+  answer = (path) => {
+    if (path === FIND) return Response.json([PULL])
+    if (path === '/repos/acme/app/pulls?state=all&per_page=20&head=acme%3Afix%2Fdark') return Response.json([pull(65)])
+    return Response.json([])
+  }
+  const body = await t.json(t.get(`/api/sessions/${session.id}/pull-requests`))
+  // The pushed branch was seen first (in the transcript), the checked-out branch's PR when first looked up.
+  expect(body.pullRequests.map((item: { number: number; source: string }) => [item.number, item.source])).toEqual([
+    [65, 'pushed'],
+    [12, 'branch'],
+  ])
+
+  // The folder moves on to another branch: #12 stays the chat's.
+  repo.git('checkout', '-q', 'main')
+  answer = (path) => {
+    if (path === '/repos/acme/app/pulls/12') return Response.json(PULL)
+    if (path === '/repos/acme/app/pulls/65') return Response.json(pull(65))
+    return Response.json([])
+  }
+  const later = await t.json(t.get(`/api/sessions/${session.id}/pull-requests?fresh=1`))
+  expect(later.pullRequests.map((item: { number: number }) => item.number).sort()).toEqual([12, 65])
+})
+
+test('a PR linked by hand, and removed by hand for good', async () => {
+  await connect()
+  repo.git('checkout', '-q', 'main')
+  const session = await t.newSession()
+  ranCommand(session.id, 'gh pr create --fill', 'https://github.com/acme/app/pull/62\n')
+  answer = (path) => {
+    const number = /\/pulls\/(\d+)$/.exec(path)?.[1]
+    return Response.json(number ? pull(Number(number)) : [])
+  }
+
+  await t.json(t.post(`/api/sessions/${session.id}/pull-requests`, { ref: 'nonsense' }), 400)
+  const linked = await t.json(t.post(`/api/sessions/${session.id}/pull-requests`, { ref: '#70' }), 201)
+  expect(
+    linked.pullRequests.map((item: { number: number; source: string }) => `${item.number}:${item.source}`),
+  ).toEqual(['62:created', '70:manual'])
+
+  const removed = await t.json(t.del(`/api/sessions/${session.id}/pull-requests/62?repo=acme/app`))
+  expect(removed.pullRequests.map((item: { number: number }) => item.number)).toEqual([70])
+  // The transcript is read again on every look; #62 stays removed.
+  const again = await t.json(t.get(`/api/sessions/${session.id}/pull-requests?fresh=1`))
+  expect(again.pullRequests.map((item: { number: number }) => item.number)).toEqual([70])
+  await t.json(t.del(`/api/sessions/${session.id}/pull-requests/62`), 400)
+})
+
+test('the detail of a linked PR in another repository is readable; an unrelated repository is not', async () => {
+  await connect()
+  const session = await t.newSession()
+  ranCommand(session.id, 'gh pr create --repo acme/docs --fill', 'https://github.com/acme/docs/pull/3\n')
+  answer = (path) => {
+    if (path === '/repos/acme/docs/pulls/3')
+      return Response.json({ ...pull(3), html_url: 'https://github.com/acme/docs/pull/3' })
+    return Response.json([])
+  }
+  await t.json(t.get(`/api/sessions/${session.id}/pull-requests`))
+  const detail = await t.json(t.get(`/api/sessions/${session.id}/pull-request/3?repo=acme/docs`))
+  expect(detail.pullRequest.repo).toBe('acme/docs')
+  calls = []
+  await t.json(t.get(`/api/sessions/${session.id}/pull-request/3?repo=evil/repo`), 502).catch(() => {})
+  expect(calls.some((call) => call.startsWith('/repos/evil/'))).toBe(false)
 })

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowRight,
   ChevronLeft,
+  Unlink,
   Copy,
   Ellipsis,
   ExternalLink,
@@ -21,11 +22,16 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useNow } from '@/hooks/use-now'
 import {
-  cachedPullRequest,
+  cachedPullRequests,
+  primaryPullRequest,
   usePullRequestDetail,
   usePullRequestFiles,
-  useSessionPullRequest,
+  useSessionPullRequests,
 } from '@/hooks/use-pull-request'
+import { PhoneConfirmSheet } from '@/components/mobile/phone-form'
+import { useMediaQuery } from '@/hooks/use-media-query'
+import { navigate } from '@/hooks/use-hash-route'
+import { sheetPageFor, useSettingsSheet } from '@/state/settings-sheet'
 import { formatCount } from '@/lib/changes'
 import { copyText } from '@/lib/clipboard'
 import { formatAge } from '@/lib/time'
@@ -45,16 +51,33 @@ const BODY_FOLD_PX = 320
  * A chat's pull request on a phone (DESIGN.md → Phone → Pull request), pushed over the chat from View PR. A
  * top bar with Back, Open on GitHub and More; the state pill with the line counts and file count; the title
  * with its number; head → base; then Overview (the state card, who opened it, the description folded at
- * 320px, the files with their diffs), Discussion (comments and reviews), and Commits. Read-only.
+ * 320px, the files with their diffs), Discussion (comments and reviews), and Commits. Read-only on GitHub; More can
+ * remove the pull request from the chat. `number` picks one of the chat's pull requests; null is its main one.
+ * Without a GitHub token the page shows the number and offers Connect GitHub and Open on GitHub.
  */
-export function PhonePullRequestPage({ sessionId, onBack }: { sessionId: string; onBack: () => void }) {
+export function PhonePullRequestPage({
+  sessionId,
+  number,
+  onBack,
+}: {
+  sessionId: string
+  number: number | null
+  onBack: () => void
+}) {
   const { notify } = useChat()
-  const summary = useSessionPullRequest(sessionId) ?? cachedPullRequest(sessionId) ?? null
+  const { data: fresh, unlink } = useSessionPullRequests(sessionId)
+  const data = fresh ?? cachedPullRequests(sessionId)
+  const items = data?.pullRequests ?? []
+  const item = (number ? items.find((entry) => entry.number === number) : primaryPullRequest(items)) ?? null
+  const summary = item?.summary ?? null
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [removing, setRemoving] = useState(false)
   const { detail, error, loading, refresh } = usePullRequestDetail(sessionId, summary)
   const files = usePullRequestFiles(sessionId, summary)
   const [tab, setTab] = useState<Tab>('overview')
   const [scrolled, setScrolled] = useState(false)
   const pr: PullRequestSummary | null = detail ?? summary
+  const url = pr?.url ?? item?.url ?? null
 
   const copy = (text: string, message: string) =>
     void copyText(text)
@@ -86,40 +109,53 @@ export function PhonePullRequestPage({ sessionId, onBack }: { sessionId: string;
         >
           {pr ? `#${pr.number}` : ''}
         </h1>
-        {pr ? (
-          <PhoneCircleButton
-            label="Open on GitHub"
-            onClick={() => window.open(pr.url, '_blank', 'noopener,noreferrer')}
-          >
+        {url ? (
+          <PhoneCircleButton label="Open on GitHub" onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}>
             <Link2 className="size-5" aria-hidden="true" />
           </PhoneCircleButton>
         ) : null}
         <DropdownMenu>
-          <DropdownMenuTrigger render={<PhoneCircleButton label="More" disabled={!pr} />}>
+          <DropdownMenuTrigger render={<PhoneCircleButton label="More" disabled={!url} />}>
             <Ellipsis className="size-5" aria-hidden="true" />
           </DropdownMenuTrigger>
-          {pr ? (
+          {url ? (
             <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuItem
-                className={MENU_ITEM}
-                onClick={() => window.open(pr.url, '_blank', 'noopener,noreferrer')}
-              >
+              <DropdownMenuItem className={MENU_ITEM} onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}>
                 <ExternalLink aria-hidden="true" />
                 Open on GitHub
               </DropdownMenuItem>
-              <DropdownMenuItem className={MENU_ITEM} onClick={() => copy(pr.url, 'Copied the link.')}>
+              <DropdownMenuItem className={MENU_ITEM} onClick={() => copy(url, 'Copied the link.')}>
                 <Copy aria-hidden="true" />
                 Copy Link
               </DropdownMenuItem>
-              <DropdownMenuItem className={MENU_ITEM} onClick={() => copy(pr.headRefName, 'Copied the branch.')}>
-                <GitBranch aria-hidden="true" />
-                Copy Branch
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem className={MENU_ITEM} onClick={refresh}>
-                <RotateCw aria-hidden="true" />
-                Refresh
-              </DropdownMenuItem>
+              {pr ? (
+                <DropdownMenuItem className={MENU_ITEM} onClick={() => copy(pr.headRefName, 'Copied the branch.')}>
+                  <GitBranch aria-hidden="true" />
+                  Copy Branch
+                </DropdownMenuItem>
+              ) : null}
+              {pr ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem className={MENU_ITEM} onClick={refresh}>
+                    <RotateCw aria-hidden="true" />
+                    Refresh
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+              {item ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="gap-3 [&_svg]:size-[18px]"
+                    variant="destructive"
+                    onClick={() => setConfirmRemove(true)}
+                  >
+                    <Unlink aria-hidden="true" />
+                    Remove from Chat
+                  </DropdownMenuItem>
+                </>
+              ) : null}
             </DropdownMenuContent>
           ) : null}
         </DropdownMenu>
@@ -129,13 +165,19 @@ export function PhonePullRequestPage({ sessionId, onBack }: { sessionId: string;
         onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 72)}
       >
         {!pr ? (
-          <Note>
-            {summary === null && !loading ? (
-              'This chat’s branch has no pull request.'
-            ) : (
-              <LoaderCircle className="mx-auto size-5 animate-spin" aria-label="Loading" />
-            )}
-          </Note>
+          item && data?.unavailable ? (
+            <NotConnected number={item.number} repo={item.repo} url={item.url} reason={data.unavailable} />
+          ) : (
+            <Note>
+              {data && !item ? (
+                'This chat has no pull request.'
+              ) : item && data && !loading ? (
+                'GitHub could not show this pull request.'
+              ) : (
+                <LoaderCircle className="mx-auto size-5 animate-spin" aria-label="Loading" />
+              )}
+            </Note>
+          )
         ) : (
           <>
             <Header pr={pr} detail={detail} />
@@ -177,6 +219,66 @@ export function PhonePullRequestPage({ sessionId, onBack }: { sessionId: string;
           </>
         )}
       </div>
+      {item ? (
+        <PhoneConfirmSheet
+          open={confirmRemove}
+          onOpenChange={setConfirmRemove}
+          message={`#${item.number} will no longer show in this chat. The pull request stays on GitHub.`}
+          action="Remove from Chat"
+          busy={removing}
+          onConfirm={() => {
+            setRemoving(true)
+            void unlink(item)
+              .then(() => {
+                setConfirmRemove(false)
+                onBack()
+              })
+              .catch(() => notify('Could not remove the pull request from this chat.'))
+              .finally(() => setRemoving(false))
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * Without a GitHub token: the number and repository the transcript gave, why the rest is missing, Connect GitHub
+ * (Settings → GitHub; a sheet on a phone) and Open on GitHub.
+ */
+function NotConnected({ number, repo, url, reason }: { number: number; repo: string; url: string; reason: string }) {
+  const isPhone = useMediaQuery('(max-width: 767px)')
+  const connect = () =>
+    isPhone ? useSettingsSheet.getState().show(sheetPageFor('github')) : navigate('/settings/github')
+  return (
+    <div className="px-4 pt-2 pb-8">
+      <h2 className="text-title-2 font-semibold text-foreground">
+        Pull request <span className="font-normal text-muted-foreground">#{number}</span>
+      </h2>
+      <p className="mt-2 text-footnote text-muted-foreground">{repo}</p>
+      <section className="mt-6 rounded-(--radius-card) border border-border bg-card px-4 py-4 shadow-(--shadow-card)">
+        <p className="text-body text-foreground">{reason}</p>
+        <p className="mt-1 text-subhead text-muted-foreground">
+          With GitHub connected, its state, description, files, discussion and commits show here.
+        </p>
+        <div className="mt-4 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={connect}
+            className="flex h-11 items-center justify-center rounded-full bg-accent-blue text-body font-semibold text-white transition-colors select-none active:bg-accent-blue/80 active:duration-0"
+          >
+            Connect GitHub
+          </button>
+          <a
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            className="flex h-11 items-center justify-center rounded-full border border-border text-body text-foreground transition-colors select-none active:bg-foreground/12 active:duration-0"
+          >
+            Open on GitHub
+          </a>
+        </div>
+      </section>
     </div>
   )
 }

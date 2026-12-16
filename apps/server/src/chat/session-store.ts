@@ -354,6 +354,7 @@ export function deleteSession(
       'tasks',
       'messages',
       'turn_changes',
+      'session_pull_requests',
     ]) {
       db.query(`DELETE FROM ${table} WHERE session_id = ?`).run(id)
     }
