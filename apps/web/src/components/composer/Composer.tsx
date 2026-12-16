@@ -106,14 +106,13 @@ export function Composer() {
   /** The draft the user closed the slash menu on with Escape; it stays closed until the text changes. */
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null)
   const [slashIndex, setSlashIndex] = useState(0)
-  /** The "+" sheet: which page to open on, and a key so each opening starts fresh. */
-  const [sheet, setSheet] = useState<{ open: boolean; page: ContextPage; seq: number }>({
+  /** The "+" sheet: which page to open on. Kept mounted so Base UI Drawer animates on open and close. */
+  const [sheet, setSheet] = useState<{ open: boolean; page: ContextPage }>({
     open: false,
     page: 'root',
-    seq: 0,
   })
   const openSheet = useCallback((page: ContextPage = 'root') => {
-    setSheet((current) => ({ open: true, page, seq: current.seq + 1 }))
+    setSheet({ open: true, page })
   }, [])
   const setSheetOpen = useCallback((open: boolean) => {
     setSheet((current) => ({ ...current, open }))
@@ -716,7 +715,6 @@ export function Composer() {
 
   const commandSheet = isPhone ? (
     <ContextSheet
-      key={sheet.seq}
       open={sheet.open}
       onOpenChange={setSheetOpen}
       initialPage={sheet.page}

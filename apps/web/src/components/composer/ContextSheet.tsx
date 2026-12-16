@@ -52,9 +52,19 @@ const TITLES: Record<ContextPage, string> = {
 export function ContextSheet(props: ContextSheetProps) {
   const { open, onOpenChange, initialPage = 'root' } = props
   const [page, setPage] = useState<ContextPage>(initialPage)
+  const [wasOpen, setWasOpen] = useState(open)
   const [servers, setServers] = useState<McpServer[] | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+
+  // Reset only when reopening so the 450ms closing animation keeps showing the current subpage.
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setPage(initialPage)
+      setServerError(null)
+    }
+  }
 
   const { loadMcpServers } = props
   useEffect(() => {
