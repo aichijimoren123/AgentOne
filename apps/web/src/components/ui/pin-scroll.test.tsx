@@ -306,6 +306,32 @@ test('expanding a work trace inside a following-bottom transcript releases auto-
   }
 })
 
+test('shrinking the viewport in free-scrolling mode does not shrink the bottom spacer', async () => {
+  const restoreGeometry = mockTranscriptGeometry()
+  const resizes = installFlushableResizeObserver()
+  try {
+    render(<OpeningTranscript />)
+    const viewport = document.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!
+    const spacer = document.querySelector<HTMLElement>('[data-message-scroller-spacer]')!
+    expect(Number.parseInt(spacer.style.height || '0', 10)).toBeGreaterThan(0)
+
+    fireEvent.wheel(viewport)
+    const spacerBefore = spacer.style.height
+    const scrollTopBefore = viewport.scrollTop
+
+    viewportHeight = 320
+    resizes.flush((el) => (el as HTMLElement).dataset?.slot === 'message-scroller-viewport')
+    await flushFrames()
+
+    expect(spacer.style.height).toBe(spacerBefore)
+    expect(viewport.scrollTop).toBe(scrollTopBefore)
+  } finally {
+    viewportHeight = 640
+    resizes.restore()
+    restoreGeometry()
+  }
+})
+
 function ExpandableTranscript() {
   const [open, setOpen] = useState(false)
   return (
@@ -337,6 +363,7 @@ function ExpandableTranscript() {
 const ITEM_HEIGHT = 180
 const ITEM_GAP = 40
 let lastItemExtra = 0
+let viewportHeight = 640
 
 function OpeningTranscript() {
   return (
@@ -389,7 +416,7 @@ function mockTranscriptGeometry() {
     if (!(this instanceof HTMLElement)) return new DOMRect()
     const viewport = this.closest('[data-slot="message-scroller-viewport"]')
     const scrollTop = viewport instanceof HTMLElement ? viewport.scrollTop : 0
-    if (this.dataset.slot === 'message-scroller-viewport') return new DOMRect(0, 0, 400, 640)
+    if (this.dataset.slot === 'message-scroller-viewport') return new DOMRect(0, 0, 400, viewportHeight)
     if (this.dataset.messageId && this.parentElement) {
       const items = [...this.parentElement.querySelectorAll('[data-message-id]')]
       const index = items.indexOf(this)
@@ -402,7 +429,7 @@ function mockTranscriptGeometry() {
   Object.defineProperty(owner, 'clientHeight', {
     configurable: true,
     get() {
-      if (this.dataset?.slot === 'message-scroller-viewport') return 640
+      if (this.dataset?.slot === 'message-scroller-viewport') return viewportHeight
       if (originalHeight?.get) return originalHeight.get.call(this) as number
       return 0
     },
@@ -463,29 +490,35 @@ function forceReducedMotion() {
 }
 
 class FlushableResizeObserver {
-  static callbacks: ResizeObserverCallback[] = []
+  static entries: Array<{ callback: ResizeObserverCallback; targets: Element[] }> = []
+  private entry: { callback: ResizeObserverCallback; targets: Element[] }
   constructor(callback: ResizeObserverCallback) {
-    FlushableResizeObserver.callbacks.push(callback)
+    this.entry = { callback, targets: [] }
+    FlushableResizeObserver.entries.push(this.entry)
   }
-  observe() {}
+  observe(target: Element) {
+    this.entry.targets.push(target)
+  }
   unobserve() {}
   disconnect() {}
-  static flush() {
-    for (const callback of FlushableResizeObserver.callbacks) {
-      callback([], this as unknown as ResizeObserver)
+  static flush(filter?: (target: Element) => boolean) {
+    for (const entry of FlushableResizeObserver.entries) {
+      if (!filter || entry.targets.some(filter)) {
+        entry.callback([], this as unknown as ResizeObserver)
+      }
     }
   }
 }
 
 function installFlushableResizeObserver() {
   const original = globalThis.ResizeObserver
-  FlushableResizeObserver.callbacks = []
+  FlushableResizeObserver.entries = []
   globalThis.ResizeObserver = FlushableResizeObserver as unknown as typeof ResizeObserver
   return {
-    flush: () => FlushableResizeObserver.flush(),
+    flush: (filter?: (target: Element) => boolean) => FlushableResizeObserver.flush(filter),
     restore() {
       globalThis.ResizeObserver = original
-      FlushableResizeObserver.callbacks = []
+      FlushableResizeObserver.entries = []
     },
   }
 }

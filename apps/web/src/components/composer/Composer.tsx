@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
+import { flushSync } from 'react-dom'
 import {
   Cpu,
   FileText,
@@ -515,7 +516,7 @@ export function Composer() {
     requestAnimationFrame(() => {
       const node = textareaRef.current
       if (!node) return
-      node.focus()
+      node.focus({ preventScroll: true })
       const at = caret ?? node.value.length
       node.setSelectionRange(at, at)
     })
@@ -771,7 +772,7 @@ export function Composer() {
             placeholder={placeholder}
             onOpen={() => {
               cancelSettle()
-              setPhoneOpen(true)
+              flushSync(() => setPhoneOpen(true))
               textareaRef.current?.focus({ preventScroll: true })
             }}
             // Only remember the press. Opening here would slide the model picker in under the finger before the

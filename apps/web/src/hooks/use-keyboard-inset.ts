@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 
 /** Under this much overlap it is the browser's chrome, not a keyboard. */
 const KEYBOARD_FLOOR = 80
-/** An inset that moved less than this is the page scrolling under the keyboard, not the keyboard moving. */
+/** An inset that moved less than this is the page scrolling under the keyboard, not a keyboard change. */
 const SETTLE_PX = 4
+/** How long after `input`/`compositionupdate` Safari's `offsetTop` cursor drift is frozen. */
+const TYPING_SETTLE_MS = 350
 /** The hidden 100svh probe: the small viewport, which a keyboard does not shrink. */
 export const SMALL_VIEWPORT_PROBE_ATTR = 'data-small-viewport'
 
@@ -71,6 +73,32 @@ export function stableInset(previous: number, next: number): number {
   return Math.abs(next - previous) < SETTLE_PX ? previous : next
 }
 
+export type InsetSample = ViewportSpan & {
+  small: number
+  inset: number
+}
+
+/**
+ * Decides whether a viewport event should commit a new lifted inset.
+ * - `resize` (`vv.resize` / `window.resize`) or a viewport height change >= 2px always commits.
+ * - `scroll` (`vv.scroll`) is ignored when `layoutShrank` (whose formula ignores `offsetTop`) and frozen during
+ *   active typing when `layoutShrank` is false, breaking Safari's `offsetTop <-> paddingBottom` feedback loop.
+ */
+export function shouldAcceptInsetUpdate(
+  prev: InsetSample | null,
+  next: InsetSample,
+  source: 'resize' | 'scroll',
+  typingActive: boolean,
+): boolean {
+  if (!prev) return true
+  if (source === 'resize') return true
+  if (Math.abs(next.innerHeight - prev.innerHeight) >= 2 || Math.abs(next.height - prev.height) >= 2) return true
+  const layoutShrank = next.small - next.innerHeight > KEYBOARD_FLOOR / 2
+  if (layoutShrank) return false
+  if (typingActive && next.offsetTop >= SETTLE_PX) return false
+  return true
+}
+
 function readSpan(): ViewportSpan {
   const viewport = window.visualViewport
   return {
@@ -91,26 +119,50 @@ export function useKeyboardInset(active: boolean) {
     const viewport = window.visualViewport
     if (!viewport) return
     let last = 0
+    let lastSample: InsetSample | null = null
+    let lastTypingAt = -TYPING_SETTLE_MS
     let frame = 0
+    let pendingSource: 'resize' | 'scroll' | null = null
     const update = () => {
       frame = 0
-      const next = computeKeyboardInset(readSpan(), smallViewportHeight())
-      last = stableInset(last, next)
-      setInset(last)
+      const source = pendingSource ?? 'resize'
+      pendingSource = null
+      const span = readSpan()
+      const small = smallViewportHeight()
+      const raw = computeKeyboardInset(span, small)
+      const sample: InsetSample = { ...span, small, inset: raw }
+      const typingActive = performance.now() - lastTypingAt < TYPING_SETTLE_MS
+      if (!shouldAcceptInsetUpdate(lastSample, sample, source, typingActive)) return
+      const next = stableInset(last, raw)
+      lastSample = { ...sample, inset: next }
+      if (next !== last) {
+        last = next
+        setInset(next)
+      }
     }
-    const schedule = () => {
+    const schedule = (source: 'resize' | 'scroll') => {
+      if (source === 'resize' || pendingSource !== 'resize') pendingSource = source
       if (frame) return
       frame = requestAnimationFrame(update)
     }
-    schedule()
-    viewport.addEventListener('resize', schedule)
-    viewport.addEventListener('scroll', schedule)
-    window.addEventListener('resize', schedule)
+    const onResize = () => schedule('resize')
+    const onScroll = () => schedule('scroll')
+    const onTyping = () => {
+      lastTypingAt = performance.now()
+    }
+    onResize()
+    viewport.addEventListener('resize', onResize)
+    viewport.addEventListener('scroll', onScroll)
+    window.addEventListener('resize', onResize)
+    document.addEventListener('input', onTyping, { passive: true, capture: true })
+    document.addEventListener('compositionupdate', onTyping, { passive: true, capture: true })
     return () => {
       if (frame) cancelAnimationFrame(frame)
-      viewport.removeEventListener('resize', schedule)
-      viewport.removeEventListener('scroll', schedule)
-      window.removeEventListener('resize', schedule)
+      viewport.removeEventListener('resize', onResize)
+      viewport.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onResize)
+      document.removeEventListener('input', onTyping, { capture: true })
+      document.removeEventListener('compositionupdate', onTyping, { capture: true })
     }
   }, [active])
   return active ? inset : 0

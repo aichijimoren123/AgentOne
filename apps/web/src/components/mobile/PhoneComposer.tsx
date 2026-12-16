@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { errorMessage } from '@/api/client'
 import { DraftFiles } from '@/components/chat/FileAttachments'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
@@ -173,7 +174,7 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
   }
 
   function open() {
-    if (!expanded) expand()
+    if (!expanded) flushSync(() => expand())
     textareaRef.current?.focus({ preventScroll: true })
   }
 
