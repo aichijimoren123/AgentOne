@@ -1,4 +1,5 @@
-import type { KeyboardEvent, ReactNode } from 'react'
+import { useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import { cn } from '@/lib/utils'
 
 export type SegmentedOption<T extends string> = {
@@ -27,6 +28,14 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void
   className?: string
 }) {
+  const groupRef = useRef<HTMLDivElement>(null)
+  const indicatorRef = useSlidingIndicator({
+    containerRef: groupRef,
+    activeKey: value,
+    layoutKey: options.length,
+    selector: '[role="radio"][aria-checked="true"]',
+  })
+
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const step =
       event.key === 'ArrowRight' || event.key === 'ArrowDown'
@@ -45,11 +54,17 @@ export function Segmented<T extends string>({
 
   return (
     <div
+      ref={groupRef}
       role="radiogroup"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className={cn('inline-flex items-center gap-0.5 rounded-(--radius-control) bg-muted p-0.5', className)}
+      className={cn('relative inline-flex items-center gap-0.5 rounded-(--radius-control) bg-muted p-0.5', className)}
     >
+      <div
+        ref={indicatorRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 left-0 z-0 rounded-(--radius-control) bg-card opacity-0 shadow-(--shadow-float) ring-1 ring-border-subtle"
+      />
       {options.map((option) => {
         const selected = option.value === value
         return (
@@ -63,12 +78,11 @@ export function Segmented<T extends string>({
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(option.value)}
             className={cn(
-              'inline-flex h-7 items-center justify-center gap-1.5 rounded-(--radius-control) px-3 text-[13px] whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-md:h-9 max-md:text-subhead [&_svg]:size-4',
+              'relative z-1 inline-flex h-7 items-center justify-center gap-1.5 rounded-(--radius-control) px-3 text-[13px] whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-md:h-9 max-md:text-subhead [&_svg]:size-4',
               selected
-                ? cn(
-                    'bg-card shadow-(--shadow-float) ring-1 ring-border-subtle',
-                    option.caution ? 'text-destructive' : 'text-foreground',
-                  )
+                ? option.caution
+                  ? 'text-destructive'
+                  : 'text-foreground'
                 : 'text-muted-foreground hoverable:hover:text-foreground active:bg-foreground/12 active:duration-0',
             )}
           >
