@@ -1,10 +1,10 @@
 import {
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
   type ClipboardEvent,
+  type FocusEvent,
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -36,7 +36,6 @@ import { useKeyboardDismissed, useKeyboardInset } from '@/hooks/use-keyboard-ins
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { isComposerImage, MAX_FILES } from '@/lib/attachments'
 import { finishImage, startImage } from '@/lib/images'
-import { useSquircle } from '@/lib/squircle'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { usePrefs } from '@/state/prefs'
@@ -177,8 +176,9 @@ export function Composer() {
   // Phones: a pill that opens in place (DESIGN.md → Phone → Chat). It stays open while there is anything to
   // send, an error to read, or a new chat to place; otherwise it closes when focus has really left.
   const [phoneOpen, setPhoneOpen] = useState(false)
-  const formRef = useRef<HTMLFormElement>(null)
+  const formRef = useRef<HTMLFormElement | null>(null)
   const pressingInside = useRef(false)
+  const settleTimer = useRef<number | null>(null)
   const phoneExpanded = isNew || phoneOpen || hasContent || hasAttachments || error !== null
   const keyboardInset = useKeyboardInset(isPhone && phoneExpanded)
 
@@ -212,14 +212,6 @@ export function Composer() {
     },
     [projectId],
   )
-  // Desktop: the white card has continuous corners (--radius-composer). Its ring and lift are drawn along them
-  // (lib/squircle.ts), so the focus ring is state here rather than `focus-within`.
-  const [cardFocused, setCardFocused] = useState(false)
-  const cardRef = useSquircle<HTMLFormElement>({
-    radius: '--radius-composer',
-    edge: { token: cardFocused ? '--border-strong' : '--hairline-composer', outside: true },
-    shadow: '--shadow-composer',
-  })
   const hasContext = isNew || Boolean(project) || notice !== null
 
   // Fresh numbers when a chat or model is picked, when a turn starts or ends, and when someone looks.
@@ -610,33 +602,55 @@ export function Composer() {
     void addFiles(files)
   }
 
+  const cancelSettle = useCallback(() => {
+    if (settleTimer.current !== null) {
+      window.clearTimeout(settleTimer.current)
+      settleTimer.current = null
+    }
+  }, [])
+
   /**
    * Closes the phone pill once focus has left it for good. A tap on a control inside it blurs the message on
-   * iOS before the click lands, so a press that started inside keeps it open, and so does any open sheet
+   * iOS before the click lands, so an active press inside keeps it open, and so does any open sheet
    * (the model, permissions, and + sheets render outside the card).
    */
-  function settlePhone(delay = 120) {
-    window.setTimeout(() => {
-      if (pressingInside.current) return
-      if (document.querySelector('[role="dialog"]')) return
-      if (formRef.current?.contains(document.activeElement)) return
-      // A draft, an image, an error or a new chat keeps the card expanded on its own (`phoneExpanded`).
-      setPhoneOpen(false)
-    }, delay)
-  }
+  const settlePhone = useCallback(
+    (delay = 120) => {
+      cancelSettle()
+      settleTimer.current = window.setTimeout(() => {
+        settleTimer.current = null
+        if (pressingInside.current) return
+        if (document.querySelector('[role="dialog"]')) return
+        if (formRef.current?.contains(document.activeElement)) return
+        // A draft, an image, an error or a new chat keeps the card expanded on its own (`phoneExpanded`).
+        setPhoneOpen(false)
+      }, delay)
+    },
+    [cancelSettle],
+  )
 
-  useEffect(() => {
-    if (!isPhone || !phoneOpen) return
-    // A tap outside (the transcript, the bar) lets the keyboard go, and the pill closes if it is empty.
-    function onPointerDown(event: PointerEvent) {
-      if (formRef.current?.contains(event.target as Node)) return
-      if (document.querySelector('[role="dialog"]')) return
-      textareaRef.current?.blur()
-      settlePhone(0)
-    }
-    document.addEventListener('pointerdown', onPointerDown, true)
-    return () => document.removeEventListener('pointerdown', onPointerDown, true)
-  }, [isPhone, phoneOpen])
+  /**
+   * React 19 ref callback for the phone form: subscribes to outside taps only while the card is open,
+   * with automatic cleanup and zero `useEffect` state chains.
+   */
+  const attachPhoneForm = useCallback(
+    (node: HTMLFormElement | null) => {
+      formRef.current = node
+      if (!node || !isPhone || !phoneOpen) return
+      const onOutsidePointerDown = (event: PointerEvent) => {
+        if (node.contains(event.target as Node)) return
+        if (document.querySelector('[role="dialog"]')) return
+        textareaRef.current?.blur()
+        settlePhone(0)
+      }
+      document.addEventListener('pointerdown', onOutsidePointerDown, true)
+      return () => {
+        document.removeEventListener('pointerdown', onOutsidePointerDown, true)
+        cancelSettle()
+      }
+    },
+    [cancelSettle, isPhone, phoneOpen, settlePhone],
+  )
 
   // iOS puts the keyboard away without blurring the field (its own dismiss key, or dragging it down), so the
   // message kept focus after the keyboard was gone, and Back took two taps: one to leave the field, one to go
@@ -644,6 +658,25 @@ export function Composer() {
   useKeyboardDismissed(isPhone && phoneOpen, () => {
     if (document.activeElement === textareaRef.current) textareaRef.current?.blur()
   })
+
+  function onPhonePointerDown() {
+    pressingInside.current = true
+    const release = () => {
+      queueMicrotask(() => {
+        pressingInside.current = false
+      })
+      window.removeEventListener('pointerup', release, true)
+      window.removeEventListener('pointercancel', release, true)
+    }
+    window.addEventListener('pointerup', release, true)
+    window.addEventListener('pointercancel', release, true)
+  }
+
+  function onPhoneBlur(event: FocusEvent<HTMLTextAreaElement>) {
+    const next = event.relatedTarget as Node | null
+    if (next && formRef.current?.contains(next)) return
+    settlePhone()
+  }
 
   // Clicking the padding or the row's gaps should still focus the text.
   function onBoxClick(event: MouseEvent<HTMLFormElement>) {
@@ -728,23 +761,20 @@ export function Composer() {
           {/* Sent while working, not delivered yet. The transcript leaves them out, so this is where they show. */}
           <div className="mb-2 flex empty:hidden">{queueButton}</div>
           <PhoneComposerSurface
-            formRef={formRef}
+            formRef={attachPhoneForm}
             data-slot="composer-frame"
             data-phone-composer=""
             expanded={phoneExpanded}
             placeholder={placeholder}
             onOpen={() => {
+              cancelSettle()
               setPhoneOpen(true)
               textareaRef.current?.focus()
             }}
             // Only remember the press. Opening here would slide the model picker in under the finger before the
             // tap's click lands, so a tap on the empty end of the row opened the model sheet. The stand-in's
             // click (onOpen) and the message's focus open the card instead.
-            onPointerDown={() => {
-              pressingInside.current = true
-            }}
-            onPointerUp={() => window.setTimeout(() => (pressingInside.current = false), 200)}
-            onPointerCancel={() => (pressingInside.current = false)}
+            onPointerDown={onPhonePointerDown}
             onClick={onBoxClick}
             onSubmit={(event: FormEvent) => {
               event.preventDefault()
@@ -794,8 +824,11 @@ export function Composer() {
                 enterKeyHint={touchKeyboard ? 'enter' : 'send'}
                 {...phoneMessageA11y(phoneExpanded)}
                 className={PHONE_MESSAGE_CLASS}
-                onFocus={() => setPhoneOpen(true)}
-                onBlur={() => settlePhone()}
+                onFocus={() => {
+                  cancelSettle()
+                  setPhoneOpen(true)
+                }}
+                onBlur={onPhoneBlur}
                 onChange={(event) => {
                   setDraft(event.target.value)
                   setSlashIndex(0)
@@ -908,18 +941,13 @@ export function Composer() {
 
           {/* The white card: attachments, the message, and the controls. */}
           <form
-            onFocus={() => setCardFocused(true)}
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setCardFocused(false)
-            }}
             onClick={onBoxClick}
             onSubmit={(event: FormEvent) => {
               event.preventDefault()
               void submit(pointerDelivery())
             }}
             // The card is only an edge: two blocks inside it own their own padding.
-            ref={cardRef}
-            className="relative z-1 rounded-(--radius-composer) bg-composer"
+            className="relative z-1 rounded-(--radius-composer) corner-squircle bg-composer ring-1 ring-hairline-composer shadow-(--shadow-composer) focus-within:ring-border-strong"
           >
             {/* Block one, the text: 12px above and on the sides, 8px down to the controls. */}
             <div data-slot="composer-input-block" data-focus-text className="px-3 pt-3 mb-2">

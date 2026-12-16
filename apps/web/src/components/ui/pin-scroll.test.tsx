@@ -275,7 +275,64 @@ test('the scroller patch pins a new anchor and ignores reanchor while that slide
   expect(source).toContain('data-anchored')
   expect(source).toContain('data-opening-settle')
   expect(source).toContain('dataset.openingMotion')
+  expect(source).toContain('releaseFollowBottom')
 })
+
+test('expanding a work trace inside a following-bottom transcript releases auto-scroll instead of jumping to the end', async () => {
+  const restoreGeometry = mockTranscriptGeometry()
+  const resizes = installFlushableResizeObserver()
+  try {
+    const view = render(<ExpandableTranscript />)
+    await flushFrames()
+    const viewport = view.container.querySelector('[data-slot="message-scroller-viewport"]')
+    if (!(viewport instanceof HTMLElement)) throw new Error('viewport missing')
+
+    // Starts at the bottom in following-bottom mode.
+    const beforeExpand = viewport.scrollTop
+    const trigger = view.getByRole('button', { name: 'Worked for 12s' })
+    fireEvent.pointerDown(trigger)
+    fireEvent.click(trigger)
+
+    // Work trace grew in height: ResizeObserver fires on content. The viewport must stay where
+    // the reader clicked instead of jumping to scrollHeight - clientHeight.
+    lastItemExtra = 400
+    resizes.flush()
+    await flushFrames()
+    expect(viewport.scrollTop).toBe(beforeExpand)
+  } finally {
+    lastItemExtra = 0
+    resizes.restore()
+    restoreGeometry()
+  }
+})
+
+function ExpandableTranscript() {
+  const [open, setOpen] = useState(false)
+  return (
+    <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollPreviousItemPeek={64}>
+      <MessageScroller>
+        <MessageScrollerViewport>
+          <MessageScrollerContent>
+            <MessageScrollerItem messageId="a" scrollAnchor>
+              Question
+            </MessageScrollerItem>
+            <MessageScrollerItem messageId="b">
+              <button
+                type="button"
+                data-slot="trace-collapsible-trigger"
+                aria-expanded={open}
+                onClick={() => setOpen((v) => !v)}
+              >
+                Worked for 12s
+              </button>
+              {open ? <div>Expanded work steps</div> : null}
+            </MessageScrollerItem>
+          </MessageScrollerContent>
+        </MessageScrollerViewport>
+      </MessageScroller>
+    </MessageScrollerProvider>
+  )
+}
 
 const ITEM_HEIGHT = 180
 const ITEM_GAP = 40

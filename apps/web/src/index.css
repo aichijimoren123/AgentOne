@@ -25,6 +25,12 @@
   scrollbar-color: auto transparent;
 }
 
+/* Native continuous ("squircle") corners where the browser supports CSS `corner-shape`,
+   falling back cleanly to standard `border-radius` with no JS clip-path or SVG overlay. */
+@utility corner-squircle {
+  corner-shape: squircle;
+}
+
 /* Dark is a class on <html> (`.dark`): the token block below swaps every color at once. Nothing sets it yet,
    so the app stays light; following the OS (DESIGN.md → Dark) is the last step. Scoping `dark:` to the class
    also keeps the shadcn primitives from switching on their own when the OS is in dark mode. */

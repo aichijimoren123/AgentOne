@@ -1,15 +1,12 @@
-import { useCallback, type ComponentProps, type CSSProperties } from 'react'
-import { assignRef, radiusCss, useSquircle, type SquircleOptions } from '@/lib/squircle'
+import type { ComponentProps } from 'react'
+import { squircleStyle, type SquircleOptions } from '@/lib/squircle'
 import { cn } from '@/lib/utils'
 
 type SquircleProps = ComponentProps<'div'> & SquircleOptions
 
 /**
- * A `div` with continuous corners, its edge and its lift drawn along them (lib/squircle.ts): the desktop composer
- * tray. Lisse draws the edge and the shadow as a sibling of the element, inside its parent, so the parent must not
- * clip (`overflow-hidden`), or the shadow is cut at its box.
- *
- * Its `border-radius` (the same token, as CSS) is the shape before the first measure.
+ * A `div` with native CSS continuous corners (`corner-shape: squircle`), falling back cleanly to
+ * standard `border-radius` on browsers that do not support `corner-shape` yet.
  */
 export function Squircle({
   radius,
@@ -23,22 +20,13 @@ export function Squircle({
   ref,
   ...props
 }: SquircleProps) {
-  const squircle = useSquircle<HTMLDivElement>({ radius, inset, smoothing, edge, shadow, corners })
-  const setRefs = useCallback(
-    (node: HTMLDivElement | null) => {
-      squircle(node)
-      assignRef(ref, node)
-    },
-    [squircle, ref],
+  const computed = squircleStyle({ radius, inset, smoothing, edge, shadow, corners })
+  return (
+    <div
+      ref={ref}
+      className={cn('relative', smoothing === 0 ? undefined : 'corner-squircle', className)}
+      style={{ ...computed, ...style }}
+      {...props}
+    />
   )
-  const corner = (value: SquircleOptions['radius'] | undefined) => radiusCss(value ?? radius, inset)
-  const fallback: CSSProperties = corners
-    ? {
-        borderTopLeftRadius: corner(corners.topLeft),
-        borderTopRightRadius: corner(corners.topRight),
-        borderBottomRightRadius: corner(corners.bottomRight),
-        borderBottomLeftRadius: corner(corners.bottomLeft),
-      }
-    : { borderRadius: radiusCss(radius, inset) }
-  return <div ref={setRefs} className={cn('relative', className)} style={{ ...fallback, ...style }} {...props} />
 }
