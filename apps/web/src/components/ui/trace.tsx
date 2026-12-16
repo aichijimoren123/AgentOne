@@ -1,9 +1,7 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 
-import { useLayoutEffect, useRef } from 'react'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { animateHeightChange } from '@/hooks/use-expand-flip'
 import { ChevronRightIcon } from 'lucide-react'
 
 function Trace({ className, ...props }: React.ComponentProps<'div'>) {
@@ -104,34 +102,10 @@ function TraceCollapsibleTrigger({ className, children, ...props }: React.Compon
 }
 
 function TraceCollapsibleContent({ className, children, ...props }: React.ComponentProps<typeof CollapsibleContent>) {
-  const ref = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const node = ref.current
-    if (!node) return
-    let last = node.offsetHeight
-    let ready = false
-    const sync = () => {
-      const height = node.offsetHeight
-      if (!ready) {
-        ready = true
-        last = height
-        return
-      }
-      animateHeightChange(node, last, height)
-      last = height
-    }
-    const observer = new MutationObserver(sync)
-    observer.observe(node, {
-      attributes: true,
-      attributeFilter: ['data-open', 'data-closed', 'data-starting-style', 'data-ending-style', 'hidden'],
-    })
-    return () => observer.disconnect()
-  }, [])
   return (
     <CollapsibleContent
-      ref={ref}
       data-slot="trace-collapsible-content"
-      className="h-(--collapsible-panel-height) min-w-0 overflow-clip data-ending-style:h-0 data-starting-style:h-0 motion-reduce:data-ending-style:opacity-0 motion-reduce:data-starting-style:opacity-0"
+      className="h-(--collapsible-panel-height) min-w-0 overflow-clip transition-[height,opacity] duration-200 ease-(--ease-continuity) data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0 motion-reduce:transition-none"
       {...props}
     >
       <div

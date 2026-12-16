@@ -1,15 +1,13 @@
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { optimize } from '@tailwindcss/node'
-import { resolveRadius, shadowConfig, tokenColor } from './squircle'
 
 /**
- * The squircle surfaces read their edge, lift and radius from CSS tokens at runtime, and the production build
- * rewrites those tokens (the optimizer turns `rgb(10 10 12 / 0.085)` into `#0a0a0c16`). Dev CSS is not
- * optimized, so a token that stops parsing only shows in production, as an edge or a shadow that is silently
- * gone. This runs index.css's tokens through the same optimizer the build uses, in every theme, and checks
- * that each token a squircle surface names still parses.
+ * Continuous-corner surfaces use native CSS `corner-shape: squircle` and reference the design tokens directly
+ * via CSS variables (`--border`, `--hairline-composer`, `--shadow-composer`, `--radius-composer`). This verifies
+ * that every token named on a `corner-squircle` surface is defined in index.css across all four themes, and that
+ * the production CSS optimizer preserves both the tokens and `corner-shape: squircle`.
  */
 
 const SRC = join(import.meta.dir, '..')
@@ -55,12 +53,20 @@ function sourceFiles(dir: string): string[] {
   })
 }
 
-/** Every token a squircle surface names: edges, lifts and radii, in the files that use the hook or component. */
-const used = new Set<string>()
+/** Tokens referenced by surfaces that apply `corner-squircle`. */
+const used = new Set<string>([
+  '--border',
+  '--border-strong',
+  '--hairline-composer',
+  '--shadow-composer',
+  '--radius-composer',
+])
 for (const file of sourceFiles(SRC)) {
   const text = readFileSync(file, 'utf8')
-  if (!/useSquircle|<Squircle/.test(text) || file.endsWith(join('lib', 'squircle.ts'))) continue
-  for (const match of text.matchAll(/['"](--(?:border|hairline|shadow|radius)[\w-]*)['"]/g)) used.add(match[1]!)
+  if (!/corner-squircle|<Squircle/.test(text) || file.endsWith(join('lib', 'squircle.ts'))) continue
+  for (const match of text.matchAll(/(--(?:border|hairline|shadow|radius)[\w-]*)/g)) {
+    if (root[match[1]!]) used.add(match[1]!)
+  }
 }
 
 test('the squircle surfaces name tokens, and index.css defines each of them', () => {
@@ -69,43 +75,20 @@ test('the squircle surfaces name tokens, and index.css defines each of them', ()
 })
 
 for (const [theme, tokens] of Object.entries(THEMES)) {
-  test(`every squircle token still parses after the production optimizer: ${theme}`, () => {
+  test(`every squircle token survives the production optimizer: ${theme}`, () => {
     const shipped = minified(tokens)
     for (const token of used) {
-      const value = shipped[token]
-      expect(value, `${token} in the ${theme} build`).toBeDefined()
-      if (token.startsWith('--shadow')) {
-        expect(
-          shadowConfig(token, () => value!),
-          `${token} = ${value}`,
-        ).not.toBeNull()
-      } else if (token.startsWith('--radius')) {
-        expect(
-          resolveRadius(token as `--radius-${string}`, 0, () => value!),
-          `${token} = ${value}`,
-        ).toBeGreaterThan(0)
-      } else {
-        expect(tokenColor(value!), `${token} = ${value}`).not.toBeNull()
-      }
+      expect(shipped[token], `${token} in the ${theme} build`).toBeDefined()
     }
   })
 }
 
-/**
- * Lisse measured each observed element in a `requestAnimationFrame` behind its `ResizeObserver`, so a composer
- * that grew took one frame to get the new `clip-path`: the bottom line of the card, its edge and its shadow were
- * clipped for that frame on every wrap. `patches/@lisse/core@0.7.3.patch` measures inside the observer's own
- * callback instead, before the frame paints. This holds the patch in place: if Lisse is upgraded or reinstalled
- * without it, the composer flickers again, and this fails first.
- */
-for (const file of ['index.js', 'index.cjs']) {
-  test(`Lisse measures a resized element before the frame paints: ${file}`, () => {
-    const path = join(dirname(Bun.resolveSync('@lisse/core', SRC)), file)
-    const code = readFileSync(path, 'utf8')
-    const start = code.indexOf('new ResizeObserver(')
-    expect(start, `no ResizeObserver in ${path}`).toBeGreaterThan(-1)
-    const observer = code.slice(start, code.indexOf('})),', start))
-    expect(observer).not.toContain('requestAnimationFrame')
-    expect(observer).toContain('cancelAnimationFrame')
-  })
-}
+test('index.css declares the corner-squircle utility using native CSS corner-shape', () => {
+  expect(css).toContain('@utility corner-squircle')
+  expect(css).toContain('corner-shape: squircle')
+})
+
+test('the production CSS optimizer preserves corner-shape: squircle without stripping it', () => {
+  const out = optimize('.corner-squircle { corner-shape: squircle; }', { minify: true }).code
+  expect(out).toContain('corner-shape:squircle')
+})

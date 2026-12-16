@@ -6,7 +6,7 @@ afterEach(() => {
   cleanup()
 })
 
-test('a squircle surface keeps its own data-slot and shows its radius before the first measure', () => {
+test('a squircle surface keeps its own data-slot and applies native CSS radius and corner-squircle', () => {
   const { container } = render(
     <Squircle
       data-slot="dropdown-surface"
@@ -21,6 +21,8 @@ test('a squircle surface keeps its own data-slot and shows its radius before the
   expect(surface.getAttribute('data-slot')).toBe('dropdown-surface')
   expect(surface.style.borderRadius).toBe('var(--radius-popover)')
   expect(surface.className).toContain('relative')
+  expect(surface.className).toContain('corner-squircle')
+  expect(surface.style.clipPath).toBe('')
 })
 
 test('per-corner radii fall back corner by corner', () => {
