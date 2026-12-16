@@ -2,7 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { useServerEvents } from '@/state/events-context'
-import type { PullRequestDetail, PullRequestFiles, PullRequestSummary } from '@/types'
+import type {
+  PullRequestDetail,
+  PullRequestFiles,
+  PullRequestSummary,
+  SessionPullRequest,
+  SessionPullRequests,
+} from '@/types'
 
 /**
  * A chat's pull request (docs/plan/desk-gaps.md D18): the summary behind the chat's View PR button, and the
@@ -54,30 +60,66 @@ function useSlot<T>(key: string | null): [Slot<T> | undefined, number] {
   return [key ? (slots.get(key) as Slot<T> | undefined) : undefined, version]
 }
 
-const summaryKey = (sessionId: string) => `summary|${sessionId}`
+const listKey = (sessionId: string) => `list|${sessionId}`
 const detailKey = (sessionId: string, number: number) => `detail|${sessionId}|${number}`
 const filesKey = (sessionId: string, number: number) => `files|${sessionId}|${number}`
 
-/** The pull request opened from the chat's branch; null when there is none, undefined until known. */
-export function useSessionPullRequest(sessionId: string | null) {
-  const key = sessionId ? summaryKey(sessionId) : null
-  const [slot, version] = useSlot<PullRequestSummary | null>(key)
+/**
+ * The chat's pull requests (docs/plan/github.md): the ones it created, opened from a branch it pushed, on its
+ * branch, or linked by hand, oldest first. Undefined until known. Asked again past the server's cache when one of
+ * the chat's turns ends (the agent may have just opened one) and on a reconnect.
+ */
+export function useSessionPullRequests(sessionId: string | null) {
+  const key = sessionId ? listKey(sessionId) : null
+  const [slot, version] = useSlot<SessionPullRequests>(key)
   useEffect(() => {
-    if (sessionId) load(summaryKey(sessionId), () => api.sessionPullRequest(sessionId))
+    if (sessionId) load(listKey(sessionId), () => api.sessionPullRequests(sessionId))
   }, [sessionId, version])
   useServerEvents((event) => {
     if (!sessionId) return
     const ended = event.type === 'session' && event.session.id === sessionId && event.session.status === 'settled'
     if (ended || event.type === 'hello') {
-      load(summaryKey(sessionId), () => api.sessionPullRequest(sessionId, true), { force: true })
+      load(listKey(sessionId), () => api.sessionPullRequests(sessionId, true), { force: true })
     }
   })
-  return slot?.value
+  const link = useCallback(
+    async (ref: string) => {
+      if (!sessionId) return
+      setValue(listKey(sessionId), await api.linkSessionPullRequest(sessionId, ref))
+    },
+    [sessionId],
+  )
+  const unlink = useCallback(
+    async (item: SessionPullRequest) => {
+      if (!sessionId) return
+      setValue(listKey(sessionId), await api.unlinkSessionPullRequest(sessionId, item.repo, item.number))
+    },
+    [sessionId],
+  )
+  return { data: slot?.value, error: slot?.value ? null : (slot?.error ?? null), link, unlink }
 }
 
-/** Reads the cached summary without asking: the PR page's header before its own request lands. */
-export function cachedPullRequest(sessionId: string) {
-  return (slots.get(summaryKey(sessionId)) as Slot<PullRequestSummary | null> | undefined)?.value
+/** The one View PR opens when there is one choice: the newest open pull request, else the newest. */
+export function primaryPullRequest(items: SessionPullRequest[]) {
+  return [...items].reverse().find((item) => item.summary?.state === 'open') ?? items.at(-1) ?? null
+}
+
+/** The main pull request's summary (null when there is none or GitHub cannot be asked); undefined until known. */
+export function useSessionPullRequest(sessionId: string | null) {
+  const { data } = useSessionPullRequests(sessionId)
+  if (!data) return undefined
+  return primaryPullRequest(data.pullRequests.filter((item) => item.summary))?.summary ?? null
+}
+
+/** Reads the cached list without asking: the PR page's header before its own request lands. */
+export function cachedPullRequests(sessionId: string) {
+  return (slots.get(listKey(sessionId)) as Slot<SessionPullRequests> | undefined)?.value
+}
+
+/** Puts an answer in place (after linking or unlinking), as if it had just loaded. */
+function setValue<T>(key: string, value: T) {
+  slots.set(key, { value, error: null, loading: false })
+  emit()
 }
 
 /** Everything the PR page shows except the files, with a `refresh` that asks GitHub again. */

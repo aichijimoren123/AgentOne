@@ -107,6 +107,23 @@ test("a chat's pull request is a page one step past the chat", () => {
   expect(stackDirection(pr, thread)).toBe('back')
 })
 
+test('a numbered pull request page is its own pane, one step past the chat', () => {
+  expect(parseHashRoute('#/hosts/abc/w/proj/s/sess/pr/64')).toEqual({
+    name: 'chat',
+    hostId: 'abc',
+    projectId: 'proj',
+    sessionId: 'sess',
+    pr: true,
+    prNumber: 64,
+  })
+  expect(pullRequestRoutePath('sess', null, 'proj', 64)).toBe('/w/proj/s/sess/pr/64')
+  expect(parseHashRoute('#/s/sess/pr/nope')).toEqual({ name: 'chat', sessionId: 'sess', pr: true })
+  const thread = { name: 'chat' as const, hostId: 'h', sessionId: 's' }
+  expect(paneKey({ ...thread, pr: true, prNumber: 64 })).toBe('chat:h:s:s:pr:64')
+  expect(paneKey({ ...thread, pr: true, prNumber: 64 })).not.toBe(paneKey({ ...thread, pr: true, prNumber: 57 }))
+  expect(stackDirection(thread, { ...thread, pr: true, prNumber: 64 })).toBe('forward')
+})
+
 test('backFromPullRequest replaces a deep link with its chat', () => {
   window.history.replaceState(null, '', '/#/hosts/abc/w/proj/s/sess/pr')
   backFromPullRequest()

@@ -100,6 +100,16 @@ export async function findPullRequest(
   return null
 }
 
+/** One pull request's summary, by number; null when the repository has no such pull request (or cannot be seen). */
+export async function readPullRequestSummary(
+  api: GitHubApi,
+  repo: GitHubRepo,
+  number: number,
+): Promise<PullRequestSummary | null> {
+  const pull = await api.get<Raw>(`${repoPath(repo)}/pulls/${number}`)
+  return pull ? summaryOf(pull, repo) : null
+}
+
 export async function readPullRequest(api: GitHubApi, repo: GitHubRepo, number: number): Promise<PullRequestDetail> {
   const base = `${repoPath(repo)}`
   const [pull, commits, comments, reviews] = await Promise.all([

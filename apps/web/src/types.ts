@@ -683,6 +683,20 @@ export type PullRequestComment = {
   reviewState?: 'approved' | 'changes_requested' | 'commented' | 'dismissed'
 }
 
+/** Where a chat's pull request came from (docs/plan/github.md). */
+export type PullRequestSource = 'created' | 'pushed' | 'branch' | 'manual'
+
+/** One pull request of a chat; `summary` is null without a GitHub token, or when GitHub cannot see it. */
+export type SessionPullRequest = {
+  repo: string
+  number: number
+  url: string
+  source: PullRequestSource
+  summary: PullRequestSummary | null
+}
+
+export type SessionPullRequests = { pullRequests: SessionPullRequest[]; unavailable?: string }
+
 export type PullRequestDetail = PullRequestSummary & {
   body: string
   additions: number

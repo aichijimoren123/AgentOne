@@ -44,6 +44,7 @@ import type {
   PullRequestDetail,
   PullRequestFiles,
   PullRequestSummary,
+  SessionPullRequests,
 } from '@/types'
 import { deviceLabel } from '@/lib/device-label'
 import { request } from './client'
@@ -290,6 +291,27 @@ export function readChangedFile(
   if (oldPath) query.set('oldPath', oldPath)
   if (sessionId) query.set('session', sessionId)
   return request<ChangedFileContents>(projectPath(projectId, `/changes/file?${query}`))
+}
+
+/** Every pull request of the chat: made in it, from a branch it pushed, on its branch, or linked by hand. */
+export function sessionPullRequests(sessionId: string, fresh = false) {
+  return request<SessionPullRequests>(`${sessionPath(sessionId)}/pull-requests${fresh ? '?fresh=1' : ''}`)
+}
+
+/** Links a pull request to the chat: a URL, `owner/repo#12`, or a number in the chat's repository. */
+export function linkSessionPullRequest(sessionId: string, ref: string) {
+  return request<SessionPullRequests>(`${sessionPath(sessionId)}/pull-requests`, {
+    method: 'POST',
+    body: json({ ref }),
+  })
+}
+
+/** Removes a pull request from the chat; reading the transcript again does not bring it back. */
+export function unlinkSessionPullRequest(sessionId: string, repo: string, number: number) {
+  return request<SessionPullRequests>(
+    `${sessionPath(sessionId)}/pull-requests/${number}?${new URLSearchParams({ repo })}`,
+    { method: 'DELETE' },
+  )
 }
 
 /** The pull request opened from the branch the chat works on, or null. `fresh` asks GitHub again. */

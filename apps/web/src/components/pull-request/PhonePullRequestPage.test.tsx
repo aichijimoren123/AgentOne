@@ -81,6 +81,14 @@ const files: PullRequestFiles = {
 
 const session = { id: 's1', projectId: 'p1', title: 'Vendor pstack skills', status: 'settled' } as Session
 
+/** The chat's pull request list the server answers with: the one in `answer`, made in the chat. */
+function listOf(value: { pullRequest: PullRequestSummary | null }) {
+  const pr = value.pullRequest
+  return {
+    pullRequests: pr ? [{ repo: pr.repo, number: pr.number, url: pr.url, source: 'created', summary: pr }] : [],
+  }
+}
+
 const realFetch = globalThis.fetch
 let requests: string[] = []
 let answer: { pullRequest: PullRequestSummary | null }
@@ -96,8 +104,8 @@ beforeEach(() => {
     requests.push(`${url.pathname}${url.search}`)
     const body = url.pathname.endsWith('/files')
       ? files
-      : url.pathname.endsWith('/pull-request')
-        ? answer
+      : url.pathname.endsWith('/pull-requests')
+        ? listOf(answer)
         : { pullRequest: detail }
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
   }) as typeof fetch
@@ -127,10 +135,10 @@ test('View PR shows once the chat has a pull request, and pushes its page with a
   wrap(<ViewPrButton sessionId="s1" />)
   const button = await screen.findByRole('button', { name: 'View pull request #57, merged' })
   expect(button.textContent).toBe('View PR')
-  expect(requests).toEqual(['/api/sessions/s1/pull-request'])
+  expect(requests).toEqual(['/api/sessions/s1/pull-requests'])
 
   fireEvent.click(button)
-  await waitFor(() => expect(window.location.hash).toBe('#/w/p1/s/s1/pr'))
+  await waitFor(() => expect(window.location.hash).toBe('#/w/p1/s/s1/pr/57'))
   expect(window.history.state).toEqual({ mobileStack: 'pr' })
 })
 
@@ -141,19 +149,19 @@ test('View PR stays hidden without a pull request, and asks again when a turn en
     emit = listener
     return () => {}
   })
-  await waitFor(() => expect(requests).toEqual(['/api/sessions/s1/pull-request']))
+  await waitFor(() => expect(requests).toEqual(['/api/sessions/s1/pull-requests']))
   expect(screen.queryByRole('button', { name: /View pull request/ })).toBeNull()
 
   // The agent opened the pull request in that turn.
   answer = { pullRequest: { ...summary, state: 'open' } }
   act(() => emit({ type: 'session', session: { ...session, status: 'settled' } } as StreamEvent))
   expect(await screen.findByRole('button', { name: 'View pull request #57, open' })).toBeTruthy()
-  expect(requests.at(-1)).toBe('/api/sessions/s1/pull-request?fresh=1')
+  expect(requests.at(-1)).toBe('/api/sessions/s1/pull-requests?fresh=1')
 })
 
 test('the page reads state, counts, title, branches, and who merged it', async () => {
   const onBack = mock(() => {})
-  wrap(<PhonePullRequestPage sessionId="s1" onBack={onBack} />)
+  wrap(<PhonePullRequestPage sessionId="s1" number={null} onBack={onBack} />)
   await screen.findByText('PR Merged and Closed')
 
   expect(screen.getByText('Merged')).toBeTruthy()
@@ -166,7 +174,7 @@ test('the page reads state, counts, title, branches, and who merged it', async (
   expect(screen.getByText('octo').parentElement?.textContent).toBe('octo opened this PR')
   expect(screen.getByRole('heading', { name: 'Summary' })).toBeTruthy()
   expect(requests).toEqual([
-    '/api/sessions/s1/pull-request',
+    '/api/sessions/s1/pull-requests',
     '/api/sessions/s1/pull-request/57?repo=acme%2Fapp',
     '/api/sessions/s1/pull-request/57/files?repo=acme%2Fapp',
   ])
@@ -176,7 +184,7 @@ test('the page reads state, counts, title, branches, and who merged it', async (
 })
 
 test('files open their diff under the row; Expand All opens every one', async () => {
-  wrap(<PhonePullRequestPage sessionId="s1" onBack={() => {}} />)
+  wrap(<PhonePullRequestPage sessionId="s1" number={null} onBack={() => {}} />)
   const list = await screen.findByRole('list', { name: 'Changed files' })
   const license = within(list).getByRole('button', { name: '.agents/pstack-LICENSE' })
   expect(license.textContent).toContain('pstack-LICENSE')
@@ -195,7 +203,7 @@ test('files open their diff under the row; Expand All opens every one', async ()
 })
 
 test('Discussion lists reviews and comments; Commits lists commits that open on GitHub', async () => {
-  wrap(<PhonePullRequestPage sessionId="s1" onBack={() => {}} />)
+  wrap(<PhonePullRequestPage sessionId="s1" number={null} onBack={() => {}} />)
   await screen.findByText('PR Merged and Closed')
 
   fireEvent.click(screen.getByRole('tab', { name: 'Discussion 1' }))
@@ -212,8 +220,8 @@ test('Discussion lists reviews and comments; Commits lists commits that open on 
 
 test('a chat whose branch has no pull request says so', async () => {
   answer = { pullRequest: null }
-  wrap(<PhonePullRequestPage sessionId="s1" onBack={() => {}} />)
-  expect(await screen.findByText('This chat’s branch has no pull request.')).toBeTruthy()
+  wrap(<PhonePullRequestPage sessionId="s1" number={null} onBack={() => {}} />)
+  expect(await screen.findByText('This chat has no pull request.')).toBeTruthy()
 })
 
 test('helpers: a long branch keeps both ends, and a GitHub patch gets git headers', () => {
@@ -225,4 +233,87 @@ test('helpers: a long branch keeps both ends, and a GitHub patch gets git header
   expect(
     patchText({ path: 'b.ts', oldPath: 'a.ts', status: 'renamed', additions: 1, deletions: 1, patch: '@@ -1 +1 @@' }),
   ).toBe('diff --git a/a.ts b/b.ts\n--- a/a.ts\n+++ b/b.ts\n@@ -1 +1 @@\n')
+})
+
+test('several PRs: "N PRs" lists them newest first, and a row opens that one', async () => {
+  const open = { ...summary, number: 64, title: 'Print DOM nodes briefly', state: 'open' as const }
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), 'http://localhost')
+    requests.push(`${url.pathname}${url.search}`)
+    const body = {
+      pullRequests: [
+        { repo: 'acme/app', number: 57, url: summary.url, source: 'created', summary },
+        { repo: 'acme/app', number: 64, url: open.url, source: 'pushed', summary: open },
+      ],
+    }
+    return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  wrap(<ViewPrButton sessionId="s1" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'View 2 pull requests' }))
+  const list = await screen.findByRole('list', { name: 'Pull requests of this chat' })
+  const rows = within(list).getAllByRole('button')
+  expect(rows.map((row) => row.textContent)).toEqual([
+    expect.stringContaining('Print DOM nodes briefly#64 · Open · From a branch this chat pushed'),
+    expect.stringContaining('Vendor pstack 0.15.51 skills#57 · Merged · Opened in this chat'),
+  ])
+  fireEvent.click(rows[1])
+  await waitFor(() => expect(window.location.hash).toBe('#/w/p1/s/s1/pr/57'))
+})
+
+test('without a GitHub token the chat’s PR still shows, and its page offers to connect', async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), 'http://localhost')
+    requests.push(`${url.pathname}${url.search}`)
+    const body = {
+      unavailable: 'Connect GitHub in Settings to see pull requests.',
+      pullRequests: [
+        { repo: 'acme/app', number: 62, url: 'https://github.com/acme/app/pull/62', source: 'created', summary: null },
+      ],
+    }
+    return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  wrap(
+    <>
+      <ViewPrButton sessionId="s1" />
+      <PhonePullRequestPage sessionId="s1" number={62} onBack={() => {}} />
+    </>,
+  )
+  expect((await screen.findByRole('button', { name: 'View pull request #62' })).textContent).toBe('View PR')
+  expect(await screen.findByText('Connect GitHub in Settings to see pull requests.')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Connect GitHub' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Open on GitHub' }).getAttribute('href')).toBe(
+    'https://github.com/acme/app/pull/62',
+  )
+  // Nothing about the pull request is asked for without a token.
+  expect(requests.every((path) => path === '/api/sessions/s1/pull-requests')).toBe(true)
+})
+
+test('Remove from Chat asks first, then removes it and goes back', async () => {
+  const onBack = mock(() => {})
+  const calls: string[] = []
+  const realBody = listOf({ pullRequest: summary })
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost')
+    calls.push(`${init?.method ?? 'GET'} ${url.pathname}${url.search}`)
+    const body =
+      init?.method === 'DELETE'
+        ? { pullRequests: [] }
+        : url.pathname.endsWith('/pull-requests')
+          ? realBody
+          : url.pathname.endsWith('/files')
+            ? files
+            : { pullRequest: detail }
+    return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  wrap(<PhonePullRequestPage sessionId="s1" number={57} onBack={onBack} />)
+  await screen.findByText('PR Merged and Closed')
+  fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove from Chat' }))
+  const confirm = await screen.findByRole('alertdialog')
+  expect(within(confirm).getByText(/stays on GitHub/)).toBeTruthy()
+  await act(async () => {
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Remove from Chat' }))
+  })
+  await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1))
+  expect(calls).toContain('DELETE /api/sessions/s1/pull-requests/57?repo=acme%2Fapp')
 })
