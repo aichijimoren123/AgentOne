@@ -83,6 +83,7 @@ export function PhonePullRequestPage({
   const prevTabRef = useRef<Tab>('overview')
   const pr: PullRequestSummary | null = detail ?? summary
   const url = pr?.url ?? item?.url ?? null
+  const supportsViewTransition = typeof document !== 'undefined' && 'startViewTransition' in document
 
   useLayoutEffect(() => {
     const prev = prevTabRef.current
@@ -99,7 +100,11 @@ export function PhonePullRequestPage({
   return (
     <div
       data-phone-pr=""
-      className="fixed inset-0 z-30 flex flex-col bg-background pb-[env(safe-area-inset-bottom,0px)]"
+      className={cn(
+        'fixed inset-0 z-30 flex flex-col bg-background pb-[env(safe-area-inset-bottom,0px)]',
+        !supportsViewTransition &&
+          'transition-[transform,opacity] duration-[450ms] ease-(--ease-continuity) starting:translate-x-full motion-reduce:duration-150 motion-reduce:starting:translate-x-0 motion-reduce:starting:opacity-0',
+      )}
       role="region"
       aria-label={pr ? `Pull request #${pr.number}` : 'Pull request'}
     >

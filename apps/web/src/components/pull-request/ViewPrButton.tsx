@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { flushSync } from 'react-dom'
 import { ChevronRight, GitPullRequestArrow } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
 import { BottomSheet } from '@/components/common/BottomSheet'
@@ -62,7 +63,8 @@ export function ViewPrButton({ sessionId, className }: { sessionId: string; clas
                 key={`${item.repo}#${item.number}`}
                 item={item}
                 onClick={() => {
-                  setPicking(false)
+                  // Unmount/close the picker sheet synchronously before View Transition snapshots the old screen.
+                  flushSync(() => setPicking(false))
                   open(item)
                 }}
               />
