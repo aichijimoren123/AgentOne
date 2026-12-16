@@ -681,7 +681,9 @@ export function Composer() {
   // Clicking the padding or the row's gaps should still focus the text.
   function onBoxClick(event: MouseEvent<HTMLFormElement>) {
     const target = event.target as HTMLElement
-    if (target === event.currentTarget || target.dataset.focusText !== undefined) textareaRef.current?.focus()
+    if (target === event.currentTarget || target.dataset.focusText !== undefined) {
+      textareaRef.current?.focus({ preventScroll: true })
+    }
   }
 
   const fileInput = (
@@ -742,7 +744,10 @@ export function Composer() {
   if (isPhone) {
     const placeholder = isNew ? 'Ask, plan, or build something' : 'Follow up…'
     return (
-      <div style={keyboardInset ? { paddingBottom: keyboardInset } : undefined}>
+      <div
+        data-keyboard-open={keyboardInset > 0 ? '' : undefined}
+        style={keyboardInset ? { paddingBottom: keyboardInset } : undefined}
+      >
         <div data-slot="composer" className="relative">
           {slashShown ? (
             <SlashMenu
@@ -769,7 +774,7 @@ export function Composer() {
             onOpen={() => {
               cancelSettle()
               setPhoneOpen(true)
-              textareaRef.current?.focus()
+              textareaRef.current?.focus({ preventScroll: true })
             }}
             // Only remember the press. Opening here would slide the model picker in under the finger before the
             // tap's click lands, so a tap on the empty end of the row opened the model sheet. The stand-in's

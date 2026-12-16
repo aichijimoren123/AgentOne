@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useExpandFlip } from '@/hooks/use-expand-flip'
 import { Ellipsis } from 'lucide-react'
 import { FileIcon } from '@/lib/file-icons'
 import type { TurnChanges, TurnFileChange } from '@/types'
@@ -19,7 +18,6 @@ type FilesChangedCardProps = {
  */
 export function FilesChangedCard({ changes, onReview }: FilesChangedCardProps) {
   const [all, setAll] = useState(false)
-  const listRef = useExpandFlip<HTMLUListElement>(all)
   const files = changes.files
   const shown = all || files.length <= SHOWN + 1 ? files : files.slice(0, SHOWN)
   const hidden = files.length - shown.length
@@ -41,7 +39,7 @@ export function FilesChangedCard({ changes, onReview }: FilesChangedCardProps) {
           Review
         </button>
       </div>
-      <ul ref={listRef} className="pb-1.5">
+      <ul className="pb-1.5">
         {shown.map((file) => (
           <li key={file.path}>
             <FileLine file={file} onOpen={() => onReview(file.path)} />
@@ -51,6 +49,7 @@ export function FilesChangedCard({ changes, onReview }: FilesChangedCardProps) {
           <li>
             <button
               type="button"
+              aria-expanded={false}
               onClick={() => setAll(true)}
               className="flex h-7 w-full items-center gap-2 px-3 text-left text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
             >

@@ -47,14 +47,13 @@ export function smallViewportHeight(): number {
  *   the keyboard's accessory bar. The keyboard is what the layout viewport leaves uncovered: `innerHeight - height`.
  */
 export function computeKeyboardInset(span: ViewportSpan, small: number): number {
-  const layoutFollows = span.innerHeight - small <= KEYBOARD_FLOOR
+  const layoutShrank = small - span.innerHeight > KEYBOARD_FLOOR / 2
   // The keyboard's footprint, read the one way that holds in both states: the small viewport against the visible
   // one. Under the floor it is browser chrome, not a keyboard — unless the layout viewport already shrank with
   // it, which is a keyboard with only its accessory bar in view (iOS 27.2).
-  const opened =
-    small - span.height > KEYBOARD_FLOOR || (layoutFollows && span.innerHeight - small > KEYBOARD_FLOOR / 2)
+  const opened = small - span.height > KEYBOARD_FLOOR || layoutShrank
   if (!opened) return 0
-  const overlap = layoutFollows ? span.innerHeight - span.height : span.innerHeight - span.offsetTop - span.height
+  const overlap = layoutShrank ? span.innerHeight - span.height : span.innerHeight - span.offsetTop - span.height
   return Math.max(0, Math.round(overlap))
 }
 
@@ -92,18 +91,26 @@ export function useKeyboardInset(active: boolean) {
     const viewport = window.visualViewport
     if (!viewport) return
     let last = 0
+    let frame = 0
     const update = () => {
+      frame = 0
       const next = computeKeyboardInset(readSpan(), smallViewportHeight())
       last = stableInset(last, next)
       setInset(last)
     }
-    const frame = requestAnimationFrame(update)
-    viewport.addEventListener('resize', update)
-    viewport.addEventListener('scroll', update)
+    const schedule = () => {
+      if (frame) return
+      frame = requestAnimationFrame(update)
+    }
+    schedule()
+    viewport.addEventListener('resize', schedule)
+    viewport.addEventListener('scroll', schedule)
+    window.addEventListener('resize', schedule)
     return () => {
-      cancelAnimationFrame(frame)
-      viewport.removeEventListener('resize', update)
-      viewport.removeEventListener('scroll', update)
+      if (frame) cancelAnimationFrame(frame)
+      viewport.removeEventListener('resize', schedule)
+      viewport.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
     }
   }, [active])
   return active ? inset : 0

@@ -128,7 +128,7 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
     <div
       data-phone-page=""
       style={{ viewTransitionName: 'phone-page' }}
-      className="flex h-dvh flex-col overflow-hidden bg-shell"
+      className="fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-shell"
     >
       <div
         ref={pageRef}
