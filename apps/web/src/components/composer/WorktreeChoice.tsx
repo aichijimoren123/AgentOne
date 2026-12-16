@@ -285,7 +285,6 @@ function PhoneWorktreeSheet({
         open={open}
         onOpenChange={onOpenChange}
         title="New Worktree From"
-        className={searchable ? 'h-[calc(85dvh+3rem)]' : undefined}
         leading={
           <button
             type="button"

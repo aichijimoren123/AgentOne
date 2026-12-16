@@ -100,7 +100,6 @@ export function NewWorkspaceSheet({ open, onOpenChange, onAdded }: NewWorkspaceS
       open={open}
       onOpenChange={setOpen}
       title={page === 'type' ? 'Type a Path' : 'Add Workspace'}
-      size="large"
       surface="grouped"
       leading={
         page === 'type' ? (

@@ -50,7 +50,7 @@ Measure with `getBoundingClientRect` and `getComputedStyle`, not by eye. Report 
 | The surface is… | Phone pattern | Built on |
 | --- | --- | --- |
 | A choice among a few options (model, permissions, project, worktree) | Picker sheet from the bottom, rows with a check | `BottomSheet` (`components/common`) |
-| A quick task or a tool with pages (settings, add workspace, a turn's changes) | Large sheet over the page (~92%), pages inside with Back | `PhoneSheet` `size="large"` + `useSheetHistory` |
+| A quick task or a tool with pages (settings, add workspace, a turn's changes) | Large sheet over the page (~92%), pages inside with Back | `PhoneSheet` + `useSheetHistory` |
 | Settings or a form | iOS grouped page: one thing per page, collections as a row with a count, forms on their own page | `components/mobile/phone-form.tsx` |
 | A desktop dialog | A sheet; Cancel/✕ on the left, the action (Add, Save) in the title bar | `PhoneSheet` + `PhoneBarAction` |
 | An inline card in the transcript | Phone card: 48px rows, Body names, counts in Subhead; a tap opens a sheet, never the desktop side panel | `useSquircle` card + a `PhoneSheet` |

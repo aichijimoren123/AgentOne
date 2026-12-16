@@ -49,8 +49,6 @@ export function PhoneProjectSheet({
       open={open}
       onOpenChange={setOpen}
       title="Start in"
-      // With search, the sheet keeps its height while results narrow, rather than shrinking under the finger.
-      className={projects.length > SEARCH_AFTER ? 'h-[calc(85dvh+3rem)]' : undefined}
       header={
         projects.length > SEARCH_AFTER ? (
           <label className="flex h-11 items-center gap-2 rounded-xl bg-control-fill px-3">

@@ -214,7 +214,6 @@ export function PhoneSettingsSheet() {
         if (!next) close()
       }}
       title={title}
-      size="large"
       surface="grouped"
       leading={
         sub ? (
