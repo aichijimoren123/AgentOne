@@ -32,7 +32,11 @@ function slidePage(element: HTMLElement | null, distance: number, duration: numb
     const style = getComputedStyle(element)
     const opacity = Number(style.opacity)
     if (Number.isFinite(opacity)) fromOpacity = opacity
-    if (!reduced) fromX = new DOMMatrix(style.transform).m41
+    if (!reduced && typeof DOMMatrix === 'function') {
+      const currentX = new DOMMatrix(style.transform).m41
+      // Only carry over current offset when continuing in the same direction; a reversal should enter from its own side.
+      if (Math.sign(currentX) === Math.sign(distance)) fromX = currentX
+    }
   }
   for (const animation of existing) animation.cancel()
   const animation = element.animate(

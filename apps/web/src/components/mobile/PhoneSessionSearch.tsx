@@ -70,6 +70,7 @@ export function PhoneSessionSearch({
 
     const scroller = list.closest('.overflow-y-auto')
     const view = scroller instanceof HTMLElement ? scroller.getBoundingClientRect() : null
+    const listTop = list.getBoundingClientRect().top
     const next = new Map<string, number>()
     const rows = [...list.querySelectorAll<HTMLElement>('[data-session-row-id]')]
     const reduced = prefersReducedMotion()
@@ -86,10 +87,10 @@ export function PhoneSessionSearch({
 
       const transformY = typeof DOMMatrix === 'function' ? new DOMMatrix(getComputedStyle(row).transform).m42 : 0
       for (const anim of row.getAnimations?.() ?? []) anim.cancel()
-      const layoutTop = rect.top - transformY
+      const layoutTop = rect.top - listTop - transformY
       next.set(id, layoutTop)
 
-      if (!queryChanged || positionsRef.current.size === 0 || !row.animate) continue
+      if (!queryChanged || positionsRef.current.size === 0 || typeof row.animate !== 'function') continue
       const prevTop = positionsRef.current.get(id)
       if (reduced) {
         if (prevTop === undefined) {
@@ -104,7 +105,7 @@ export function PhoneSessionSearch({
       }
 
       if (prevTop !== undefined) {
-        const delta = prevTop - layoutTop
+        const delta = prevTop + transformY - layoutTop
         if (Math.abs(delta) >= 1) {
           const anim = row.animate([{ transform: `translate3d(0, ${delta}px, 0)` }, { transform: 'none' }], {
             duration: FILTER_MS,

@@ -95,7 +95,7 @@ export function shouldAcceptInsetUpdate(
   if (Math.abs(next.innerHeight - prev.innerHeight) >= 2 || Math.abs(next.height - prev.height) >= 2) return true
   const layoutShrank = next.small - next.innerHeight > KEYBOARD_FLOOR / 2
   if (layoutShrank) return false
-  if (typingActive && next.offsetTop >= SETTLE_PX) return false
+  if (typingActive && Math.abs(next.offsetTop) >= SETTLE_PX) return false
   return true
 }
 

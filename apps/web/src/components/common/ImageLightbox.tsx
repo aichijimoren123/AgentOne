@@ -1,6 +1,6 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { ChevronLeft, ChevronRight, XIcon } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { cn } from '@/lib/utils'
 
@@ -51,25 +51,30 @@ export function ImageLightbox({ images, index, onIndexChange, onClose, getOrigin
   const imgRef = useRef<HTMLImageElement>(null)
   const backdropRef = useRef<HTMLDivElement>(null)
   const prevOpenRef = useRef(false)
-  const [closing, setClosing] = useState(false)
-  const closeAnimRef = useRef<{ cancel: () => void } | null>(null)
+  const closingRef = useRef<{ cancel: () => void } | null>(null)
   const getOriginRef = useRef(getOriginRect)
-  getOriginRef.current = getOriginRect
 
   useEffect(() => {
-    if (open) {
-      setClosing(false)
-      closeAnimRef.current?.cancel()
-      closeAnimRef.current = null
+    getOriginRef.current = getOriginRect
+  }, [getOriginRect])
+
+  useEffect(() => {
+    return () => {
+      closingRef.current?.cancel()
+      closingRef.current = null
     }
-  }, [open])
+  }, [])
 
   useLayoutEffect(() => {
     const wasOpen = prevOpenRef.current
     prevOpenRef.current = open
+    if (open) {
+      closingRef.current?.cancel()
+      closingRef.current = null
+    }
     if (!open || wasOpen || index === null) return
     const img = imgRef.current
-    if (!img || !img.animate || prefersReducedMotion()) return
+    if (!img || typeof img.animate !== 'function' || prefersReducedMotion()) return
     const origin = getOriginRef.current?.(index) ?? null
     if (!isRectInViewport(origin)) return
     const target = img.getBoundingClientRect()
@@ -78,8 +83,8 @@ export function ImageLightbox({ images, index, onIndexChange, onClose, getOrigin
     for (const anim of img.getAnimations?.() ?? []) anim.cancel()
     const anim = img.animate(
       [
-        { transform: lightboxTransform(origin, target), borderRadius: '16px', opacity: 0.75 },
-        { transform: 'none', borderRadius: '8px', opacity: 1 },
+        { transform: lightboxTransform(origin, target), opacity: 0.75 },
+        { transform: 'none', opacity: 1 },
       ],
       { duration: zoomDuration(), easing: CONTINUITY_EASE, fill: 'both' },
     )
@@ -91,16 +96,15 @@ export function ImageLightbox({ images, index, onIndexChange, onClose, getOrigin
       onClose()
       return
     }
-    if (closing) {
-      closeAnimRef.current?.cancel()
-      closeAnimRef.current = null
-      setClosing(false)
+    if (closingRef.current) {
+      closingRef.current.cancel()
+      closingRef.current = null
       onClose()
       return
     }
     const img = imgRef.current
     const origin = getOriginRef.current?.(index) ?? null
-    if (!img || !img.animate || prefersReducedMotion() || !isRectInViewport(origin)) {
+    if (!img || typeof img.animate !== 'function' || prefersReducedMotion() || !isRectInViewport(origin)) {
       onClose()
       return
     }
@@ -110,13 +114,12 @@ export function ImageLightbox({ images, index, onIndexChange, onClose, getOrigin
       return
     }
 
-    setClosing(true)
     const duration = zoomDuration()
     for (const anim of img.getAnimations?.() ?? []) anim.cancel()
     const imgAnim = img.animate(
       [
-        { transform: 'none', borderRadius: '8px', opacity: 1 },
-        { transform: lightboxTransform(origin, target), borderRadius: '16px', opacity: 0 },
+        { transform: 'none', opacity: 1 },
+        { transform: lightboxTransform(origin, target), opacity: 0 },
       ],
       { duration, easing: CONTINUITY_EASE, fill: 'forwards' },
     )
@@ -126,25 +129,33 @@ export function ImageLightbox({ images, index, onIndexChange, onClose, getOrigin
       easing: CONTINUITY_EASE,
       fill: 'forwards',
     })
-    let finished = false
-    const cancel = () => {
-      if (finished) return
-      finished = true
+    let settled = false
+    const cleanup = () => {
       imgAnim.cancel()
       backdropAnim?.cancel()
     }
-    closeAnimRef.current = { cancel }
+    const cancel = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+    }
+    closingRef.current = { cancel }
     imgAnim.onfinish = () => {
-      if (finished) return
-      finished = true
-      closeAnimRef.current = null
-      setClosing(false)
+      if (settled) return
+      settled = true
+      closingRef.current = null
       onClose()
+      // Release forwards-filled WAAPI styles on the next frame so a quick reopen never inherits opacity: 0.
+      requestAnimationFrame(cleanup)
     }
   }
 
   function step(delta: number) {
     if (index === null || !many) return
+    if (closingRef.current) {
+      closingRef.current.cancel()
+      closingRef.current = null
+    }
     onIndexChange((index + delta + images.length) % images.length)
   }
 
@@ -179,7 +190,7 @@ export function ImageLightbox({ images, index, onIndexChange, onClose, getOrigin
           aria-label={current?.alt || 'Image preview'}
           onKeyDown={onKeyDown}
           onClick={onBackgroundClick}
-          className="group/lightbox fixed inset-0 z-50 flex items-center justify-center px-4 pt-[max(4rem,env(safe-area-inset-top,0px))] pb-[max(4rem,env(safe-area-inset-bottom,0px))] outline-none md:px-20"
+          className="group/lightbox fixed inset-0 z-50 flex items-center justify-center px-4 pt-[max(4rem,env(safe-area-inset-top,0px))] pb-[max(4rem,env(safe-area-inset-bottom,0px))] outline-none data-ending-style:pointer-events-none md:px-20"
         >
           <Dialog.Title className="sr-only">{current?.alt || 'Image preview'}</Dialog.Title>
           {current ? (
@@ -188,7 +199,11 @@ export function ImageLightbox({ images, index, onIndexChange, onClose, getOrigin
               key={current.src}
               src={current.src}
               alt={current.alt}
-              className="max-h-full max-w-full rounded-lg object-contain shadow-2xl transition-[opacity,scale] duration-200 ease-(--ease-continuity) select-none group-data-ending-style/lightbox:scale-95 group-data-ending-style/lightbox:opacity-0 group-data-starting-style/lightbox:scale-95 group-data-starting-style/lightbox:opacity-0 motion-reduce:scale-100 motion-reduce:duration-150"
+              className={cn(
+                'max-h-full max-w-full rounded-lg object-contain shadow-2xl transition-[opacity,scale] duration-200 ease-(--ease-continuity) select-none group-data-ending-style/lightbox:opacity-0 group-data-starting-style/lightbox:opacity-0 motion-reduce:scale-100 motion-reduce:duration-150',
+                !getOriginRect &&
+                  'group-data-ending-style/lightbox:scale-95 group-data-starting-style/lightbox:scale-95',
+              )}
             />
           ) : null}
 
