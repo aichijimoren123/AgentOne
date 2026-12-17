@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Check, ChevronLeft, ChevronRight, Image, Paperclip, Plug, Sparkles, type LucideIcon } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import { PhoneSheet } from '@/components/mobile/PhoneSheet'
-import { PhoneCircleButton } from '@/components/mobile/phone-controls'
+import { PhoneCircleButton, PhoneDoneButton } from '@/components/mobile/phone-controls'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import type { ApprovalMode, McpServer } from '@/types'
@@ -125,17 +125,7 @@ export function ContextSheet(props: ContextSheetProps) {
           </PhoneCircleButton>
         ) : undefined
       }
-      action={
-        sub ? (
-          <button
-            type="button"
-            onClick={close}
-            className="inline-flex h-10 items-center rounded-full border border-border bg-card px-4 text-body transition-colors select-none active:bg-foreground/12 active:duration-0"
-          >
-            Done
-          </button>
-        ) : undefined
-      }
+      action={sub ? <PhoneDoneButton onClick={close} /> : undefined}
     >
       {page === 'root' ? (
         <Section label="Add">

@@ -1,5 +1,6 @@
 import { ArrowUp, Trash2 } from 'lucide-react'
 import { BottomSheet } from '@/components/common/BottomSheet'
+import { PhoneDoneButton } from '@/components/mobile/phone-controls'
 import { isFileAttachment } from '@/lib/attachments'
 import { cn } from '@/lib/utils'
 import type { Message, QueueDelivery } from '@/types'
@@ -88,16 +89,7 @@ export function QueueSheet({
       title="Queue"
       // On a wide screen the sheet keeps to the conversation's width instead of spanning the window.
       className="mx-auto md:max-w-[640px]"
-      action={
-        <button
-          type="button"
-          aria-label="Close queue"
-          onClick={() => onOpenChange(false)}
-          className="inline-flex h-9 items-center rounded-full bg-control-fill px-4 text-body transition-colors select-none active:bg-foreground/12 active:duration-0 md:h-8 md:text-[14px]"
-        >
-          Done
-        </button>
-      }
+      action={<PhoneDoneButton label="Close queue" onClick={() => onOpenChange(false)} />}
     >
       {queue.length === 0 ? (
         // Deleting the last one keeps the sheet open: it closes only when asked to.

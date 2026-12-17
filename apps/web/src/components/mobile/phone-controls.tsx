@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react'
+import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /**
@@ -20,6 +21,29 @@ export function PhoneCircleButton({
     >
       <span className="flex size-10 items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring/50 group-active:bg-foreground/12 group-active:duration-0 group-aria-expanded:bg-foreground/12">
         {children}
+      </span>
+    </button>
+  )
+}
+
+/**
+ * Done at the right of a sheet's title bar: the same 44px target around a 40px circle as `PhoneCircleButton`,
+ * filled Signal Blue with a white check. Extra props (`data-done`, `data-bar-action`) reach the button.
+ */
+export function PhoneDoneButton({
+  label = 'Done',
+  className,
+  ...props
+}: Omit<ComponentProps<'button'>, 'aria-label' | 'children'> & { label?: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      {...props}
+      className={cn('group flex size-11 shrink-0 items-center justify-center outline-none', className)}
+    >
+      <span className="flex size-10 items-center justify-center rounded-full bg-accent-blue text-white transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring/50 group-active:bg-accent-blue/80 group-active:duration-0 group-disabled:bg-control-fill group-disabled:text-faint">
+        <Check className="size-5" strokeWidth={2.5} aria-hidden="true" />
       </span>
     </button>
   )

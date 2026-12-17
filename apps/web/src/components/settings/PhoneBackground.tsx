@@ -16,6 +16,7 @@ import {
   PhoneSwitchRow,
   PhoneTimeRow,
 } from '@/components/mobile/phone-form'
+import { PhoneDoneButton } from '@/components/mobile/phone-controls'
 import { chatRoutePath, navigate } from '@/hooks/use-hash-route'
 import { useNow } from '@/hooks/use-now'
 import { copyText } from '@/lib/clipboard'
@@ -499,7 +500,7 @@ function NewWebhookPage() {
     return (
       <PhonePage>
         <PhoneBarSlot>
-          <PhoneBarAction onClick={() => nav.back()}>Done</PhoneBarAction>
+          <PhoneDoneButton data-bar-action="" onClick={() => nav.back()} />
         </PhoneBarSlot>
         <PhoneGroup title={`“${created.webhook.name}” is ready`} footer="Copy the secret now; it is not shown again.">
           <PhoneCopyRow title="Address" value={url} onCopy={() => copy('address', url)} />
