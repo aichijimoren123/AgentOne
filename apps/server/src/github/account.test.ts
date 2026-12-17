@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDatabase } from '../db/database.ts'
-import { createGitHubAccounts, encodeAccountToken, readsGitHub, readAccountToken } from './account.ts'
+import { createGitHubAccounts, encodeAccountToken, readsGitHub, readAccountToken, safeReturn } from './account.ts'
 import { createSecretBox } from './secret-box.ts'
 import type { GitHubFetch } from './github-api.ts'
 
@@ -63,7 +63,12 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-function accounts(options: { now?: () => number; config?: typeof APP | null } = {}) {
+function accounts(
+  options: {
+    now?: () => number
+    config?: { clientId: string; clientSecret: string | null; slug: string | null } | null
+  } = {},
+) {
   return createGitHubAccounts({
     db,
     box: createSecretBox(dir),
@@ -225,4 +230,136 @@ test('the header a host is sent carries the token, and only GitHub paths get it'
   expect(readsGitHub('/api/sessions/s1/messages')).toBe(false)
   expect(readsGitHub('/api/hooks/abc')).toBe(false)
   expect(readsGitHub('/api/sessions/s1/messages')).toBe(false)
+})
+
+const WEB_APP = { clientId: 'Iv1.test', clientSecret: 'shh', slug: 'agent-desk' }
+const CALLBACK = 'https://desk.example/auth/github/callback'
+
+/** GitHub for the web sign-in: the token exchange answers per code, and the user is always octo (id 42). */
+function webGitHub(codes: Record<string, string>) {
+  answer = (url, body) => {
+    if (url === 'https://github.com/login/oauth/access_token') {
+      const token = codes[String(body.code)]
+      return Response.json(
+        token
+          ? { access_token: token, expires_in: 28800 }
+          : { error: 'bad_verification_code', error_description: 'The code is wrong.' },
+      )
+    }
+    if (url === 'https://api.github.com/user') return Response.json({ id: 42, login: 'octo', avatar_url: null })
+    if (url === 'https://api.github.com/user/installations?per_page=1') return Response.json({ total_count: 1 })
+    return Response.json({ message: 'unexpected ' + url }, { status: 500 })
+  }
+}
+
+test('one tap: GitHub is asked with the state, the callback and PKCE; coming back with the nonce links', async () => {
+  const github = accounts({ config: WEB_APP })
+  expect((await github.status('u1')).web).toBe(true)
+  const { url, nonce } = github.startWeb('u1', CALLBACK, '#/settings/github')
+  const sent = new URL(url)
+  expect(`${sent.origin}${sent.pathname}`).toBe('https://github.com/login/oauth/authorize')
+  expect(sent.searchParams.get('client_id')).toBe('Iv1.test')
+  expect(sent.searchParams.get('redirect_uri')).toBe(CALLBACK)
+  expect(sent.searchParams.get('code_challenge_method')).toBe('S256')
+  const state = sent.searchParams.get('state') as string
+  expect(state.length).toBeGreaterThan(40)
+  // The nonce lives only in the browser; the database keeps its hash.
+  expect(JSON.stringify(db.query('SELECT * FROM github_oauth_states').all())).not.toContain(nonce)
+
+  webGitHub({ 'code-1': 'ghu_web' })
+  const done = await github.finishWeb({ state, code: 'code-1', error: undefined, nonce })
+  expect(done).toEqual({ returnTo: '#/settings/github', result: 'linked' })
+  const exchange = calls.find((call) => call.url === 'https://github.com/login/oauth/access_token')
+  expect(exchange?.body).toMatchObject({
+    client_id: 'Iv1.test',
+    client_secret: 'shh',
+    code: 'code-1',
+    redirect_uri: CALLBACK,
+  })
+  expect(typeof (exchange?.body as Record<string, unknown> | undefined)?.code_verifier).toBe('string')
+  expect(await github.token('u1')).toEqual({ token: 'ghu_web', login: 'octo' })
+
+  // The state is spent: the same link back again does nothing.
+  const again = await github.finishWeb({ state, code: 'code-1', error: undefined, nonce })
+  expect(again.result).toBe('error')
+})
+
+test('a link finished in another browser, a wrong or old state, or a refusal does not link', async () => {
+  let clock = 1_000_000
+  const github = accounts({ config: WEB_APP, now: () => clock })
+  webGitHub({ 'code-1': 'ghu_web' })
+
+  // Someone else's link, opened in your browser (no nonce, or theirs): refused before GitHub is asked.
+  const theirs = github.startWeb('u1', CALLBACK, '#/settings/github')
+  const state = new URL(theirs.url).searchParams.get('state') as string
+  expect(await github.finishWeb({ state, code: 'code-1', error: undefined, nonce: undefined })).toMatchObject({
+    result: 'error',
+  })
+  expect(calls.some((call) => call.url.includes('access_token'))).toBe(false)
+
+  const wrong = github.startWeb('u1', CALLBACK, '#/settings/github')
+  const wrongState = new URL(wrong.url).searchParams.get('state') as string
+  expect(
+    await github.finishWeb({ state: wrongState, code: 'code-1', error: undefined, nonce: 'not-the-nonce' }),
+  ).toMatchObject({
+    result: 'error',
+    reason: 'Finish connecting GitHub in the browser that started it.',
+  })
+
+  expect(
+    await github.finishWeb({ state: 'made-up', code: 'code-1', error: undefined, nonce: theirs.nonce }),
+  ).toMatchObject({ result: 'error' })
+
+  const slow = github.startWeb('u1', CALLBACK, '#/settings/github')
+  clock += 11 * 60_000
+  expect(
+    await github.finishWeb({
+      state: new URL(slow.url).searchParams.get('state') as string,
+      code: 'code-1',
+      error: undefined,
+      nonce: slow.nonce,
+    }),
+  ).toMatchObject({
+    result: 'error',
+    reason: 'The sign-in took too long. Try again.',
+  })
+
+  const declined = github.startWeb('u1', CALLBACK, '#/settings/github')
+  expect(
+    await github.finishWeb({
+      state: new URL(declined.url).searchParams.get('state') as string,
+      code: undefined,
+      error: 'access_denied',
+      nonce: declined.nonce,
+    }),
+  ).toMatchObject({
+    result: 'denied',
+  })
+
+  const badCode = github.startWeb('u1', CALLBACK, '#/settings/github')
+  expect(
+    await github.finishWeb({
+      state: new URL(badCode.url).searchParams.get('state') as string,
+      code: 'nope',
+      error: undefined,
+      nonce: badCode.nonce,
+    }),
+  ).toMatchObject({
+    result: 'error',
+    reason: 'The code is wrong.',
+  })
+  expect(await github.status('u1')).toMatchObject({ linked: false })
+})
+
+test('without the App’s secret there is no one-tap sign-in, only the code; return addresses stay in this app', async () => {
+  const github = accounts({ config: APP })
+  expect((await github.status('u1')).web).toBe(false)
+  expect(() => github.startWeb('u1', CALLBACK, '#/settings/github')).toThrow('use a code instead')
+
+  expect(safeReturn('#/settings/github')).toBe('#/settings/github')
+  expect(safeReturn('#/hosts/term_1/w/p1/s/s1')).toBe('#/hosts/term_1/w/p1/s/s1')
+  expect(safeReturn('https://evil.example/')).toBe('#/settings/github')
+  expect(safeReturn('//evil.example')).toBe('#/settings/github')
+  expect(safeReturn('#/x"><script>')).toBe('#/settings/github')
+  expect(safeReturn(undefined)).toBe('#/settings/github')
 })

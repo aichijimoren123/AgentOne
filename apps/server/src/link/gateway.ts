@@ -450,7 +450,7 @@ export function createGateway(options: GatewayOptions) {
     isPublic: (path) => path.startsWith('/api/link/') || /^\/api\/terminals\/[^/]+\/hooks\//.test(path),
   })
 
-  mountGitHubAccountRoutes(app, githubAccounts)
+  mountGitHubAccountRoutes(app, githubAccounts, { publicUrl: options.publicUrl })
 
   app.get('/api/health', (c) => c.json({ ok: true, service: 'agent-desk', mode: 'hub', version: VERSION }))
 

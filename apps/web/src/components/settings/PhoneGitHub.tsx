@@ -14,7 +14,14 @@ import { GitHubAvatar } from '@/components/pull-request/GitHubAvatar'
 import { errorMessage } from '@/api/client'
 import { DeviceCodeText, DeviceFlowNote } from './GitHubDevice'
 import { useGitHubDevice } from './github-device'
-import { installationsLabel, sourceLabel, useGitHubAccount, useGitHubSettings, useTokenForm } from './github-data'
+import {
+  installationsLabel,
+  sourceLabel,
+  useGitHubAccount,
+  useGitHubReturn,
+  useGitHubSettings,
+  useTokenForm,
+} from './github-data'
 import { TokenNote } from './GitHubSection'
 import { PhoneBarSlot } from './PhoneBarSlot'
 import { usePhoneSheetNav } from './phone-sheet-nav'
@@ -33,7 +40,10 @@ export function PhoneGitHub({ subpath }: { subpath: string }) {
 
 function AccountPage() {
   const nav = usePhoneSheetNav()
-  const { account, disconnect } = useGitHubAccount()
+  const { account, disconnect, authorize, error: authorizeError } = useGitHubAccount()
+  const returned = useGitHubReturn()
+  /** Connect (or Reconnect): straight to GitHub and back when this desk can; else the page with a code. */
+  const connect = () => (account?.web ? void authorize() : nav.push('connect', 'Connect GitHub'))
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -55,7 +65,13 @@ function AccountPage() {
     <PhonePage>
       <PhoneGroup
         label="Account"
-        footer={account?.available ? undefined : 'This desk has no GitHub App configured yet.'}
+        footer={
+          !account?.available
+            ? 'This desk has no GitHub App configured yet.'
+            : account.web && !account.linked
+              ? 'You approve it on GitHub and come straight back here.'
+              : undefined
+        }
       >
         {account?.linked ? (
           <PhoneInfoRow
@@ -64,7 +80,9 @@ function AccountPage() {
             subtitle={installationsLabel(account)}
           />
         ) : account?.available ? (
-          <PhoneNavRow title="Connect GitHub" onClick={() => nav.push('connect', 'Connect GitHub')} />
+          <PhoneButtonRow tone="action" onClick={connect}>
+            Connect GitHub
+          </PhoneButtonRow>
         ) : (
           <PhoneInfoRow title="Not available" subtitle="AGENT_DESK_GITHUB_APP_CLIENT_ID is not set." />
         )}
@@ -75,11 +93,20 @@ function AccountPage() {
           />
         ) : null}
       </PhoneGroup>
+      {returned || authorizeError ? <PhoneFormNote tone="error">{authorizeError ?? returned}</PhoneFormNote> : null}
+      {account?.available && account.web && !account.linked ? (
+        <PhoneGroup
+          label="Use a Code"
+          footer="If this browser cannot come back from GitHub, type a code on github.com instead."
+        >
+          <PhoneNavRow title="Use a Code Instead" onClick={() => nav.push('connect', 'Connect GitHub')} />
+        </PhoneGroup>
+      ) : null}
       {account?.needsReconnect ? (
         <>
           <PhoneFormNote tone="error">GitHub needs you to connect again.</PhoneFormNote>
           <PhoneGroup label="Reconnect">
-            <PhoneNavRow title="Reconnect" onClick={() => nav.push('connect', 'Connect GitHub')} />
+            <PhoneNavRow title="Reconnect" onClick={connect} />
           </PhoneGroup>
         </>
       ) : null}

@@ -312,3 +312,74 @@ test('the detail of a linked PR in another repository is readable; an unrelated 
   await t.json(t.get(`/api/sessions/${session.id}/pull-request/3?repo=evil/repo`), 502).catch(() => {})
   expect(calls.some((call) => call.startsWith('/repos/evil/'))).toBe(false)
 })
+
+test('Connect GitHub in one tap: off to GitHub with a browser cookie, back through the callback, linked', async () => {
+  await t.close()
+  repo.remove()
+  repo = makeRepo()
+  calls = []
+  answer = (path) => {
+    if (path === '/login/oauth/access_token') return Response.json({ access_token: 'ghu_web', expires_in: 28800 })
+    if (path === '/user') return Response.json({ id: 42, login: 'octo', avatar_url: null })
+    if (path.startsWith('/user/installations')) return Response.json({ total_count: 1 })
+    return Response.json([])
+  }
+  t = await openTestDesk({
+    workspace: repo.path,
+    githubFetch,
+    githubApp: { clientId: 'Iv1.test', clientSecret: 'shh', slug: 'agent-desk' },
+    publicUrl: 'https://desk.example',
+  })
+  expect((await t.json(t.get('/auth/github'))).web).toBe(true)
+
+  const left = await t.post('/auth/github/authorize', { returnTo: '#/settings/github' })
+  expect(left.status).toBe(200)
+  const { url } = (await left.json()) as { url: string }
+  const sent = new URL(url)
+  expect(sent.searchParams.get('redirect_uri')).toBe('https://desk.example/auth/github/callback')
+  const cookie = (left.headers.getSetCookie?.() ?? []).find((value) => value.startsWith('agent_desk_github_state='))
+  expect(cookie).toContain('HttpOnly')
+  expect(cookie).toContain('Path=/auth/github')
+  expect(cookie).toContain('SameSite=Lax')
+  const nonce = (cookie as string).split(';')[0]
+
+  const back = (query: string, withNonce: boolean) =>
+    t.desk.app.request(
+      `/auth/github/callback?${query}`,
+      { headers: withNonce ? { cookie: nonce } : {} },
+      { requestIP: () => ({ address: '127.0.0.1' }) },
+    )
+
+  // Without the browser's cookie (a link sent by someone else), GitHub's code is not even exchanged.
+  const forged = await back(`code=abc&state=${sent.searchParams.get('state')}`, false)
+  expect(forged.status).toBe(302)
+  expect(forged.headers.get('location')).toStartWith('/?github=error')
+  expect(calls.some((call) => call.includes('access_token'))).toBe(false)
+
+  // Started again, and finished in the browser that started it.
+  const again = await t.post('/auth/github/authorize', { returnTo: '#/settings/github' })
+  const state = new URL(((await again.json()) as { url: string }).url).searchParams.get('state')
+  const ownNonce = (again.headers.getSetCookie?.() ?? [])
+    .find((value) => value.startsWith('agent_desk_github_state='))!
+    .split(';')[0]
+  const finished = await t.desk.app.request(
+    `/auth/github/callback?code=abc&state=${state}`,
+    { headers: { cookie: ownNonce } },
+    { requestIP: () => ({ address: '127.0.0.1' }) },
+  )
+  expect(finished.status).toBe(302)
+  expect(finished.headers.get('location')).toBe('/?github=linked#/settings/github')
+  expect(await t.json(t.get('/auth/github'))).toMatchObject({ linked: true, login: 'octo', installations: 1 })
+})
+
+test('without the App’s secret, one-tap Connect is refused and the code is the way', async () => {
+  await t.close()
+  t = await openTestDesk({
+    workspace: repo.path,
+    githubFetch,
+    githubApp: { clientId: 'Iv1.test', clientSecret: null, slug: null },
+  })
+  expect(await t.json(t.get('/auth/github'))).toMatchObject({ available: true, web: false })
+  const refused = await t.json(t.post('/auth/github/authorize', { returnTo: '#/settings/github' }), 409)
+  expect(refused.error).toContain('use a code instead')
+})

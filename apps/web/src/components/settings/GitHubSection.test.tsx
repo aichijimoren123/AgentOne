@@ -7,7 +7,7 @@ import { EventsContext } from '@/state/events-context'
 import { useSettingsSheet } from '@/state/settings-sheet'
 import { TerminalContext, type TerminalContextValue } from '@/state/terminal-context'
 import type { GitHubAccountStatus, GitHubDevicePoll, GitHubStatus, Me } from '@/types'
-import { resetGitHubAccount } from './github-data'
+import { browser, resetGitHubAccount } from './github-data'
 import { GitHubSection } from './GitHubSection'
 import { PhoneSettingsSheet } from './PhoneSettings'
 
@@ -61,6 +61,7 @@ let account: GitHubAccountStatus
 let polls: GitHubDevicePoll[]
 
 const unlinked: GitHubAccountStatus = {
+  web: false,
   available: true,
   linked: false,
   login: null,
@@ -100,6 +101,9 @@ beforeEach(() => {
     }
     if (method === 'DELETE' && path === '/api/github/token') current = disconnected
     if (path.startsWith('/api/github')) return Response.json(current)
+    if (path === '/auth/github/authorize') {
+      return Response.json({ url: 'https://github.com/login/oauth/authorize?client_id=Iv1.test&state=abc' })
+    }
     if (path === '/auth/github' && method === 'DELETE') account = unlinked
     if (path === '/auth/github') return Response.json(account)
     if (path === '/auth/github/device') {
@@ -319,4 +323,89 @@ test('no GitHub App on this desk: the account says so, and the host token still 
   expect(await within(dialog).findByText('Not available')).toBeTruthy()
   expect(within(dialog).queryByRole('button', { name: 'Connect GitHub' })).toBeNull()
   expect(within(dialog).getByRole('button', { name: 'Use a Token Instead' })).toBeTruthy()
+})
+
+/** Where the page sent the window, instead of leaving the test. */
+function watchLeaving() {
+  const left: string[] = []
+  const real = browser.assign
+  browser.assign = (url) => void left.push(url)
+  return { left, restore: () => (browser.assign = real) }
+}
+
+test('one tap on a phone: Connect GitHub sends this window to GitHub, coming back to Settings → GitHub', async () => {
+  account = { ...unlinked, web: true }
+  const leaving = watchLeaving()
+  try {
+    wrap(<PhoneSettingsSheet />)
+    act(() => useSettingsSheet.getState().show('section:github'))
+    const dialog = await screen.findByRole('dialog', { name: 'GitHub' })
+    expect(await within(dialog).findByText('You approve it on GitHub and come straight back here.')).toBeTruthy()
+    // The code stays one row away, for a browser that cannot come back.
+    expect(within(dialog).getByRole('button', { name: 'Use a Code Instead' })).toBeTruthy()
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Connect GitHub' }))
+    })
+    await waitFor(() =>
+      expect(leaving.left).toEqual(['https://github.com/login/oauth/authorize?client_id=Iv1.test&state=abc']),
+    )
+    expect(calls.find((call) => call.path === '/auth/github/authorize')?.body).toEqual({
+      returnTo: '#/settings/github',
+    })
+    // No code was asked for: this is the one-tap way.
+    expect(calls.some((call) => call.path === '/auth/github/device')).toBe(false)
+  } finally {
+    leaving.restore()
+  }
+})
+
+test('one tap on a computer: Connect GitHub goes to GitHub; Use a Code shows a code instead', async () => {
+  window.matchMedia = realMatchMedia
+  account = { ...unlinked, web: true }
+  const leaving = watchLeaving()
+  try {
+    wrap(<GitHubSection />)
+    // Found outside act: inside it React holds the update that shows the button.
+    const connect = await screen.findByRole('button', { name: 'Connect GitHub' })
+    await act(async () => {
+      fireEvent.click(connect)
+    })
+    await waitFor(() => expect(leaving.left).toHaveLength(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Use a Code' }))
+    expect(await screen.findByLabelText('Code ABCD-1234')).toBeTruthy()
+  } finally {
+    leaving.restore()
+  }
+})
+
+test('back from GitHub: linked shows the account; declined or failed says so; the address is cleaned', async () => {
+  window.matchMedia = realMatchMedia
+  account = linkedAccount
+  window.history.replaceState(null, '', '/?github=linked#/settings/github')
+  const linked = wrap(<GitHubSection />)
+  expect(await screen.findByText('octo-account')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(window.location.search).toBe('')
+  expect(window.location.hash).toBe('#/settings/github')
+  linked.unmount()
+
+  resetGitHubAccount()
+  account = { ...unlinked, web: true }
+  window.history.replaceState(null, '', '/?github=denied#/settings/github')
+  const declined = wrap(<GitHubSection />)
+  expect((await screen.findByRole('alert')).textContent).toBe('GitHub was not connected: authorization was declined.')
+  declined.unmount()
+
+  resetGitHubAccount()
+  window.history.replaceState(
+    null,
+    '',
+    '/?github=error&reason=Finish%20connecting%20GitHub%20in%20the%20browser%20that%20started%20it.#/settings/github',
+  )
+  wrap(<GitHubSection />)
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Finish connecting GitHub in the browser that started it.',
+  )
+  expect(window.location.search).toBe('')
 })

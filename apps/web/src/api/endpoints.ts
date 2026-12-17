@@ -351,6 +351,11 @@ export function githubAccount() {
   return request<GitHubAccountStatus>('/auth/github')
 }
 
+/** Starts the one-tap sign-in: the GitHub page to send this window to, coming back to `returnTo` (a hash route). */
+export function authorizeGitHub(returnTo: string) {
+  return request<{ url: string }>('/auth/github/authorize', { method: 'POST', body: json({ returnTo }) })
+}
+
 /** Starts a device-flow sign-in; the account is linked once `githubDevicePoll` says so. */
 export function startGitHubDevice() {
   return request<GitHubDeviceStart>('/auth/github/device', { method: 'POST', body: json({}) })

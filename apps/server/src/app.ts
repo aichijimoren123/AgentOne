@@ -320,7 +320,9 @@ export function buildApp(options: BuildOptions) {
       // Outside services sign their deliveries instead of holding an account cookie.
       isPublic: (path) => path.startsWith('/api/hooks/'),
     })
-    mountGitHubAccountRoutes(app, githubAccounts as NonNullable<typeof githubAccounts>)
+    mountGitHubAccountRoutes(app, githubAccounts as NonNullable<typeof githubAccounts>, {
+      publicUrl: options.publicUrl,
+    })
   } else {
     // Requests reach a terminal only through its hub link; the hub names the session that sent them.
     app.use('/api/*', async (c, next) => {

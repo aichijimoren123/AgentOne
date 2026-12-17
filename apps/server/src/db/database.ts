@@ -47,6 +47,16 @@ const GITHUB_LINKS_DDL = `CREATE TABLE IF NOT EXISTS github_links (
   needs_reconnect INTEGER NOT NULL DEFAULT 0,
   linked_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS github_oauth_states (
+  state TEXT PRIMARY KEY,
+  purpose TEXT NOT NULL CHECK (purpose IN ('link', 'login', 'register')),
+  user_id TEXT,
+  browser_nonce TEXT NOT NULL,
+  code_verifier TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  return_to TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
 );`
 
 const AUTH_DDL = `

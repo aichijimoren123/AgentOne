@@ -1,6 +1,10 @@
+import { createHash, randomBytes } from 'node:crypto'
 import type { Database } from 'bun:sqlite'
 import type { Context, Hono } from 'hono'
-import type { AuthEnv } from '../auth/account-auth.ts'
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
+import { shouldUseSecureCookie, type AuthEnv } from '../auth/account-auth.ts'
+import { sha256 } from '../db/ids.ts'
+import { readJsonBody } from '../http/body.ts'
 import { deskEnv } from '../desk-env.ts'
 import { GITHUB_API, type GitHubFetch } from './github-api.ts'
 import type { SecretBox } from './secret-box.ts'
@@ -27,6 +31,8 @@ export function githubAppConfig(env = deskEnv()): GitHubAppConfig | null {
 }
 
 export type GitHubAccountStatus = {
+  /** Connect sends the browser to GitHub and back (the App's secret is configured); otherwise a code is typed. */
+  web: boolean
   /** This server has a GitHub App to link with. */
   available: boolean
   linked: boolean
@@ -74,6 +80,28 @@ type Pending = {
 }
 
 const DEVICE_CODE_URL = 'https://github.com/login/device/code'
+const AUTHORIZE_URL = 'https://github.com/login/oauth/authorize'
+/** How long a web sign-in may take, from leaving for GitHub to coming back. */
+const STATE_TTL_MS = 10 * 60_000
+/** The browser's half of a web sign-in: a cookie only `/auth/github` reads. */
+const STATE_COOKIE = 'agent_desk_github_state'
+const DEFAULT_RETURN = '#/settings/github'
+
+type StateRow = {
+  state: string
+  purpose: string
+  user_id: string | null
+  browser_nonce: string
+  code_verifier: string
+  redirect_uri: string
+  return_to: string
+  expires_at: number
+}
+
+/** Where to come back to: a hash route of this app, nothing else (no other site, no other path). */
+export function safeReturn(value: unknown) {
+  return typeof value === 'string' && /^#\/[\w\-/%.]*$/.test(value) && value.length <= 200 ? value : DEFAULT_RETURN
+}
 const TOKEN_URL = 'https://github.com/login/oauth/access_token'
 /** A token this close to expiring is renewed before it is used. */
 const RENEW_MARGIN_MS = 5 * 60_000
@@ -238,13 +266,103 @@ export function createGitHubAccounts(options: {
     return null
   }
 
+  /**
+   * Keeps a grant GitHub just gave as this account's link. Returns why not when that GitHub account is already
+   * another desk account's.
+   */
+  async function keep(userId: string, clientId: string, grant: Record<string, unknown>): Promise<string | null> {
+    const user = await githubUser(String(grant.access_token))
+    const taken = db
+      .query<{ user_id: string }, [number]>('SELECT user_id FROM github_links WHERE github_id = ?')
+      .get(user.id)
+    if (taken && taken.user_id !== userId) return `${user.login} is already connected to another Agent Desk account.`
+    save(userId, clientId, grant, user)
+    return null
+  }
+
+  /**
+   * Starts the web sign-in (docs/plan/github.md §4.2): a state for this account and this browser, and the GitHub
+   * page to send the browser to. `redirectUri` is this desk's `/auth/github/callback`, as registered on the App.
+   * Only with the App's secret: GitHub exchanges a web code only for it.
+   */
+  function startWeb(userId: string, redirectUri: string, returnTo: string) {
+    const app = config()
+    if (!app?.clientSecret) throw new AccountError('This desk cannot send you to GitHub; use a code instead.', 409)
+    const state = randomBytes(32).toString('base64url')
+    const nonce = randomBytes(32).toString('base64url')
+    const verifier = randomBytes(32).toString('base64url')
+    const at = now()
+    db.query('DELETE FROM github_oauth_states WHERE expires_at <= ?').run(at)
+    db.query(
+      `INSERT INTO github_oauth_states (state, purpose, user_id, browser_nonce, code_verifier, redirect_uri, return_to, expires_at)
+       VALUES (?, 'link', ?, ?, ?, ?, ?, ?)`,
+    ).run(state, userId, sha256(nonce), verifier, redirectUri, safeReturn(returnTo), at + STATE_TTL_MS)
+    const url = new URL(AUTHORIZE_URL)
+    url.searchParams.set('client_id', app.clientId)
+    url.searchParams.set('redirect_uri', redirectUri)
+    url.searchParams.set('state', state)
+    url.searchParams.set('code_challenge', createHash('sha256').update(verifier).digest('base64url'))
+    url.searchParams.set('code_challenge_method', 'S256')
+    return { url: url.toString(), nonce }
+  }
+
+  /**
+   * GitHub sent the browser back. The state must be one this desk issued, unused and unexpired, and the browser must
+   * carry the nonce set when it left: a link someone else started cannot be finished in your browser. Answers where
+   * to send the browser, and what happened.
+   */
+  async function finishWeb(input: {
+    state: string | undefined
+    code: string | undefined
+    error: string | undefined
+    nonce: string | undefined
+  }): Promise<{ returnTo: string; result: 'linked' | 'denied' | 'error'; reason?: string }> {
+    const row = input.state
+      ? db.query<StateRow, [string]>('SELECT * FROM github_oauth_states WHERE state = ?').get(input.state)
+      : null
+    if (!row) return { returnTo: DEFAULT_RETURN, result: 'error', reason: 'The sign-in link is not valid. Try again.' }
+    // Single use, whatever happens next.
+    db.query('DELETE FROM github_oauth_states WHERE state = ?').run(row.state)
+    const returnTo = row.return_to
+    if (row.expires_at <= now()) return { returnTo, result: 'error', reason: 'The sign-in took too long. Try again.' }
+    if (!input.nonce || sha256(input.nonce) !== row.browser_nonce) {
+      return { returnTo, result: 'error', reason: 'Finish connecting GitHub in the browser that started it.' }
+    }
+    if (input.error)
+      return { returnTo, result: input.error === 'access_denied' ? 'denied' : 'error', reason: input.error }
+    const app = config()
+    if (!input.code || !app?.clientSecret || !row.user_id) {
+      return { returnTo, result: 'error', reason: 'GitHub did not send a code.' }
+    }
+    try {
+      const grant = await post(TOKEN_URL, {
+        client_id: app.clientId,
+        client_secret: app.clientSecret,
+        code: input.code,
+        redirect_uri: row.redirect_uri,
+        code_verifier: row.code_verifier,
+      })
+      if (typeof grant.access_token !== 'string') {
+        const reason =
+          typeof grant.error_description === 'string' ? grant.error_description : 'GitHub refused the code.'
+        return { returnTo, result: 'error', reason }
+      }
+      const refused = await keep(row.user_id, app.clientId, grant)
+      return refused ? { returnTo, result: 'error', reason: refused } : { returnTo, result: 'linked' }
+    } catch {
+      return { returnTo, result: 'error', reason: 'Could not reach GitHub.' }
+    }
+  }
+
   async function status(userId: string): Promise<GitHubAccountStatus> {
     const app = config()
     const link = row(userId)
     const installUrl = app?.slug ? `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new` : null
+    const web = Boolean(app?.clientSecret)
     if (!link) {
       return {
         available: Boolean(app),
+        web,
         linked: false,
         login: null,
         avatarUrl: null,
@@ -256,6 +374,7 @@ export function createGitHubAccounts(options: {
     const usable = await token(userId)
     return {
       available: Boolean(app),
+      web,
       linked: true,
       login: link.login,
       avatarUrl: link.avatar_url,
@@ -309,7 +428,6 @@ export function createGitHubAccounts(options: {
       pending.delete(userId)
       return { status: 'expired' }
     }
-    // GitHub slows down a client that asks too often; a page polling faster than the interval is answered here.
     // Back-to-back asks are answered here; a person coming back to the page is never made to wait.
     if (now() - flow.lastPollAt < 1000) return { status: 'pending', interval: flow.interval }
     flow.lastPollAt = now()
@@ -320,14 +438,8 @@ export function createGitHubAccounts(options: {
     })
     if (typeof grant.access_token === 'string') {
       pending.delete(userId)
-      const user = await githubUser(grant.access_token)
-      const taken = db
-        .query<{ user_id: string }, [number]>('SELECT user_id FROM github_links WHERE github_id = ?')
-        .get(user.id)
-      if (taken && taken.user_id !== userId) {
-        return { status: 'error', error: `${user.login} is already connected to another Agent Desk account.` }
-      }
-      save(userId, app.clientId, grant, user)
+      const refused = await keep(userId, app.clientId, grant)
+      if (refused) return { status: 'error', error: refused }
       return { status: 'linked', account: await status(userId) }
     }
     switch (grant.error) {
@@ -381,7 +493,7 @@ export function createGitHubAccounts(options: {
     }
   }
 
-  return { token, status, startDevice, pollDevice, unlink }
+  return { token, status, startDevice, pollDevice, startWeb, finishWeb, unlink }
 }
 
 export class AccountError extends Error {
@@ -396,10 +508,61 @@ export class AccountError extends Error {
  * `/auth/github`: the signed-in account's GitHub link. Mounted wherever accounts are (a standalone desk, the hub),
  * after `mountAccountAuth`, so every route here needs a session.
  */
-export function mountGitHubAccountRoutes<E extends AuthEnv>(app: Hono<E>, accounts: GitHubAccounts) {
+export function mountGitHubAccountRoutes<E extends AuthEnv>(
+  app: Hono<E>,
+  accounts: GitHubAccounts,
+  options: { publicUrl?: string } = {},
+) {
   const userOf = (c: Context<E>) => c.get('user').id
 
+  /** This desk's callback: its public address when set, else the address the browser used (a dev or LAN desk). */
+  function callbackOf(c: Context<E>) {
+    if (options.publicUrl) return `${options.publicUrl.replace(/\/+$/, '')}/auth/github/callback`
+    const url = new URL(c.req.url)
+    const proto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim() || url.protocol.replace(':', '')
+    const host = c.req.header('x-forwarded-host')?.split(',')[0]?.trim() || c.req.header('host') || url.host
+    return `${proto}://${host}/auth/github/callback`
+  }
+
   app.get('/auth/github', async (c) => c.json(await accounts.status(userOf(c))))
+
+  /**
+   * Connect GitHub with one tap (docs/plan/github.md §4.2): the page sends the browser to the URL answered here,
+   * in the same window (an iOS home-screen app keeps its cookies that way), and GitHub sends it back to the
+   * callback below.
+   */
+  app.post('/auth/github/authorize', async (c) => {
+    const body = await readJsonBody(c)
+    try {
+      const { url, nonce } = accounts.startWeb(userOf(c), callbackOf(c), safeReturn(body?.returnTo))
+      setCookie(c, STATE_COOKIE, nonce, {
+        httpOnly: true,
+        secure: shouldUseSecureCookie(c, options.publicUrl),
+        // Sent on the top-level navigation back from github.com.
+        sameSite: 'Lax',
+        path: '/auth/github',
+        maxAge: STATE_TTL_MS / 1000,
+      })
+      return c.json({ url })
+    } catch (error) {
+      if (error instanceof AccountError) return c.json({ error: error.message }, error.status)
+      throw error
+    }
+  })
+
+  /** Where GitHub sends the browser back. Public: the state and the browser's nonce prove who started it. */
+  app.get('/auth/github/callback', async (c) => {
+    const done = await accounts.finishWeb({
+      state: c.req.query('state'),
+      code: c.req.query('code'),
+      error: c.req.query('error'),
+      nonce: getCookie(c, STATE_COOKIE),
+    })
+    deleteCookie(c, STATE_COOKIE, { path: '/auth/github' })
+    const query = new URLSearchParams({ github: done.result })
+    if (done.reason && done.result === 'error') query.set('reason', done.reason)
+    return c.redirect(`/?${query}${done.returnTo}`, 302)
+  })
 
   app.post('/auth/github/device', async (c) => {
     try {

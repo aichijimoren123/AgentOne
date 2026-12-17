@@ -9,6 +9,7 @@ import {
   installationsLabel,
   sourceLabel,
   useGitHubAccount,
+  useGitHubReturn,
   useGitHubSettings,
   useTokenForm,
 } from './github-data'
@@ -36,17 +37,21 @@ export function GitHubSection() {
 
 /** The account: connect with GitHub (a code typed on github.com), the account, and Disconnect. */
 function AccountGroup({ account }: { account: GitHubAccountStatus }) {
-  const { disconnect, apply } = useGitHubAccount()
+  const { disconnect, apply, authorize, error: authorizeError } = useGitHubAccount()
   const { view, begin } = useGitHubDevice(apply)
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // With no link, a code is fetched as the section opens: one tap left for the person. Once.
+  const returned = useGitHubReturn()
+  // A code instead of going to GitHub: chosen, or the only way this desk has (no App secret).
+  const [byCode, setByCode] = useState(false)
+  const codeFlow = !account.web || byCode
+  // With the code flow and no link, a code is fetched as the section opens: one tap left for the person. Once.
   const started = useRef(false)
   useEffect(() => {
-    if (started.current || account.linked || !account.available) return
+    if (started.current || account.linked || !account.available || !codeFlow) return
     started.current = true
     void begin()
-  }, [account.linked, account.available, begin])
+  }, [account.linked, account.available, codeFlow, begin])
 
   if (account.linked) {
     return (
@@ -107,6 +112,28 @@ function AccountGroup({ account }: { account: GitHubAccountStatus }) {
         footer="This desk has no GitHub App configured yet (AGENT_DESK_GITHUB_APP_CLIENT_ID)."
       >
         <SettingsRow label="Not available" />
+      </SettingsGroup>
+    )
+  }
+  if (!codeFlow) {
+    return (
+      <SettingsGroup title="Account" footer="You approve it on GitHub and come straight back here.">
+        <SettingsRow label="GitHub" hint="Reads your chats’ pull requests as you. Nothing is changed on GitHub.">
+          <div className="flex gap-2 sm:justify-end">
+            <RowButton onClick={() => setByCode(true)}>Use a Code</RowButton>
+            <RowButton
+              onClick={() => void authorize()}
+              className="border-transparent bg-foreground text-background hover:bg-foreground/85 hover:text-background"
+            >
+              Connect GitHub
+            </RowButton>
+          </div>
+        </SettingsRow>
+        {returned || authorizeError ? (
+          <p role="alert" className="pb-3 text-[12px] text-destructive">
+            {authorizeError ?? returned}
+          </p>
+        ) : null}
       </SettingsGroup>
     )
   }

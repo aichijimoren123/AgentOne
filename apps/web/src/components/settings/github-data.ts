@@ -128,12 +128,76 @@ export function useGitHubAccount() {
     apply(await api.unlinkGitHubAccount())
   }
 
-  return { account, error, apply, disconnect }
+  /**
+   * Connect in one tap (docs/plan/github.md §4.2): this window goes to GitHub and comes back to Settings → GitHub,
+   * where `takeGitHubReturn` reads what happened. The same window, not a new one: an iOS home-screen app keeps its
+   * sign-in that way.
+   */
+  async function authorize() {
+    setError(null)
+    try {
+      const { url } = await api.authorizeGitHub('#/settings/github')
+      browser.assign(url)
+    } catch (reason) {
+      setError(errorMessage(reason, 'Could not reach GitHub.'))
+    }
+  }
+
+  return { account, error, apply, disconnect, authorize }
+}
+
+/** Leaving the page, in one place so tests can watch it. */
+export const browser = { assign: (url: string) => window.location.assign(url) }
+
+/**
+ * What the one-tap sign-in came back with (`?github=linked|denied|error&reason=…`), read once and taken out of the
+ * address so a reload does not show it again. Null when the page did not just come back from GitHub.
+ */
+export function takeGitHubReturn(): { result: 'linked' | 'denied' | 'error'; reason: string | null } | null {
+  const query = new URLSearchParams(window.location.search)
+  const result = query.get('github')
+  if (result !== 'linked' && result !== 'denied' && result !== 'error') return null
+  const reason = query.get('reason')
+  query.delete('github')
+  query.delete('reason')
+  const rest = query.toString()
+  window.history.replaceState(
+    window.history.state,
+    '',
+    `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`,
+  )
+  return { result, reason }
+}
+
+/** The return, read from the address the first time anything asks (idempotent, so StrictMode's double call is fine). */
+let pendingReturn: ReturnType<typeof takeGitHubReturn> | undefined
+
+/**
+ * Settings → GitHub just came back from GitHub: what to say about it. Linked: nothing to say (the account shows),
+ * and every chat looks for its pull requests again.
+ */
+export function useGitHubReturn() {
+  const [back] = useState(() => {
+    if (pendingReturn === undefined) {
+      pendingReturn = takeGitHubReturn()
+      if (pendingReturn?.result === 'linked') resetPullRequestCache()
+    }
+    return pendingReturn
+  })
+  return back ? returnMessage(back) : null
+}
+
+/** The line Settings → GitHub shows after coming back from GitHub. */
+export function returnMessage(back: NonNullable<ReturnType<typeof takeGitHubReturn>>) {
+  if (back.result === 'linked') return null
+  if (back.result === 'denied') return 'GitHub was not connected: authorization was declined.'
+  return back.reason ?? 'GitHub was not connected. Try again.'
 }
 
 /** Tests start from nothing. */
 export function resetGitHubAccount() {
   lastAccount = null
+  pendingReturn = undefined
 }
 
 /** How often to ask GitHub whether the code was typed in, in milliseconds. */

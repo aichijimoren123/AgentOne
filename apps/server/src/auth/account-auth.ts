@@ -67,6 +67,8 @@ const PUBLIC_AUTH_PATHS = new Set([
   '/auth/logout',
   '/auth/password-reset',
   '/auth/password-reset/request',
+  // GitHub sends the browser back here; the sign-in's state and the browser's nonce prove who started it.
+  '/auth/github/callback',
 ])
 
 export function shouldUseSecureCookie(c: Context, publicUrl?: string) {

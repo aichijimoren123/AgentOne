@@ -645,6 +645,8 @@ export type GitHubUser = { login: string; avatarUrl: string | null }
 
 /** The signed-in account's GitHub link (Settings → GitHub → Account), from `/auth/github`. */
 export type GitHubAccountStatus = {
+  /** Connect goes to GitHub and back in one tap; otherwise a code is typed on github.com. */
+  web: boolean
   /** This desk has a GitHub App to connect with. */
   available: boolean
   linked: boolean
