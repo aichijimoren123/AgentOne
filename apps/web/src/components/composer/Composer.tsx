@@ -951,7 +951,7 @@ export function Composer() {
               void submit(pointerDelivery())
             }}
             // The card is only an edge: two blocks inside it own their own padding.
-            className="relative z-1 rounded-(--radius-composer) corner-squircle bg-composer ring-1 ring-hairline-composer shadow-(--shadow-composer) focus-within:ring-border-strong"
+            className="relative z-1 rounded-(--radius-composer) bg-composer ring-1 ring-hairline-composer shadow-(--shadow-composer) focus-within:ring-border-strong"
           >
             {/* Block one, the text: 12px above and on the sides, 8px down to the controls. */}
             <div data-slot="composer-input-block" data-focus-text className="px-3 pt-3 mb-2">

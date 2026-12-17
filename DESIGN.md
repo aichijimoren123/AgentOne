@@ -396,11 +396,11 @@ Written as `rounded-(--token)` so `cn` can still merge overrides. Defined in `ap
 
 ### Continuous corners
 
-Only the composers have continuous ("squircle") corners: the desktop composer's white card (`--radius-composer`), and the phone composer card (`24px` open). They use native CSS `corner-shape: squircle` (via the `.corner-squircle` utility in `index.css`, and `squircleStyle` / `<Squircle>` in `lib/squircle.ts`, `components/ui/squircle.tsx`), with no JS `clip-path` or SVG overlay. Browsers that support `corner-shape` draw smooth corners with native CSS borders, rings, and shadows; others fall back cleanly to standard `border-radius`.
+The composers use standard rounded corners with native CSS borders, rings, and shadows: `--radius-composer` on the desktop composer's white card, and `24px` open / `25px` shut (capsule) on the phone composer card. The `.corner-squircle` utility (`index.css`) and `squircleStyle` / `<Squircle>` (`lib/squircle.ts`, `components/ui/squircle.tsx`) remain available as native CSS `corner-shape: squircle` primitives without JS `clip-path` or SVG overlays.
 
-- **Native border, ring, and shadow.** Because there is no script-driven `clip-path`, the surface paints its own CSS `border`, `ring` (`--hairline-composer`, `--border-strong` via `focus-within`), and `box-shadow` (`--shadow-composer`) directly from the tokens. Resizing while typing or animating height can never lag behind or clip the composer card.
-- **Checked against the production build.** `squircle.build.test.ts` checks that every token named on a continuous-corner surface is defined in `index.css` across all themes and survives the production CSS optimizer along with `corner-shape: squircle`.
-- **Capsules stay circular.** The shut phone composer is a capsule (`25px` radius, half its `50px` height); `corner-squircle` is only applied once open (`24px`), so the capsule keeps round ends.
+- **Native border, ring, and shadow.** The composer surface paints its own CSS `border`, `ring` (`--hairline-composer`, `--border-strong` via `focus-within`), and `box-shadow` (`--shadow-composer`) directly from the tokens. Resizing while typing or animating height can never lag behind or clip the composer card.
+- **Checked against the production build.** `squircle.build.test.ts` checks that the continuous-corner tokens are defined in `index.css` across all themes and survive the production CSS optimizer along with `corner-shape: squircle`.
+- **Capsules stay circular.** The shut phone composer is a capsule (`25px` radius, half its `50px` height); open, it uses `24px` rounded corners concentric with the `32px` toolbar circles.
 
 ## Components
 
