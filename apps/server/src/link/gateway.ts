@@ -266,7 +266,7 @@ export function createGateway(options: GatewayOptions) {
       })
     }
     if (device) headers[DEVICE_HEADER] = encodeDevice(device)
-    if (account) headers[GITHUB_HEADER] = encodeAccountToken(account)
+    if (account) headers[GITHUB_HEADER] = encodeAccountToken({ ...account, installUrl: githubAccounts.installUrl() })
 
     const id = randomBytes(9).toString('base64url')
     return new Promise<Response>((resolveResponse) => {

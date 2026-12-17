@@ -10,6 +10,7 @@ import {
   sourceLabel,
   useGitHubAccount,
   useGitHubReturn,
+  useGitHubRepos,
   useGitHubSettings,
   useTokenForm,
 } from './github-data'
@@ -22,9 +23,30 @@ import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
 export function GitHubSection() {
   const { account } = useGitHubAccount()
   const [host, setHost] = useState(false)
+  const repos = useGitHubRepos(Boolean(account?.linked && !account.needsReconnect))
   return (
     <>
       {account ? <AccountGroup account={account} /> : null}
+      {repos && repos.length > 0 ? (
+        <SettingsGroup
+          title="Repositories"
+          footer="Pull requests show for repositories the GitHub App is installed on. This list checks again when you come back."
+        >
+          {repos.map((item) => (
+            <SettingsRow key={item.repo} label={item.repo} hint={item.projects.join(', ')}>
+              {item.installed ? (
+                <span className="text-[13px] text-muted-foreground">Installed</span>
+              ) : item.installUrl ? (
+                <RowButton onClick={() => window.open(item.installUrl as string, '_blank', 'noopener,noreferrer')}>
+                  Install
+                </RowButton>
+              ) : (
+                <span className="text-[13px] text-muted-foreground">Not installed</span>
+              )}
+            </SettingsRow>
+          ))}
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup title="This Host">
         <SettingsRow label="Token" hint="Only needed without a browser on the host, or for GitHub Enterprise.">
           <RowButton onClick={() => setHost((value) => !value)}>{host ? 'Hide' : 'Use a Token'}</RowButton>

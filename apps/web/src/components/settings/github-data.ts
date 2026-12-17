@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { resetPullRequestCache } from '@/hooks/use-pull-request'
-import type { GitHubAccountStatus, GitHubStatus } from '@/types'
+import type { GitHubAccountStatus, GitHubHostRepo, GitHubStatus } from '@/types'
 
 /** Where a GitHub token is made, with the permission the PR page needs already asked for. */
 export const NEW_TOKEN_URL =
@@ -211,4 +211,32 @@ export function installationsLabel(account: GitHubAccountStatus) {
   if (account.installations === null) return 'Connected'
   if (account.installations === 0) return 'Not installed on any repository yet'
   return `Installed on ${account.installations} ${account.installations === 1 ? 'account' : 'accounts'}`
+}
+
+/**
+ * Settings → GitHub → Repositories (docs/plan/github.md §4.6): the host's projects' GitHub repositories and whether
+ * the account's GitHub App is installed on each. Null without the account's GitHub. Asked again, past the server's
+ * cache, when the page becomes visible: someone installing the App on GitHub comes back to this tab.
+ */
+export function useGitHubRepos(enabled: boolean) {
+  const [repos, setRepos] = useState<GitHubHostRepo[] | null>(null)
+  useEffect(() => {
+    if (!enabled) return
+    let live = true
+    const load = (fresh: boolean) =>
+      api.githubHostRepos(fresh).then(
+        (next) => live && setRepos(next),
+        () => {},
+      )
+    void load(false)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void load(true)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      live = false
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [enabled])
+  return enabled ? repos : null
 }

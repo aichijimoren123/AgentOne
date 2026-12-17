@@ -54,8 +54,8 @@ export type DevicePoll =
   | { status: 'error'; error: string }
   | { status: 'linked'; account: GitHubAccountStatus }
 
-/** The token a host uses for this account, with who it is. */
-export type AccountToken = { token: string; login: string }
+/** The token a host uses for this account, with who it is and where the App is installed from. */
+export type AccountToken = { token: string; login: string; installUrl?: string | null }
 
 type LinkRow = {
   user_id: string
@@ -493,7 +493,13 @@ export function createGitHubAccounts(options: {
     }
   }
 
-  return { token, status, startDevice, pollDevice, startWeb, finishWeb, unlink }
+  /** Where the App is installed from: its page on GitHub, when its slug is configured. */
+  function installUrl() {
+    const app = config()
+    return app?.slug ? `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new` : null
+  }
+
+  return { token, status, startDevice, pollDevice, startWeb, finishWeb, unlink, installUrl }
 }
 
 export class AccountError extends Error {
@@ -602,7 +608,14 @@ export function readAccountToken(header: string | undefined): AccountToken | nul
   try {
     const value = JSON.parse(Buffer.from(header, 'base64url').toString('utf8')) as Partial<AccountToken>
     return typeof value.token === 'string' && value.token && typeof value.login === 'string'
-      ? { token: value.token, login: value.login }
+      ? {
+          token: value.token,
+          login: value.login,
+          // Only a page on github.com: it becomes a link in the page.
+          ...(typeof value.installUrl === 'string' && value.installUrl.startsWith('https://github.com/')
+            ? { installUrl: value.installUrl }
+            : {}),
+        }
       : null
   } catch {
     return null
@@ -611,5 +624,7 @@ export function readAccountToken(header: string | undefined): AccountToken | nul
 
 /** Host paths (after `/api`) that read GitHub, so the hub adds the account's token to them and to nothing else. */
 export function readsGitHub(path: string) {
-  return /^\/api\/sessions\/[^/]+\/pull-requests?(?:\/|\?|$)/.test(path) || /^\/api\/github(?:\?|$)/.test(path)
+  return (
+    /^\/api\/sessions\/[^/]+\/pull-requests?(?:\/|\?|$)/.test(path) || /^\/api\/github(?:\/repos)?(?:\?|$)/.test(path)
+  )
 }

@@ -95,7 +95,8 @@ function PickerRow({ item, onClick }: { item: SessionPullRequest; onClick: () =>
             <span className="truncate text-body">{item.summary?.title ?? `Pull request #${item.number}`}</span>
             <span className="truncate text-footnote text-muted-foreground">
               #{item.number}
-              {look ? ` · ${look.label}` : ''} · {SOURCE_LABEL[item.source]}
+              {look ? ` · ${look.label}` : ''}
+              {item.blocked ? ' · App not installed' : ''} · {SOURCE_LABEL[item.source]}
             </span>
           </span>
           <ChevronRight className="size-[18px] shrink-0 text-faint" strokeWidth={1.75} aria-hidden="true" />

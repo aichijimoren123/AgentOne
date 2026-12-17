@@ -6,7 +6,7 @@ import { ChatContext, type ChatContextValue } from '@/state/chat-context'
 import { EventsContext } from '@/state/events-context'
 import { useSettingsSheet } from '@/state/settings-sheet'
 import { TerminalContext, type TerminalContextValue } from '@/state/terminal-context'
-import type { GitHubAccountStatus, GitHubDevicePoll, GitHubStatus, Me } from '@/types'
+import type { GitHubAccountStatus, GitHubDevicePoll, GitHubHostRepo, GitHubStatus, Me } from '@/types'
 import { browser, resetGitHubAccount } from './github-data'
 import { GitHubSection } from './GitHubSection'
 import { PhoneSettingsSheet } from './PhoneSettings'
@@ -59,6 +59,8 @@ let refuse = false
 /** The account's GitHub link (`/auth/github`), and what each device-flow poll answers. */
 let account: GitHubAccountStatus
 let polls: GitHubDevicePoll[]
+/** The host's repositories (`/api/github/repos`); null without the account's GitHub. */
+let hostRepos: GitHubHostRepo[] | null
 
 const unlinked: GitHubAccountStatus = {
   web: false,
@@ -80,6 +82,7 @@ beforeEach(() => {
   refuse = false
   account = unlinked
   polls = []
+  hostRepos = null
   resetGitHubAccount()
   window.matchMedia = ((query: string) =>
     ({
@@ -94,12 +97,13 @@ beforeEach(() => {
     const path = new URL(String(input), 'http://localhost').pathname
     const method = init?.method ?? 'GET'
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
-    calls.push({ method, path, body })
+    calls.push({ method, path: `${path}${new URL(String(input), 'http://localhost').search}`, body })
     if (method === 'PUT' && path === '/api/github/token') {
       if (refuse) return Response.json({ error: 'GitHub refused this token.' }, { status: 400 })
       current = connected
     }
     if (method === 'DELETE' && path === '/api/github/token') current = disconnected
+    if (path === '/api/github/repos') return Response.json({ repos: hostRepos })
     if (path.startsWith('/api/github')) return Response.json(current)
     if (path === '/auth/github/authorize') {
       return Response.json({ url: 'https://github.com/login/oauth/authorize?client_id=Iv1.test&state=abc' })
@@ -408,4 +412,67 @@ test('back from GitHub: linked shows the account; declined or failed says so; th
     'Finish connecting GitHub in the browser that started it.',
   )
   expect(window.location.search).toBe('')
+})
+
+const REPOS: GitHubHostRepo[] = [
+  {
+    repo: 'acme/app',
+    projects: ['App'],
+    installed: false,
+    installUrl: 'https://github.com/apps/agent-desk/installations/new',
+  },
+  {
+    repo: 'octo/docs',
+    projects: ['Docs', 'Site'],
+    installed: true,
+    installUrl: 'https://github.com/settings/installations/5',
+  },
+]
+
+test('Repositories on a phone: Install on the ones the App is not on, and checked again on coming back', async () => {
+  account = linkedAccount
+  hostRepos = REPOS
+  const opened: string[] = []
+  const realOpen = window.open
+  window.open = ((url: string) => void opened.push(url)) as unknown as typeof window.open
+  try {
+    wrap(<PhoneSettingsSheet />)
+    act(() => useSettingsSheet.getState().show('section:github'))
+    const dialog = await screen.findByRole('dialog', { name: 'GitHub' })
+    const install = await within(dialog).findByRole('button', { name: /^acme\/app/ })
+    expect(install.textContent).toContain('Install')
+    expect(install.textContent).toContain('App')
+    expect(within(dialog).getByText('octo/docs').closest('div')?.parentElement?.textContent).toContain('Installed')
+    fireEvent.click(install)
+    expect(opened).toEqual(['https://github.com/apps/agent-desk/installations/new'])
+
+    // Back from GitHub: asked again past the server's cache.
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(calls.some((call) => call.path === '/api/github/repos?fresh=1')).toBe(true)
+  } finally {
+    window.open = realOpen
+  }
+})
+
+test('Repositories on a computer, and none at all without the account linked', async () => {
+  window.matchMedia = realMatchMedia
+  account = linkedAccount
+  hostRepos = REPOS
+  const linked = wrap(<GitHubSection />)
+  expect(await screen.findByText('acme/app')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Install' })).toBeTruthy()
+  // SettingsRow writes the hint twice (beside the label on wide screens, under it on narrow ones).
+  expect(screen.getAllByText('Docs, Site').length).toBeGreaterThan(0)
+  linked.unmount()
+
+  resetGitHubAccount()
+  calls = []
+  account = unlinked
+  wrap(<GitHubSection />)
+  await screen.findByRole('button', { name: 'Use a Token' })
+  expect(screen.queryByText('acme/app')).toBeNull()
+  expect(calls.some((call) => call.path.startsWith('/api/github/repos'))).toBe(false)
 })

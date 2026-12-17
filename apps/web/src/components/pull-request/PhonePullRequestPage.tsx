@@ -65,7 +65,7 @@ export function PhonePullRequestPage({
   onBack: () => void
 }) {
   const { notify } = useChat()
-  const { data: fresh, unlink } = useSessionPullRequests(sessionId)
+  const { data: fresh, unlink, refresh: refreshList } = useSessionPullRequests(sessionId)
   const data = fresh ?? cachedPullRequests(sessionId)
   const items = data?.pullRequests ?? []
   const item = (number ? items.find((entry) => entry.number === number) : primaryPullRequest(items)) ?? null
@@ -165,7 +165,15 @@ export function PhonePullRequestPage({
         onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 72)}
       >
         {!pr ? (
-          item && data?.unavailable ? (
+          item?.blocked ? (
+            <NotInstalled
+              number={item.number}
+              repo={item.repo}
+              url={item.url}
+              installUrl={item.blocked.installUrl}
+              onBack={refreshList}
+            />
+          ) : item && data?.unavailable ? (
             <NotConnected number={item.number} repo={item.repo} url={item.url} reason={data.unavailable} />
           ) : (
             <Note>
@@ -238,6 +246,71 @@ export function PhonePullRequestPage({
           }}
         />
       ) : null}
+    </div>
+  )
+}
+
+/**
+ * The GitHub App is not installed on the pull request's repository, so GitHub will not show it (§4.6). Install
+ * opens GitHub in a new tab; coming back to the page asks again, so the pull request shows once it is installed.
+ */
+function NotInstalled({
+  number,
+  repo,
+  url,
+  installUrl,
+  onBack,
+}: {
+  number: number
+  repo: string
+  url: string
+  installUrl: string | null
+  onBack: () => void
+}) {
+  const back = useRef(onBack)
+  useLayoutEffect(() => {
+    back.current = onBack
+  })
+  useLayoutEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') back.current()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [])
+  return (
+    <div className="px-4 pt-2 pb-8">
+      <h2 className="text-title-2 font-semibold text-foreground">
+        Pull request <span className="font-normal text-muted-foreground">#{number}</span>
+      </h2>
+      <p className="mt-2 text-footnote text-muted-foreground">{repo}</p>
+      <section className="mt-6 rounded-(--radius-card) border border-border bg-card px-4 py-4 shadow-(--shadow-card)">
+        <p className="text-body text-foreground">Agent Desk can’t see {repo} yet.</p>
+        <p className="mt-1 text-subhead text-muted-foreground">
+          Install the GitHub App on this repository to see the pull request here. Choose only the repositories you want;
+          this page checks again when you come back.
+        </p>
+        <div className="mt-4 flex flex-col gap-2">
+          {installUrl ? (
+            <a
+              href={installUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-11 items-center justify-center rounded-full bg-accent-blue text-body font-semibold text-white transition-colors select-none active:bg-accent-blue/80 active:duration-0"
+            >
+              Install on {repo}
+            </a>
+          ) : null}
+          <a
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            className="flex h-11 items-center justify-center rounded-full border border-border text-body text-foreground transition-colors select-none active:bg-foreground/12 active:duration-0"
+          >
+            Open on GitHub
+          </a>
+        </div>
+      </section>
     </div>
   )
 }

@@ -719,7 +719,12 @@ export type SessionPullRequest = {
   url: string
   source: PullRequestSource
   summary: PullRequestSummary | null
+  /** GitHub would not show it because the GitHub App is not installed on its repository; where to install it. */
+  blocked?: { reason: 'not-installed'; installUrl: string | null }
 }
+
+/** One of the host's projects' GitHub repositories, and whether the account's GitHub App is installed on it. */
+export type GitHubHostRepo = { repo: string; projects: string[]; installed: boolean; installUrl: string | null }
 
 export type SessionPullRequests = { pullRequests: SessionPullRequest[]; unavailable?: string }
 

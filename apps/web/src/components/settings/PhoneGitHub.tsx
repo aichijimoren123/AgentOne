@@ -19,6 +19,7 @@ import {
   sourceLabel,
   useGitHubAccount,
   useGitHubReturn,
+  useGitHubRepos,
   useGitHubSettings,
   useTokenForm,
 } from './github-data'
@@ -42,6 +43,7 @@ function AccountPage() {
   const nav = usePhoneSheetNav()
   const { account, disconnect, authorize, error: authorizeError } = useGitHubAccount()
   const returned = useGitHubReturn()
+  const repos = useGitHubRepos(Boolean(account?.linked && !account.needsReconnect))
   /** Connect (or Reconnect): straight to GitHub and back when this desk can; else the page with a code. */
   const connect = () => (account?.web ? void authorize() : nav.push('connect', 'Connect GitHub'))
   const [confirming, setConfirming] = useState(false)
@@ -109,6 +111,31 @@ function AccountPage() {
             <PhoneNavRow title="Reconnect" onClick={connect} />
           </PhoneGroup>
         </>
+      ) : null}
+      {repos && repos.length > 0 ? (
+        <PhoneGroup
+          label="Repositories"
+          footer="Pull requests show for repositories the GitHub App is installed on. This list checks again when you come back."
+        >
+          {repos.map((item) =>
+            item.installed || !item.installUrl ? (
+              <PhoneInfoRow
+                key={item.repo}
+                title={item.repo}
+                subtitle={item.projects.join(', ')}
+                value={item.installed ? 'Installed' : 'Not installed'}
+              />
+            ) : (
+              <PhoneNavRow
+                key={item.repo}
+                title={item.repo}
+                subtitle={item.projects.join(', ')}
+                value="Install"
+                onClick={() => window.open(item.installUrl as string, '_blank', 'noopener,noreferrer')}
+              />
+            ),
+          )}
+        </PhoneGroup>
       ) : null}
       {account?.linked ? (
         <PhoneGroup label="Disconnect">

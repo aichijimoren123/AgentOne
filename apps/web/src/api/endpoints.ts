@@ -41,6 +41,7 @@ import type {
   Upload,
   WorktreeOverview,
   GitHubAccountStatus,
+  GitHubHostRepo,
   GitHubDevicePoll,
   GitHubDeviceStart,
   GitHubStatus,
@@ -344,6 +345,12 @@ export function pullRequestFiles(sessionId: string, number: number, repo: string
   return request<PullRequestFiles>(
     `${sessionPath(sessionId)}/pull-request/${number}/files?${pullRequestQuery(repo, fresh)}`,
   )
+}
+
+/** The host's projects' GitHub repositories and whether the App is on each; null without the account's GitHub. */
+export async function githubHostRepos(fresh = false) {
+  const payload = await request<{ repos: GitHubHostRepo[] | null }>(node(`/api/github/repos${fresh ? '?fresh=1' : ''}`))
+  return payload.repos
 }
 
 /** The signed-in account's GitHub link: whether it is connected, and whose. */

@@ -363,3 +363,23 @@ test('without the App’s secret there is no one-tap sign-in, only the code; ret
   expect(safeReturn('#/x"><script>')).toBe('#/settings/github')
   expect(safeReturn(undefined)).toBe('#/settings/github')
 })
+
+test('the header carries where the App is installed from, and only a page on github.com', () => {
+  const install = 'https://github.com/apps/agent-desk/installations/new'
+  expect(readAccountToken(encodeAccountToken({ token: 't', login: 'octo', installUrl: install }))).toEqual({
+    token: 't',
+    login: 'octo',
+    installUrl: install,
+  })
+  // It becomes a link in the page: anything else is dropped.
+  expect(
+    readAccountToken(encodeAccountToken({ token: 't', login: 'octo', installUrl: 'https://evil.example/' })),
+  ).toEqual({
+    token: 't',
+    login: 'octo',
+  })
+  expect(readsGitHub('/api/github/repos?fresh=1')).toBe(true)
+  expect(readsGitHub('/api/github/token')).toBe(false)
+  expect(accounts({ config: APP }).installUrl()).toBe(install)
+  expect(accounts({ config: { ...APP, slug: null } }).installUrl()).toBeNull()
+})
