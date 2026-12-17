@@ -627,7 +627,7 @@ html.dark[data-contrast='more'] {
 /* Assistant replies rendered from Markdown. */
 @layer components {
   .markdown {
-    --md-fade-ms: 220;
+    --md-fade-ms: 200;
     /* 15px on desktop, Body (17px) on phones, moved by Appearance → Text size. */
     font-size: var(--prose-size);
     line-height: 1.65;
@@ -745,33 +745,34 @@ html.dark[data-contrast='more'] {
     color: var(--foreground);
   }
 
-  /* Smooth per-character tail fade driven by `--md-fade-now` on the Markdown wrapper. */
+  /*
+   * Streaming reveal (rehype-tail-fade). `--md-fade-now` is a clock on the Markdown wrapper; each new
+   * character, and each element that draws before its text, carries the time it is born. Until then
+   * it is invisible, and over `--md-fade-ms` it fades in. Births are spaced along the clock, so a
+   * chunk React renders at once still appears one character at a time.
+   */
   .markdown [data-md-tail-char] {
-    opacity: clamp(0, calc((var(--md-fade-now, 0) - var(--md-char-birth, 0)) / var(--md-fade-ms, 220)), 1);
+    opacity: clamp(0, calc((var(--md-fade-now, 0) - var(--md-char-birth, 0)) / var(--md-fade-ms, 200)), 1);
   }
   .markdown :not(pre) > code[data-md-tail-code] {
-    --md-code-alpha: clamp(0, calc((var(--md-fade-now, 0) - var(--md-code-birth, 0)) / var(--md-fade-ms, 220)), 1);
+    --md-code-alpha: clamp(0, calc((var(--md-fade-now, 0) - var(--md-code-birth, 0)) / var(--md-fade-ms, 200)), 1);
     background: color-mix(in srgb, var(--muted) calc(var(--md-code-alpha) * 100%), transparent);
   }
   .markdown li[data-md-tail-marker]::marker {
     color: color-mix(
       in srgb,
-      var(--foreground)
-        calc(clamp(0, calc((var(--md-fade-now, 0) - var(--md-marker-birth, 0)) / var(--md-fade-ms, 220)), 1) * 100%),
+      currentColor
+        calc(clamp(0, calc((var(--md-fade-now, 0) - var(--md-marker-birth, 0)) / var(--md-fade-ms, 200)), 1) * 100%),
       transparent
     );
   }
-  .markdown[data-streaming] [data-slot='code-block'] {
-    animation: md-block-in 180ms ease-out both;
+  .markdown blockquote[data-md-tail-quote] {
+    --md-quote-alpha: clamp(0, calc((var(--md-fade-now, 0) - var(--md-quote-birth, 0)) / var(--md-fade-ms, 200)), 1);
+    border-left-color: color-mix(in srgb, var(--border) calc(var(--md-quote-alpha) * 100%), transparent);
   }
-}
-
-@keyframes md-block-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
+  /* Code cards and tables: their text has no spans of its own, so the whole frame fades. */
+  .markdown [data-md-tail-block] {
+    opacity: clamp(0, calc((var(--md-fade-now, 0) - var(--md-block-birth, 0)) / var(--md-fade-ms, 200)), 1);
   }
 }
 
@@ -1064,9 +1065,6 @@ html[data-nav='back']::view-transition-new(vessel) {
 /* Respect the OS "Reduce motion" setting: strip displacement and scale from tw-animate-css
    overlays (menus, popovers, dialogs, tooltips, slash menu, toast) while keeping a 150ms fade. */
 @media (prefers-reduced-motion: reduce) {
-  .markdown[data-streaming] [data-slot='code-block'] {
-    animation: none;
-  }
   .sidebar-push-desktop {
     transition:
       opacity var(--duration-reduced) ease,
