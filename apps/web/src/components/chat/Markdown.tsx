@@ -1,6 +1,7 @@
-import { memo, type ReactNode } from 'react'
-import { Streamdown, type Components } from 'streamdown'
-import 'streamdown/styles.css'
+import { createContext, memo, useContext, useMemo, useRef, type ReactNode } from 'react'
+import { Block, Streamdown, type BlockProps, type Components } from 'streamdown'
+import { useSmoothStream } from '@/hooks/use-smooth-stream'
+import { createTailFadePlugin, type TailFadeRegistry } from '@/lib/rehype-tail-fade'
 import { MarkdownCode } from './MarkdownCode'
 
 function textOf(children: ReactNode): string {
@@ -8,6 +9,30 @@ function textOf(children: ReactNode): string {
   if (Array.isArray(children)) return children.map(textOf).join('')
   return ''
 }
+
+type TailFadeContextValue = {
+  active: boolean
+  registry: TailFadeRegistry
+}
+
+const TailFadeContext = createContext<TailFadeContextValue | null>(null)
+
+/**
+ * Wraps Streamdown's memoized `Block` to attach `rehypeTailFade` only while streaming (or finishing
+ * the trailing fade). Finished blocks keep stable props and never re-render while newer blocks
+ * grow; once settled, `active` turns false and all trailing spans are stripped cleanly.
+ */
+const TailBlock = memo(function TailBlock(props: BlockProps) {
+  const tail = useContext(TailFadeContext)
+  const { rehypePlugins, index } = props
+  const plugins = useMemo(() => {
+    if (!tail?.active) return rehypePlugins
+    const base = rehypePlugins ?? []
+    return [...base, createTailFadePlugin(tail.registry, index)]
+  }, [tail, rehypePlugins, index])
+
+  return <Block {...props} rehypePlugins={plugins} />
+})
 
 /**
  * Streamdown parses replies block by block (finished blocks are not parsed again) and closes unfinished
@@ -45,7 +70,7 @@ const components: Components = {
   sup: 'sup',
   sub: 'sub',
   section: 'section',
-  inlineCode: ({ children }) => <code>{children}</code>,
+  inlineCode: ({ node: _node, ...props }) => <code {...props} />,
   a: ({ href, children }) => (
     <a href={href} target="_blank" rel="noreferrer">
       {children}
@@ -58,25 +83,32 @@ const components: Components = {
 }
 
 const linkSafety = { enabled: false }
-const animated = { animation: 'fadeIn', duration: 180 } as const
 
 type MarkdownProps = {
   text: string
-  /** Fades new words in and shows a blinking caret after the last block while tokens arrive. */
+  /** Smoothly reveals incoming tokens with a sliding tail fade while the reply streams. */
   streaming?: boolean
 }
 
 export const Markdown = memo(function Markdown({ text, streaming = false }: MarkdownProps) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const { visibleText, tailActive, registry } = useSmoothStream(text, streaming, containerRef)
+  const tailContext = useMemo(() => ({ active: tailActive, registry }), [tailActive, registry])
+
   return (
-    <Streamdown
-      className="markdown"
-      data-streaming={streaming || undefined}
-      components={components}
-      linkSafety={linkSafety}
-      animated={animated}
-      isAnimating={streaming}
-    >
-      {text}
-    </Streamdown>
+    <div ref={containerRef} className="min-w-0">
+      <TailFadeContext.Provider value={tailContext}>
+        <Streamdown
+          className="markdown"
+          data-streaming={streaming || tailActive ? '' : undefined}
+          components={components}
+          linkSafety={linkSafety}
+          BlockComponent={TailBlock}
+          isAnimating={streaming}
+        >
+          {visibleText}
+        </Streamdown>
+      </TailFadeContext.Provider>
+    </div>
   )
 })
