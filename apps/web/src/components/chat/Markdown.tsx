@@ -10,6 +10,11 @@ function textOf(children: ReactNode): string {
   return ''
 }
 
+/** Passes a tail-fade marker set by `rehypeTailFade` through a custom renderer. */
+function tailAttr(props: object, name: string): Record<string, true> {
+  return (props as Record<string, unknown>)[name] ? { [name]: true } : {}
+}
+
 type TailFadeContextValue = {
   active: boolean
   registry: TailFadeRegistry
@@ -54,8 +59,8 @@ const components: Components = {
   strong: 'strong',
   blockquote: 'blockquote',
   // The frame stays crisp; only the inner scroller fades at the edge that has more columns.
-  table: ({ children }) => (
-    <div className="markdown-table">
+  table: ({ children, style, ...props }) => (
+    <div className="markdown-table" style={style} {...tailAttr(props, 'data-md-tail-block')}>
       <div className="scroll-fade-x scrollbar-thin overflow-x-auto">
         <table>{children}</table>
       </div>
@@ -77,8 +82,14 @@ const components: Components = {
     </a>
   ),
   // Fenced code (Streamdown marks it with data-block); inline code goes to `inlineCode` above.
-  code: ({ className, children }) => (
-    <MarkdownCode code={textOf(children)} language={/language-(\S+)/.exec(className ?? '')?.[1] ?? null} />
+  // While streaming, the reveal fades the card in when it reaches the block (see rehype-tail-fade).
+  code: ({ className, children, style, ...props }) => (
+    <MarkdownCode
+      code={textOf(children)}
+      language={/language-(\S+)/.exec(className ?? '')?.[1] ?? null}
+      style={style}
+      tail={Boolean((props as Record<string, unknown>)['data-md-tail-block'])}
+    />
   ),
 }
 
