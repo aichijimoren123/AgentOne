@@ -29,6 +29,7 @@ import {
   type LinkSource,
   type SessionLink,
 } from './session-links.ts'
+import { GITHUB_HEADER, readAccountToken, type GitHubAccounts } from './account.ts'
 import { githubToken, removeGitHubToken, saveGitHubToken, type TokenSource } from './token.ts'
 
 /** How long an answer is reused before GitHub is asked again (unless the request says `fresh=1`). */
@@ -121,12 +122,45 @@ const NOT_CONNECTED = 'Connect GitHub in Settings to see pull requests.'
  * opened from the branch the chat works on, in the repository its `origin` (or `upstream`) remote names.
  * Read-only on GitHub's side.
  */
-export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: GitHubFetch = fetch) {
-  const cached = createCache()
+export type GitHubRouteOptions = {
+  /** Calls GitHub's API. Tests pass a fake. */
+  fetch?: GitHubFetch
+  /** Accounts' GitHub links on a standalone desk; null on a host behind a hub (the hub sends the token). */
+  accounts?: GitHubAccounts | null
+  /** This desk is a hub's host: the hub's `x-agent-desk-github` header carries the account's token. */
+  linked?: boolean
+}
 
-  function api() {
-    const found = githubToken(db)
-    return found ? createGitHubApi(found.token, fetcher) : null
+export function mountGitHubRoutes(app: App, { db, admin }: Services, options: GitHubRouteOptions = {}) {
+  const fetcher = options.fetch ?? fetch
+  const cached = createCache()
+  /** The token answers were cached for; another token (linked, unlinked, replaced) starts afresh. */
+  let cachedFor: string | null = null
+
+  /**
+   * The token a request reads GitHub with, first found (docs/plan/github.md §4.5): the account's, from the hub's
+   * header on a host or from the account's link on a standalone desk; else the token pasted on this host; else
+   * `AGENT_DESK_GITHUB_TOKEN`.
+   */
+  async function tokenFor(c: Context<AppEnv>): Promise<string | null> {
+    if (options.linked) {
+      const sent = readAccountToken(c.req.header(GITHUB_HEADER))
+      if (sent) return sent.token
+    } else if (options.accounts) {
+      const user = c.get('user') as { id: string } | undefined
+      const own = user ? await options.accounts.token(user.id) : null
+      if (own) return own.token
+    }
+    return githubToken(db)?.token ?? null
+  }
+
+  async function api(c: Context<AppEnv>) {
+    const token = await tokenFor(c)
+    if (token !== cachedFor) {
+      cached.clear()
+      cachedFor = token
+    }
+    return token ? createGitHubApi(token, fetcher) : null
   }
 
   async function status(fresh = false): Promise<GitHubStatus> {
@@ -208,9 +242,13 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
    * (number, repository, link) and `unavailable` says why. GitHub is asked again at most once a minute per chat
    * unless `fresh`.
    */
-  async function sessionPullRequests(session: SessionDTO, fresh: boolean): Promise<SessionPullRequests> {
+  async function sessionPullRequests(
+    c: Context<AppEnv>,
+    session: SessionDTO,
+    fresh: boolean,
+  ): Promise<SessionPullRequests> {
     scanSession(db, session.id)
-    const client = api()
+    const client = await api(c)
     if (!client) return { pullRequests: offline(listSessionLinks(db, session.id)), unavailable: NOT_CONNECTED }
     try {
       const pullRequests = await cached(`list|${session.id}`, SUMMARY_TTL_MS, fresh, async () => {
@@ -273,7 +311,7 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
     const { error, session } = located(c)
     if (error) return error
     try {
-      return c.json(await sessionPullRequests(session, c.req.query('fresh') === '1'))
+      return c.json(await sessionPullRequests(c, session, c.req.query('fresh') === '1'))
     } catch (reason) {
       return fail(c, reason)
     }
@@ -293,7 +331,7 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
     if (!ref) return c.json({ error: 'Paste a pull request link, such as https://github.com/owner/repo/pull/12.' }, 400)
     linkPullRequest(db, session.id, ref.repo, ref.number)
     try {
-      return c.json(await sessionPullRequests(session, true), 201)
+      return c.json(await sessionPullRequests(c, session, true), 201)
     } catch (reason) {
       return fail(c, reason)
     }
@@ -310,7 +348,7 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
     }
     unlinkPullRequest(db, session.id, repo, number)
     try {
-      return c.json(await sessionPullRequests(session, true))
+      return c.json(await sessionPullRequests(c, session, true))
     } catch (reason) {
       return fail(c, reason)
     }
@@ -324,7 +362,7 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
     const { error, session } = located(c)
     if (error) return error
     try {
-      const { pullRequests, unavailable } = await sessionPullRequests(session, c.req.query('fresh') === '1')
+      const { pullRequests, unavailable } = await sessionPullRequests(c, session, c.req.query('fresh') === '1')
       const shown = pullRequests.filter((item) => item.summary)
       const primary = [...shown].reverse().find((item) => item.summary?.state === 'open') ?? shown.at(-1)
       return c.json({ pullRequest: primary?.summary ?? null, ...(unavailable ? { unavailable } : {}) })
@@ -340,7 +378,7 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
     const number = Number(c.req.param('number'))
     if (!Number.isInteger(number) || number <= 0)
       return { error: c.json({ error: 'Give a pull request number.' }, 400) }
-    const client = api()
+    const client = await api(c)
     if (!client) return { error: c.json({ error: NOT_CONNECTED, unavailable: true }, 503) }
     // A repository the chat's folder uses, or one a pull request linked to the chat is in; never any other.
     const remotes = await chatRemotes(session)

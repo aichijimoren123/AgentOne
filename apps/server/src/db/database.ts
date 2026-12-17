@@ -30,6 +30,25 @@ const DEVICES_DDL = `CREATE TABLE IF NOT EXISTS devices (
 
 const SETTINGS_DDL = 'CREATE TABLE IF NOT EXISTS desk_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);'
 
+/**
+ * An account's GitHub account (docs/plan/github.md §3), on whichever server keeps accounts: a standalone desk or
+ * the hub. Matched by GitHub's numeric id, which a rename does not change. Tokens are sealed (github/secret-box.ts).
+ */
+const GITHUB_LINKS_DDL = `CREATE TABLE IF NOT EXISTS github_links (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  github_id INTEGER NOT NULL UNIQUE,
+  login TEXT NOT NULL,
+  avatar_url TEXT,
+  client_id TEXT NOT NULL,
+  access_token TEXT NOT NULL,
+  access_expires_at INTEGER,
+  refresh_token TEXT,
+  refresh_expires_at INTEGER,
+  needs_reconnect INTEGER NOT NULL DEFAULT 0,
+  linked_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);`
+
 const AUTH_DDL = `
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
@@ -91,6 +110,7 @@ export function openHubDatabase(dataDir: string) {
     ${DEVICES_DDL}
     ${SETTINGS_DDL}
     ${AUTH_DDL}
+    ${GITHUB_LINKS_DDL}
     CREATE INDEX IF NOT EXISTS idx_devices_token ON devices(token_hash);
     CREATE TABLE IF NOT EXISTS terminals (
       id TEXT PRIMARY KEY,
@@ -199,6 +219,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   migrateWake(db)
   migrateTurnRollup(db)
   migrateSessionPullRequests(db)
+  db.exec(GITHUB_LINKS_DDL)
   migratePushSubscriptions(db)
   migrateQueue(db)
   migrateWorktrees(db)

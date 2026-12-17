@@ -6,7 +6,8 @@ import { ChatContext, type ChatContextValue } from '@/state/chat-context'
 import { EventsContext } from '@/state/events-context'
 import { useSettingsSheet } from '@/state/settings-sheet'
 import { TerminalContext, type TerminalContextValue } from '@/state/terminal-context'
-import type { GitHubStatus, Me } from '@/types'
+import type { GitHubAccountStatus, GitHubDevicePoll, GitHubStatus, Me } from '@/types'
+import { resetGitHubAccount } from './github-data'
 import { GitHubSection } from './GitHubSection'
 import { PhoneSettingsSheet } from './PhoneSettings'
 
@@ -55,6 +56,20 @@ type Call = { method: string; path: string; body: unknown }
 let calls: Call[] = []
 let current: GitHubStatus
 let refuse = false
+/** The account's GitHub link (`/auth/github`), and what each device-flow poll answers. */
+let account: GitHubAccountStatus
+let polls: GitHubDevicePoll[]
+
+const unlinked: GitHubAccountStatus = {
+  available: true,
+  linked: false,
+  login: null,
+  avatarUrl: null,
+  needsReconnect: false,
+  installUrl: 'https://github.com/apps/agent-desk/installations/new',
+  installations: null,
+}
+const linkedAccount: GitHubAccountStatus = { ...unlinked, linked: true, login: 'octo-account', installations: 2 }
 const realFetch = globalThis.fetch
 const realMatchMedia = window.matchMedia
 
@@ -62,6 +77,9 @@ beforeEach(() => {
   calls = []
   current = disconnected
   refuse = false
+  account = unlinked
+  polls = []
+  resetGitHubAccount()
   window.matchMedia = ((query: string) =>
     ({
       matches: query === '(max-width: 767px)',
@@ -82,6 +100,21 @@ beforeEach(() => {
     }
     if (method === 'DELETE' && path === '/api/github/token') current = disconnected
     if (path.startsWith('/api/github')) return Response.json(current)
+    if (path === '/auth/github' && method === 'DELETE') account = unlinked
+    if (path === '/auth/github') return Response.json(account)
+    if (path === '/auth/github/device') {
+      return Response.json({
+        userCode: 'ABCD-1234',
+        verificationUri: 'https://github.com/login/device',
+        expiresAt: Date.now() + 900_000,
+        interval: 5,
+      })
+    }
+    if (path === '/auth/github/device/poll') {
+      const answer = polls.shift() ?? { status: 'pending', interval: 5 }
+      if (answer.status === 'linked') account = answer.account
+      return Response.json(answer)
+    }
     return Response.json({ error: 'Not found.' }, { status: 404 })
   }) as typeof fetch
 })
@@ -108,10 +141,20 @@ function wrap(children: React.ReactNode) {
   )
 }
 
+/** Settings → GitHub → Use a Token Instead, on a phone. */
+async function openHostToken() {
+  const dialog = await screen.findByRole('dialog', { name: 'GitHub' })
+  act(() => {
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Use a Token Instead' }))
+  })
+}
+
 test('GitHub on a phone: Add Token opens a page, Connect saves it, and the account shows', async () => {
   wrap(<PhoneSettingsSheet />)
   act(() => useSettingsSheet.getState().show('section:github'))
-  const dialog = await screen.findByRole('dialog', { name: 'GitHub' })
+  // The host's own token sits under "Use a Token Instead", below the account.
+  await openHostToken()
+  const dialog = await screen.findByRole('dialog', { name: 'Host Token' })
   const add = await within(dialog).findByRole('button', { name: 'Add Token' })
   expect(within(dialog).getByRole('link', { name: 'Create a fine-grained token' }).getAttribute('href')).toContain(
     'pull_requests=read',
@@ -138,10 +181,10 @@ test('GitHub on a phone: Add Token opens a page, Connect saves it, and the accou
   })
   // Saved: the page goes back (the browser's Back, simulated: happy-dom's history.go neither moves nor fires).
   act(() => {
-    window.history.replaceState({ settingsSheet: 1 }, '', window.location.href)
+    window.history.replaceState({ settingsSheet: 2 }, '', window.location.href)
     window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
   })
-  const account = await screen.findByRole('dialog', { name: 'GitHub' })
+  const account = await screen.findByRole('dialog', { name: 'Host Token' })
   expect(await within(account).findByText('octo')).toBeTruthy()
   expect(within(account).getByRole('button', { name: 'Disconnect' })).toBeTruthy()
 })
@@ -150,7 +193,8 @@ test('GitHub on a phone: a connected account, and Disconnect confirmed in an act
   current = connected
   wrap(<PhoneSettingsSheet />)
   act(() => useSettingsSheet.getState().show('section:github'))
-  const dialog = await screen.findByRole('dialog', { name: 'GitHub' })
+  await openHostToken()
+  const dialog = await screen.findByRole('dialog', { name: 'Host Token' })
   expect(await within(dialog).findByText('octo')).toBeTruthy()
   expect(within(dialog).getByText('A token saved on this host')).toBeTruthy()
   expect(within(dialog).getByRole('button', { name: 'Replace Token' })).toBeTruthy()
@@ -170,6 +214,7 @@ test('GitHub on a phone: a connected account, and Disconnect confirmed in an act
 test('GitHub on a computer: a refused token says so under the field; a good one shows the account', async () => {
   window.matchMedia = realMatchMedia
   wrap(<GitHubSection />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Use a Token' }))
   const field = (await screen.findByLabelText('GitHub token')) as HTMLInputElement
   refuse = true
   fireEvent.change(field, { target: { value: 'ghp_wrong' } })
@@ -186,4 +231,92 @@ test('GitHub on a computer: a refused token says so under the field; a good one 
   expect(await screen.findByText('octo')).toBeTruthy()
   expect(screen.queryByLabelText('GitHub token')).toBeNull()
   expect(screen.getByRole('button', { name: 'Disconnect' })).toBeTruthy()
+})
+
+test('GitHub on a phone: Connect GitHub shows a code to type on github.com, and the account once GitHub confirms', async () => {
+  const opened: string[] = []
+  const realOpen = window.open
+  window.open = ((url: string) => {
+    opened.push(url)
+    return null
+  }) as typeof window.open
+  const writes: string[] = []
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (text: string) => void writes.push(text) },
+  })
+  try {
+    wrap(<PhoneSettingsSheet />)
+    act(() => useSettingsSheet.getState().show('section:github'))
+    const dialog = await screen.findByRole('dialog', { name: 'GitHub' })
+    act(() => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Connect GitHub' }))
+    })
+    const page = await screen.findByRole('dialog', { name: 'Connect GitHub' })
+    expect(await within(page).findByLabelText('Code ABCD-1234')).toBeTruthy()
+    expect(calls.some((call) => call.method === 'POST' && call.path === '/auth/github/device')).toBe(true)
+
+    // One tap copies the code and opens GitHub's page for it.
+    fireEvent.click(within(page).getByRole('button', { name: 'Copy Code & Open GitHub' }))
+    await waitFor(() => expect(writes).toEqual(['ABCD-1234']))
+    expect(opened).toEqual(['https://github.com/login/device'])
+
+    // Coming back to the page asks at once; GitHub confirms and the account is linked.
+    polls = [{ status: 'linked', account: linkedAccount }]
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+    await waitFor(() =>
+      expect(calls.filter((call) => call.path === '/auth/github/device/poll').length).toBeGreaterThan(0),
+    )
+  } finally {
+    window.open = realOpen
+  }
+})
+
+test('GitHub on a phone: the linked account, its repositories, and Disconnect', async () => {
+  account = linkedAccount
+  wrap(<PhoneSettingsSheet />)
+  act(() => useSettingsSheet.getState().show('section:github'))
+  const dialog = await screen.findByRole('dialog', { name: 'GitHub' })
+  expect(await within(dialog).findByText('octo-account')).toBeTruthy()
+  expect(within(dialog).getByText('Installed on 2 accounts')).toBeTruthy()
+  expect(within(dialog).getByRole('button', { name: 'Manage Repositories' })).toBeTruthy()
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }))
+  const confirm = await screen.findByRole('alertdialog')
+  expect(within(confirm).getByText(/until GitHub is connected again/)).toBeTruthy()
+  await act(async () => {
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Disconnect' }))
+  })
+  await waitFor(() => expect(calls.some((call) => call.method === 'DELETE' && call.path === '/auth/github')).toBe(true))
+  expect(await within(dialog).findByRole('button', { name: 'Connect GitHub' })).toBeTruthy()
+})
+
+test('GitHub on a computer: a code to type on github.com, waiting, and the account it links', async () => {
+  window.matchMedia = realMatchMedia
+  polls = [
+    { status: 'pending', interval: 5 },
+    { status: 'linked', account: linkedAccount },
+  ]
+  wrap(<GitHubSection />)
+  expect(await screen.findByLabelText('Code ABCD-1234')).toBeTruthy()
+  expect(screen.getByText(/Waiting for GitHub/)).toBeTruthy()
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+  })
+  expect(await screen.findByText('octo-account')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Disconnect' })).toBeTruthy()
+})
+
+test('no GitHub App on this desk: the account says so, and the host token still works', async () => {
+  account = { ...unlinked, available: false, installUrl: null }
+  wrap(<PhoneSettingsSheet />)
+  act(() => useSettingsSheet.getState().show('section:github'))
+  const dialog = await screen.findByRole('dialog', { name: 'GitHub' })
+  expect(await within(dialog).findByText('Not available')).toBeTruthy()
+  expect(within(dialog).queryByRole('button', { name: 'Connect GitHub' })).toBeNull()
+  expect(within(dialog).getByRole('button', { name: 'Use a Token Instead' })).toBeTruthy()
 })

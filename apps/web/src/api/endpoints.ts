@@ -40,6 +40,9 @@ import type {
   ReturnedMessage,
   Upload,
   WorktreeOverview,
+  GitHubAccountStatus,
+  GitHubDevicePoll,
+  GitHubDeviceStart,
   GitHubStatus,
   PullRequestDetail,
   PullRequestFiles,
@@ -341,6 +344,25 @@ export function pullRequestFiles(sessionId: string, number: number, repo: string
   return request<PullRequestFiles>(
     `${sessionPath(sessionId)}/pull-request/${number}/files?${pullRequestQuery(repo, fresh)}`,
   )
+}
+
+/** The signed-in account's GitHub link: whether it is connected, and whose. */
+export function githubAccount() {
+  return request<GitHubAccountStatus>('/auth/github')
+}
+
+/** Starts a device-flow sign-in; the account is linked once `githubDevicePoll` says so. */
+export function startGitHubDevice() {
+  return request<GitHubDeviceStart>('/auth/github/device', { method: 'POST', body: json({}) })
+}
+
+export function pollGitHubDevice() {
+  return request<GitHubDevicePoll>('/auth/github/device/poll', { method: 'POST', body: json({}) })
+}
+
+/** Disconnects the account's GitHub. */
+export function unlinkGitHubAccount() {
+  return request<GitHubAccountStatus>('/auth/github', { method: 'DELETE' })
 }
 
 /** Settings → GitHub: whether this host has a token, and whose. `fresh` asks GitHub again. */

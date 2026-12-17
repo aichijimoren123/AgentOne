@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   PhoneBarAction,
   PhoneButtonRow,
@@ -12,7 +12,9 @@ import {
 } from '@/components/mobile/phone-form'
 import { GitHubAvatar } from '@/components/pull-request/GitHubAvatar'
 import { errorMessage } from '@/api/client'
-import { sourceLabel, useGitHubSettings, useTokenForm } from './github-data'
+import { DeviceCodeText, DeviceFlowNote } from './GitHubDevice'
+import { useGitHubDevice } from './github-device'
+import { installationsLabel, sourceLabel, useGitHubAccount, useGitHubSettings, useTokenForm } from './github-data'
 import { TokenNote } from './GitHubSection'
 import { PhoneBarSlot } from './PhoneBarSlot'
 import { usePhoneSheetNav } from './phone-sheet-nav'
@@ -23,11 +25,89 @@ import { usePhoneSheetNav } from './phone-sheet-nav'
  * Connect in the title bar.
  */
 export function PhoneGitHub({ subpath }: { subpath: string }) {
-  if (subpath === 'token') return <TokenPage />
+  if (subpath === 'host/token') return <HostTokenPage />
+  if (subpath === 'host') return <HostTokenAccountPage />
+  if (subpath === 'connect') return <ConnectPage />
   return <AccountPage />
 }
 
 function AccountPage() {
+  const nav = usePhoneSheetNav()
+  const { account, disconnect } = useGitHubAccount()
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function leave() {
+    setBusy(true)
+    try {
+      await disconnect()
+      setConfirming(false)
+    } catch (reason) {
+      setError(errorMessage(reason, 'Could not disconnect.'))
+      setConfirming(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <PhonePage>
+      <PhoneGroup
+        label="Account"
+        footer={account?.available ? undefined : 'This desk has no GitHub App configured yet.'}
+      >
+        {account?.linked ? (
+          <PhoneInfoRow
+            leading={<GitHubAvatar user={{ login: account.login ?? '', avatarUrl: account.avatarUrl }} size={32} />}
+            title={account.login ?? 'Connected'}
+            subtitle={installationsLabel(account)}
+          />
+        ) : account?.available ? (
+          <PhoneNavRow title="Connect GitHub" onClick={() => nav.push('connect', 'Connect GitHub')} />
+        ) : (
+          <PhoneInfoRow title="Not available" subtitle="AGENT_DESK_GITHUB_APP_CLIENT_ID is not set." />
+        )}
+        {account?.linked && account.installUrl && !account.needsReconnect ? (
+          <PhoneNavRow
+            title="Manage Repositories"
+            onClick={() => window.open(account.installUrl as string, '_blank', 'noopener,noreferrer')}
+          />
+        ) : null}
+      </PhoneGroup>
+      {account?.needsReconnect ? (
+        <>
+          <PhoneFormNote tone="error">GitHub needs you to connect again.</PhoneFormNote>
+          <PhoneGroup label="Reconnect">
+            <PhoneNavRow title="Reconnect" onClick={() => nav.push('connect', 'Connect GitHub')} />
+          </PhoneGroup>
+        </>
+      ) : null}
+      {account?.linked ? (
+        <PhoneGroup label="Disconnect">
+          <PhoneButtonRow tone="destructive" onClick={() => setConfirming(true)}>
+            Disconnect
+          </PhoneButtonRow>
+        </PhoneGroup>
+      ) : null}
+      <PhoneGroup label="This Host" footer="Only needed without a browser on the host, or for GitHub Enterprise.">
+        <PhoneNavRow title="Use a Token Instead" onClick={() => nav.push('host', 'Host Token')} />
+      </PhoneGroup>
+      {error ? <PhoneFormNote tone="error">{error}</PhoneFormNote> : null}
+      <PhoneConfirmSheet
+        open={confirming}
+        onOpenChange={setConfirming}
+        message="Chats will no longer show their pull requests until GitHub is connected again."
+        action="Disconnect"
+        busy={busy}
+        onConfirm={() => void leave()}
+      />
+    </PhonePage>
+  )
+}
+
+/** Settings → GitHub → Use a Token Instead: a token pasted on this host, and its Replace and Disconnect. */
+function HostTokenAccountPage() {
   const nav = usePhoneSheetNav()
   const { status, loadError, remove } = useGitHubSettings()
   const [confirming, setConfirming] = useState(false)
@@ -56,7 +136,7 @@ function AccountPage() {
     return (
       <PhonePage>
         <PhoneGroup label="Token" footer={<TokenNote />}>
-          <PhoneNavRow title="Add Token" onClick={() => nav.push('token', 'GitHub Token')} />
+          <PhoneNavRow title="Add Token" onClick={() => nav.push('host/token', 'GitHub Token')} />
         </PhoneGroup>
       </PhonePage>
     )
@@ -74,7 +154,7 @@ function AccountPage() {
           subtitle={sourceLabel(status)}
         />
         {status.source === 'stored' ? (
-          <PhoneNavRow title="Replace Token" onClick={() => nav.push('token', 'Replace Token')} />
+          <PhoneNavRow title="Replace Token" onClick={() => nav.push('host/token', 'Replace Token')} />
         ) : null}
       </PhoneGroup>
       {status.error ? <PhoneFormNote tone="error">{status.error}</PhoneFormNote> : null}
@@ -100,8 +180,48 @@ function AccountPage() {
   )
 }
 
+/** The code to type on github.com/login/device, and one button that copies it and opens that page. */
+function ConnectPage() {
+  const nav = usePhoneSheetNav()
+  const { apply } = useGitHubAccount()
+  // Linked: back to the account, which now shows it.
+  const { view, begin } = useGitHubDevice((linked) => {
+    apply(linked)
+    nav.back()
+  })
+  // A code as the page opens: `begin` is stable for the page's life, so this runs once.
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current) return
+    started.current = true
+    void begin()
+  }, [begin])
+  return (
+    <PhonePage>
+      <PhoneGroup title="Sign in with GitHub" footer="Nothing is changed on GitHub: the desk only reads pull requests.">
+        <div className="flex min-h-16 flex-col justify-center gap-1.5 py-3">
+          {view.start ? (
+            <DeviceCodeText code={view.start.userCode} />
+          ) : (
+            <span className="text-body text-muted-foreground">Asking GitHub for a code…</span>
+          )}
+          <span role="status" className="text-footnote text-muted-foreground">
+            <DeviceFlowNote view={view} />
+          </span>
+        </div>
+        <PhoneButtonRow tone="action" onClick={view.open} disabled={!view.start}>
+          {view.state === 'expired' || view.state === 'denied' ? 'Get a New Code' : 'Copy Code & Open GitHub'}
+        </PhoneButtonRow>
+      </PhoneGroup>
+      <p className="px-1 text-footnote text-muted-foreground">
+        Type or paste this code there, the way a TV app signs in. This page finishes on its own once GitHub confirms.
+      </p>
+    </PhonePage>
+  )
+}
+
 /** Paste a token: one field, Connect in the title bar, and the keyboard's Go connects too. Back on success. */
-function TokenPage() {
+function HostTokenPage() {
   const nav = usePhoneSheetNav()
   const { save } = useGitHubSettings()
   const form = useTokenForm(save, () => nav.back())

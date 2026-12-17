@@ -39,6 +39,16 @@ import {
 } from './protocol.ts'
 import { createPusher, isPushKind, type PushMessage } from '../push/push.ts'
 import {
+  GITHUB_HEADER,
+  createGitHubAccounts,
+  encodeAccountToken,
+  mountGitHubAccountRoutes,
+  readsGitHub,
+  type GitHubAppConfig,
+} from '../github/account.ts'
+import type { GitHubFetch } from '../github/github-api.ts'
+import { createSecretBox } from '../github/secret-box.ts'
+import {
   clearPendingBindCodes,
   consumeBindCodeAndCreateTerminal,
   createTerminal,
@@ -94,6 +104,10 @@ export type GatewayOptions = {
   webDir?: string
   /** Tests: see every notification a terminal sends up. */
   onNotify?: (message: PushMessage) => void
+  /** Calls GitHub for accounts' GitHub links. Tests pass a fake. */
+  githubFetch?: GitHubFetch
+  /** The GitHub App accounts link with; undefined reads `AGENT_DESK_GITHUB_APP_*`. */
+  githubApp?: GitHubAppConfig | null
 }
 
 type LinkData = { terminalId: string }
@@ -134,6 +148,13 @@ export function createGateway(options: GatewayOptions) {
   const db = openHubDatabase(options.dataDir)
   const events = createHub()
   const pusher = createPusher({ db, subject: deskEnv().AGENT_DESK_PUSH_SUBJECT })
+  // Accounts live here, so their GitHub links do; hosts get the token on the requests that read GitHub.
+  const githubAccounts = createGitHubAccounts({
+    db,
+    box: createSecretBox(options.dataDir),
+    fetch: options.githubFetch,
+    ...(options.githubApp !== undefined ? { config: () => options.githubApp ?? null } : {}),
+  })
   const links = new Map<string, Link>()
   const joins = new Map<string, JoinRequest>()
   let joinFailures: number[] = []
@@ -223,6 +244,9 @@ export function createGateway(options: GatewayOptions) {
       if (body.length === 0) body = null
     }
     if (request.signal.aborted) return Response.json({ error: 'The request was cancelled.' }, 499)
+    // The account's GitHub token, only on requests that read GitHub and never kept by the host
+    // (docs/plan/github.md §4.4). Read before the link is checked again: renewing it may wait on GitHub.
+    const account = userId && readsGitHub(path) ? await githubAccounts.token(userId).catch(() => null) : null
 
     // Re-read after awaiting request body: the terminal may have disconnected or reconnected meanwhile.
     const link = links.get(terminalId)
@@ -238,10 +262,11 @@ export function createGateway(options: GatewayOptions) {
     if (path.startsWith('/api/hooks/')) {
       // Webhook deliveries: the terminal checks the signature, which may sit in any header.
       request.headers.forEach((value, name) => {
-        if (!['cookie', 'host', 'connection', DEVICE_HEADER].includes(name)) headers[name] = value
+        if (!['cookie', 'host', 'connection', DEVICE_HEADER, GITHUB_HEADER].includes(name)) headers[name] = value
       })
     }
     if (device) headers[DEVICE_HEADER] = encodeDevice(device)
+    if (account) headers[GITHUB_HEADER] = encodeAccountToken(account)
 
     const id = randomBytes(9).toString('base64url')
     return new Promise<Response>((resolveResponse) => {
@@ -424,6 +449,8 @@ export function createGateway(options: GatewayOptions) {
     profile,
     isPublic: (path) => path.startsWith('/api/link/') || /^\/api\/terminals\/[^/]+\/hooks\//.test(path),
   })
+
+  mountGitHubAccountRoutes(app, githubAccounts)
 
   app.get('/api/health', (c) => c.json({ ok: true, service: 'agent-desk', mode: 'hub', version: VERSION }))
 

@@ -643,6 +643,30 @@ export type PullRequestState = 'open' | 'closed' | 'merged'
 
 export type GitHubUser = { login: string; avatarUrl: string | null }
 
+/** The signed-in account's GitHub link (Settings → GitHub → Account), from `/auth/github`. */
+export type GitHubAccountStatus = {
+  /** This desk has a GitHub App to connect with. */
+  available: boolean
+  linked: boolean
+  login: string | null
+  avatarUrl: string | null
+  /** The token stopped working: connect again. */
+  needsReconnect: boolean
+  /** Where to install the App on repositories, when known. */
+  installUrl: string | null
+  /** Accounts or organizations the App is installed on, that this user can see. */
+  installations: number | null
+}
+
+/** A device-flow sign-in for GitHub: type this code on github.com. */
+export type GitHubDeviceStart = { userCode: string; verificationUri: string; expiresAt: number; interval: number }
+
+export type GitHubDevicePoll =
+  | { status: 'pending' | 'slow_down'; interval: number }
+  | { status: 'expired' | 'denied' | 'none' }
+  | { status: 'error'; error: string }
+  | { status: 'linked'; account: GitHubAccountStatus }
+
 /** Settings → GitHub. The token itself never comes back from the server. */
 export type GitHubStatus = {
   connected: boolean

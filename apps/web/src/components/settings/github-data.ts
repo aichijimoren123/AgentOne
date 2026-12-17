@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { resetPullRequestCache } from '@/hooks/use-pull-request'
-import type { GitHubStatus } from '@/types'
+import type { GitHubAccountStatus, GitHubStatus } from '@/types'
 
 /** Where a GitHub token is made, with the permission the PR page needs already asked for. */
 export const NEW_TOKEN_URL =
@@ -86,4 +86,65 @@ export function useTokenForm(save: (token: string) => Promise<void>, onSaved: ()
 
 export function sourceLabel(status: GitHubStatus) {
   return status.source === 'env' ? 'From AGENT_DESK_GITHUB_TOKEN on this host' : 'A token saved on this host'
+}
+
+/** The last account answer, shared by every part of Settings → GitHub so a link shows everywhere at once. */
+let lastAccount: GitHubAccountStatus | null = null
+const accountListeners = new Set<(account: GitHubAccountStatus) => void>()
+
+function setAccount(next: GitHubAccountStatus) {
+  lastAccount = next
+  for (const listener of accountListeners) listener(next)
+}
+
+/**
+ * The signed-in account's GitHub link (docs/plan/github.md §4): whether it is connected and whose, connecting with
+ * GitHub's device flow, and disconnecting. A change shows in every part of the page and makes every chat look for
+ * its pull requests again.
+ */
+export function useGitHubAccount() {
+  const [account, setLocal] = useState<GitHubAccountStatus | null>(lastAccount)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    accountListeners.add(setLocal)
+    let live = true
+    api.githubAccount().then(
+      (next) => live && setAccount(next),
+      (reason: unknown) => live && setError(errorMessage(reason, 'Could not read the GitHub account.')),
+    )
+    return () => {
+      live = false
+      accountListeners.delete(setLocal)
+    }
+  }, [])
+
+  const apply = useCallback((next: GitHubAccountStatus) => {
+    setAccount(next)
+    resetPullRequestCache()
+  }, [])
+
+  async function disconnect() {
+    apply(await api.unlinkGitHubAccount())
+  }
+
+  return { account, error, apply, disconnect }
+}
+
+/** Tests start from nothing. */
+export function resetGitHubAccount() {
+  lastAccount = null
+}
+
+/** How often to ask GitHub whether the code was typed in, in milliseconds. */
+export function pollDelay(interval: number) {
+  return Math.max(5, interval) * 1000
+}
+
+/** The line under the account: how many accounts the App is installed on, or that it needs connecting again. */
+export function installationsLabel(account: GitHubAccountStatus) {
+  if (account.needsReconnect) return 'GitHub needs you to connect again.'
+  if (account.installations === null) return 'Connected'
+  if (account.installations === 0) return 'Not installed on any repository yet'
+  return `Installed on ${account.installations} ${account.installations === 1 ? 'account' : 'accounts'}`
 }

@@ -20,6 +20,7 @@ import { createGateway, type Gateway } from './gateway.ts'
 import { createTerminal } from './terminal-store.ts'
 import { DEVICE_HEADER, encodeDevice } from './protocol.ts'
 import type { PushMessage } from '../push/push.ts'
+import type { GitHubFetch } from '../github/github-api.ts'
 import {
   bindWithCode,
   connectToHub,
@@ -47,6 +48,50 @@ let adminCodes: AdminCodeNotice[]
 let resetCodes: PasswordResetNotice[]
 /** Admin codes the terminal printed on its own console. */
 let terminalCodes: AdminCodeNotice[]
+/** Requests to the fake GitHub: who made it (the hub or the terminal), the path, and the token it carried. */
+let githubCalls: { from: 'hub' | 'terminal'; path: string; token: string | null }[]
+
+/** A GitHub that links an account through the device flow and lists one pull request on `feature/pr`. */
+function fakeGitHub(from: 'hub' | 'terminal'): GitHubFetch {
+  return async (input, init) => {
+    const url = new URL(input)
+    const token = new Headers(init?.headers).get('authorization')
+    githubCalls.push({ from, path: `${url.pathname}${url.search}`, token })
+    if (url.pathname === '/login/device/code') {
+      return Response.json({
+        device_code: 'dev',
+        user_code: 'ABCD-1234',
+        verification_uri: 'https://github.com/login/device',
+        expires_in: 900,
+        interval: 5,
+      })
+    }
+    if (url.pathname === '/login/oauth/access_token')
+      return Response.json({
+        access_token: 'ghu_account',
+        expires_in: 28800,
+        refresh_token: 'ghr_account',
+        refresh_token_expires_in: 15897600,
+      })
+    if (url.pathname === '/user') return Response.json({ id: 7, login: 'octo', avatar_url: null })
+    if (url.pathname === '/user/installations') return Response.json({ total_count: 1 })
+    if (url.pathname === '/repos/acme/app/pulls') {
+      return Response.json([
+        {
+          number: 9,
+          title: 'PR from the hub',
+          html_url: 'https://github.com/acme/app/pull/9',
+          state: 'open',
+          merged_at: null,
+          draft: false,
+          head: { ref: 'feature/pr' },
+          base: { ref: 'main' },
+        },
+      ])
+    }
+    return Response.json({ message: 'Not Found' }, { status: 404 })
+  }
+}
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'agent-desk-hub-'))
@@ -59,11 +104,14 @@ beforeEach(async () => {
   terminalCodes = []
   statuses = []
   link = null
+  githubCalls = []
   gateway = createGateway({
     dataDir: join(dir, 'hub'),
     onNotify: (message) => notified.push(message),
     onAdminCode: (notice) => adminCodes.push(notice),
     onPasswordResetCode: (notice) => resetCodes.push(notice),
+    githubFetch: fakeGitHub('hub'),
+    githubApp: { clientId: 'Iv1.test', clientSecret: null, slug: 'agent-desk' },
   })
   server = serve()
   hubUrl = `http://127.0.0.1:${server.port}`
@@ -84,6 +132,7 @@ beforeEach(async () => {
     identity: 'link',
     notify: (message) => link?.notify(message),
     onAdminCode: (notice) => terminalCodes.push(notice),
+    githubFetch: fakeGitHub('terminal'),
   })
 })
 
@@ -967,4 +1016,75 @@ test('large compressible JSON responses cross the hub link transparently via bin
   link!.close()
   await until(() => !gateway.online(id), Boolean, 'terminal offline after close')
   expect((await call(`${base}/sessions`, cookie)).status).toBe(503)
+})
+
+test("a host reads a chat's pull request with the account's GitHub, linked on the hub and never stored on the host", async () => {
+  // The terminal's project folder is a repository on a branch with a pull request.
+  const git = (...args: string[]) =>
+    Bun.spawnSync(['git', ...args], {
+      cwd: workspace,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'T',
+        GIT_AUTHOR_EMAIL: 't@e.c',
+        GIT_COMMITTER_NAME: 'T',
+        GIT_COMMITTER_EMAIL: 't@e.c',
+      },
+    })
+  git('init', '-q', '-b', 'main')
+  git('add', '-A')
+  git('-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'first')
+  git('checkout', '-q', '-b', 'feature/pr')
+  git('remote', 'add', 'origin', 'git@github.com:acme/app.git')
+
+  const cookie = await pair()
+  const terminalId = await joinAndConnect(cookie)
+  const base = `/api/terminals/${terminalId}`
+  const project = (await json(await call(`${base}/projects`, cookie))).projects[0]
+  const session = (
+    await json(await call(`${base}/sessions`, cookie, { body: { projectId: project.id, approvalMode: 'full' } }))
+  ).session
+
+  // Before linking: the host has no token, so it does not ask GitHub.
+  const before = await json(await call(`${base}/sessions/${session.id}/pull-requests`, cookie))
+  expect(before.unavailable).toContain('Connect GitHub')
+  expect(githubCalls.filter((item) => item.from === 'terminal')).toEqual([])
+
+  // Link GitHub on the hub, with a code typed on github.com.
+  expect((await json(await call('/auth/github', cookie))).available).toBe(true)
+  expect((await json(await call('/auth/github/device', cookie, { body: {} }))).userCode).toBe('ABCD-1234')
+  const linked = await json(await call('/auth/github/device/poll', cookie, { body: {} }))
+  expect(linked).toMatchObject({ status: 'linked', account: { linked: true, login: 'octo', installations: 1 } })
+
+  // Now the host reads it with the account's token, which the hub sent along.
+  const after = await json(await call(`${base}/sessions/${session.id}/pull-requests?fresh=1`, cookie))
+  expect(after.unavailable).toBeUndefined()
+  expect(after.pullRequests.map((item: { number: number; source: string }) => [item.number, item.source])).toEqual([
+    [9, 'branch'],
+  ])
+  const asked = githubCalls.filter((item) => item.from === 'terminal')
+  expect(asked.length).toBeGreaterThan(0)
+  expect(asked.every((item) => item.token === 'Bearer ghu_account')).toBe(true)
+
+  // Nothing about GitHub was kept on the host, and other requests never carry the token.
+  const hostDb = terminal.db
+  expect(hostDb.query("SELECT COUNT(*) AS n FROM desk_settings WHERE key LIKE 'github%'").get()).toEqual({ n: 0 })
+  expect(hostDb.query('SELECT COUNT(*) AS n FROM github_links').get()).toEqual({ n: 0 })
+
+  // A browser cannot send its own token header to a host: the hub drops it.
+  const forged = await call(`${base}/sessions/${session.id}/pull-requests?fresh=1`, cookie, {
+    headers: {
+      'x-agent-desk-github': Buffer.from(JSON.stringify({ token: 'ghu_forged', login: 'x' })).toString('base64url'),
+    },
+  })
+  expect(forged.ok).toBe(true)
+  expect(githubCalls.some((item) => item.token === 'Bearer ghu_forged')).toBe(false)
+
+  // Disconnected on the hub: the host goes back to not asking.
+  await call('/auth/github', cookie, { method: 'DELETE' })
+  githubCalls = []
+  const gone = await json(await call(`${base}/sessions/${session.id}/pull-requests?fresh=1`, cookie))
+  expect(gone.unavailable).toContain('Connect GitHub')
+  expect(githubCalls.filter((item) => item.from === 'terminal')).toEqual([])
+  await settled(base, cookie, session.id).catch(() => {})
 })
