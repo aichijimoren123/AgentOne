@@ -3,7 +3,7 @@ import { AdminConfirmProvider } from '@/components/admin/AdminConfirmProvider'
 import { AuthGate } from '@/components/auth/AuthGate'
 import { HostsPage } from '@/components/hosts/HostsPage'
 import { RemoteControlPage } from '@/components/mobile/RemoteControlPage'
-import { SettingsPage } from '@/components/settings/SettingsPage'
+import { SettingsDialog, SettingsPage } from '@/components/settings/SettingsPage'
 import { useHashRoute } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { lazyNamed, whenIdle } from '@/lib/lazy'
@@ -29,12 +29,18 @@ export function Workspace() {
   // The hub shell (host list, hub settings) runs without a <ChatProvider>: chat notices
   // live in AppShell, which only mounts once a host is open.
   if (hubShell) {
-    if (route.name === 'settings') {
-      return <SettingsPage section={route.section} />
+    if (isPhone) {
+      if (route.name === 'settings') return <SettingsPage section={route.section} />
+      // Phone lands on Remote Control.
+      return <RemoteControlPage />
     }
-    // Phone lands on Remote Control. Desktop keeps the host list.
-    if (isPhone) return <RemoteControlPage />
-    return <HostsPage />
+    // Desktop keeps the host list, with Settings as a dialog over it.
+    return (
+      <>
+        <HostsPage />
+        <SettingsDialog open={route.name === 'settings'} section={route.name === 'settings' ? route.section : null} />
+      </>
+    )
   }
 
   return (

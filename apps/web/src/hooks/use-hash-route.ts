@@ -18,7 +18,7 @@ import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
  * - `#/hosts/<id>/new` and `#/new`: a new chat
  * - `#/review`: code review
  * - `#/plugins/<tab>`: MCP servers & skills
- * - `#/settings/<section>`: settings
+ * - `#/settings/<section>`: settings (a dialog over the page on desktop, a sheet on a phone)
  */
 export type PluginTab = 'mcps' | 'skills'
 
@@ -100,6 +100,7 @@ export function useHashRoute(): Route {
     routeSetters.add(setHash)
     const onChange = (event: Event) => {
       const next = parseHashRoute(window.location.hash)
+      const overlay = settingsOverlayToggle(currentRoute, next)
       const changedPane = paneKey(next) !== paneKey(currentRoute)
       currentRoute = next
       // A slide has started but not yet snapshotted the page it leaves. Each hook listens for itself, so
@@ -111,7 +112,8 @@ export function useHashRoute(): Route {
       // `navigate` dispatches this event itself, inside the transition it already started. After an iOS
       // edge swipe (or Android's predictive Back) the browser has already animated the page away, so a
       // second slide would play the same move twice.
-      if (transitionDepth > 0 || !changedPane || browserAnimated(event)) {
+      // Desktop Settings is a dialog over the page: it fades in and out on its own, so nothing slides.
+      if (transitionDepth > 0 || !changedPane || overlay || browserAnimated(event)) {
         update()
         return
       }
@@ -161,12 +163,17 @@ export function navigate(path: string, options?: NavigateOptions) {
   const next = parseHashRoute(path ? `#${path.replace(/^#/, '')}` : '')
   // Section and plugin-tab changes stay in the same pane; the pill handles those.
   const samePane = paneKey(next) === paneKey(currentRoute)
+  const overlay = settingsOverlayToggle(currentRoute, next)
+  // Opening the Settings dialog marks its history entry, so closing it can go Back to the page it covers.
+  if (overlay && next.name === 'settings' && !options?.replace) {
+    options = { ...options, state: { ...(options?.state as object | undefined), [SETTINGS_OVERLAY_STATE]: true } }
+  }
   document.documentElement.dataset.nav = stackDirection(currentRoute, next)
   currentRoute = next
   // `pushState` plus a synchronous event. Assigning `location.hash` fires `hashchange`
   // on a later task, which would start a second transition and abort the first.
   const apply = () => writeHash(path, options)
-  if (samePane) {
+  if (samePane || overlay) {
     apply()
     return
   }
@@ -181,6 +188,27 @@ export function navigate(path: string, options?: NavigateOptions) {
     // found nothing to change and sent no event. Render it either way.
     renderRoute()
   })
+}
+
+/** History state on the entry that opened the desktop Settings dialog from a page in the app. */
+export const SETTINGS_OVERLAY_STATE = 'settingsOverlay'
+
+/** Desktop Settings opening over a page, or closing back to it: a dialog, not a page change. */
+export function settingsOverlayToggle(from: Route, to: Route) {
+  return !phoneViewport() && (from.name === 'settings') !== (to.name === 'settings')
+}
+
+/**
+ * Closes the desktop Settings dialog. Opened from a page in the app, it goes Back to that page, so the
+ * history has no Settings entry left behind; opened from a link or a reload, it replaces the URL.
+ */
+export function closeSettings(fallback = chatRoutePath()) {
+  const state = history.state as Record<string, unknown> | null
+  if (state?.[SETTINGS_OVERLAY_STATE]) {
+    history.back()
+    return
+  }
+  navigate(fallback, { replace: true })
 }
 
 /**

@@ -1,68 +1,96 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Search, type LucideIcon } from 'lucide-react'
+import { useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
+import { Search, XIcon, type LucideIcon } from 'lucide-react'
 import { HostOfflineNotice } from '@/components/chat/HostOfflineNotice'
 import { UserMenu } from '@/components/sidebar/UserMenu'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
-import { chatRoutePath, navigate } from '@/hooks/use-hash-route'
+import { closeSettings, navigate } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import { cn } from '@/lib/utils'
 import { PhoneSettingsRoute } from './PhoneSettings'
 import { matchesQuery, useSettingsSections } from './settings-sections'
 
-/** Phones open Settings as a sheet over the page (PhoneSettings); wider screens get the sidebar layout. */
+/**
+ * A settings route (`#/settings/<id>`). Phones open Settings as a sheet over the page (PhoneSettings); wider
+ * screens show it as a dialog over the page that stays behind it (`SettingsDialog`).
+ */
 export function SettingsPage({ section }: { section: string | null }) {
   const isPhone = useMediaQuery('(max-width: 767px)')
-  return isPhone ? <PhoneSettingsRoute section={section} /> : <DesktopSettings section={section} />
+  return isPhone ? <PhoneSettingsRoute section={section} /> : <SettingsDialog open section={section} />
 }
 
 /**
- * Settings in the same frame as chats: a sidebar with Back, search, and sections on the left,
- * the section in a centered column on the right.
+ * Settings on desktop (DESIGN.md → Settings): a large dialog over the page you were on, the way the phone's
+ * sheet is. Settings are a quick task you come back from, so the chat stays in sight, dimmed, and ✕, Escape, a
+ * click outside, or Back return to it as it was. Inside: search and the sections on the left, the section on
+ * the right. Choosing a section replaces the URL, so Back closes the dialog instead of walking the sections.
  */
-function DesktopSettings({ section }: { section: string | null }) {
-  const { sections, chosen, fallback, hub, activeHost, hostOffline } = useSettingsSections(section)
+export function SettingsDialog({ open, section }: { open: boolean; section: string | null }) {
+  // While it fades out the route is already the page behind; keep showing the section it closed on.
+  const [shown, setShown] = useState(section)
+  if (open && shown !== section) setShown(section)
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) closeSettings()
+      }}
+    >
+      <DialogContent
+        showCloseButton={false}
+        initialFocus={searchRef}
+        className="flex h-[min(820px,calc(100dvh-48px))] w-[min(1120px,calc(100vw-48px))] max-w-none gap-0 overflow-hidden bg-background p-0 sm:max-w-none"
+      >
+        <DialogTitle className="sr-only">Settings</DialogTitle>
+        <SettingsBody section={shown} searchRef={searchRef} />
+        <DialogPrimitive.Close
+          render={<Button variant="ghost" size="icon-sm" className="absolute top-3.5 right-3.5 text-foreground/70" />}
+        >
+          <XIcon />
+          <span className="sr-only">Close</span>
+        </DialogPrimitive.Close>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function SettingsBody({
+  section,
+  searchRef,
+}: {
+  section: string | null
+  searchRef: RefObject<HTMLInputElement | null>
+}) {
+  const { sections, chosen, fallback, hostOffline } = useSettingsSections(section)
   const [query, setQuery] = useState('')
   const current = chosen ?? fallback
   const needle = query.trim().toLowerCase()
   const matches = needle ? sections.filter((item) => matchesQuery(item, needle)) : sections
   const navRef = useRef<HTMLElement>(null)
-  const desktopNav = useMediaQuery('(min-width: 768px)')
   const shown = matches.some((item) => item.id === current.id)
   const indicatorRef = useSlidingIndicator({
     containerRef: navRef,
     activeKey: shown ? current.id : null,
     layoutKey: matches.map((item) => item.id).join('|'),
-    axis: desktopNav ? 'vertical' : 'horizontal',
+    axis: 'vertical',
   })
+  const choose = (id: string) => navigate(`/settings/${id}`, { replace: true })
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-shell md:flex-row">
-      <aside
-        aria-label="Settings"
-        style={{ viewTransitionName: 'sidebar' }}
-        className="flex shrink-0 flex-col border-b border-sidebar-border bg-sidebar text-sidebar-foreground md:w-[272px] md:border-b-0"
-      >
+    <>
+      <aside aria-label="Settings" className="flex w-[248px] shrink-0 flex-col bg-sidebar text-sidebar-foreground">
         <div className="px-2 pt-3">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate(chatRoutePath())}
-            className="h-8 gap-2 px-2.5 text-sm font-normal text-foreground/75 hover:bg-surface-hover hover:text-foreground"
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            {hub && !activeHost ? 'Hosts' : 'Back'}
-          </Button>
-        </div>
-
-        <div className="px-2 pt-2">
           <InputGroup className="h-8 bg-card">
             <InputGroupAddon>
               <Search />
             </InputGroupAddon>
             <InputGroupInput
+              ref={searchRef}
               type="search"
               value={query}
               placeholder="Search settings"
@@ -70,8 +98,13 @@ function DesktopSettings({ section }: { section: string | null }) {
               className="[&::-webkit-search-cancel-button]:hidden"
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Escape') setQuery('')
-                if (event.key === 'Enter' && matches[0]) navigate(`/settings/${matches[0].id}`)
+                // Escape clears a search first; with nothing typed it closes the dialog.
+                if (event.key === 'Escape' && query) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setQuery('')
+                }
+                if (event.key === 'Enter' && matches[0]) choose(matches[0].id)
               }}
             />
           </InputGroup>
@@ -80,7 +113,7 @@ function DesktopSettings({ section }: { section: string | null }) {
         <nav
           ref={navRef}
           aria-label="Settings sections"
-          className="relative flex scroll-fade-x scrollbar-none gap-0.5 overflow-x-auto px-2 py-3 md:scroll-fade-none md:flex-col md:overflow-visible"
+          className="relative flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-3"
         >
           <div
             ref={indicatorRef}
@@ -88,7 +121,16 @@ function DesktopSettings({ section }: { section: string | null }) {
             className="pointer-events-none absolute top-0 left-0 z-0 rounded-lg bg-sidebar-accent opacity-0"
           />
           {matches.map(({ id, label, icon: Icon }) => (
-            <NavLink key={id} href={`#/settings/${id}`} icon={Icon} active={id === current.id}>
+            <NavLink
+              key={id}
+              href={`#/settings/${id}`}
+              icon={Icon}
+              active={id === current.id}
+              onClick={(event) => {
+                event.preventDefault()
+                choose(id)
+              }}
+            >
               {label}
             </NavLink>
           ))}
@@ -97,16 +139,11 @@ function DesktopSettings({ section }: { section: string | null }) {
           ) : null}
         </nav>
 
-        <div className="mt-auto hidden md:block">
-          <UserMenu />
-        </div>
+        <UserMenu />
       </aside>
 
-      <main
-        style={{ viewTransitionName: 'vessel' }}
-        className="min-h-0 flex-1 overflow-y-auto bg-background md:my-2 md:mr-2 md:rounded-(--radius-surface) md:border md:border-border"
-      >
-        <div className="mx-auto w-full max-w-[760px] px-4 pt-8 pb-16 sm:px-6 md:pt-14">
+      <main key={current.id} className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background">
+        <div className="mx-auto w-full max-w-[720px] px-8 pt-10 pb-16">
           <h1 className="px-2 text-xl font-semibold tracking-[-0.01em] font-stretch-normal">{current.label}</h1>
           {current.description ? (
             <p className="mt-1 px-2 text-sm text-muted-foreground">{current.description}</p>
@@ -120,7 +157,7 @@ function DesktopSettings({ section }: { section: string | null }) {
           </div>
         </div>
       </main>
-    </div>
+    </>
   )
 }
 
@@ -128,16 +165,19 @@ function NavLink({
   href,
   icon: Icon,
   active = false,
+  onClick,
   children,
 }: {
   href: string
   icon: LucideIcon
   active?: boolean
+  onClick?: (event: MouseEvent<HTMLAnchorElement>) => void
   children: ReactNode
 }) {
   return (
     <a
       href={href}
+      onClick={onClick}
       aria-current={active ? 'page' : undefined}
       className={cn(
         'relative z-1 flex h-8 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors',
