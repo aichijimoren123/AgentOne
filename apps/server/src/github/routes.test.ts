@@ -312,3 +312,176 @@ test('the detail of a linked PR in another repository is readable; an unrelated 
   await t.json(t.get(`/api/sessions/${session.id}/pull-request/3?repo=evil/repo`), 502).catch(() => {})
   expect(calls.some((call) => call.startsWith('/repos/evil/'))).toBe(false)
 })
+
+test('Connect GitHub in one tap: off to GitHub with a browser cookie, back through the callback, linked', async () => {
+  await t.close()
+  repo.remove()
+  repo = makeRepo()
+  calls = []
+  answer = (path) => {
+    if (path === '/login/oauth/access_token') return Response.json({ access_token: 'ghu_web', expires_in: 28800 })
+    if (path === '/user') return Response.json({ id: 42, login: 'octo', avatar_url: null })
+    if (path.startsWith('/user/installations')) return Response.json({ total_count: 1 })
+    return Response.json([])
+  }
+  t = await openTestDesk({
+    workspace: repo.path,
+    githubFetch,
+    githubApp: { clientId: 'Iv1.test', clientSecret: 'shh', slug: 'agent-desk' },
+    publicUrl: 'https://desk.example',
+  })
+  expect((await t.json(t.get('/auth/github'))).web).toBe(true)
+
+  const left = await t.post('/auth/github/authorize', { returnTo: '#/settings/github' })
+  expect(left.status).toBe(200)
+  const { url } = (await left.json()) as { url: string }
+  const sent = new URL(url)
+  expect(sent.searchParams.get('redirect_uri')).toBe('https://desk.example/auth/github/callback')
+  const cookie = (left.headers.getSetCookie?.() ?? []).find((value) => value.startsWith('agent_desk_github_state='))
+  expect(cookie).toContain('HttpOnly')
+  expect(cookie).toContain('Path=/auth/github')
+  expect(cookie).toContain('SameSite=Lax')
+  const nonce = (cookie as string).split(';')[0]
+
+  const back = (query: string, withNonce: boolean) =>
+    t.desk.app.request(
+      `/auth/github/callback?${query}`,
+      { headers: withNonce ? { cookie: nonce } : {} },
+      { requestIP: () => ({ address: '127.0.0.1' }) },
+    )
+
+  // Without the browser's cookie (a link sent by someone else), GitHub's code is not even exchanged.
+  const forged = await back(`code=abc&state=${sent.searchParams.get('state')}`, false)
+  expect(forged.status).toBe(302)
+  expect(forged.headers.get('location')).toStartWith('/?github=error')
+  expect(calls.some((call) => call.includes('access_token'))).toBe(false)
+
+  // Started again, and finished in the browser that started it.
+  const again = await t.post('/auth/github/authorize', { returnTo: '#/settings/github' })
+  const state = new URL(((await again.json()) as { url: string }).url).searchParams.get('state')
+  const ownNonce = (again.headers.getSetCookie?.() ?? [])
+    .find((value) => value.startsWith('agent_desk_github_state='))!
+    .split(';')[0]
+  const finished = await t.desk.app.request(
+    `/auth/github/callback?code=abc&state=${state}`,
+    { headers: { cookie: ownNonce } },
+    { requestIP: () => ({ address: '127.0.0.1' }) },
+  )
+  expect(finished.status).toBe(302)
+  expect(finished.headers.get('location')).toBe('/?github=linked#/settings/github')
+  expect(await t.json(t.get('/auth/github'))).toMatchObject({ linked: true, login: 'octo', installations: 1 })
+})
+
+test('without the App’s secret, one-tap Connect is refused and the code is the way', async () => {
+  await t.close()
+  t = await openTestDesk({
+    workspace: repo.path,
+    githubFetch,
+    githubApp: { clientId: 'Iv1.test', clientSecret: null, slug: null },
+  })
+  expect(await t.json(t.get('/auth/github'))).toMatchObject({ available: true, web: false })
+  const refused = await t.json(t.post('/auth/github/authorize', { returnTo: '#/settings/github' }), 409)
+  expect(refused.error).toContain('use a code instead')
+})
+
+/** Links the desk's account to GitHub with the code flow, against `answer`'s GitHub. */
+async function linkAccount() {
+  await t.json(t.post('/auth/github/device', {}))
+  const linked = await t.json(t.post('/auth/github/device/poll', {}))
+  expect(linked.status).toBe('linked')
+}
+
+test('the App not installed on a repository: its PRs say so, with where to install it; Repositories lists them', async () => {
+  await t.close()
+  t = await openTestDesk({
+    workspace: repo.path,
+    githubFetch,
+    githubApp: { clientId: 'Iv1.test', clientSecret: null, slug: 'agent-desk' },
+  })
+  repo.git('checkout', '-q', 'main')
+  // A second project, in a repository of an owner the App is installed on, but not on this repository.
+  const docs = makeRepo()
+  docs.git('remote', 'add', 'origin', 'https://github.com/octo/docs.git')
+  await t.addProject('docs', docs.path)
+
+  const routes: Record<string, unknown> = {
+    '/login/device/code': {
+      device_code: 'd',
+      user_code: 'ABCD-1234',
+      verification_uri: 'https://github.com/login/device',
+      expires_in: 900,
+      interval: 5,
+    },
+    '/login/oauth/access_token': { access_token: 'ghu_account', expires_in: 28800 },
+    '/user': { id: 7, login: 'octo', avatar_url: null },
+    '/user/installations?per_page=1': { total_count: 1 },
+    // Installed on octo, on chosen repositories only: octo/app, not octo/docs; nothing on acme.
+    '/user/installations?per_page=100': {
+      installations: [
+        {
+          id: 5,
+          html_url: 'https://github.com/settings/installations/5',
+          repository_selection: 'selected',
+          account: { login: 'octo' },
+        },
+      ],
+    },
+    '/user/installations/5/repositories?per_page=100&page=1': { repositories: [{ full_name: 'octo/app' }] },
+  }
+  answer = (path) =>
+    path in routes ? Response.json(routes[path]) : Response.json({ message: 'Not Found' }, { status: 404 })
+  await linkAccount()
+
+  // The chat made a PR in acme/app (origin), which GitHub will not show: the App is not on acme.
+  const session = await t.newSession()
+  ranCommand(session.id, 'gh pr create --fill', 'https://github.com/acme/app/pull/62\n')
+  const body = await t.json(t.get(`/api/sessions/${session.id}/pull-requests`))
+  expect(body.pullRequests).toEqual([
+    {
+      repo: 'acme/app',
+      number: 62,
+      url: 'https://github.com/acme/app/pull/62',
+      source: 'created',
+      summary: null,
+      blocked: { reason: 'not-installed', installUrl: 'https://github.com/apps/agent-desk/installations/new' },
+    },
+  ])
+
+  // Settings → GitHub → Repositories: not installed first, each with where to fix it.
+  const repos = await t.json(t.get('/api/github/repos'))
+  expect(repos.repos).toEqual([
+    {
+      repo: 'acme/app',
+      projects: [expect.any(String)],
+      installed: false,
+      installUrl: 'https://github.com/apps/agent-desk/installations/new',
+    },
+    {
+      repo: 'octo/docs',
+      projects: ['docs'],
+      installed: false,
+      installUrl: 'https://github.com/settings/installations/5',
+    },
+  ])
+
+  // Installed on octo/docs now (back from GitHub): `fresh` asks again.
+  routes['/user/installations/5/repositories?per_page=100&page=1'] = {
+    repositories: [{ full_name: 'octo/app' }, { full_name: 'octo/docs' }],
+  }
+  const after = await t.json(t.get('/api/github/repos?fresh=1'))
+  expect(after.repos.find((item: { repo: string }) => item.repo === 'octo/docs').installed).toBe(true)
+  docs.remove()
+})
+
+test('with a pasted token instead of the account, nothing is said about installing', async () => {
+  await connect()
+  const repos = await t.json(t.get('/api/github/repos'))
+  expect(repos).toEqual({ repos: null })
+  const session = await t.newSession()
+  repo.git('checkout', '-q', 'main')
+  ranCommand(session.id, 'gh pr create --fill', 'https://github.com/acme/app/pull/62\n')
+  answer = () => Response.json({ message: 'Not Found' }, { status: 404 })
+  const body = await t.json(t.get(`/api/sessions/${session.id}/pull-requests?fresh=1`))
+  expect(body.pullRequests[0].summary).toBeNull()
+  expect(body.pullRequests[0].blocked).toBeUndefined()
+})

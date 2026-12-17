@@ -6,7 +6,9 @@ import type { App, AppEnv, Services } from '../http/context.ts'
 import { expandHome } from '../projects/folders.ts'
 import { gitBranch } from '../projects/git.ts'
 import type { SessionDTO } from '../types.ts'
-import { GitHubAuthError, GitHubError, createGitHubApi, type GitHubFetch } from './github-api.ts'
+import { listProjects } from '../projects/project-store.ts'
+import { accessOf, readInstallations, type Installation } from './installations.ts'
+import { GitHubAuthError, GitHubError, createGitHubApi, type GitHubApi, type GitHubFetch } from './github-api.ts'
 import {
   PullRequestNotFound,
   findPullRequest,
@@ -29,6 +31,7 @@ import {
   type LinkSource,
   type SessionLink,
 } from './session-links.ts'
+import { GITHUB_HEADER, readAccountToken, type GitHubAccounts } from './account.ts'
 import { githubToken, removeGitHubToken, saveGitHubToken, type TokenSource } from './token.ts'
 
 /** How long an answer is reused before GitHub is asked again (unless the request says `fresh=1`). */
@@ -37,6 +40,18 @@ const DETAIL_TTL_MS = 30_000
 const FILES_TTL_MS = 5 * 60_000
 const REMOTES_TTL_MS = 5 * 60_000
 const ACCOUNT_TTL_MS = 5 * 60_000
+/** Where the App is installed changes when someone installs it; `fresh=1` asks at once (back from GitHub). */
+const INSTALLATIONS_TTL_MS = 5 * 60_000
+
+/** One of this host's projects' GitHub repositories, and whether the account's GitHub App can read it. */
+export type HostRepo = {
+  repo: string
+  /** The projects that push to it. */
+  projects: string[]
+  installed: boolean
+  /** Where to add it: the owner's installation, or the App's install page; null when unknown. */
+  installUrl: string | null
+}
 
 export type GitHubStatus = {
   connected: boolean
@@ -55,6 +70,11 @@ export type SessionPullRequest = {
   url: string
   source: LinkSource
   summary: PullRequestSummary | null
+  /**
+   * Why there is no summary, when it can be fixed: the GitHub App is not installed on the repository. `installUrl`
+   * is where to install it (the owner's installation, or the App's install page); null when unknown.
+   */
+  blocked?: { reason: 'not-installed'; installUrl: string | null }
 }
 
 export type SessionPullRequests = { pullRequests: SessionPullRequest[]; unavailable?: string }
@@ -121,12 +141,63 @@ const NOT_CONNECTED = 'Connect GitHub in Settings to see pull requests.'
  * opened from the branch the chat works on, in the repository its `origin` (or `upstream`) remote names.
  * Read-only on GitHub's side.
  */
-export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: GitHubFetch = fetch) {
-  const cached = createCache()
+export type GitHubRouteOptions = {
+  /** Calls GitHub's API. Tests pass a fake. */
+  fetch?: GitHubFetch
+  /** Accounts' GitHub links on a standalone desk; null on a host behind a hub (the hub sends the token). */
+  accounts?: GitHubAccounts | null
+  /** This desk is a hub's host: the hub's `x-agent-desk-github` header carries the account's token. */
+  linked?: boolean
+}
 
-  function api() {
-    const found = githubToken(db)
-    return found ? createGitHubApi(found.token, fetcher) : null
+export function mountGitHubRoutes(app: App, { db, admin }: Services, options: GitHubRouteOptions = {}) {
+  const fetcher = options.fetch ?? fetch
+  const cached = createCache()
+  /** The token answers were cached for; another token (linked, unlinked, replaced) starts afresh. */
+  let cachedFor: string | null = null
+
+  /**
+   * The token a request reads GitHub with, first found (docs/plan/github.md §4.5): the account's, from the hub's
+   * header on a host or from the account's link on a standalone desk; else the token pasted on this host; else
+   * `AGENT_DESK_GITHUB_TOKEN`. `account` says it is a GitHub App user token, which reaches a private repository only
+   * where the App is installed; `installUrl` is the App's install page, when known.
+   */
+  async function tokenFor(
+    c: Context<AppEnv>,
+  ): Promise<{ token: string; account: boolean; installUrl: string | null } | null> {
+    if (options.linked) {
+      const sent = readAccountToken(c.req.header(GITHUB_HEADER))
+      if (sent) return { token: sent.token, account: true, installUrl: sent.installUrl ?? null }
+    } else if (options.accounts) {
+      const user = c.get('user') as { id: string } | undefined
+      const own = user ? await options.accounts.token(user.id) : null
+      if (own) return { token: own.token, account: true, installUrl: options.accounts.installUrl() }
+    }
+    const host = githubToken(db)?.token
+    return host ? { token: host, account: false, installUrl: null } : null
+  }
+
+  async function api(c: Context<AppEnv>) {
+    return (await access(c))?.client ?? null
+  }
+
+  /** A client for the request's token, and what kind of token it is. */
+  async function access(c: Context<AppEnv>) {
+    const found = await tokenFor(c)
+    const token = found?.token ?? null
+    if (token !== cachedFor) {
+      cached.clear()
+      cachedFor = token
+    }
+    return found ? { ...found, client: createGitHubApi(found.token, fetcher) } : null
+  }
+
+  /** Where the account's App is installed; null for a token that cannot say (not a GitHub App user token). */
+  function installationsOf(found: { account: boolean; client: GitHubApi }, fresh: boolean) {
+    if (!found.account) return Promise.resolve(null)
+    return cached<Installation[] | null>('installations', INSTALLATIONS_TTL_MS, fresh, () =>
+      readInstallations(found.client),
+    )
   }
 
   async function status(fresh = false): Promise<GitHubStatus> {
@@ -208,10 +279,16 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
    * (number, repository, link) and `unavailable` says why. GitHub is asked again at most once a minute per chat
    * unless `fresh`.
    */
-  async function sessionPullRequests(session: SessionDTO, fresh: boolean): Promise<SessionPullRequests> {
+  async function sessionPullRequests(
+    c: Context<AppEnv>,
+    session: SessionDTO,
+    fresh: boolean,
+  ): Promise<SessionPullRequests> {
     scanSession(db, session.id)
-    const client = api()
-    if (!client) return { pullRequests: offline(listSessionLinks(db, session.id)), unavailable: NOT_CONNECTED }
+    const found = await access(c)
+    const client = found?.client ?? null
+    if (!found || !client)
+      return { pullRequests: offline(listSessionLinks(db, session.id)), unavailable: NOT_CONNECTED }
     try {
       const pullRequests = await cached(`list|${session.id}`, SUMMARY_TTL_MS, fresh, async () => {
         const known = new Map<string, PullRequestSummary>()
@@ -245,7 +322,7 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
           }
         }
         const links = listSessionLinks(db, session.id).filter((link) => link.number !== null)
-        return Promise.all(
+        const items = await Promise.all(
           links.map(async (link): Promise<SessionPullRequest> => {
             const number = link.number as number
             const repo = parseRepo(link.repo)
@@ -259,6 +336,21 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
             return { ...linkOf(link, number), summary }
           }),
         )
+        // GitHub would not show some: with the account's token, say when that is because the App is not installed.
+        if (items.some((item) => !item.summary)) {
+          const installations = await installationsOf(found, fresh)
+          if (installations) {
+            for (const item of items) {
+              const repo = parseRepo(item.repo)
+              if (item.summary || !repo) continue
+              const where = accessOf(installations, repo)
+              if (!where.installed) {
+                item.blocked = { reason: 'not-installed', installUrl: where.manageUrl ?? found.installUrl }
+              }
+            }
+          }
+        }
+        return items
       })
       return { pullRequests }
     } catch (reason) {
@@ -269,11 +361,54 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
     }
   }
 
+  /**
+   * Settings → GitHub → Repositories (docs/plan/github.md §4.6): this host's projects' GitHub repositories, and
+   * whether the account's GitHub App is installed on each. `repos` is null without the account's token (a pasted
+   * token says nothing about installing).
+   */
+  app.get('/api/github/repos', async (c) => {
+    const found = await access(c)
+    if (!found?.account) return c.json({ repos: null })
+    try {
+      const installations = await installationsOf(found, c.req.query('fresh') === '1')
+      if (!installations) return c.json({ repos: null })
+      const byRepo = new Map<string, HostRepo>()
+      for (const project of listProjects(db)) {
+        const folder = expandHome(project.workspacePath)
+        if (!existsSync(folder)) continue
+        const remotes = await remotesOf(folder)
+        for (const repo of [remotes?.upstream ?? null, remotes?.origin ?? null]) {
+          if (!repo) continue
+          const key = `${repo.owner}/${repo.name}`.toLowerCase()
+          const known = byRepo.get(key)
+          if (known) {
+            if (!known.projects.includes(project.name)) known.projects.push(project.name)
+            continue
+          }
+          const where = accessOf(installations, repo)
+          byRepo.set(key, {
+            repo: `${repo.owner}/${repo.name}`,
+            projects: [project.name],
+            installed: where.installed,
+            installUrl: where.manageUrl ?? found.installUrl,
+          })
+        }
+      }
+      // Not installed first: those are the ones to act on.
+      const repos = [...byRepo.values()].sort(
+        (a, b) => Number(a.installed) - Number(b.installed) || a.repo.localeCompare(b.repo),
+      )
+      return c.json({ repos })
+    } catch (reason) {
+      return fail(c, reason)
+    }
+  })
+
   app.get('/api/sessions/:id/pull-requests', async (c) => {
     const { error, session } = located(c)
     if (error) return error
     try {
-      return c.json(await sessionPullRequests(session, c.req.query('fresh') === '1'))
+      return c.json(await sessionPullRequests(c, session, c.req.query('fresh') === '1'))
     } catch (reason) {
       return fail(c, reason)
     }
@@ -293,7 +428,7 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
     if (!ref) return c.json({ error: 'Paste a pull request link, such as https://github.com/owner/repo/pull/12.' }, 400)
     linkPullRequest(db, session.id, ref.repo, ref.number)
     try {
-      return c.json(await sessionPullRequests(session, true), 201)
+      return c.json(await sessionPullRequests(c, session, true), 201)
     } catch (reason) {
       return fail(c, reason)
     }
@@ -310,7 +445,7 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
     }
     unlinkPullRequest(db, session.id, repo, number)
     try {
-      return c.json(await sessionPullRequests(session, true))
+      return c.json(await sessionPullRequests(c, session, true))
     } catch (reason) {
       return fail(c, reason)
     }
@@ -324,7 +459,7 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
     const { error, session } = located(c)
     if (error) return error
     try {
-      const { pullRequests, unavailable } = await sessionPullRequests(session, c.req.query('fresh') === '1')
+      const { pullRequests, unavailable } = await sessionPullRequests(c, session, c.req.query('fresh') === '1')
       const shown = pullRequests.filter((item) => item.summary)
       const primary = [...shown].reverse().find((item) => item.summary?.state === 'open') ?? shown.at(-1)
       return c.json({ pullRequest: primary?.summary ?? null, ...(unavailable ? { unavailable } : {}) })
@@ -340,7 +475,7 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, fetcher: Gi
     const number = Number(c.req.param('number'))
     if (!Number.isInteger(number) || number <= 0)
       return { error: c.json({ error: 'Give a pull request number.' }, 400) }
-    const client = api()
+    const client = await api(c)
     if (!client) return { error: c.json({ error: NOT_CONNECTED, unavailable: true }, 503) }
     // A repository the chat's folder uses, or one a pull request linked to the chat is in; never any other.
     const remotes = await chatRemotes(session)

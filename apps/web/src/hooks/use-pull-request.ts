@@ -96,7 +96,11 @@ export function useSessionPullRequests(sessionId: string | null) {
     },
     [sessionId],
   )
-  return { data: slot?.value, error: slot?.value ? null : (slot?.error ?? null), link, unlink }
+  /** Asks again past the server's cache: back from GitHub after installing the App, say. */
+  const refresh = useCallback(() => {
+    if (sessionId) load(listKey(sessionId), () => api.sessionPullRequests(sessionId, true), { force: true })
+  }, [sessionId])
+  return { data: slot?.value, error: slot?.value ? null : (slot?.error ?? null), link, unlink, refresh }
 }
 
 /** The one View PR opens when there is one choice: the newest open pull request, else the newest. */

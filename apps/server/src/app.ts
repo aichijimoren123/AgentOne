@@ -13,7 +13,9 @@ import { createAttachmentStore, type AttachmentStore } from './chat/attachments.
 import { createUploadStore, type UploadStore } from './chat/uploads.ts'
 import { mountChangeRoutes } from './changes/routes.ts'
 import type { GitHubFetch } from './github/github-api.ts'
+import { createGitHubAccounts, mountGitHubAccountRoutes, type GitHubAppConfig } from './github/account.ts'
 import { mountGitHubRoutes } from './github/routes.ts'
+import { createSecretBox } from './github/secret-box.ts'
 import { mountChatRoutes } from './chat/routes.ts'
 import { findWakeReply, getSession } from './chat/session-store.ts'
 import { createWorktreeManager, type WorktreeManager } from './chat/worktree-manager.ts'
@@ -81,6 +83,8 @@ type BuildOptions = {
   worktrees: WorktreeManager
   /** Calls GitHub's API for a chat's pull request. Tests pass a fake. */
   githubFetch?: GitHubFetch
+  /** The GitHub App accounts link with; undefined reads `AGENT_DESK_GITHUB_APP_*`. Tests pass one. */
+  githubApp?: GitHubAppConfig | null
 }
 
 export type CreateAppOptions = {
@@ -107,6 +111,8 @@ export type CreateAppOptions = {
   shortTurnMs?: number
   /** Calls GitHub's API for a chat's pull request. Default: `fetch`; tests pass a fake. */
   githubFetch?: GitHubFetch
+  /** The GitHub App accounts link with. Default: `AGENT_DESK_GITHUB_APP_*`; tests pass one. */
+  githubApp?: GitHubAppConfig | null
 }
 
 export function createApp(options: CreateAppOptions) {
@@ -219,6 +225,7 @@ export function createApp(options: CreateAppOptions) {
     shells,
     worktrees,
     githubFetch: options.githubFetch,
+    githubApp: options.githubApp,
   })
 
   return {
@@ -264,6 +271,16 @@ export function buildApp(options: BuildOptions) {
     shells,
   } = options
   const streams = createStreams()
+  // A standalone desk keeps accounts, so it keeps their GitHub links too; a hub's host gets the token per request.
+  const githubAccounts =
+    identity === 'cookie'
+      ? createGitHubAccounts({
+          db,
+          box: createSecretBox(options.dataDir),
+          fetch: options.githubFetch,
+          ...(options.githubApp !== undefined ? { config: () => options.githubApp ?? null } : {}),
+        })
+      : null
   const origins = allowedOrigins()
 
   const app = new Hono<AppEnv>()
@@ -302,6 +319,9 @@ export function buildApp(options: BuildOptions) {
       }),
       // Outside services sign their deliveries instead of holding an account cookie.
       isPublic: (path) => path.startsWith('/api/hooks/'),
+    })
+    mountGitHubAccountRoutes(app, githubAccounts as NonNullable<typeof githubAccounts>, {
+      publicUrl: options.publicUrl,
     })
   } else {
     // Requests reach a terminal only through its hub link; the hub names the session that sent them.
@@ -358,7 +378,11 @@ export function buildApp(options: BuildOptions) {
   mountSecurityRoutes(app, services)
   mountShellRoutes(app, services)
   mountChangeRoutes(app, services)
-  mountGitHubRoutes(app, services, options.githubFetch)
+  mountGitHubRoutes(app, services, {
+    fetch: options.githubFetch,
+    accounts: githubAccounts,
+    linked: identity === 'link',
+  })
   mountWorktreeRoutes(app, services)
 
   function deviceProfile(c: Context, device: DeviceDTO) {

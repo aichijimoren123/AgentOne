@@ -40,6 +40,10 @@ import type {
   ReturnedMessage,
   Upload,
   WorktreeOverview,
+  GitHubAccountStatus,
+  GitHubHostRepo,
+  GitHubDevicePoll,
+  GitHubDeviceStart,
   GitHubStatus,
   PullRequestDetail,
   PullRequestFiles,
@@ -341,6 +345,36 @@ export function pullRequestFiles(sessionId: string, number: number, repo: string
   return request<PullRequestFiles>(
     `${sessionPath(sessionId)}/pull-request/${number}/files?${pullRequestQuery(repo, fresh)}`,
   )
+}
+
+/** The host's projects' GitHub repositories and whether the App is on each; null without the account's GitHub. */
+export async function githubHostRepos(fresh = false) {
+  const payload = await request<{ repos: GitHubHostRepo[] | null }>(node(`/api/github/repos${fresh ? '?fresh=1' : ''}`))
+  return payload.repos
+}
+
+/** The signed-in account's GitHub link: whether it is connected, and whose. */
+export function githubAccount() {
+  return request<GitHubAccountStatus>('/auth/github')
+}
+
+/** Starts the one-tap sign-in: the GitHub page to send this window to, coming back to `returnTo` (a hash route). */
+export function authorizeGitHub(returnTo: string) {
+  return request<{ url: string }>('/auth/github/authorize', { method: 'POST', body: json({ returnTo }) })
+}
+
+/** Starts a device-flow sign-in; the account is linked once `githubDevicePoll` says so. */
+export function startGitHubDevice() {
+  return request<GitHubDeviceStart>('/auth/github/device', { method: 'POST', body: json({}) })
+}
+
+export function pollGitHubDevice() {
+  return request<GitHubDevicePoll>('/auth/github/device/poll', { method: 'POST', body: json({}) })
+}
+
+/** Disconnects the account's GitHub. */
+export function unlinkGitHubAccount() {
+  return request<GitHubAccountStatus>('/auth/github', { method: 'DELETE' })
 }
 
 /** Settings → GitHub: whether this host has a token, and whose. `fresh` asks GitHub again. */

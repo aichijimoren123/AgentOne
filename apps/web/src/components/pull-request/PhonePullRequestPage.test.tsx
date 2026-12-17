@@ -317,3 +317,42 @@ test('Remove from Chat asks first, then removes it and goes back', async () => {
   await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1))
   expect(calls).toContain('DELETE /api/sessions/s1/pull-requests/57?repo=acme%2Fapp')
 })
+
+test('the App not installed on the PR’s repository: the page says so, links to install it, and checks again on coming back', async () => {
+  const blocked = {
+    repo: 'acme/app',
+    number: 62,
+    url: 'https://github.com/acme/app/pull/62',
+    source: 'created',
+    summary: null,
+    blocked: { reason: 'not-installed', installUrl: 'https://github.com/apps/agent-desk/installations/new' },
+  }
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), 'http://localhost')
+    requests.push(`${url.pathname}${url.search}`)
+    return new Response(JSON.stringify({ pullRequests: [blocked] }), {
+      headers: { 'content-type': 'application/json' },
+    })
+  }) as typeof fetch
+  wrap(
+    <>
+      <ViewPrButton sessionId="s1" />
+      <PhonePullRequestPage sessionId="s1" number={62} onBack={() => {}} />
+    </>,
+  )
+  expect(await screen.findByText('Agent Desk can’t see acme/app yet.')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Install on acme/app' }).getAttribute('href')).toBe(
+    'https://github.com/apps/agent-desk/installations/new',
+  )
+  expect(screen.getByRole('link', { name: 'Open on GitHub' }).getAttribute('href')).toBe(
+    'https://github.com/acme/app/pull/62',
+  )
+  // Its detail is never asked for: GitHub would refuse it.
+  expect(requests.every((path) => path.startsWith('/api/sessions/s1/pull-requests'))).toBe(true)
+
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+  expect(requests).toContain('/api/sessions/s1/pull-requests?fresh=1')
+})
