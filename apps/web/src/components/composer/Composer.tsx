@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
+import { flushSync } from 'react-dom'
 import {
   Cpu,
   FileText,
@@ -106,14 +107,13 @@ export function Composer() {
   /** The draft the user closed the slash menu on with Escape; it stays closed until the text changes. */
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null)
   const [slashIndex, setSlashIndex] = useState(0)
-  /** The "+" sheet: which page to open on, and a key so each opening starts fresh. */
-  const [sheet, setSheet] = useState<{ open: boolean; page: ContextPage; seq: number }>({
+  /** The "+" sheet: which page to open on. Kept mounted so Base UI Drawer animates on open and close. */
+  const [sheet, setSheet] = useState<{ open: boolean; page: ContextPage }>({
     open: false,
     page: 'root',
-    seq: 0,
   })
   const openSheet = useCallback((page: ContextPage = 'root') => {
-    setSheet((current) => ({ open: true, page, seq: current.seq + 1 }))
+    setSheet({ open: true, page })
   }, [])
   const setSheetOpen = useCallback((open: boolean) => {
     setSheet((current) => ({ ...current, open }))
@@ -516,7 +516,7 @@ export function Composer() {
     requestAnimationFrame(() => {
       const node = textareaRef.current
       if (!node) return
-      node.focus()
+      node.focus({ preventScroll: true })
       const at = caret ?? node.value.length
       node.setSelectionRange(at, at)
     })
@@ -681,7 +681,9 @@ export function Composer() {
   // Clicking the padding or the row's gaps should still focus the text.
   function onBoxClick(event: MouseEvent<HTMLFormElement>) {
     const target = event.target as HTMLElement
-    if (target === event.currentTarget || target.dataset.focusText !== undefined) textareaRef.current?.focus()
+    if (target === event.currentTarget || target.dataset.focusText !== undefined) {
+      textareaRef.current?.focus({ preventScroll: true })
+    }
   }
 
   const fileInput = (
@@ -714,7 +716,6 @@ export function Composer() {
 
   const commandSheet = isPhone ? (
     <ContextSheet
-      key={sheet.seq}
       open={sheet.open}
       onOpenChange={setSheetOpen}
       initialPage={sheet.page}
@@ -742,7 +743,10 @@ export function Composer() {
   if (isPhone) {
     const placeholder = isNew ? 'Ask, plan, or build something' : 'Follow up…'
     return (
-      <div style={keyboardInset ? { paddingBottom: keyboardInset } : undefined}>
+      <div
+        data-keyboard-open={keyboardInset > 0 ? '' : undefined}
+        style={keyboardInset ? { paddingBottom: keyboardInset } : undefined}
+      >
         <div data-slot="composer" className="relative">
           {slashShown ? (
             <SlashMenu
@@ -768,8 +772,8 @@ export function Composer() {
             placeholder={placeholder}
             onOpen={() => {
               cancelSettle()
-              setPhoneOpen(true)
-              textareaRef.current?.focus()
+              flushSync(() => setPhoneOpen(true))
+              textareaRef.current?.focus({ preventScroll: true })
             }}
             // Only remember the press. Opening here would slide the model picker in under the finger before the
             // tap's click lands, so a tap on the empty end of the row opened the model sheet. The stand-in's
@@ -947,7 +951,7 @@ export function Composer() {
               void submit(pointerDelivery())
             }}
             // The card is only an edge: two blocks inside it own their own padding.
-            className="relative z-1 rounded-(--radius-composer) corner-squircle bg-composer ring-1 ring-hairline-composer shadow-(--shadow-composer) focus-within:ring-border-strong"
+            className="relative z-1 rounded-(--radius-composer) bg-composer ring-1 ring-hairline-composer shadow-(--shadow-composer) focus-within:ring-border-strong"
           >
             {/* Block one, the text: 12px above and on the sides, 8px down to the controls. */}
             <div data-slot="composer-input-block" data-focus-text className="px-3 pt-3 mb-2">

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { CircleAlert, XIcon } from 'lucide-react'
 import { attachmentUrl } from '@/api/endpoints'
 import { ImageLightbox } from '@/components/common/ImageLightbox'
@@ -17,6 +17,7 @@ const tile =
  */
 export function DraftAttachments({ images, onRemove }: { images: ImageDraft[]; onRemove: (id: string) => void }) {
   const [previewing, setPreviewing] = useState<number | null>(null)
+  const tileRefs = useRef<Map<number, HTMLElement>>(new Map())
   if (images.length === 0) return null
   return (
     <>
@@ -29,6 +30,10 @@ export function DraftAttachments({ images, onRemove }: { images: ImageDraft[]; o
         {images.map((image, index) => (
           <div key={image.id} data-state={image.state} className="relative size-16 shrink-0">
             <button
+              ref={(node) => {
+                if (node) tileRefs.current.set(index, node)
+                else tileRefs.current.delete(index)
+              }}
               type="button"
               aria-label={`Preview ${image.name}`}
               title={image.state === 'error' ? (image.error ?? undefined) : image.name}
@@ -71,6 +76,7 @@ export function DraftAttachments({ images, onRemove }: { images: ImageDraft[]; o
         index={previewing}
         onIndexChange={setPreviewing}
         onClose={() => setPreviewing(null)}
+        getOriginRect={(i) => tileRefs.current.get(i)?.getBoundingClientRect() ?? null}
       />
     </>
   )
@@ -79,6 +85,7 @@ export function DraftAttachments({ images, onRemove }: { images: ImageDraft[]; o
 /** Images sent with a message: 160px squares above the bubble. A click previews them full size in place. */
 export function SentAttachments({ attachments, className }: { attachments: SentAttachment[]; className?: string }) {
   const [previewing, setPreviewing] = useState<number | null>(null)
+  const tileRefs = useRef<Map<number, HTMLElement>>(new Map())
   if (attachments.length === 0) return null
   const images = attachments.map((item, index) => ({
     src: attachmentUrl(item.id),
@@ -89,6 +96,10 @@ export function SentAttachments({ attachments, className }: { attachments: SentA
       <div role="group" aria-label="Attached images" className={cn('flex flex-wrap justify-end gap-2', className)}>
         {images.map((image, index) => (
           <button
+            ref={(node) => {
+              if (node) tileRefs.current.set(index, node)
+              else tileRefs.current.delete(index)
+            }}
             key={attachments[index]!.id}
             type="button"
             aria-label={`Preview ${image.alt}`}
@@ -105,6 +116,7 @@ export function SentAttachments({ attachments, className }: { attachments: SentA
         index={previewing}
         onIndexChange={setPreviewing}
         onClose={() => setPreviewing(null)}
+        getOriginRect={(i) => tileRefs.current.get(i)?.getBoundingClientRect() ?? null}
       />
     </>
   )

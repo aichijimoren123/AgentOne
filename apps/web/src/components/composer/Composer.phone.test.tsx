@@ -380,3 +380,22 @@ test('a form inside the Add Workspace sheet does not send the composer it was op
     globalThis.fetch = realFetch
   }
 })
+
+test('tapping + keeps the sheet mounted so it enters with data-starting-style and resets only on reopen', async () => {
+  renderComposer()
+  fireEvent.click(screen.getByRole('button', { name: 'Add photos, skills, and more' }))
+  const popup = document.querySelector<HTMLElement>('[data-phone-sheet="Context"]')
+  expect(popup).toBeTruthy()
+  // Base UI only emits data-starting-style on open transitions when Drawer.Root stays mounted across openings.
+  expect(popup?.hasAttribute('data-starting-style')).toBe(true)
+
+  fireEvent.click(screen.getByRole('button', { name: /^Permissions/ }))
+  expect(document.querySelector('[data-phone-sheet="Permissions"]')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+  // Closing keeps the current subpage visible during the 450ms exit instead of flashing back to Context.
+  expect(document.querySelector('[data-phone-sheet="Permissions"]')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add photos, skills, and more' }))
+  expect(document.querySelector('[data-phone-sheet="Context"]')).toBeTruthy()
+})

@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useExpandFlip } from '@/hooks/use-expand-flip'
 import { AlertCircle, ChevronRight } from 'lucide-react'
 import { Markdown } from './Markdown'
 
@@ -86,7 +85,6 @@ export function AssistantMessage({ content, streaming }: AssistantMessageProps) 
 
 function ErrorCallout({ title, summary, rawDetails }: { title: string; summary: string; rawDetails: string | null }) {
   const [expanded, setExpanded] = useState(false)
-  const detailsRef = useExpandFlip(expanded)
 
   return (
     <div
@@ -111,13 +109,23 @@ function ErrorCallout({ title, summary, rawDetails }: { title: string; summary: 
           aria-hidden="true"
         />
       </button>
-      <div ref={detailsRef} hidden={!expanded} className="border-t border-border-subtle px-2.5 py-2 leading-relaxed">
-        <p className="break-words text-foreground/85">{summary}</p>
-        {rawDetails ? (
-          <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-surface-subtle p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground/80">
-            {rawDetails}
-          </pre>
-        ) : null}
+      <div
+        inert={!expanded || undefined}
+        aria-hidden={!expanded || undefined}
+        className={`grid transition-[grid-template-rows,opacity] duration-200 ease-(--ease-continuity) motion-reduce:transition-none ${
+          expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+        }`}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="border-t border-border-subtle px-2.5 py-2 leading-relaxed">
+            <p className="break-words text-foreground/85">{summary}</p>
+            {rawDetails ? (
+              <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-surface-subtle p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground/80">
+                {rawDetails}
+              </pre>
+            ) : null}
+          </div>
+        </div>
       </div>
     </div>
   )

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { computeKeyboardInset, smallViewportHeight } from '@/hooks/use-keyboard-inset'
 
 const LOG_SIZE = 10
 
@@ -10,7 +11,7 @@ type Sample = {
   ot: number
   /** window.scrollY. */
   sy: number
-  /** What `useKeyboardInset` computes: innerHeight - vv.height - vv.offsetTop. */
+  /** What `useKeyboardInset` actually computes via `computeKeyboardInset`. */
   inset: number
   /** 100svh / 100dvh / 100lvh, measured with fixed probes. */
   svh: number
@@ -18,6 +19,10 @@ type Sample = {
   lvh: number
   /** The phone composer card's bottom edge, in the layout viewport (null when there is none). */
   card: number | null
+  /** MessageScroller viewport height / scrollTop / spacer height. */
+  vpH: number | null
+  st: number | null
+  sp: number | null
   focus: string
 }
 
@@ -55,17 +60,26 @@ export function KeyboardDebugHud() {
     const read = (): Sample => {
       const vh = viewport?.height ?? window.innerHeight
       const ot = viewport?.offsetTop ?? 0
+      const svh = probes.svh.offsetHeight
       const card = document.querySelector('[data-phone-composer]')
+      const vp = document.querySelector('[data-slot="message-scroller-viewport"]')
+      const sp = document.querySelector<HTMLElement>('[data-message-scroller-spacer]')
       return {
         ih: window.innerHeight,
         vh: Math.round(vh * 10) / 10,
         ot: Math.round(ot * 10) / 10,
         sy: Math.round(window.scrollY * 10) / 10,
-        inset: Math.round(window.innerHeight - vh - ot),
-        svh: probes.svh.offsetHeight,
+        inset: computeKeyboardInset(
+          { innerHeight: window.innerHeight, height: vh, offsetTop: ot },
+          svh || smallViewportHeight(),
+        ),
+        svh,
         dvh: probes.dvh.offsetHeight,
         lvh: probes.lvh.offsetHeight,
         card: card ? Math.round(card.getBoundingClientRect().bottom) : null,
+        vpH: vp ? vp.clientHeight : null,
+        st: vp ? Math.round(vp.scrollTop) : null,
+        sp: sp ? sp.offsetHeight : null,
         focus: describeFocus(),
       }
     }
@@ -100,7 +114,8 @@ export function KeyboardDebugHud() {
   }, [])
 
   if (!sample) return null
-  const row = (s: Sample) => `ih ${s.ih} vh ${s.vh} ot ${s.ot} sy ${s.sy} inset ${s.inset} card ${s.card ?? '-'}`
+  const row = (s: Sample) =>
+    `ih ${s.ih} vh ${s.vh} ot ${s.ot} sy ${s.sy} inset ${s.inset} card ${s.card ?? '-'} vpH ${s.vpH ?? '-'} st ${s.st ?? '-'} sp ${s.sp ?? '-'}`
 
   return (
     <div

@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useNow } from '@/hooks/use-now'
+import { playContentEnter, useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import {
   cachedPullRequests,
   primaryPullRequest,
@@ -43,6 +44,8 @@ import { middleTruncate, pullRequestLook, userName } from './pr-look'
 import { PullRequestFileList } from './PullRequestFileList'
 
 type Tab = 'overview' | 'discussion' | 'commits'
+
+const TAB_ORDER: Record<Tab, number> = { overview: 0, discussion: 1, commits: 2 }
 
 /** Past this height the description folds, with See More under it. */
 const BODY_FOLD_PX = 320
@@ -76,8 +79,18 @@ export function PhonePullRequestPage({
   const files = usePullRequestFiles(sessionId, summary)
   const [tab, setTab] = useState<Tab>('overview')
   const [scrolled, setScrolled] = useState(false)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const prevTabRef = useRef<Tab>('overview')
   const pr: PullRequestSummary | null = detail ?? summary
   const url = pr?.url ?? item?.url ?? null
+  const supportsViewTransition = typeof document !== 'undefined' && 'startViewTransition' in document
+
+  useLayoutEffect(() => {
+    const prev = prevTabRef.current
+    prevTabRef.current = tab
+    if (prev === tab || !detail) return
+    playContentEnter(panelRef.current, TAB_ORDER[tab] > TAB_ORDER[prev] ? 1 : -1)
+  }, [tab, detail])
 
   const copy = (text: string, message: string) =>
     void copyText(text)
@@ -87,7 +100,11 @@ export function PhonePullRequestPage({
   return (
     <div
       data-phone-pr=""
-      className="fixed inset-0 z-30 flex flex-col bg-background pb-[env(safe-area-inset-bottom,0px)]"
+      className={cn(
+        'fixed inset-0 z-30 flex flex-col bg-background pb-[env(safe-area-inset-bottom,0px)]',
+        !supportsViewTransition &&
+          'transition-[transform,opacity] duration-[450ms] ease-(--ease-continuity) starting:translate-x-full motion-reduce:duration-150 motion-reduce:starting:translate-x-0 motion-reduce:starting:opacity-0',
+      )}
       role="region"
       aria-label={pr ? `Pull request #${pr.number}` : 'Pull request'}
     >
@@ -193,28 +210,32 @@ export function PhonePullRequestPage({
                   <LoaderCircle className="mx-auto size-5 animate-spin" aria-label="Loading the pull request" />
                 )}
               </Note>
-            ) : tab === 'overview' ? (
-              <div role="tabpanel" aria-label="Overview">
-                <div className="px-4">
-                  <StateCard detail={detail} />
-                  <Opener detail={detail} />
-                  <Description body={detail.body} />
-                </div>
-                <div className="mx-4 mt-6 border-t border-border-subtle" />
-                <div className="pt-4 pb-8">
-                  <PullRequestFileList
-                    files={files.files}
-                    error={files.error}
-                    count={detail.changedFiles}
-                    url={detail.url}
-                    onCopied={notify}
-                  />
-                </div>
-              </div>
-            ) : tab === 'discussion' ? (
-              <Discussion detail={detail} />
             ) : (
-              <Commits detail={detail} />
+              <div ref={panelRef}>
+                {tab === 'overview' ? (
+                  <div role="tabpanel" aria-label="Overview">
+                    <div className="px-4">
+                      <StateCard detail={detail} />
+                      <Opener detail={detail} />
+                      <Description body={detail.body} />
+                    </div>
+                    <div className="mx-4 mt-6 border-t border-border-subtle" />
+                    <div className="pt-4 pb-8">
+                      <PullRequestFileList
+                        files={files.files}
+                        error={files.error}
+                        count={detail.changedFiles}
+                        url={detail.url}
+                        onCopied={notify}
+                      />
+                    </div>
+                  </div>
+                ) : tab === 'discussion' ? (
+                  <Discussion detail={detail} />
+                ) : (
+                  <Commits detail={detail} />
+                )}
+              </div>
             )}
           </>
         )}
@@ -333,13 +354,25 @@ function Tabs({
   commits: number | null
   comments: number | null
 }) {
+  const listRef = useRef<HTMLDivElement>(null)
+  const indicatorRef = useSlidingIndicator({
+    containerRef: listRef,
+    activeKey: tab,
+    layoutKey: `${commits ?? ''}:${comments ?? ''}`,
+    selector: '[role="tab"][aria-selected="true"]',
+  })
   const items: { id: Tab; label: string; count: number | null }[] = [
     { id: 'overview', label: 'Overview', count: null },
     { id: 'discussion', label: 'Discussion', count: comments || null },
     { id: 'commits', label: 'Commits', count: commits },
   ]
   return (
-    <div role="tablist" aria-label="Pull request" className="mx-4 mb-4 flex rounded-full">
+    <div ref={listRef} role="tablist" aria-label="Pull request" className="relative mx-4 mb-4 flex rounded-full">
+      <div
+        ref={indicatorRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 left-0 z-0 rounded-full bg-control-fill opacity-0"
+      />
       {items.map((item) => (
         <button
           key={item.id}
@@ -348,8 +381,8 @@ function Tabs({
           aria-selected={tab === item.id}
           onClick={() => onTab(item.id)}
           className={cn(
-            'flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-body transition-colors select-none active:duration-0',
-            tab === item.id ? 'bg-control-fill text-foreground' : 'text-muted-foreground active:bg-foreground/8',
+            'relative z-1 flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-body transition-colors select-none active:duration-0',
+            tab === item.id ? 'text-foreground' : 'text-muted-foreground active:bg-foreground/8',
           )}
         >
           {item.label}

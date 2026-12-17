@@ -3,9 +3,11 @@ import { act, cleanup, render } from '@testing-library/react'
 import {
   computeKeyboardInset,
   keyboardIsUp,
+  shouldAcceptInsetUpdate,
   smallViewportHeight,
   stableInset,
   useKeyboardDismissed,
+  useKeyboardInset,
   SMALL_VIEWPORT_PROBE_ATTR,
 } from './use-keyboard-inset'
 
@@ -40,6 +42,21 @@ describe('computeKeyboardInset', () => {
 
   test('browser chrome alone is not a keyboard', () => {
     expect(computeKeyboardInset({ innerHeight: 772, height: 720, offsetTop: 0 }, 772)).toBe(0)
+  })
+
+  test('when the layout viewport did not shrink, offsetTop still subtracts from the overlap', () => {
+    // Regression: layoutFollows had an inverted sign (innerHeight - small <= 80), which treated an unshrunk
+    // layout viewport (innerHeight === small) as shrunk, ignored offsetTop, and jumped by offsetTop when the
+    // URL bar collapsed past small + 80.
+    expect(computeKeyboardInset({ innerHeight: 772, height: 411, offsetTop: 200 }, 772)).toBe(161)
+    expect(computeKeyboardInset({ innerHeight: 852, height: 411, offsetTop: 200 }, 772)).toBe(241)
+    expect(computeKeyboardInset({ innerHeight: 853, height: 411, offsetTop: 200 }, 772)).toBe(242)
+  })
+
+  test('when the layout viewport shrank with the keyboard, offsetTop drift never moves the lift', () => {
+    expect(computeKeyboardInset({ innerHeight: 470, height: 411, offsetTop: 260 }, 772)).toBe(59)
+    expect(computeKeyboardInset({ innerHeight: 470, height: 411, offsetTop: 302 }, 772)).toBe(59)
+    expect(computeKeyboardInset({ innerHeight: 470, height: 411, offsetTop: 340 }, 772)).toBe(59)
   })
 })
 
@@ -84,6 +101,80 @@ describe('smallViewportHeight', () => {
       expect(smallViewportHeight()).toBe(window.innerHeight)
     } finally {
       if (descriptor) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', descriptor)
+    }
+  })
+})
+
+describe('shouldAcceptInsetUpdate', () => {
+  test('ignores vv.scroll when layoutShrank is true and freezes offsetTop drift while typing', () => {
+    const shrunk = { innerHeight: 470, height: 411, offsetTop: 260, small: 772, inset: 59 }
+    expect(shouldAcceptInsetUpdate(shrunk, { ...shrunk, offsetTop: 340 }, 'scroll', false)).toBe(false)
+
+    const unshrunk = { innerHeight: 772, height: 411, offsetTop: 0, small: 772, inset: 361 }
+    // During active typing, offsetTop >= 4px drift on vv.scroll is frozen.
+    expect(shouldAcceptInsetUpdate(unshrunk, { ...unshrunk, offsetTop: 15, inset: 346 }, 'scroll', true)).toBe(false)
+    // Returning close to 0 resets cleanly even inside the typing window.
+    expect(shouldAcceptInsetUpdate(unshrunk, { ...unshrunk, offsetTop: 2, inset: 359 }, 'scroll', true)).toBe(true)
+    // A resize event always passes even during active typing (e.g. closing the keyboard).
+    expect(
+      shouldAcceptInsetUpdate(
+        unshrunk,
+        { innerHeight: 772, height: 772, offsetTop: 0, small: 772, inset: 0 },
+        'resize',
+        true,
+      ),
+    ).toBe(true)
+  })
+})
+
+describe('useKeyboardInset', () => {
+  test('freezes offsetTop jitter during typing on vv.scroll and still closes immediately on vv.resize', async () => {
+    const viewport = Object.assign(new EventTarget(), { height: 772, offsetTop: 0, scale: 1 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport })
+    const innerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight')
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 772 })
+
+    const insets: number[] = []
+    function Probe() {
+      const inset = useKeyboardInset(true)
+      insets.push(inset)
+      return <div data-inset={inset} />
+    }
+    const { unmount } = render(<Probe />)
+    try {
+      // Wait for initial mount rAF, then open keyboard to 411px.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30))
+        viewport.height = 411
+        viewport.dispatchEvent(new Event('resize'))
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      })
+      expect(insets.at(-1)).toBe(361)
+      const countBeforeTyping = insets.length
+
+      // Type and trigger vv.scroll offsetTop drift inside 350ms window: inset stays frozen at 361.
+      await act(async () => {
+        document.dispatchEvent(new Event('input', { bubbles: true }))
+        viewport.offsetTop = 20
+        viewport.dispatchEvent(new Event('scroll'))
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      })
+      expect(insets.at(-1)).toBe(361)
+      expect(insets.length).toBe(countBeforeTyping)
+
+      // Closing keyboard via vv.resize inside the 350ms typing window immediately drops inset to 0.
+      await act(async () => {
+        viewport.height = 772
+        viewport.offsetTop = 0
+        viewport.dispatchEvent(new Event('resize'))
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      })
+      expect(insets.at(-1)).toBe(0)
+    } finally {
+      unmount()
+      cleanup()
+      Reflect.deleteProperty(window, 'visualViewport')
+      if (innerHeight) Object.defineProperty(window, 'innerHeight', innerHeight)
     }
   })
 })

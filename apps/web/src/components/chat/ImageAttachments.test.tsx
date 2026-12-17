@@ -52,3 +52,46 @@ test('a sent image previews in place instead of opening a new tab', async () => 
   const dialog = await screen.findByRole('dialog')
   expect(dialog.querySelector('img')?.getAttribute('alt')).toBe('diagram.png')
 })
+
+test('stepping to another image mid-close cancels the collapse animation and keeps the lightbox open', async () => {
+  const realRect = HTMLElement.prototype.getBoundingClientRect
+  const realAnimate = Element.prototype.animate
+  const cancelled: boolean[] = []
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    return new DOMRect(40, 40, 160, 160)
+  }
+  Element.prototype.animate = function () {
+    const idx = cancelled.length
+    cancelled.push(false)
+    return {
+      onfinish: null,
+      cancel() {
+        cancelled[idx] = true
+      },
+    } as unknown as Animation
+  }
+  try {
+    render(
+      <SentAttachments
+        attachments={[
+          { id: 'img1', name: 'first.png', mimeType: 'image/png', size: 10 },
+          { id: 'img2', name: 'second.png', mimeType: 'image/png', size: 10 },
+        ]}
+      />,
+    )
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Preview first.png' }))
+    })
+    const dialog = await screen.findByRole('dialog')
+    // Start closing via background click, then step to the next image before the collapse finishes.
+    await act(async () => {
+      fireEvent.click(dialog)
+      fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    })
+    expect(cancelled.some(Boolean)).toBe(true)
+    expect(screen.getByRole('dialog').querySelector('img')?.getAttribute('alt')).toBe('second.png')
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = realRect
+    Element.prototype.animate = realAnimate
+  }
+})

@@ -52,9 +52,26 @@ const TITLES: Record<ContextPage, string> = {
 export function ContextSheet(props: ContextSheetProps) {
   const { open, onOpenChange, initialPage = 'root' } = props
   const [page, setPage] = useState<ContextPage>(initialPage)
+  const [pageDirection, setPageDirection] = useState<'forward' | 'back'>('forward')
+  const [wasOpen, setWasOpen] = useState(open)
   const [servers, setServers] = useState<McpServer[] | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+
+  // Reset only when reopening so the 450ms closing animation keeps showing the current subpage.
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setPage(initialPage)
+      setPageDirection('forward')
+      setServerError(null)
+    }
+  }
+
+  function goTo(next: ContextPage, direction: 'forward' | 'back') {
+    setPageDirection(direction)
+    setPage(next)
+  }
 
   const { loadMcpServers } = props
   useEffect(() => {
@@ -99,9 +116,11 @@ export function ContextSheet(props: ContextSheetProps) {
       open={open}
       onOpenChange={onOpenChange}
       title={TITLES[page]}
+      pageKey={page}
+      pageDirection={pageDirection}
       leading={
         sub ? (
-          <PhoneCircleButton label="Back" onClick={() => setPage('root')}>
+          <PhoneCircleButton label="Back" onClick={() => goTo('root', 'back')}>
             <ChevronLeft className="size-5" aria-hidden="true" />
           </PhoneCircleButton>
         ) : undefined
@@ -147,14 +166,14 @@ export function ContextSheet(props: ContextSheetProps) {
             label="Skills"
             value={props.skillsLoading ? null : String(props.skills.length)}
             more
-            onClick={() => setPage('skills')}
+            onClick={() => goTo('skills', 'forward')}
           />
           <Row
             icon={Plug}
             label="MCP Servers"
             value={servers ? String(servers.length) : null}
             more
-            onClick={() => setPage('mcp')}
+            onClick={() => goTo('mcp', 'forward')}
           />
           <Row
             icon={mode.icon}
@@ -162,7 +181,7 @@ export function ContextSheet(props: ContextSheetProps) {
             value={mode.pillLabel}
             caution={mode.caution}
             more
-            onClick={() => setPage('permissions')}
+            onClick={() => goTo('permissions', 'forward')}
           />
         </Section>
       ) : null}
@@ -211,7 +230,7 @@ export function ContextSheet(props: ContextSheetProps) {
               }
               onClick={() => {
                 props.onApprovalModeChange(option.value)
-                setPage('root')
+                goTo('root', 'back')
               }}
             />
           ))}

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { flushSync } from 'react-dom'
 import { ChevronRight, GitPullRequestArrow } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
 import { BottomSheet } from '@/components/common/BottomSheet'
@@ -17,6 +18,7 @@ import { SOURCE_LABEL, pullRequestLook } from './pr-look'
 export function ViewPrButton({ sessionId, className }: { sessionId: string; className?: string }) {
   const { data } = useSessionPullRequests(sessionId)
   const [picking, setPicking] = useState(false)
+  const [sheetKey, setSheetKey] = useState(0)
   const items = data?.pullRequests ?? []
   if (items.length === 0) return null
   const primary = primaryPullRequest(items) as SessionPullRequest
@@ -55,14 +57,18 @@ export function ViewPrButton({ sessionId, className }: { sessionId: string; clas
         {many ? `${items.length} PRs` : 'View PR'}
       </button>
       {many ? (
-        <BottomSheet open={picking} onOpenChange={setPicking} title="Pull Requests">
+        <BottomSheet key={sheetKey} open={picking} onOpenChange={setPicking} title="Pull Requests">
           <ul aria-label="Pull requests of this chat" className="pb-2">
             {[...items].reverse().map((item) => (
               <PickerRow
                 key={`${item.repo}#${item.number}`}
                 item={item}
                 onClick={() => {
-                  setPicking(false)
+                  // Remount closed synchronously so Base UI's 400ms backdrop exit does not sit in the View Transition snapshot.
+                  flushSync(() => {
+                    setPicking(false)
+                    setSheetKey((n) => n + 1)
+                  })
                   open(item)
                 }}
               />

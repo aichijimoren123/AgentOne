@@ -101,6 +101,8 @@ export function NewWorkspaceSheet({ open, onOpenChange, onAdded }: NewWorkspaceS
       onOpenChange={setOpen}
       title={page === 'type' ? 'Type a Path' : 'Add Workspace'}
       surface="grouped"
+      pageKey={page}
+      pageDirection={page === 'type' ? 'forward' : 'back'}
       leading={
         page === 'type' ? (
           <PhoneCircleButton label="Back" onClick={() => sheetHistory.back()}>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { Drawer } from '@base-ui/react/drawer'
 import { ArrowLeft } from 'lucide-react'
 import { ChatView } from '@/components/chat/ChatView'
 import { HostOfflineNotice } from '@/components/chat/HostOfflineNotice'
@@ -92,6 +93,7 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
   }, [panelOpen])
 
   const closePanel = () => onPanelOpenChange(false)
+  const toolsOpen = panelOpen && screen === 'thread'
 
   let page: ReactNode
   if (screen === 'sessions') {
@@ -128,7 +130,7 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
     <div
       data-phone-page=""
       style={{ viewTransitionName: 'phone-page' }}
-      className="flex h-dvh flex-col overflow-hidden bg-shell"
+      className="fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-shell"
     >
       <div
         ref={pageRef}
@@ -147,11 +149,19 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
           onBack={backFromPullRequest}
         />
       ) : null}
-      {panelOpen && screen === 'thread' ? (
-        <div className="fixed inset-0 z-40 flex flex-col bg-shell pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
-          <SidePanel className="h-full w-full" project={project} isDesktop={false} onCollapse={closePanel} />
-        </div>
-      ) : null}
+      <Drawer.Root open={toolsOpen} onOpenChange={onPanelOpenChange} swipeDirection="right">
+        <Drawer.Portal>
+          <Drawer.Backdrop className="fixed inset-0 z-40 bg-black opacity-[calc(0.25*(1-var(--drawer-swipe-progress)))] transition-opacity duration-[400ms] ease-(--ease-continuity) data-swiping:duration-0 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*380ms)] motion-reduce:duration-150 motion-reduce:data-ending-style:duration-150" />
+          <Drawer.Viewport className="fixed inset-0 z-40 flex items-stretch justify-end overflow-hidden">
+            <Drawer.Popup className="-mr-12 flex h-full w-[calc(100vw+3rem)] flex-col bg-shell pt-[env(safe-area-inset-top,0px)] pr-[calc(3rem+env(safe-area-inset-right,0px))] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] outline-none [transform:translateX(var(--drawer-swipe-movement-x,0px))] transition-transform duration-[400ms] ease-(--ease-continuity) data-swiping:duration-0 data-swiping:select-none data-starting-style:[transform:translateX(calc(100%-3rem+2px))] data-ending-style:[transform:translateX(calc(100%-3rem+2px))] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*380ms)] motion-reduce:[transform:none] motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:data-starting-style:[transform:none] motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:[transform:none] motion-reduce:data-ending-style:opacity-0 motion-reduce:data-ending-style:duration-150">
+              <Drawer.Title className="sr-only">Tools</Drawer.Title>
+              <Drawer.Content className="flex min-h-0 flex-1 flex-col">
+                <SidePanel className="h-full w-full" project={project} isDesktop={false} onCollapse={closePanel} />
+              </Drawer.Content>
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
       <PhoneSettingsSheet />
       <Toast />
     </div>

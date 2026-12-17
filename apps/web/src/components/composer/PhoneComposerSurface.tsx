@@ -24,8 +24,8 @@ type PhoneComposerSurfaceProps = Omit<ComponentProps<'form'>, 'children'> & {
  * Every phone composer's one surface (DESIGN.md → Phone → Composer). Shut, it is a single 48px row: the leading
  * circle, a stand-in for the message, and send. Open, the card grows upward: the message area opens above
  * the row (grid row 0fr → 1fr), the stand-in fades out, and the picker slides in beside send. The circles
- * never move. The radius steps from 25px (half the pill) to 24px (concentric with the circles), using native
- * CSS `corner-shape: squircle` and native border/shadow so resizing and IME input can never clip the card.
+ * never move. The radius steps from 25px (half the pill) to 24px (concentric with the circles), using standard
+ * rounded corners and native border/shadow so resizing and IME input can never clip the card.
  */
 export function PhoneComposerSurface({
   formRef,
@@ -48,7 +48,7 @@ export function PhoneComposerSurface({
       className={cn(
         // Shut, the radius is half the 50px pill; open, 24px, concentric with the 32px circles 8px in (16 + 8).
         'relative overflow-hidden border border-border bg-card',
-        expanded ? 'rounded-[24px] corner-squircle shadow-(--shadow-composer)' : 'rounded-[25px]',
+        expanded ? 'rounded-[24px] shadow-(--shadow-composer)' : 'rounded-[25px]',
         className,
       )}
     >
