@@ -7,6 +7,7 @@ import {
   backFromPullRequest,
   backToHostList,
   browserAnimated,
+  closeSettings,
   MOBILE_STACK_STATE,
   navigate,
   newChatRoutePath,
@@ -14,6 +15,8 @@ import {
   parseHashRoute,
   pullRequestRoutePath,
   sessionRoutePath,
+  SETTINGS_OVERLAY_STATE,
+  settingsOverlayToggle,
   stackDirection,
   useHashRoute,
   workspaceSessionsPath,
@@ -290,4 +293,38 @@ test('tapping a second chat after Back slides once, from the list to that chat',
   expect(window.history.state).toEqual(MOBILE_STACK_STATE)
   unmount()
   window.matchMedia = phone
+})
+
+test('desktop Settings opens over the page without a slide, and closing goes Back to it', () => {
+  const start = mock((update: () => void) => update())
+  ;(document as { startViewTransition?: unknown }).startViewTransition = start
+  window.history.replaceState(null, '', '/#/s/s1')
+  const { result } = renderHook(() => useHashRoute())
+
+  act(() => navigate('/settings/appearance'))
+  expect(result.current).toEqual({ name: 'settings', section: 'appearance' })
+  expect(start).not.toHaveBeenCalled()
+  expect((history.state as Record<string, unknown>)[SETTINGS_OVERLAY_STATE]).toBe(true)
+
+  // Changing section replaces the entry and keeps the mark, so one Back still closes the dialog.
+  act(() => navigate('/settings/models', { replace: true }))
+  expect((history.state as Record<string, unknown>)[SETTINGS_OVERLAY_STATE]).toBe(true)
+
+  closeSettings()
+  expect(window.location.hash).toBe('#/s/s1')
+  expect(start).not.toHaveBeenCalled()
+})
+
+test('closing desktop Settings opened from a link replaces the URL with the workspace', () => {
+  window.history.replaceState(null, '', '/#/settings/models')
+  closeSettings('/new')
+  expect(window.location.hash).toBe('#/new')
+})
+
+test('Settings is an overlay on desktop only, when one side of the change is Settings', () => {
+  const settings = { name: 'settings', section: null } as const
+  expect(settingsOverlayToggle({ name: 'chat' }, settings)).toBe(true)
+  expect(settingsOverlayToggle(settings, { name: 'review' })).toBe(true)
+  expect(settingsOverlayToggle(settings, { name: 'settings', section: 'models' })).toBe(false)
+  expect(settingsOverlayToggle({ name: 'chat' }, { name: 'review' })).toBe(false)
 })

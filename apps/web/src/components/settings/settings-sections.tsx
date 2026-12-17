@@ -34,6 +34,11 @@ export type Section = {
   keywords: string
   hostScoped?: boolean
   hubOnly?: boolean
+  /**
+   * Left out of the list and the search while the feature is not in use; its code and tests stay, and a
+   * direct link (`#/settings/<id>`) still opens it.
+   */
+  hidden?: boolean
   render: () => ReactNode
 }
 
@@ -78,6 +83,7 @@ export const ALL_SECTIONS: Section[] = [
     label: 'Background updates',
     icon: BellRing,
     hostScoped: true,
+    hidden: true,
     keywords:
       'wake proactive notifications notify push quiet hours do not disturb limits mute events schedules reminders timers webhooks',
     render: () => <BackgroundSection />,
@@ -87,6 +93,7 @@ export const ALL_SECTIONS: Section[] = [
     label: 'Activity',
     icon: Activity,
     hostScoped: true,
+    hidden: true,
     keywords: 'background tasks commands jobs running events history audit log',
     render: () => <ActivitySection />,
   },
@@ -127,22 +134,24 @@ export const ALL_SECTIONS: Section[] = [
 
 /**
  * The sections this desk shows, shared by the desktop sidebar and the phone list: hub-only ones on a hub,
- * host-scoped ones only with a host open. A hub with no host open lands on Hosts.
+ * host-scoped ones only with a host open, hidden ones nowhere (`available` still has them, for direct links).
+ * A hub with no host open lands on Hosts.
  */
 export function useSettingsSections(section: string | null) {
   const { hub, current: activeHost } = useTerminals()
   const hasHost = !hub || activeHost !== null
   const hostOffline = hub && activeHost !== null && !activeHost.online
-  const sections = ALL_SECTIONS.filter((item) => {
+  const available = ALL_SECTIONS.filter((item) => {
     if (item.hubOnly && !hub) return false
     if (item.hostScoped && !hasHost) return false
     return true
   })
+  const sections = available.filter((item) => !item.hidden)
   // Support legacy `#/settings/devices` links by mapping to hosts (hub) or account (standalone).
   const normalized = section === 'devices' ? (hub ? 'hosts' : 'account') : section
   const fallback = (hub && !activeHost && sections.find((item) => item.id === 'hosts')) || sections[0]
-  const chosen = sections.find((item) => item.id === normalized) ?? null
-  return { sections, chosen, fallback, hub, activeHost, hostOffline }
+  const chosen = available.find((item) => item.id === normalized) ?? null
+  return { sections, available, chosen, fallback, hub, activeHost, hostOffline }
 }
 
 /** Every word the settings search matches for a section. */

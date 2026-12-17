@@ -4,7 +4,7 @@ import { ChatHeader } from '@/components/chat/ChatHeader'
 import { ChatView } from '@/components/chat/ChatView'
 import { HostOfflineNotice } from '@/components/chat/HostOfflineNotice'
 import { PluginsPage } from '@/components/plugins/PluginsPage'
-import { SettingsPage } from '@/components/settings/SettingsPage'
+import { SettingsDialog, SettingsPage } from '@/components/settings/SettingsPage'
 import { CodeReviewView } from '@/components/review/CodeReviewView'
 import { Sidebar } from '@/components/sidebar/Sidebar'
 import { SidePanel } from '@/components/side-panel/SidePanel'
@@ -16,9 +16,11 @@ import {
   backToMobileList,
   backToWorkspaces,
   chatRoutePath,
+  closeSettings,
   navigate,
   newChatRoutePath,
   useHashRoute,
+  type Route,
 } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useSessionRoute } from '@/hooks/use-session-route'
@@ -75,6 +77,10 @@ function usePanelWidths(group: HTMLElement | null) {
  */
 export function AppShell() {
   const route = useHashRoute()
+  // Desktop Settings is a dialog over the page it was opened from; that page stays rendered behind it.
+  const [behind, setBehind] = useState<Route>(() => (route.name === 'settings' ? { name: 'chat' } : route))
+  if (route.name !== 'settings' && JSON.stringify(route) !== JSON.stringify(behind)) setBehind(route)
+  const view = route.name === 'settings' ? behind : route
   const { startNewChat, projects, activeSession, newChatProject } = useChat()
   useSessionRoute()
   const { hub, current } = useTerminals()
@@ -365,7 +371,7 @@ export function AppShell() {
       // ⌘K / Ctrl+K: open sidebar and focus chat search. On a phone, the list is the page that searches.
       if (key === 'k' && !event.shiftKey) {
         event.preventDefault()
-        if (route.name === 'settings') navigate(chatRoutePath())
+        if (route.name === 'settings') closeSettings()
         if (isDesktop) setDesktopSidebarOpen(true, 'keyboard', { focusSearch: true })
         else if (mobilePushed) navigate(chatRoutePath())
         setSearchOpen(true)
@@ -398,7 +404,7 @@ export function AppShell() {
     startNewChat,
   ])
 
-  if (route.name === 'settings') {
+  if (route.name === 'settings' && !isDesktop) {
     return (
       <>
         <SettingsPage section={route.section} />
@@ -434,17 +440,17 @@ export function AppShell() {
       {/* The header shares the main vessel's white. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
         <OfflineBanner />
-        {route.name === 'review' ? (
+        {view.name === 'review' ? (
           hostOffline ? (
             <HostOfflineNotice />
           ) : (
             <CodeReviewView />
           )
-        ) : route.name === 'plugins' ? (
+        ) : view.name === 'plugins' ? (
           hostOffline ? (
             <HostOfflineNotice />
           ) : (
-            <PluginsPage tab={route.tab} />
+            <PluginsPage tab={view.tab} />
           )
         ) : (
           <ChatView />
@@ -555,6 +561,7 @@ export function AppShell() {
           </ResizablePanel>
         </ResizablePanelGroup>
       </div>
+      <SettingsDialog open={route.name === 'settings'} section={route.name === 'settings' ? route.section : null} />
       <Toast />
     </div>
   )

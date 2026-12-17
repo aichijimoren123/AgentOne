@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import { Workspace } from './App'
 import { AuthGate } from '@/components/auth/AuthGate'
 import { AuthContext, type AuthContextValue } from '@/state/auth-context'
@@ -132,7 +132,8 @@ describe('hub shell without ChatProvider', () => {
         'Machines bound to your account. Chats and their history live on each host; the hub only relays them.',
       ),
     ).toBeTruthy()
-    expect(screen.getByText('owner@example.com')).toBeTruthy()
+    // Settings is a dialog over the host list, which shows the email too: look inside the dialog.
+    expect(within(screen.getByRole('dialog', { name: 'Settings' })).getByText('owner@example.com')).toBeTruthy()
     // Host-scoped sections (General/Models/Background/Activity) stay filtered out with no host open.
     expect(screen.queryByText('Background updates')).toBeNull()
   })
