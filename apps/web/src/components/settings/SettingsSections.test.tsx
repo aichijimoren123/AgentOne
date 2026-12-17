@@ -1,8 +1,11 @@
 import { afterEach, expect, test } from 'bun:test'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
+import { createElement, type ReactNode } from 'react'
+import { TerminalContext, type TerminalContextValue } from '@/state/terminal-context'
 import { applyDisplayPrefs, readPrefs, usePrefs } from '@/state/prefs'
 import { AppearanceSection } from './AppearanceSection'
 import { GeneralSection } from './GeneralSection'
+import { matchesQuery, useSettingsSections } from './settings-sections'
 
 afterEach(() => {
   cleanup()
@@ -53,4 +56,20 @@ test('the segmented control moves its choice with the arrow keys', () => {
   expect(usePrefs.getState().steps).toBe('verbose')
   fireEvent.keyDown(steps, { key: 'ArrowRight' })
   expect(usePrefs.getState().steps).toBe('default')
+})
+
+test('Activity and Background updates are left out of the list and the search, but a link still opens them', () => {
+  const terminals = { hub: false, terminals: [], current: null } as unknown as TerminalContextValue
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(TerminalContext.Provider, { value: terminals }, children)
+
+  const { result } = renderHook(() => useSettingsSections('background'), { wrapper })
+  const ids = result.current.sections.map((item) => item.id)
+  expect(ids).not.toContain('background')
+  expect(ids).not.toContain('activity')
+  expect(result.current.sections.filter((item) => matchesQuery(item, 'webhooks'))).toEqual([])
+  expect(result.current.chosen?.id).toBe('background')
+
+  const activity = renderHook(() => useSettingsSections('activity'), { wrapper })
+  expect(activity.result.current.chosen?.id).toBe('activity')
 })

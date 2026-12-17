@@ -74,7 +74,7 @@ export function PhoneSettingsSheet() {
   const { open, page, stack: rawStack, close } = useSettingsSheet()
   const stack = currentStack({ page, stack: rawStack })
   const [barSlot, setBarSlot] = useState<HTMLElement | null>(null)
-  const { sections, hostOffline } = useSettingsSections(null)
+  const { sections, available, hostOffline } = useSettingsSections(null)
   const prefs = usePrefs()
   const wasOpen = useRef(false)
   const [prevNav, setPrevNav] = useState<{
@@ -205,7 +205,7 @@ export function PhoneSettingsSheet() {
   const [sectionId = null, ...subparts] = sectionPath?.split('/') ?? []
   const subpath = subparts.join('/')
   const option = optionId ? options[optionId] : undefined
-  const section = sectionId ? sections.find((item) => item.id === sectionId) : undefined
+  const section = sectionId ? available.find((item) => item.id === sectionId) : undefined
   const PhoneSection = section ? PHONE_SECTIONS[section.id] : undefined
   const sub = Boolean(option || section)
   const title = (subpath ? stack.at(-1)?.title : undefined) ?? option?.title ?? section?.label ?? 'Settings'
@@ -381,7 +381,7 @@ function SettingsRoot({
         },
       ],
     },
-    { label: 'Agent', rows: ['models', 'background', 'activity', 'worktrees', 'github', 'hosts'].map(sectionRow) },
+    { label: 'Agent', rows: ['models', 'worktrees', 'github', 'hosts'].map(sectionRow) },
     {
       label: 'About',
       rows: [has('application') ? sectionRow('application') : null],
