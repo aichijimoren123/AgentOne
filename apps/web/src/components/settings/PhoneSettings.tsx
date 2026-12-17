@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { HostOfflineNotice } from '@/components/chat/HostOfflineNotice'
 import { APPROVAL_MODE_OPTIONS } from '@/components/composer/approval-modes'
-import { PhoneCircleButton, PhoneSwitchTrack } from '@/components/mobile/phone-controls'
+import { PhoneCircleButton, PhoneDoneButton, PhoneSwitchTrack } from '@/components/mobile/phone-controls'
 import { PhoneSheet } from '@/components/mobile/PhoneSheet'
 import { chatRoutePath, navigate } from '@/hooks/use-hash-route'
 import { cn } from '@/lib/utils'
@@ -237,14 +237,7 @@ export function PhoneSettingsSheet() {
           // A page's own button (Save) goes in the slot and takes Done's place: Back and Save, never all three.
           <div className="flex items-center has-[[data-bar-action]]:[&_[data-done]]:hidden">
             <span ref={setBarSlot} className="contents" />
-            <button
-              type="button"
-              data-done=""
-              onClick={close}
-              className="inline-flex h-10 items-center rounded-full border border-border bg-card px-4 text-body transition-colors select-none active:bg-foreground/12 active:duration-0"
-            >
-              Done
-            </button>
+            <PhoneDoneButton data-done="" onClick={close} />
           </div>
         ) : undefined
       }
