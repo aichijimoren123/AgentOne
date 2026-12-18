@@ -4,6 +4,8 @@
 
 2026-11-20 更新：设置页骨架、管理确认码、全局事件流、M1、输入框 `/` 命令菜单已完成；插件部分（P0–P4）还没开始。本次加入：按终端划分（原则 4、§1.5、D5）、Customize 页（§1.3）、现有审批的两处缺口（§1.2，P0 必须一起修）、MCP OAuth 以粘贴地址为主（D6）。
 
+2026-12 更新：插件单位改为 Agent Plugins 1.1（skills + MCP + hooks 的跨客户端包），原 P3 的 Plugins 标签以它为主，pi package 降为高级入口。方案见 `agent-plugins.md`。
+
 ## 0. 现状与总原则
 
 现在的 desk（2026-11-20）：服务端进程内跑 pi SDK，每个对话一个 pi session；工具是白名单 `TOOLS`（`read/bash/edit/write/grep/find/ls` 加上 desk 自己的消息、定时、后台任务工具）；`bash/edit/write` 和后台任务工具由内联扩展 `approvalGate` 拦下来等浏览器批准。已有设置页（General / Models / Background / Activity / Devices）、管理确认码、全局事件流。skills 和 prompt 模板已经由 `DefaultResourceLoader` 加载，输入框的 `/` 菜单能列出来（`GET /api/projects/:id/commands`）。MCP 还没接。已有中心 + 终端模式（见 `hub-and-terminals.md`）。

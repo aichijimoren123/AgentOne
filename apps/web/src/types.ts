@@ -372,6 +372,11 @@ export type ImageDraft = {
 /** How much of a message a payload includes. Missing means the whole stored body. */
 export type MessageBody = 'notLoaded' | 'summary' | 'full'
 
+export type MessageBlocked = {
+  plugin: string
+  reason: string
+}
+
 export type Message = {
   order?: { group: number; position: number }
   projection?: { sourceId: string; sourceEntryId: string | null; key: string }
@@ -388,6 +393,8 @@ export type Message = {
   status: MessageStatus
   /** Sent while the agent was working: how it joins the turn, or `dropped` if it never got there. */
   queued?: QueueDelivery | 'dropped'
+  /** Set when a UserPromptSubmit plugin hook denied this user message. */
+  blocked?: MessageBlocked
   createdAt: number
   /** Set on paged reads. Absent means the body is complete. */
   body?: MessageBody
@@ -555,6 +562,7 @@ export type McpServerState =
 export type McpServer = {
   name: string
   scope: 'user' | 'project'
+  pluginName?: string | null
   /** The `mcp.json` file the entry is in. */
   source: string
   enabled: boolean
@@ -585,7 +593,7 @@ export type Skill = {
   path: string
   baseDir: string
   scope: 'user' | 'project' | 'other'
-  origin: 'top-level' | 'package'
+  origin: 'top-level' | 'package' | 'plugin'
   source: string
   manualOnly: boolean
   enabled: boolean
@@ -753,3 +761,93 @@ export type PullRequestFile = {
 }
 
 export type PullRequestFiles = { files: PullRequestFile[]; truncated: boolean }
+
+export type AgentPluginSource =
+  { kind: 'git'; url: string; ref?: string; subdir?: string; commit: string } | { kind: 'local'; path: string }
+
+export type AgentPluginDiagnostic = {
+  level: 'error' | 'warning'
+  scope: 'plugin' | 'skills' | 'mcp' | 'hooks'
+  where?: string
+  message: string
+}
+
+export type AgentPluginFailure = {
+  at: number
+  event: string
+  command: string
+  reason: string
+  detail: string
+  ms: number
+}
+
+export type AgentPluginSummary = {
+  name: string
+  displayName: string | null
+  version: string | null
+  description: string | null
+  enabled: boolean
+  ok: boolean
+  pendingApproval: boolean
+  hasIcon: boolean
+  counts: { skills: number; mcpServers: number; hooks: number }
+  diagnosticCount: number
+  failureCount: number
+  source: AgentPluginSource | null
+  installedAt: number | null
+}
+
+export type AgentPluginSkill = {
+  name: string
+  description: string
+  path: string
+  enabled: boolean
+}
+
+export type AgentPluginMcp = {
+  name: string
+  transport: 'stdio' | 'http'
+  command?: string
+  args?: string[]
+  url?: string
+  envKeys: string[]
+  headerKeys: string[]
+}
+
+export type AgentPluginHook = {
+  event: string
+  command: string
+  args: string[]
+  failClosed: boolean
+}
+
+export type AgentPluginDetail = AgentPluginSummary & {
+  author: { name?: string; email?: string; url?: string } | null
+  homepage: string | null
+  repository: string | null
+  license: string | null
+  privacyPolicyUrl: string | null
+  termsOfServiceUrl: string | null
+  skills: AgentPluginSkill[]
+  mcpServers: AgentPluginMcp[]
+  hooks: AgentPluginHook[]
+  diagnostics: AgentPluginDiagnostic[]
+  recentFailures: AgentPluginFailure[]
+}
+
+export type AgentPluginPreview = {
+  previewId: string
+  source: AgentPluginSource
+  ok: boolean
+  alreadyInstalled: boolean
+  plugin: AgentPluginDetail
+}
+
+export type AgentPluginDiff = {
+  skillsAdded: string[]
+  skillsRemoved: string[]
+  mcpChanged: boolean
+  hooksChanged: boolean
+  previousCommit?: string
+  nextCommit?: string
+}

@@ -1,4 +1,8 @@
 import type {
+  AgentPluginDetail,
+  AgentPluginDiff,
+  AgentPluginPreview,
+  AgentPluginSummary,
   ApprovalMode,
   AuthSessionListItem,
   AuthStatus,
@@ -938,4 +942,58 @@ export async function listMcpCatalog() {
     }[]
   }>(node('/api/plugins/mcp/catalog'))
   return payload.servers
+}
+
+// Agent Plugins (Agent Plugins 1.1.0 open standard on this terminal)
+
+export function listAgentPlugins() {
+  return request<{ plugins: AgentPluginSummary[]; registryError: string | null }>(node('/api/plugins/agent'))
+}
+
+export function getAgentPlugin(name: string) {
+  return request<{ plugin: AgentPluginDetail }>(node(`/api/plugins/agent/${encodeURIComponent(name)}`))
+}
+
+export function agentPluginIconUrl(name: string) {
+  return node(`/api/plugins/agent/${encodeURIComponent(name)}/icon`)
+}
+
+export function previewAgentPlugin(source: string) {
+  return request<AgentPluginPreview>(node('/api/plugins/agent/preview'), {
+    method: 'POST',
+    body: json({ source }),
+  })
+}
+
+export function installAgentPlugin(previewId: string) {
+  return request<{ plugin: AgentPluginDetail }>(node('/api/plugins/agent/install'), {
+    method: 'POST',
+    body: json({ previewId }),
+  })
+}
+
+export function patchAgentPlugin(name: string, patch: { enabled?: boolean; disabledSkills?: string[] }) {
+  return request<{ plugin: AgentPluginDetail }>(node(`/api/plugins/agent/${encodeURIComponent(name)}`), {
+    method: 'PATCH',
+    body: json(patch),
+  })
+}
+
+export function updateAgentPlugin(name: string) {
+  return request<{ plugin: AgentPluginDetail; approvalRequired: boolean; diff: AgentPluginDiff }>(
+    node(`/api/plugins/agent/${encodeURIComponent(name)}/update`),
+    { method: 'POST' },
+  )
+}
+
+export function approveAgentPlugin(name: string) {
+  return request<{ plugin: AgentPluginDetail }>(node(`/api/plugins/agent/${encodeURIComponent(name)}/approve`), {
+    method: 'POST',
+  })
+}
+
+export function uninstallAgentPlugin(name: string, keepData: boolean) {
+  return request<{ ok: true }>(node(`/api/plugins/agent/${encodeURIComponent(name)}${keepData ? '?keepData=1' : ''}`), {
+    method: 'DELETE',
+  })
 }

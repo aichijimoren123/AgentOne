@@ -1,5 +1,8 @@
 import type { Hono } from 'hono'
 import type { Database } from 'bun:sqlite'
+import type { PluginInstaller } from '../agent-plugins/install.ts'
+import type { HookMonitor } from '../agent-plugins/monitor.ts'
+import type { PluginRegistry } from '../agent-plugins/registry.ts'
 import type { Agent } from '../agent/agent.ts'
 import type { AdminGate } from '../auth/admin.ts'
 import type { AuthEnv } from '../auth/account-auth.ts'
@@ -38,6 +41,12 @@ export type Services = {
   skills: SkillService
   /** Signing in to OAuth-protected MCP servers, writing pi's `mcp-auth.json`. */
   mcpOAuth: McpOAuthService
+  /** Installed Agent Plugins on this machine. */
+  pluginRegistry: PluginRegistry
+  /** Stages, installs, updates, and uninstalls Agent Plugins. */
+  pluginInstaller: PluginInstaller
+  /** Records hook runs and recent failures. */
+  hookMonitor: HookMonitor
   attachments: AttachmentStore
   /** Files uploaded for messages: any type, kept in `<data>/attachments/<id>/`. */
   uploads: UploadStore

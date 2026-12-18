@@ -6,6 +6,7 @@ import { expandHome } from '../projects/folders.ts'
 import type {
   ApprovalMode,
   AttachmentDTO,
+  MessageBlocked,
   MessageDTO,
   MessageRole,
   MessageStatus,
@@ -60,6 +61,7 @@ export type MessageRow = {
   item_key: string | null
   wake: string | null
   queued: string | null
+  blocked: string | null
 }
 
 export type PiIndexedSession = {
@@ -551,10 +553,28 @@ export function updateToolMessage(
   id: string,
   toolStatus: ToolStatus,
   content?: string,
+  toolInput?: Record<string, unknown> | null,
 ): MessageDTO | null {
   const status: MessageStatus =
     toolStatus === 'pending' ? 'pending' : toolStatus === 'running' ? 'streaming' : 'complete'
-  if (content === undefined)
+  if (toolInput !== undefined) {
+    const serialized = toolInput === null ? null : JSON.stringify(toolInput)
+    if (content === undefined)
+      db.query('UPDATE messages SET tool_status = ?, status = ?, tool_input = ? WHERE id = ?').run(
+        toolStatus,
+        status,
+        serialized,
+        id,
+      )
+    else
+      db.query('UPDATE messages SET tool_status = ?, status = ?, content = ?, tool_input = ? WHERE id = ?').run(
+        toolStatus,
+        status,
+        content,
+        serialized,
+        id,
+      )
+  } else if (content === undefined)
     db.query('UPDATE messages SET tool_status = ?, status = ? WHERE id = ?').run(toolStatus, status, id)
   else
     db.query('UPDATE messages SET tool_status = ?, status = ?, content = ? WHERE id = ?').run(
@@ -622,8 +642,18 @@ export function moveMessageToEnd(db: Database, id: string, status: MessageStatus
 }
 
 /** Changes how a queued message will be delivered, while it still waits (a follow-up sent now). */
+/** Changes how a queued message will be delivered, while it still waits (a follow-up sent now). */
 export function setMessageQueued(db: Database, id: string, queued: QueueDelivery) {
   db.query(`UPDATE messages SET queued = ? WHERE id = ? AND queued IN ('steer', 'followUp')`).run(queued, id)
+  return getMessage(db, id)
+}
+
+export function setMessageBlocked(db: Database, id: string, blocked: MessageBlocked) {
+  db.query('UPDATE messages SET status = ?, queued = NULL, blocked = ? WHERE id = ?').run(
+    'complete',
+    JSON.stringify(blocked),
+    id,
+  )
   return getMessage(db, id)
 }
 
@@ -697,6 +727,7 @@ export function toMessageDTO(row: MessageRow): MessageDTO {
   const toolInput =
     parsedInput && typeof parsedInput === 'object' && !Array.isArray(parsedInput) ? (parsedInput as ToolInput) : null
   const wake = row.wake ? parseJson<WakeTag>(row.wake) : null
+  const blocked = row.blocked ? parseJson<MessageBlocked>(row.blocked) : null
   return {
     id: row.id,
     sessionId: row.session_id,
@@ -707,6 +738,7 @@ export function toMessageDTO(row: MessageRow): MessageDTO {
     toolInput,
     toolStatus: row.tool_status,
     status: row.status,
+    ...(blocked ? { blocked } : {}),
     createdAt: row.created_at,
     order: { group: row.display_order, position: row.item_order },
     ...(wake && typeof wake.batchId === 'string' && typeof wake.summary === 'string' ? { wake } : {}),

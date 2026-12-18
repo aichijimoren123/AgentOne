@@ -4,6 +4,9 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { cors } from 'hono/cors'
 import type { Database } from 'bun:sqlite'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { createPluginInstaller, type PluginInstaller } from './agent-plugins/install.ts'
+import { createHookMonitor, type HookMonitor } from './agent-plugins/monitor.ts'
+import { createPluginRegistry, type PluginRegistry } from './agent-plugins/registry.ts'
 import { HttpError, createAgent, type Agent } from './agent/agent.ts'
 import { createAdminGate, isLocalRequest, type AdminCodeNotice, type AdminGate } from './auth/admin.ts'
 import { mountAccountAuth, type PasswordResetNotice } from './auth/account-auth.ts'
@@ -28,6 +31,7 @@ import { createStreams } from './http/streams.ts'
 import { DEVICE_HEADER, readLinkedDevice } from './link/protocol.ts'
 import { createModelService, type ModelService } from './models/models.ts'
 import { mountModelRoutes } from './models/routes.ts'
+import { mountAgentPluginRoutes } from './plugins/agent-plugins-routes.ts'
 import { createMcpService, type McpService } from './plugins/mcp.ts'
 import { createMcpOAuthService, type McpOAuthService } from './plugins/mcp-oauth.ts'
 import { mountPluginRoutes } from './plugins/routes.ts'
@@ -71,6 +75,9 @@ type BuildOptions = {
   mcp: McpService
   mcpOAuth: McpOAuthService
   skills: SkillService
+  pluginRegistry: PluginRegistry
+  pluginInstaller: PluginInstaller
+  hookMonitor: HookMonitor
   attachments: AttachmentStore
   uploads: UploadStore
   admin: AdminGate
@@ -138,6 +145,9 @@ export function createApp(options: CreateAppOptions) {
     notify: (message) => notifyUser(message),
     shortTurnMs: options.shortTurnMs,
   })
+  const pluginRegistry = createPluginRegistry({ agentDir: options.agentDir })
+  const pluginInstaller = createPluginInstaller({ registry: pluginRegistry })
+  const hookMonitor = createHookMonitor(options.agentDir)
   const agent = createAgent({
     db,
     hub,
@@ -147,6 +157,8 @@ export function createApp(options: CreateAppOptions) {
     uploads,
     extraModels: options.extraModels,
     idleUnloadMs: options.idleUnloadMs,
+    pluginRegistry,
+    hookMonitor,
     // Late-bound: the scheduler and the task runner are made after the agent they serve.
     onSchedulesChanged: () => scheduler.changed(),
     startTask: (input) => tasks.start(input),
@@ -165,8 +177,12 @@ export function createApp(options: CreateAppOptions) {
     agentDir: options.agentDir,
     onChange: () => hub.broadcast({ type: 'plugins' }),
   })
-  const mcp = createMcpService({ agentDir: options.agentDir, signedIn: (cwd, name) => mcpOAuth.signedIn(cwd, name) })
-  const skills = createSkillService({ agentDir: options.agentDir })
+  const mcp = createMcpService({
+    agentDir: options.agentDir,
+    signedIn: (cwd, name) => mcpOAuth.signedIn(cwd, name),
+    pluginRegistry,
+  })
+  const skills = createSkillService({ agentDir: options.agentDir, pluginRegistry })
   const admin = createAdminGate({
     onCode: (notice) => options.onAdminCode?.(notice),
     trusted: () => trustsPairedDevices(db),
@@ -214,6 +230,9 @@ export function createApp(options: CreateAppOptions) {
     mcp,
     mcpOAuth,
     skills,
+    pluginRegistry,
+    pluginInstaller,
+    hookMonitor,
     attachments,
     uploads,
     admin,
@@ -240,6 +259,7 @@ export function createApp(options: CreateAppOptions) {
     worktrees,
     close: async () => {
       clearInterval(pruneTimer)
+      pluginInstaller.dispose()
       await shells.dispose()
       scheduler.dispose()
       await waker.dispose()
@@ -264,6 +284,9 @@ export function buildApp(options: BuildOptions) {
     mcp,
     mcpOAuth,
     skills,
+    pluginRegistry,
+    pluginInstaller,
+    hookMonitor,
     attachments,
     uploads,
     admin,
@@ -349,6 +372,9 @@ export function buildApp(options: BuildOptions) {
     mcp,
     mcpOAuth,
     skills,
+    pluginRegistry,
+    pluginInstaller,
+    hookMonitor,
     attachments,
     uploads,
     admin,
@@ -370,6 +396,7 @@ export function buildApp(options: BuildOptions) {
   }
   mountModelRoutes(app, services)
   mountPluginRoutes(app, services)
+  mountAgentPluginRoutes(app, services)
   mountProjectRoutes(app, services)
   mountChatRoutes(app, services)
   mountWakeRoutes(app, services)
@@ -409,7 +436,8 @@ function statusOf(status: number): ContentfulStatusCode {
     status === 404 ||
     status === 409 ||
     status === 413 ||
-    status === 500
+    status === 500 ||
+    status === 504
   ) {
     return status
   }

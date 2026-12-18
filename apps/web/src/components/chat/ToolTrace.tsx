@@ -411,7 +411,7 @@ function ToolLine({ tool, workspace }: { tool: Message; workspace?: string }) {
     </TraceLine>
   )
 
-  const details = status === 'denied' ? null : buildToolDetails(tool)
+  const details = status === 'denied' && !tool.content ? null : buildToolDetails(tool)
   if (!details) return line
 
   return (
@@ -422,13 +422,37 @@ function ToolLine({ tool, workspace }: { tool: Message; workspace?: string }) {
   )
 }
 
+const PLUGIN_CONTEXT_RE = /\n*<plugin_context(?:\s+plugin="([^"]*)")?>\n?([\s\S]*?)\n?<\/plugin_context>/g
+
+function splitPluginContext(raw: string): { clean: string; feedback: { plugin: string; text: string }[] } {
+  const feedback: { plugin: string; text: string }[] = []
+  const clean = raw
+    .replace(PLUGIN_CONTEXT_RE, (_m, plugin: string | undefined, body: string) => {
+      const trimmed = body.trim()
+      if (trimmed) feedback.push({ plugin: plugin || 'plugin', text: trimmed })
+      return ''
+    })
+    .trimEnd()
+  return { clean, feedback }
+}
+
 /** What a finished (or running) call did: its input when that matters, then its output. */
 function buildToolDetails(tool: Message): ReactNode {
   const name = tool.toolName ?? 'tool'
   const input = tool.toolInput ?? {}
-  const output = tool.content
+  const { clean: output, feedback } = splitPluginContext(tool.content)
   const error = tool.toolStatus === 'error'
+  const denied = tool.toolStatus === 'denied'
   const parts: ReactNode[] = []
+
+  if (denied && output) {
+    parts.push(
+      <p key="denied" className="rounded-lg bg-destructive/5 px-3 py-2 text-[12.5px] text-destructive">
+        {output}
+      </p>,
+    )
+    return <div className="flex flex-col gap-2">{parts}</div>
+  }
 
   if (name === 'bash' && text(input.command).includes('\n'))
     parts.push(<Command key="cmd" command={text(input.command)} />)
@@ -453,6 +477,21 @@ function buildToolDetails(tool: Message): ReactNode {
       />,
     )
   }
+  if (feedback.length > 0) {
+    parts.push(
+      <div
+        key="plugin-feedback"
+        className="flex flex-col gap-1 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-[12px]"
+      >
+        <span className="font-medium text-muted-foreground">Plugin feedback</span>
+        {feedback.map((item, idx) => (
+          <p key={idx} className="whitespace-pre-wrap text-foreground/90">
+            <span className="font-medium">{item.plugin}:</span> {item.text}
+          </p>
+        ))}
+      </div>,
+    )
+  }
   if (tool.truncated || tool.body === 'notLoaded') parts.push(<ExpandBody key="expand" message={tool} />)
   return parts.length ? <div className="flex flex-col gap-2">{parts}</div> : null
 }
@@ -471,6 +510,9 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
   const Icon = copy.icon
   const subject = subjectOf(name, input, workspace)
   const commandLike = name === 'bash' || name === 'start_background_task' || copy === SCHEDULED_CHECK
+  const allowedBy = Array.isArray(input.allowedBy)
+    ? input.allowedBy.filter((item): item is string => typeof item === 'string')
+    : []
 
   async function decide(decision: ToolDecision) {
     setDeciding(true)
@@ -502,7 +544,10 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
           </span>
         </ItemTitle>
         <ItemDescription className="flex flex-wrap items-center gap-x-1.5 text-[12.5px] md:flex-nowrap">
-          <span className="md:truncate">{copy.effect}</span>
+          <span className="md:truncate">
+            {copy.effect}
+            {allowedBy.length > 0 ? ` · Allowed by ${allowedBy.join(', ')}` : ''}
+          </span>
           {preview ? (
             <button
               type="button"

@@ -234,6 +234,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   migrateQueue(db)
   migrateWorktrees(db)
   migrateUploads(db)
+  migrateMessageBlocked(db)
   settleInterruptedWork(db)
   const { n } = db.query(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }
   if (n === 0) createProject(db, basename(defaultWorkspace) || 'Workspace', defaultWorkspace)
@@ -277,6 +278,10 @@ function settleInterruptedWork(db: Database) {
  */
 function migrateQueue(db: Database) {
   addColumns(db, 'messages', [['queued', 'TEXT']])
+}
+
+function migrateMessageBlocked(db: Database) {
+  addColumns(db, 'messages', [['blocked', 'TEXT']])
 }
 
 /**

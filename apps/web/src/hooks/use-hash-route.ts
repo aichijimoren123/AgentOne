@@ -17,10 +17,10 @@ import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
  *   pushed over the chat on a phone
  * - `#/hosts/<id>/new` and `#/new`: a new chat
  * - `#/review`: code review
- * - `#/plugins/<tab>`: MCP servers & skills
+ * - `#/plugins/<tab>`: Agent plugins, MCP servers & skills
  * - `#/settings/<section>`: settings (a dialog over the page on desktop, a sheet on a phone)
  */
-export type PluginTab = 'mcps' | 'skills'
+export type PluginTab = 'agent' | 'mcps' | 'skills'
 
 export type Route =
   | {
@@ -34,7 +34,7 @@ export type Route =
     }
   | { name: 'hosts' }
   | { name: 'review' }
-  | { name: 'plugins'; tab: PluginTab }
+  | { name: 'plugins'; tab: PluginTab; pluginName?: string }
   | { name: 'settings'; section: string | null }
 
 /** History state set when mobile pushes a page on top of the session list, so Back can pop it. */
@@ -341,7 +341,11 @@ export function parseHashRoute(hash: string): Route {
   }
   if (parts[0] === 'review') return { name: 'review' }
   if (parts[0] === 'settings') return { name: 'settings', section: parts[1] ?? null }
-  if (parts[0] === 'plugins') return { name: 'plugins', tab: parts[1] === 'skills' ? 'skills' : 'mcps' }
+  if (parts[0] === 'plugins') {
+    const tab: PluginTab = parts[1] === 'mcps' ? 'mcps' : parts[1] === 'skills' ? 'skills' : 'agent'
+    const pluginName = tab === 'agent' && parts[2] ? decodeURIComponent(parts[2]) : undefined
+    return pluginName ? { name: 'plugins', tab, pluginName } : { name: 'plugins', tab }
+  }
   if (parts[0] === 's' || parts[0] === 'new' || parts[0] === 'w') return parseThread({}, parts)
   return { name: 'chat' }
 }

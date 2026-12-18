@@ -17,8 +17,15 @@ import {
   type InlineExtension,
   type ModelRuntime,
 } from '@earendil-works/pi-coding-agent'
+import { appendPluginContexts } from '../agent-plugins/context-block.ts'
+import type { HookHost } from '../agent-plugins/dispatch.ts'
+import { agentPluginsExtension, runUserPromptSubmitHooks } from '../agent-plugins/extension.ts'
+import { createHookMonitor, type HookMonitor } from '../agent-plugins/monitor.ts'
+import { pluginsHome } from '../agent-plugins/paths.ts'
+import { createPluginRegistry, type PluginRegistry } from '../agent-plugins/registry.ts'
 import {
   deleteMessage,
+  setMessageBlocked,
   setMessageQueued,
   getMaxDisplayOrder,
   getMessage,
@@ -157,8 +164,8 @@ function builtInExtensions(): InlineExtension[] {
  * - `settings.json`, the user's and the project's: skill on/off entries and packages.
  * - The skill folders: a skill added or removed changes the folder.
  */
-function configFiles(agentDir: string, cwd: string) {
-  return [
+function configFiles(agentDir: string, cwd: string, pluginRegistry: PluginRegistry) {
+  const files = [
     join(getAgentDir(), 'mcp.json'),
     join(cwd, '.pi', 'mcp.json'),
     join(agentDir, 'mcp-auth.json'),
@@ -168,7 +175,23 @@ function configFiles(agentDir: string, cwd: string) {
     join(homedir(), '.agents', 'skills'),
     join(cwd, '.pi', 'skills'),
     join(cwd, '.agents', 'skills'),
+    pluginRegistry.registryPath(),
+    pluginsHome(),
   ]
+  for (const { plugin } of pluginRegistry.listEnabled()) {
+    files.push(
+      join(plugin.root, 'plugin.json'),
+      join(plugin.root, 'mcp.json'),
+      join(plugin.root, 'hooks.json'),
+      join(plugin.root, 'skills'),
+    )
+    for (const skill of plugin.skills) files.push(skill.file)
+    for (const hook of plugin.hooks) files.push(hook.command)
+    for (const server of plugin.mcpServers) {
+      if (server.type === 'stdio') files.push(server.command)
+    }
+  }
+  return files
 }
 
 /** Changes when one of the files or folders is written, created or removed. */
@@ -212,6 +235,10 @@ type AgentOptions = {
   onTurnSignal?: (signal: TurnSignal) => void
   /** Grace period before unloading an idle in-memory Pi session with zero subscribers. Default 60s; 0 disables. */
   idleUnloadMs?: number
+  /** Installed Agent Plugins on this machine. */
+  pluginRegistry?: PluginRegistry
+  /** Records hook runs and recent failures. */
+  hookMonitor?: HookMonitor
 }
 
 function approvalModeOf(session: Pick<SessionDTO, 'approvalMode'> | null): ApprovalMode {
@@ -239,6 +266,8 @@ type Live = {
   /** The plugin config files the session loaded, and how they were then; a change reopens the session. */
   configFiles: string[]
   configMark: string
+  /** Tool call IDs that a PreToolUse plugin hook allowed (consumed by `approvalGate`). */
+  pluginAllowed: Map<string, string[]>
   /**
    * Snapshots of replies not written to SQLite yet, by display source. Streaming changes a reply on
    * every token; it is written in batches instead (`queueSnapshot`). Only the newest snapshot of a
@@ -328,12 +357,16 @@ export function createAgent({
   /** A turn ended, failed, or a tool is waiting: whether that is worth a notification is up to L2. */
   onTurnSignal = () => {},
   idleUnloadMs = DEFAULT_IDLE_UNLOAD_MS,
+  pluginRegistry = createPluginRegistry({ agentDir }),
+  hookMonitor = createHookMonitor(agentDir),
 }: AgentOptions) {
   recoverDisplaySources(db)
   const lives = new Map<string, Promise<Live>>()
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>()
   /** Desk sessions with a turn in flight, from the POST until pi settles. */
   const running = new Set<string>()
+  /** Per-session serial queue for UserPromptSubmit hooks so queued messages never reorder. */
+  const promptGates = new Map<string, Promise<void>>()
   /** Desk tool message id → the approval the gate is waiting on. */
   const waiters = new Map<string, Waiter>()
   /** A message the user sent while a wake turn was running; it starts when that turn settles. */
@@ -493,7 +526,48 @@ export function createAgent({
     })
   }
 
-  /** pi has no permission prompts of its own; this inline extension is the desk's approval gate. */
+  function hookHostFor(sessionId: string, getLive: () => Live | undefined): HookHost {
+    return {
+      plugins: () => pluginRegistry.listEnabled().map((item) => item.plugin),
+      onRun: (record) => hookMonitor.record(sessionId, record),
+      onAllowed: (toolCallId, plugins) => {
+        getLive()?.pluginAllowed.set(toolCallId, plugins)
+      },
+      onDenied: (toolCallId, denials) => {
+        const live = getLive()
+        if (!live) return
+        flush(sessionId, live)
+        const call = live.step?.content.find((block) => block.type === 'toolCall' && block.id === toolCallId)
+        const toolName = call && call.type === 'toolCall' ? call.name : 'tool'
+        const args = call && call.type === 'toolCall' ? call.arguments : null
+        const messageId = ensureToolMessage(sessionId, live, toolCallId, toolName, args)
+        publishMessage(
+          updateToolMessage(db, messageId, 'denied', denials.map((d) => `${d.plugin}: ${d.reason}`).join('\n')),
+        )
+      },
+      onContinuationRefused: (plugins) => {
+        publishMessage(
+          insertMessage(db, {
+            sessionId,
+            role: 'assistant',
+            content: `_Plugin continuation limit reached (${plugins.join(', ')})._`,
+            status: 'complete',
+          }),
+        )
+      },
+    }
+  }
+
+  function runPromptHookSerial<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
+    const prev = promptGates.get(sessionId) ?? Promise.resolve()
+    const next = prev.catch(() => {}).then(work)
+    const settled = next.then(
+      () => {},
+      () => {},
+    )
+    promptGates.set(sessionId, settled)
+    return next
+  }
   function approvalGate(sessionId: string, getLive: () => Live | undefined) {
     return (pi: ExtensionAPI) => {
       pi.on('tool_call', async (event, ctx) => {
@@ -508,6 +582,7 @@ export function createAgent({
 
         // Background wake turns stay strictly read-only regardless of the session's approval mode.
         if (live.mode === 'wake') {
+          live.pluginAllowed.delete(event.toolCallId)
           if (allowedInWake(event.toolName, hints)) return undefined
           const messageId = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.input)
           // Not terminated: the model can still tell the user what it found.
@@ -515,15 +590,37 @@ export function createAgent({
           return { block: true, reason: WAKE_BLOCKED_REASON }
         }
 
+        const allowedBy = live.pluginAllowed.get(event.toolCallId)
+        live.pluginAllowed.delete(event.toolCallId)
+
         const deskSession = getSession(db, sessionId)
         const mode = approvalModeOf(deskSession)
         const workspacePath = deskSession?.workspacePath ?? ctx.cwd
         if (!shouldAskApproval(mode, workspacePath, event.toolName, event.input, hints)) return undefined
 
-        const messageId = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, event.input)
-        publishMessage(updateToolMessage(db, messageId, 'pending'))
+        if (mode === 'auto' && allowedBy && allowedBy.length > 0) return undefined
+
+        const storedInput =
+          allowedBy &&
+          allowedBy.length > 0 &&
+          event.input &&
+          typeof event.input === 'object' &&
+          !Array.isArray(event.input)
+            ? { ...(event.input as Record<string, unknown>), allowedBy }
+            : event.input
+
+        const messageId = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, storedInput)
+        publishMessage(
+          updateToolMessage(
+            db,
+            messageId,
+            'pending',
+            undefined,
+            allowedBy && allowedBy.length > 0 ? toToolInput(storedInput) : undefined,
+          ),
+        )
         safely('notify that an approval is waiting', () =>
-          onTurnSignal({ kind: 'approval', sessionId, toolName: event.toolName, input: event.input }),
+          onTurnSignal({ kind: 'approval', sessionId, toolName: event.toolName, input: storedInput }),
         )
         const decision = await waitForDecision(sessionId, messageId, event.toolName, event.input, hints, ctx.signal)
         if (decision === 'deny') {
@@ -854,13 +951,18 @@ export function createAgent({
     }
 
     let live: Live | undefined
-    const watched = configFiles(agentDir, cwd)
+    const watched = configFiles(agentDir, cwd, pluginRegistry)
     const watchedMark = filesMark(watched)
     const resourceLoader = new DefaultResourceLoader({
       cwd,
       agentDir,
       extensionFactories: [
         ...builtInExtensions(),
+        agentPluginsExtension({
+          sessionId,
+          plugins: () => pluginRegistry.listEnabled().map((item) => item.plugin),
+          hooks: hookHostFor(sessionId, () => live),
+        }),
         messageToolsExtension({ endsTurn: (toolCallId) => endsTurnAfter(live, toolCallId) }),
         scheduleToolsExtension({ db, sessionId, now: Date.now, onChange: () => onSchedulesChanged() }),
         taskToolsExtension({ sessionId, start: (input) => startTask(input) }),
@@ -902,6 +1004,7 @@ export function createAgent({
       fileMark: null,
       configFiles: watched,
       configMark: watchedMark,
+      pluginAllowed: new Map(),
       unwritten: new Map(),
       written: new Set(),
       flushTimer: null,
@@ -982,18 +1085,74 @@ export function createAgent({
   /**
    * Puts a message sent mid-turn where it can wait for pi: its queue when pi is streaming, desk's own
    * `held` while the turn is starting up (pi would start a second run) or when it is a wake turn or a
-   * compaction (pi takes none of those).
+   * compaction (pi takes none of those). Runs UserPromptSubmit hooks serially first.
+   *
+   * The hooks can take seconds. Meanwhile the sender may take the message back (withdraw, stop), and the turn it
+   * was meant for may end. So once they answer, a message that is no longer waiting is dropped, and one whose turn
+   * already ended starts a turn of its own instead of sitting in `held` with nothing to pick it up.
    */
-  async function enqueue(sessionId: string, input: HeldInput, takesNow: boolean) {
+  async function enqueue(sessionId: string, input: HeldInput, takesNow: boolean, model: PiModel, userText?: string) {
+    const deskSession = getSession(db, sessionId)
+    const cwd = deskSession ? expandHome(deskSession.workspacePath) : ''
+    const check = await runPromptHookSerial(sessionId, () =>
+      runUserPromptSubmitHooks(
+        hookHostFor(sessionId, () => undefined),
+        {
+          sessionId,
+          cwd,
+          prompt: userText ?? input.text,
+        },
+      ),
+    )
+    const delivery = stillQueued(input.id)
+    if (!delivery) return
+    if (check.decision === 'deny') {
+      const denial = check.denials[0]!
+      const updated = setMessageBlocked(db, input.id, {
+        plugin: denial.plugin,
+        reason: check.denials.map((d) => d.reason).join('; '),
+      })
+      publishMessage(updated)
+      return
+    }
+    const withContext: HeldInput =
+      check.contexts.length > 0 ? { ...input, text: appendPluginContexts(input.text, check.contexts) } : input
+    // "Send now" while the hooks ran made a follow-up a steer. A wake turn or compaction takes neither, so it waits.
+    const finalInput: HeldInput = takesNow ? { ...withContext, delivery } : withContext
     if (takesNow) {
       const live = await lives.get(sessionId)?.catch(() => null)
+      if (!stillQueued(input.id)) return
       if (live?.session.isStreaming) {
-        await handToPi(live, input)
+        await handToPi(live, finalInput)
         return
       }
     }
-    const list = held.get(sessionId) ?? []
-    held.set(sessionId, [...list, input])
+    hold(sessionId, finalInput, model)
+  }
+
+  /** How a queued message is still to be delivered, or `null` once it was taken back or delivered. */
+  function stillQueued(messageId: string): QueueDelivery | null {
+    const message = getMessage(db, messageId)
+    return message?.queued === 'steer' || message?.queued === 'followUp' ? message.queued : null
+  }
+
+  /**
+   * Puts a message in `held`. A running turn hands it on when it ends (`startHeld`). When the turn already ended
+   * (its UserPromptSubmit check outlasted it), the message starts a turn now, as if it had been sent to an idle chat.
+   */
+  function hold(sessionId: string, input: HeldInput, model: PiModel) {
+    held.set(sessionId, [...(held.get(sessionId) ?? []), input])
+    if (running.has(sessionId)) return
+    try {
+      claim(sessionId, () => setSessionStatus(db, sessionId, 'working'))
+    } catch (error) {
+      console.error('could not start the message whose turn had ended', error)
+      return
+    }
+    if (!startHeld(sessionId, model)) {
+      running.delete(sessionId)
+      settle(sessionId)
+    }
   }
 
   /** Gives the held messages to pi, once it has a run going. Called on the first event of a turn. */
@@ -1033,7 +1192,7 @@ export function createAgent({
     const started = safely('start the message sent during the background turn', () => {
       publishMessage(moveMessageToEnd(db, first!.id, 'complete'))
       running.add(sessionId)
-      void runTurn(sessionId, first!.text, model, first!.images, first!.id).catch((error) =>
+      void runTurn(sessionId, first!.text, model, first!.images, first!.id, undefined, undefined, true).catch((error) =>
         console.error('pi turn failed', error),
       )
     })
@@ -1188,11 +1347,46 @@ export function createAgent({
     images: TurnImage[],
     userMessageId?: string,
     thinkingLevel?: ThinkingLevel,
+    rawUserText?: string,
+    skipPromptHook = false,
   ) {
     const startedAt = Date.now()
     let live: Live | undefined
     let failed = false
+    let blockedByHook = false
     try {
+      let promptToSend = text
+      if (!skipPromptHook) {
+        const deskSession = getSession(db, sessionId)
+        const cwd = deskSession ? expandHome(deskSession.workspacePath) : ''
+        const check = await runPromptHookSerial(sessionId, () =>
+          runUserPromptSubmitHooks(
+            hookHostFor(sessionId, () => live),
+            {
+              sessionId,
+              cwd,
+              prompt: rawUserText ?? text,
+            },
+          ),
+        )
+        if (check.decision === 'deny') {
+          blockedByHook = true
+          if (userMessageId) {
+            const denial = check.denials[0]!
+            publishMessage(
+              setMessageBlocked(db, userMessageId, {
+                plugin: denial.plugin,
+                reason: check.denials.map((d) => d.reason).join('; '),
+              }),
+            )
+          }
+          return
+        }
+        if (check.contexts.length > 0) {
+          promptToSend = appendPluginContexts(promptToSend, check.contexts)
+        }
+      }
+
       live = await getLive(sessionId, model)
       // If external CLI turns arrived just before this user message, keep the user row after them.
       if (userMessageId) {
@@ -1209,7 +1403,7 @@ export function createAgent({
       live.step = null
       live.queue = { steer: [], followUp: [] }
       live.piQueue = { steer: 0, followUp: 0 }
-      await live.session.prompt(text, toPiImages(images))
+      await live.session.prompt(promptToSend, toPiImages(images))
       // This prompt is the run: held messages queue behind it, in the order they were sent.
       await handHeldToQueue(sessionId, live)
       await deliverLeftovers(sessionId, live)
@@ -1228,9 +1422,9 @@ export function createAgent({
       if (live) safely('record where the transcript ends', () => recordLiveCursor(sessionId, live!))
       // A message sent during the turn that did not make it in runs now, without settling in between.
       if (startHeld(sessionId, model)) return
-      // A turn the user stopped, or one that failed (already reported), says nothing more.
+      // A turn the user stopped, or one that failed (already reported), or one blocked by a hook says nothing more.
       const stopped = live?.lastStop?.reason === 'aborted'
-      if (!failed && !stopped) {
+      if (!failed && !stopped && !blockedByHook) {
         safely('notify that the turn finished', () =>
           onTurnSignal({ kind: 'finished', sessionId, text: lastReplyText(sessionId), startedAt }),
         )
@@ -1433,7 +1627,7 @@ export function createAgent({
           : undefined
       const begin = (userMessageId: string) => {
         const next = claim(sessionId, () => setSessionStatus(db, sessionId, 'working', title))
-        void runTurn(sessionId, promptText, model, images, userMessageId, thinkingLevel).catch((error) =>
+        void runTurn(sessionId, promptText, model, images, userMessageId, thinkingLevel, userText).catch((error) =>
           console.error('pi turn failed', error),
         )
         return next
@@ -1460,9 +1654,13 @@ export function createAgent({
           queued: how,
         })
         publishMessage(waiting)
-        void enqueue(sessionId, { id: waiting.id, text: promptText, images, delivery: how }, takesNow).catch((error) =>
-          console.error('could not queue a message', error),
-        )
+        void enqueue(
+          sessionId,
+          { id: waiting.id, text: promptText, images, delivery: how },
+          takesNow,
+          model,
+          userText,
+        ).catch((error) => console.error('could not queue a message', error))
         return { session, userMessage: waiting, queued: true, delivery: how }
       }
 
@@ -1487,9 +1685,13 @@ export function createAgent({
     async listCommands(workspacePath: string): Promise<CommandDTO[]> {
       const cwd = expandHome(workspacePath)
       if (!existsSync(cwd) || !statSync(cwd).isDirectory()) return []
+      const additionalSkillPaths = pluginRegistry
+        .listEnabled()
+        .flatMap(({ plugin }) => plugin.skills.map((skill) => skill.file))
       const loader = new DefaultResourceLoader({
         cwd,
         agentDir,
+        additionalSkillPaths,
         noExtensions: true,
         noThemes: true,
         noContextFiles: true,

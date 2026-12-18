@@ -3,14 +3,24 @@ import { ChevronRight, TriangleAlert } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { Markdown } from '@/components/chat/Markdown'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { navigate } from '@/hooks/use-hash-route'
 import { useServerEvents } from '@/state/events-context'
 import type { Project, Skill, SkillIssue } from '@/types'
 import { Empty, GroupTitle, SourceTag } from './parts'
 
 function sourceLabel(skill: Skill) {
+  if (skill.origin === 'plugin') return 'Plugin'
   if (skill.origin === 'package') return 'Package'
   return skill.scope === 'project' ? 'Project' : 'User'
 }
@@ -201,7 +211,7 @@ function SkillDetail({ project, skill, onClose }: { project: Project; skill: Ski
                 <SourceTag>{sourceLabel(skill)}</SourceTag>
               </DialogTitle>
               <DialogDescription className="font-mono text-[11.5px] break-all">
-                {skill.origin === 'package' ? `${skill.source} · ` : ''}
+                {skill.origin === 'package' || skill.origin === 'plugin' ? `${skill.source} · ` : ''}
                 {shortPath(skill.path)}
               </DialogDescription>
             </DialogHeader>
@@ -214,6 +224,19 @@ function SkillDetail({ project, skill, onClose }: { project: Project; skill: Ski
                 <Markdown text={content.replace(/^---\n[\s\S]*?\n---\n?/, '')} />
               )}
             </div>
+            {skill.origin === 'plugin' ? (
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    onClose()
+                    navigate(`/plugins/agent/${encodeURIComponent(skill.source)}`)
+                  }}
+                >
+                  View in plugin ({skill.source})
+                </Button>
+              </DialogFooter>
+            ) : null}
           </>
         ) : null}
       </DialogContent>

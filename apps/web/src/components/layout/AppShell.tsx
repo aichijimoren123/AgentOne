@@ -450,7 +450,7 @@ export function AppShell() {
           hostOffline ? (
             <HostOfflineNotice />
           ) : (
-            <PluginsPage tab={view.tab} />
+            <PluginsPage tab={view.tab} pluginName={view.pluginName} />
           )
         ) : (
           <ChatView />

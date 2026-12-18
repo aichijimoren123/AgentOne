@@ -1,26 +1,28 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Blocks, Search, Sparkles } from 'lucide-react'
+import { Blocks, Puzzle, Search, Sparkles } from 'lucide-react'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { navigate, type PluginTab } from '@/hooks/use-hash-route'
 import { playContentEnter, useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { useTerminals } from '@/state/terminal-context'
+import { AgentPluginsTab } from './AgentPluginsTab'
 import { McpTab } from './McpTab'
 import { SkillsTab } from './SkillsTab'
 import { Empty } from './parts'
 
 const TABS: { id: PluginTab; label: string; icon: typeof Blocks }[] = [
+  { id: 'agent', label: 'Plugins', icon: Puzzle },
   { id: 'mcps', label: 'MCPs', icon: Blocks },
   { id: 'skills', label: 'Skills', icon: Sparkles },
 ]
 
 /**
- * MCP servers and skills on the current terminal, under the shared chat header.
- * Everything lives in this terminal's pi folders and the chosen project's `.pi/`, so the `pi`
- * command line on that machine sees the same thing (docs/plan/plugins-and-models.md §1.3).
+ * Agent Plugins, MCP servers, and skills on the current terminal, under the shared chat header.
+ * Everything lives in this terminal's `~/.agents/plugins` / pi folders and the chosen project's `.pi/`,
+ * so the `pi` command line on that machine sees the same thing (docs/plan/agent-plugins.md).
  */
-export function PluginsPage({ tab }: { tab: PluginTab }) {
+export function PluginsPage({ tab, pluginName }: { tab: PluginTab; pluginName?: string }) {
   const { hub, current } = useTerminals()
   const { projects, newChatProject, activeSession } = useChat()
   const [query, setQuery] = useState('')
@@ -90,13 +92,13 @@ export function PluginsPage({ tab }: { tab: PluginTab }) {
               <Search aria-hidden="true" />
             </InputGroupAddon>
             <InputGroupInput
-              aria-label={`Search ${tab === 'mcps' ? 'MCP servers' : 'skills'}`}
+              aria-label={`Search ${tab === 'agent' ? 'plugins' : tab === 'mcps' ? 'MCP servers' : 'skills'}`}
               placeholder="Search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
           </InputGroup>
-          {projects.length > 1 ? (
+          {tab !== 'agent' && projects.length > 1 ? (
             <label className="flex items-center gap-2 text-[12px] text-muted-foreground sm:ml-auto">
               Project
               <select
@@ -121,6 +123,8 @@ export function PluginsPage({ tab }: { tab: PluginTab }) {
                 title="Terminal offline"
                 detail={`${current?.label} is not connected. Its plugins show when it is back.`}
               />
+            ) : tab === 'agent' ? (
+              <AgentPluginsTab query={query} initialPlugin={pluginName} />
             ) : !selected ? (
               <Empty title="No project yet" detail="Add a project first; project plugins live in its folder." />
             ) : tab === 'mcps' ? (

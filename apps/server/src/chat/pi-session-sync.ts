@@ -5,6 +5,8 @@ import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { SessionManager, type FileEntry, type SessionEntry, type SessionHeader } from '@earendil-works/pi-coding-agent'
 import type { Database } from 'bun:sqlite'
 import type { AttachmentStore } from './attachments.ts'
+import { splitPluginContext } from '../agent-plugins/context-block.ts'
+import { SESSION_CONTEXT_CUSTOM_TYPE, STOP_CONTINUATION_CUSTOM_TYPE } from '../agent-plugins/extension.ts'
 import { splitFooter } from './attachment-footer.ts'
 import { recordTurnRollup, turnRollupMissing } from '../changes/turn-rollup.ts'
 import { createProject, listProjects } from '../projects/project-store.ts'
@@ -512,6 +514,13 @@ function projectAtomic(
         const batchId = (entry.details as { batchId?: unknown } | undefined)?.batchId
         if (typeof batchId === 'string')
           activeWake = { batchId, source: 'manual', summary: 'Background update', count: 1 }
+      } else if (entry.type === 'custom_message' && entry.customType === SESSION_CONTEXT_CUSTOM_TYPE) {
+        // Hidden session-start plugin context; never projected as a chat row.
+      } else if (entry.type === 'custom_message' && entry.customType === STOP_CONTINUATION_CUSTOM_TYPE) {
+        const createdAt = parseIso(entry.timestamp)
+        latestAt = Math.max(latestAt, createdAt)
+        const text = extractText(entry.content).trim()
+        if (text) append({ role: 'assistant', content: `_Plugin continuation · ${text}_`, createdAt })
       } else if (entry.type === 'compaction' || entry.type === 'branch_summary') {
         const createdAt = parseIso(entry.timestamp)
         latestAt = Math.max(latestAt, createdAt)
@@ -627,7 +636,8 @@ function firstUserTitle(branch: SessionEntry[]): string | undefined {
  * shows the text and draws the files as cards. Files come back from the footer for chats Desk did not send.
  */
 function userText(content: unknown): { text: string; files: AttachmentDTO[] } {
-  const split = splitFooter(extractText(content))
+  const withoutPlugin = splitPluginContext(extractText(content)).text
+  const split = splitFooter(withoutPlugin)
   return {
     text: split.text,
     files: split.files.map((file) => ({

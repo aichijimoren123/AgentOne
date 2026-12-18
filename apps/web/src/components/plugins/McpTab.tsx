@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { navigate } from '@/hooks/use-hash-route'
 import { cn } from '@/lib/utils'
 import { useServerEvents } from '@/state/events-context'
 import type { McpServer, McpServerState, Project } from '@/types'
@@ -210,7 +211,9 @@ export function McpTab({ project, query }: { project: Project; query: string }) 
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2">
                           <span className="truncate text-[13px] font-medium">{server.name}</span>
-                          <SourceTag>{server.scope === 'project' ? 'Project' : 'User'}</SourceTag>
+                          <SourceTag>
+                            {server.pluginName ? 'Plugin' : server.scope === 'project' ? 'Project' : 'User'}
+                          </SourceTag>
                         </span>
                         <span
                           className={cn(
@@ -226,7 +229,7 @@ export function McpTab({ project, query }: { project: Project; query: string }) 
                     <Switch
                       aria-label={`${server.enabled ? 'Turn off' : 'Turn on'} ${server.name}`}
                       checked={server.enabled}
-                      disabled={busy === server.name}
+                      disabled={busy === server.name || Boolean(server.pluginName)}
                       onCheckedChange={(enabled) =>
                         change(server.name, () =>
                           api.setMcpServerEnabled(project.id, server.name, server.scope, enabled),
@@ -416,7 +419,17 @@ function McpDetail({
             ) : null}
 
             <DialogFooter>
-              {asking ? (
+              {server.pluginName ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    onClose()
+                    navigate(`/plugins/agent/${encodeURIComponent(server.pluginName!)}`)
+                  }}
+                >
+                  View in plugin ({server.pluginName})
+                </Button>
+              ) : asking ? (
                 <>
                   <Button variant="outline" onClick={() => setConfirming(null)} disabled={busy}>
                     Keep it
