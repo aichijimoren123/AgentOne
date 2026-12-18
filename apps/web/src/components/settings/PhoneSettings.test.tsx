@@ -160,3 +160,15 @@ test('Settings has no pi docs link, on the phone sheet or anywhere in its list',
   expect(within(sheet()).queryByText('pi docs')).toBeNull()
   expect(within(sheet()).getByRole('list', { name: 'About' }).textContent).toBe('Application')
 })
+
+test('Agent group puts Apps above Models and searching for an app finds it', async () => {
+  renderSettings(null)
+  await screen.findByRole('dialog')
+  const agent = within(sheet()).getByRole('list', { name: 'Agent' })
+  const rows = within(agent).getAllByRole('button')
+  expect(rows[0]?.textContent).toContain('Apps')
+  fireEvent.change(within(sheet()).getByRole('searchbox', { name: 'Search settings' }), {
+    target: { value: 'notion' },
+  })
+  expect(within(sheet()).getByRole('button', { name: /^Apps/ })).toBeTruthy()
+})

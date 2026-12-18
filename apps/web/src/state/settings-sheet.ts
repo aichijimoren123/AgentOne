@@ -60,7 +60,7 @@ export function currentStack(state: Pick<SettingsSheetState, 'page' | 'stack'>):
   return alone(state.page).stack
 }
 
-/** A settings route's section (`#/settings/<id>`) as a sheet page; none is the list. */
+/** A settings route's section (`#/settings/<id>`, or `<id>/<subpath>`) as a sheet page; none is the list. */
 export function sheetPageFor(section: string | null): SettingsSheetPage {
   return section ? `section:${section}` : 'root'
 }

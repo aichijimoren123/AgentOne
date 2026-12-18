@@ -4,7 +4,7 @@
 #
 #   demo-stack.sh start   start both (no-op for what is already listening)
 #   demo-stack.sh seed    create the owner account (demo@example.com / demodemo123) and three projects
-#   demo-stack.sh reset   stop, wipe the demo data folder, start, seed
+#   demo-stack.sh reset   stop, wipe the demo data and plugins folders, start, seed
 #   demo-stack.sh stop    stop both (only these ports; never the user's own dev server)
 set -euo pipefail
 
@@ -12,6 +12,9 @@ SERVER_PORT=3111
 WEB_PORT=3101
 DATA=/tmp/agent-desk-preview-data
 PI_DIR=/tmp/agent-desk-preview-pi
+# Agent Plugins install under ~/.agents/plugins unless told otherwise; the demo keeps its own, so a walk that
+# installs a plugin never touches the real one.
+PLUGINS_DIR=/tmp/agent-desk-preview-plugins
 ORIGIN="http://127.0.0.1:${WEB_PORT}"
 ROOT="$(git rev-parse --show-toplevel)"
 
@@ -24,7 +27,7 @@ listening() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null; }
 start() {
   if [ -z "$(listening $SERVER_PORT)" ]; then
     (cd "$ROOT" || exit; AGENT_DESK_DEMO=1 AGENT_DESK_SERVER_PORT=$SERVER_PORT AGENT_DESK_WEB_PORT=$WEB_PORT \
-      PI_CODING_AGENT_DIR=$PI_DIR PORT=$SERVER_PORT AGENT_DESK_DATA=$DATA AGENT_DESK_WEB=$ORIGIN \
+      PI_CODING_AGENT_DIR=$PI_DIR AGENT_PLUGINS_DIR=$PLUGINS_DIR PORT=$SERVER_PORT AGENT_DESK_DATA=$DATA AGENT_DESK_WEB=$ORIGIN \
       AGENT_DESK_ORIGINS=$ORIGIN nohup bun run apps/server/src/index.ts >/tmp/ad-server.log 2>&1 </dev/null &)
   fi
   if [ -z "$(listening $WEB_PORT)" ]; then
@@ -67,7 +70,7 @@ stop() {
 case "${1:-}" in
   start) start ;;
   seed) seed ;;
-  reset) stop; sleep 1; rm -rf "$DATA"; start; sleep 2; seed ;;
+  reset) stop; sleep 1; rm -rf "$DATA" "$PLUGINS_DIR" "$PI_DIR/agent-plugins.json"; start; sleep 2; seed ;;
   stop) stop ;;
   *) echo "usage: $0 start|seed|reset|stop" >&2; exit 2 ;;
 esac
