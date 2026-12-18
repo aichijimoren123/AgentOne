@@ -53,6 +53,11 @@ export function PluginsPage({ tab, pluginName }: { tab: PluginTab; pluginName?: 
         <p className="mt-1 px-2 text-[13px] text-muted-foreground">
           {hub && current ? <>Only on {current.label}. </> : null}
           Changes here also apply to the <code className="font-mono text-[12px]">pi</code> command line on this machine.
+          Connect common apps in{' '}
+          <button type="button" className="underline underline-offset-2" onClick={() => navigate('/settings/apps')}>
+            Settings → Apps
+          </button>
+          .
         </p>
 
         <div className="mt-5 flex flex-col gap-3 px-2 sm:flex-row sm:items-center">

@@ -11,7 +11,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { useSlidingIndicator } from '@/hooks/use-sliding-indicator'
 import { cn } from '@/lib/utils'
 import { PhoneSettingsRoute } from './PhoneSettings'
-import { matchesQuery, useSettingsSections } from './settings-sections'
+import { matchesQuery, normalizedSection, sectionSubpath, useSettingsSections } from './settings-sections'
 
 /**
  * A settings route (`#/settings/<id>`). Phones open Settings as a sheet over the page (PhoneSettings); wider
@@ -152,7 +152,7 @@ function SettingsBody({
             {current.hostScoped && hostOffline && current.id !== 'application' ? (
               <HostOfflineNotice />
             ) : (
-              current.render()
+              current.render(current.id === normalizedSection(section) ? sectionSubpath(section) : undefined)
             )}
           </div>
         </div>

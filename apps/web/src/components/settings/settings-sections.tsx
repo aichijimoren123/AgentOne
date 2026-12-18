@@ -3,6 +3,7 @@ import {
   Activity,
   AppWindow,
   BellRing,
+  Blocks,
   Box,
   FolderGit2,
   GitPullRequestArrow,
@@ -23,6 +24,7 @@ import { GitHubSection } from './GitHubSection'
 import { ModelsSection } from './ModelsSection'
 import { TerminalsGroup } from './TerminalsGroup'
 import { WorktreesSection } from './WorktreesSection'
+import { AppsSection } from './AppsSection'
 
 export type Section = {
   id: string
@@ -39,7 +41,8 @@ export type Section = {
    * direct link (`#/settings/<id>`) still opens it.
    */
   hidden?: boolean
-  render: () => ReactNode
+  /** `subpath` is what a link names after the section (`#/settings/apps/mcp:notion` gives `mcp:notion`). */
+  render: (subpath?: string) => ReactNode
 }
 
 export const ALL_SECTIONS: Section[] = [
@@ -69,6 +72,15 @@ export const ALL_SECTIONS: Section[] = [
     keywords:
       'theme light dark system mode contrast strong increase font google sans text size small large chat conversation steps verbose',
     render: () => <AppearanceSection />,
+  },
+  {
+    id: 'apps',
+    label: 'Apps',
+    description: 'MCP servers and Agent Plugins connected on this host.',
+    icon: Blocks,
+    hostScoped: true,
+    keywords: 'apps connectors connect mcp servers plugins integrations notion linear figma github skills',
+    render: (subpath) => <AppsSection subpath={subpath} />,
   },
   {
     id: 'models',
@@ -148,10 +160,22 @@ export function useSettingsSections(section: string | null) {
   })
   const sections = available.filter((item) => !item.hidden)
   // Support legacy `#/settings/devices` links by mapping to hosts (hub) or account (standalone).
-  const normalized = section === 'devices' ? (hub ? 'hosts' : 'account') : section
+  // `#/settings/apps/<item>` opens the Apps section on that app. The rest of the path is the section's.
+  const sectionId = normalizedSection(section)
+  const normalized = sectionId === 'devices' ? (hub ? 'hosts' : 'account') : sectionId
   const fallback = (hub && !activeHost && sections.find((item) => item.id === 'hosts')) || sections[0]
   const chosen = available.find((item) => item.id === normalized) ?? null
   return { sections, available, chosen, fallback, hub, activeHost, hostOffline }
+}
+
+/** The section id in a settings route, which may carry a subpath (`apps/mcp:notion`). */
+export function normalizedSection(section: string | null) {
+  return section?.split('/')[0] ?? null
+}
+
+/** What a settings route names after the section id, or `''`. */
+export function sectionSubpath(section: string | null) {
+  return section?.split('/').slice(1).join('/') ?? ''
 }
 
 /** Every word the settings search matches for a section. */

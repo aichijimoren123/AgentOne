@@ -44,6 +44,7 @@ test('hash routes keep the workspace and add a mobile thread on top', () => {
   expect(parseHashRoute('#/new')).toEqual({ name: 'chat', compose: true })
   expect(parseHashRoute('#/review')).toEqual({ name: 'review' })
   expect(parseHashRoute('#/settings/models')).toEqual({ name: 'settings', section: 'models' })
+  expect(parseHashRoute('#/settings/apps/mcp%3Anotion')).toEqual({ name: 'settings', section: 'apps/mcp:notion' })
   expect(parseHashRoute('#/plugins/skills')).toEqual({ name: 'plugins', tab: 'skills' })
 })
 

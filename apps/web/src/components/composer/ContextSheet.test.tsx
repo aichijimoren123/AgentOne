@@ -60,6 +60,7 @@ function open(overrides: Partial<Parameters<typeof ContextSheet>[0]> = {}) {
       servers.map((item) => (item.name === 'figma' ? { ...item, enabled } : item)),
     ),
     onConnectMcp: mock<(server: McpServer) => void>(() => {}),
+    onBrowseApps: mock(() => {}),
     approvalMode: 'ask' as ApprovalMode,
     onApprovalModeChange: mock<(mode: ApprovalMode) => void>(() => {}),
     ...overrides,

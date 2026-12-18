@@ -9,7 +9,9 @@ import { cn } from '@/lib/utils'
 import { useAuth } from '@/state/auth-context'
 import { usePrefs } from '@/state/prefs'
 import { currentStack, sheetPageFor, useSettingsSheet, type SettingsSheetPage } from '@/state/settings-sheet'
+import { useAppsRow } from './apps-data'
 import { PhoneAccount } from './PhoneAccount'
+import { PhoneApps } from './PhoneApps'
 import { PhoneBackground } from './PhoneBackground'
 import { PhoneGitHub } from './PhoneGitHub'
 import { PhoneModels } from './PhoneModels'
@@ -21,6 +23,7 @@ import { useSettingsSections, type Section } from './settings-sections'
  * on pages of their own. Other sections show their desktop layout, which reflows to the phone's width.
  */
 const PHONE_SECTIONS: Record<string, (props: { subpath: string }) => ReactNode> = {
+  apps: PhoneApps,
   models: PhoneModels,
   account: PhoneAccount,
   background: PhoneBackground,
@@ -75,6 +78,8 @@ export function PhoneSettingsSheet() {
   const stack = currentStack({ page, stack: rawStack })
   const [barSlot, setBarSlot] = useState<HTMLElement | null>(null)
   const { sections, available, hostOffline } = useSettingsSections(null)
+  const appsRow = useAppsRow()
+  const connectedApps = appsRow.value
   const prefs = usePrefs()
   const wasOpen = useRef(false)
   const [prevNav, setPrevNav] = useState<{
@@ -208,7 +213,10 @@ export function PhoneSettingsSheet() {
   const section = sectionId ? available.find((item) => item.id === sectionId) : undefined
   const PhoneSection = section ? PHONE_SECTIONS[section.id] : undefined
   const sub = Boolean(option || section)
-  const title = (subpath ? stack.at(-1)?.title : undefined) ?? option?.title ?? section?.label ?? 'Settings'
+  // A pushed page carries its title; a page a link opened directly (the composer's Connect) asks its section.
+  const linkedTitle = subpath && section?.id === 'apps' ? appsRow.titleFor(subpath) : undefined
+  const title =
+    (subpath ? (stack.at(-1)?.title ?? linkedTitle) : undefined) ?? option?.title ?? section?.label ?? 'Settings'
   const nav: PhoneSheetNav = {
     push: (path, pageTitle) => section && openPage(`section:${section.id}/${path}`, pageTitle),
     back,
@@ -268,7 +276,12 @@ export function PhoneSettingsSheet() {
           {section.hostScoped && hostOffline && section.id !== 'application' ? <HostOfflineNotice /> : section.render()}
         </div>
       ) : (
-        <SettingsRoot sections={sections} options={options} onOpen={(next) => openPage(next)} />
+        <SettingsRoot
+          sections={sections}
+          options={options}
+          values={{ apps: connectedApps }}
+          onOpen={(next) => openPage(next)}
+        />
       )}
     </PhoneSheet>
   )
@@ -288,10 +301,12 @@ type RootRow = {
 function SettingsRoot({
   sections,
   options,
+  values,
   onOpen,
 }: {
   sections: Section[]
   options: Record<string, OptionPage>
+  values: Record<string, string | undefined>
   onOpen: (page: SettingsSheetPage) => void
 }) {
   const { me } = useAuth()
@@ -305,7 +320,7 @@ function SettingsRoot({
   }
   const sectionRow = (id: string): RootRow | null => {
     const item = sections.find((entry) => entry.id === id)
-    return item ? { id, label: item.label, words: item.keywords, page: `section:${id}` } : null
+    return item ? { id, label: item.label, words: item.keywords, value: values[id], page: `section:${id}` } : null
   }
   const permission = valueOf('permission')
 
@@ -374,7 +389,7 @@ function SettingsRoot({
         },
       ],
     },
-    { label: 'Agent', rows: ['models', 'worktrees', 'github', 'hosts'].map(sectionRow) },
+    { label: 'Agent', rows: ['apps', 'models', 'worktrees', 'github', 'hosts'].map(sectionRow) },
     {
       label: 'About',
       rows: [has('application') ? sectionRow('application') : null],

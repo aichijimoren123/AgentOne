@@ -34,9 +34,11 @@ type ContextSheetProps = {
   skillsLoading: boolean
   /** Puts `/skill:<name> ` in the message. */
   onChooseSkill: (name: string) => void
+  /** Opens Settings → Apps. */
+  onBrowseApps: () => void
   loadMcpServers: () => Promise<McpServer[]>
   setMcpServerEnabled: (server: McpServer, enabled: boolean) => Promise<McpServer[]>
-  /** A server that needs signing in: the Plugins page does the sign-in. */
+  /** A server that needs signing in: Settings → Apps does the sign-in. */
   onConnectMcp: (server: McpServer) => void
   approvalMode: ApprovalMode
   onApprovalModeChange: (mode: ApprovalMode) => void
@@ -197,6 +199,10 @@ export function ContextSheet(props: ContextSheetProps) {
             close()
             props.onConnectMcp(server)
           }}
+          onBrowse={() => {
+            close()
+            props.onBrowseApps()
+          }}
         />
       ) : null}
 
@@ -267,15 +273,17 @@ function McpPage({
   busy,
   onToggle,
   onConnect,
+  onBrowse,
 }: {
   servers: McpServer[] | null
   error: string | null
   busy: string | null
   onToggle: (server: McpServer, enabled: boolean) => void
   onConnect: (server: McpServer) => void
+  onBrowse: () => void
 }) {
   if (!servers) return <Empty>{error ?? 'Loading servers…'}</Empty>
-  if (servers.length === 0) return <Empty>No MCP servers yet. Add them on the Plugins page.</Empty>
+  if (servers.length === 0) return <Empty>No MCP servers yet. Add them in Settings → Apps.</Empty>
   const groups = [
     { label: 'Needs Attention', items: servers.filter(needsAttention) },
     { label: 'Personal', items: servers.filter((s) => !needsAttention(s) && s.scope === 'user') },
@@ -297,6 +305,9 @@ function McpPage({
           ))}
         </Section>
       ))}
+      <Section label="Apps">
+        <Row icon={Plug} label="Connect Apps…" more onClick={onBrowse} />
+      </Section>
     </>
   )
 }

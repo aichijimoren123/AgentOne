@@ -340,7 +340,11 @@ export function parseHashRoute(hash: string): Route {
     return parseThread({ hostId: decodeURIComponent(parts[1]) }, parts.slice(2))
   }
   if (parts[0] === 'review') return { name: 'review' }
-  if (parts[0] === 'settings') return { name: 'settings', section: parts[1] ?? null }
+  if (parts[0] === 'settings') {
+    // A section can carry a subpath (`apps/mcp:notion`) so a link opens one of its pages.
+    const section = parts.slice(1).map(decodeURIComponent).join('/') || null
+    return { name: 'settings', section }
+  }
   if (parts[0] === 'plugins') {
     const tab: PluginTab = parts[1] === 'mcps' ? 'mcps' : parts[1] === 'skills' ? 'skills' : 'agent'
     const pluginName = tab === 'agent' && parts[2] ? decodeURIComponent(parts[2]) : undefined

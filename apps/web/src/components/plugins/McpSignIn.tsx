@@ -1,18 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
 import { ExternalLink } from 'lucide-react'
-import { errorMessage } from '@/api/client'
-import * as api from '@/api/endpoints'
 import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
-
-type Phase =
-  | { kind: 'starting' }
-  | { kind: 'waiting'; id: string; authorizationUrl: string; redirectUrl: string }
-  | { kind: 'done' }
-  | { kind: 'failed'; message: string }
+import { useMcpSignIn } from './mcp-sign-in-data'
 
 /**
  * Signs in to an OAuth-protected MCP server without leaving the desk.
@@ -27,93 +20,17 @@ export function McpSignIn({
   onDone,
   onCancel,
 }: {
-  projectId: string
+  projectId?: string | null
   name: string
   onDone: () => void
   onCancel: () => void
 }) {
-  const [phase, setPhase] = useState<Phase>({ kind: 'starting' })
-  const [pasted, setPasted] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const closeStream = useRef<(() => void) | null>(null)
-  // StrictMode mounts effects twice; the server would hand out a second authorization URL, so start once.
-  const started = useRef(false)
+  const signIn = useMcpSignIn(name, projectId ?? null, { openOnStart: true, onDone })
+  const { phase } = signIn
 
-  const start = useCallback(async () => {
-    setPhase({ kind: 'starting' })
-    setError(null)
-    try {
-      const started = await api.startMcpSignIn(projectId, name)
-      // The server signs in by refreshing stored tokens: nothing to open.
-      if (!started.authorizationUrl) return setPhase({ kind: 'done' })
-      setPhase({
-        kind: 'waiting',
-        id: started.id,
-        authorizationUrl: started.authorizationUrl,
-        redirectUrl: started.redirectUrl,
-      })
-      window.open(started.authorizationUrl, '_blank', 'noopener')
-    } catch (reason) {
-      setPhase({ kind: 'failed', message: errorMessage(reason, 'Could not start the sign-in.') })
-    }
-  }, [projectId, name])
-
-  useEffect(() => {
-    if (started.current) return
-    started.current = true
-    void start()
-    return () => closeStream.current?.()
-  }, [start])
-
-  // The sign-in finishes on the server: either its loopback callback answered or the pasted URL did.
-  useEffect(() => {
-    if (phase.kind !== 'waiting') return
-    const source = new EventSource(api.mcpSignInStreamUrl(phase.id))
-    source.addEventListener('status', (event) => {
-      if (!(event instanceof MessageEvent)) return
-      // `pending` carries the URLs again; `done` has no more to say; `failed` carries the reason.
-      const status = JSON.parse(event.data) as {
-        state?: 'pending' | 'done' | 'failed'
-        error?: string
-      }
-      if (status.state === 'done') {
-        closeStream.current?.()
-        setPhase({ kind: 'done' })
-      } else if (status.state === 'failed' || status.error) {
-        closeStream.current?.()
-        setPhase({ kind: 'failed', message: status.error ?? 'The sign-in failed.' })
-      }
-    })
-    closeStream.current = () => source.close()
-    return () => {
-      source.close()
-      closeStream.current = null
-    }
-  }, [phase])
-
-  useEffect(() => {
-    if (phase.kind === 'done') onDone()
-  }, [phase, onDone])
-
-  async function paste(event: React.FormEvent) {
+  function paste(event: FormEvent) {
     event.preventDefault()
-    if (phase.kind !== 'waiting' || busy || !pasted.trim()) return
-    setBusy(true)
-    setError(null)
-    try {
-      await api.pasteMcpSignIn(phase.id, pasted.trim())
-      setPasted('')
-    } catch (reason) {
-      setError(errorMessage(reason, 'That URL did not work.'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  function cancel() {
-    if (phase.kind === 'waiting') void api.cancelMcpSignIn(phase.id).catch(() => {})
-    onCancel()
+    void signIn.paste()
   }
 
   return (
@@ -145,12 +62,12 @@ export function McpSignIn({
             <Label htmlFor="mcp-redirect">The address it lands on</Label>
             <Input
               id="mcp-redirect"
-              value={pasted}
+              value={signIn.pasted}
               autoFocus
               placeholder={phase.redirectUrl}
               spellCheck={false}
               className="font-mono text-[12px]"
-              onChange={(event) => setPasted(event.target.value)}
+              onChange={(event) => signIn.setPasted(event.target.value)}
             />
             <p className="text-[12px] text-muted-foreground">
               Usually a page that did not load, starting with{' '}
@@ -158,17 +75,17 @@ export function McpSignIn({
               address bar.
             </p>
           </div>
-          {error ? (
+          {signIn.error ? (
             <p role="alert" className="text-[13px] text-destructive">
-              {error}
+              {signIn.error}
             </p>
           ) : null}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={cancel} disabled={busy}>
+            <Button type="button" variant="outline" onClick={onCancel} disabled={signIn.busy}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy || !pasted.trim()}>
-              {busy ? 'Finishing…' : 'Finish sign-in'}
+            <Button type="submit" disabled={signIn.busy || !signIn.pasted.trim()}>
+              {signIn.busy ? 'Finishing…' : 'Finish sign-in'}
             </Button>
           </DialogFooter>
         </form>
@@ -180,10 +97,10 @@ export function McpSignIn({
             {phase.message}
           </p>
           <DialogFooter>
-            <Button variant="outline" onClick={cancel}>
+            <Button variant="outline" onClick={onCancel}>
               Close
             </Button>
-            <Button onClick={() => void start()}>Try again</Button>
+            <Button onClick={() => void signIn.retry()}>Try again</Button>
           </DialogFooter>
         </>
       )}

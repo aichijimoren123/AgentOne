@@ -61,6 +61,7 @@ import { QueuedButton, QueueSheet } from './QueuedMessages'
 import { WorktreeLabel, WorktreeMissing } from './WorktreeChoice'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
 import { SlashMenu } from './SlashMenu'
+import { appsPathForServer } from '@/components/settings/apps-data'
 import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type SlashItem } from './slash-commands'
 
 const MAX_IMAGES = 6
@@ -733,8 +734,9 @@ export function Composer() {
       }}
       loadMcpServers={loadMcpServers}
       setMcpServerEnabled={setMcpServerEnabled}
-      // Signing in needs the Plugins page's flow (open the provider, paste the address back).
-      onConnectMcp={() => navigate('/plugins/mcps')}
+      // Signing in happens in Settings → Apps: straight on the sign-in page when that is what it needs.
+      onConnectMcp={(server) => navigate(appsPathForServer(server))}
+      onBrowseApps={() => navigate('/settings/apps')}
       approvalMode={approvalMode}
       onApprovalModeChange={(mode) => void changeApprovalMode(mode)}
     />

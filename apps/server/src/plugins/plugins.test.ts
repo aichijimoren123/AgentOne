@@ -319,6 +319,54 @@ test('the catalog lists HTTP servers as ordinary entries, so one added from it i
   expect(stored.mcpServers.sentry.url).toBe('https://mcp.sentry.dev/mcp')
 })
 
+test('a user-level MCP server needs no project, and connectors merges it with the catalog', async () => {
+  const cookie = await pair()
+  const id = await projectId(cookie)
+
+  const created = await post(
+    '/api/plugins/mcp/notes',
+    { scope: 'user', config: { command: process.execPath, args: [NOTES_SERVER], description: 'Local notes' } },
+    cookie,
+    { method: 'PUT' },
+  )
+  expect(created.status).toBe(200)
+  const listed = await getJson('/api/plugins/mcp', cookie)
+  expect(listed.servers.map((server: McpServerDTO) => server.name)).toContain('notes')
+  // A project is still required to write a project-level server, and a project id still lists both files.
+  const missingProject = await post(
+    '/api/plugins/mcp/other',
+    { scope: 'project', config: { command: 'true' } },
+    cookie,
+    { method: 'PUT' },
+  )
+  expect(missingProject.status).toBe(404)
+  expect((await mcpList(cookie, id)).servers.map((server) => server.name)).toContain('notes')
+
+  const connectors = await getJson('/api/connectors', cookie)
+  const notes = connectors.items.find((item: { id: string }) => item.id === 'server:notes')
+  expect(notes).toMatchObject({ kind: 'mcp-custom', state: 'connected' })
+  const context7 = connectors.items.find((item: { id: string }) => item.id === 'mcp:context7')
+  expect(context7.state).toBe('available')
+  expect(connectors.connectedCount).toBe(1)
+  expect(connectors.categories.length).toBeGreaterThan(0)
+
+  const denied = await post(
+    '/api/plugins/mcp/other',
+    { scope: 'user', config: { command: process.execPath, args: [NOTES_SERVER] } },
+    cookie,
+    { method: 'PUT', address: PHONE },
+  )
+  expect(denied.status).toBe(403)
+
+  const removed = await desk.app.request(
+    '/api/plugins/mcp/notes?scope=user',
+    { method: 'DELETE', headers: { cookie } },
+    from(LOCAL),
+  )
+  expect(removed.status).toBe(200)
+  expect(JSON.parse(readFileSync(userMcpFile(), 'utf8')).mcpServers.notes).toBeUndefined()
+}, 30_000)
+
 // Skills
 
 test('the skills list covers user, project and package skills, and says which are off', async () => {
