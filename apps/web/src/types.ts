@@ -851,3 +851,46 @@ export type AgentPluginDiff = {
   previousCommit?: string
   nextCommit?: string
 }
+
+/** One app in Settings → Apps (docs/plan/settings-apps.md). Mirrors the server's ConnectorDTO. */
+export type ConnectorCategory = 'developer' | 'docs' | 'productivity' | 'design' | 'data'
+
+export type ConnectorState =
+  'available' | 'connected' | 'needs-auth' | 'failed' | 'disabled' | 'pending-approval' | 'checking'
+
+export type Connector = {
+  id: string
+  kind: 'mcp-catalog' | 'mcp-custom' | 'plugin-featured' | 'plugin-installed'
+  name: string
+  description: string | null
+  publisher: string | null
+  category: ConnectorCategory | null
+  icon: { kind: 'bundled'; key: string } | { kind: 'plugin'; name: string } | null
+  state: ConnectorState
+  error: string | null
+  mcp?: {
+    name: string
+    url: string | null
+    auth: 'none' | 'oauth' | 'token' | 'key'
+    toolCount: number
+    tools: string[]
+    tokenHeader?: string
+    tokenPrefix?: string
+    keyParam?: string
+    hint?: string | null
+  }
+  plugin?: {
+    name: string
+    source?: string
+    hasHooks: boolean
+    pendingApproval: boolean
+  }
+  keywords: string[]
+}
+
+export type ConnectorList = {
+  items: Connector[]
+  connectedCount: number
+  categories: { id: ConnectorCategory; label: string }[]
+  errors: string[]
+}

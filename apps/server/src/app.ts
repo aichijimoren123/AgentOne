@@ -392,6 +392,7 @@ export function buildApp(options: BuildOptions) {
     streams,
     shells,
     dataDir: options.dataDir,
+    agentDir: options.agentDir,
     worktrees: options.worktrees,
   }
   mountModelRoutes(app, services)

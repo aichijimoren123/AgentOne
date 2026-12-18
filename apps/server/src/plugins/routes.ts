@@ -6,6 +6,8 @@ import { expandHome } from '../projects/folders.ts'
 import { HttpError } from '../agent/agent.ts'
 import type { McpServerInput } from '../types.ts'
 import { MCP_CATALOG } from './mcp-catalog.ts'
+import { mergeConnectors, mergePluginFromRecord, serversForConnectors } from './connectors.ts'
+import { FEATURED_PLUGINS } from '../agent-plugins/featured.ts'
 
 /**
  * The Plugins tab: MCP servers and skills on this terminal.
@@ -30,12 +32,25 @@ function readSkillFile(path: string) {
   return text
 }
 
-export function mountPluginRoutes(app: App, { db, hub, admin, mcp, skills, mcpOAuth, streams }: Services) {
+export function mountPluginRoutes(
+  app: App,
+  { db, hub, admin, mcp, skills, mcpOAuth, streams, pluginRegistry, agentDir }: Services,
+) {
   /** The project a request is about, or 404. Its folder is where project-level config lives. */
   function projectFolder(id: string | undefined) {
     const project = getProject(db, id ?? '')
     if (!project) throw new HttpError(404, 'Project not found.')
     return expandHome(project.workspacePath)
+  }
+
+  /**
+   * User-level MCP lives in the agent dir, so Settings → Apps can read and write it without a project.
+   * A project scope still needs the project. Passing `projectId` keeps the old behavior.
+   */
+  function configDir(projectId: string | undefined, scope?: 'user' | 'project') {
+    if (projectId) return projectFolder(projectId)
+    if (scope === 'project') throw new HttpError(404, 'Project not found.')
+    return agentDir
   }
 
   /** What the services refuse (a bad entry, a file that is not JSON) is the request's fault, not a crash. */
@@ -51,9 +66,29 @@ export function mountPluginRoutes(app: App, { db, hub, admin, mcp, skills, mcpOA
   /** Servers many people use, to add with one click instead of pasting JSON. */
   app.get('/api/plugins/mcp/catalog', (c) => c.json({ servers: MCP_CATALOG }))
 
+  /**
+   * Settings → Apps: the catalog, user-level servers and installed plugins as one list.
+   * Read-only. Connecting still goes through the MCP and plugin routes, so the admin gate is unchanged.
+   */
+  app.get('/api/connectors', async (c) => {
+    const refresh = c.req.query('refresh') === '1'
+    const listed = await mcp.list(agentDir, refresh)
+    const { records, registryError } = pluginRegistry.listInstalled()
+    const merged = mergeConnectors({
+      catalog: MCP_CATALOG,
+      servers: serversForConnectors(listed.servers),
+      plugins: records.map(mergePluginFromRecord),
+      featured: FEATURED_PLUGINS,
+    })
+    const errors = [...listed.errors]
+    if (registryError) errors.push(registryError)
+    return c.json({ ...merged, errors })
+  })
+
   // MCP servers. `refresh=1` asks pi to reconnect instead of using the answer it gave a moment ago.
   app.get('/api/plugins/mcp', async (c) => {
-    const cwd = projectFolder(c.req.query('projectId'))
+    const projectId = c.req.query('projectId')
+    const cwd = projectId ? projectFolder(projectId) : agentDir
     return c.json(await mcp.list(cwd, c.req.query('refresh') === '1'))
   })
 
@@ -62,7 +97,8 @@ export function mountPluginRoutes(app: App, { db, hub, admin, mcp, skills, mcpOA
     admin.require((c) => `Change the MCP server "${c.req.param('name')}" on this machine`),
     async (c) => {
       const body = await readJson(c)
-      const cwd = projectFolder(typeof body?.projectId === 'string' ? body.projectId : undefined)
+      const scope = body?.scope === 'project' ? 'project' : 'user'
+      const cwd = configDir(typeof body?.projectId === 'string' ? body.projectId : undefined, scope)
       const input: McpServerInput = {
         name: c.req.param('name'),
         scope: body?.scope === 'project' ? 'project' : 'user',
@@ -78,8 +114,8 @@ export function mountPluginRoutes(app: App, { db, hub, admin, mcp, skills, mcpOA
     '/api/plugins/mcp/:name',
     admin.require((c) => `Remove the MCP server "${c.req.param('name')}" from this machine`),
     async (c) => {
-      const cwd = projectFolder(c.req.query('projectId'))
       const scope = c.req.query('scope') === 'project' ? 'project' : 'user'
+      const cwd = configDir(c.req.query('projectId'), scope)
       edit(() => mcp.remove(cwd, c.req.param('name'), scope))
       hub.broadcast({ type: 'plugins' })
       return c.json(await mcp.list(cwd, true))
@@ -92,10 +128,11 @@ export function mountPluginRoutes(app: App, { db, hub, admin, mcp, skills, mcpOA
     admin.require((c) => `Switch the MCP server "${c.req.param('name')}"`),
     async (c) => {
       const body = await readJson(c)
-      const cwd = projectFolder(typeof body?.projectId === 'string' ? body.projectId : undefined)
+      const scope = body?.scope === 'project' ? 'project' : 'user'
+      const cwd = configDir(typeof body?.projectId === 'string' ? body.projectId : undefined, scope)
       if (typeof body?.enabled !== 'boolean') return c.json({ error: 'Send whether the server is enabled.' }, 400)
       const enabled = body.enabled
-      edit(() => mcp.setEnabled(cwd, c.req.param('name'), body.scope === 'project' ? 'project' : 'user', enabled))
+      edit(() => mcp.setEnabled(cwd, c.req.param('name'), scope, enabled))
       hub.broadcast({ type: 'plugins' })
       return c.json(await mcp.list(cwd, true))
     },
@@ -143,7 +180,7 @@ export function mountPluginRoutes(app: App, { db, hub, admin, mcp, skills, mcpOA
     admin.require((c) => `Sign in to the MCP server "${c.req.param('name')}" on this machine`),
     async (c) => {
       const body = await readJson(c)
-      const cwd = projectFolder(typeof body?.projectId === 'string' ? body.projectId : undefined)
+      const cwd = configDir(typeof body?.projectId === 'string' ? body.projectId : undefined)
       const started = await mcpOAuth.start(cwd, c.req.param('name'), () => hub.broadcast({ type: 'plugins' }))
       if ('error' in started) return c.json({ error: started.error }, 400)
       return c.json(started)
@@ -196,7 +233,7 @@ export function mountPluginRoutes(app: App, { db, hub, admin, mcp, skills, mcpOA
     '/api/plugins/mcp/:name/credentials',
     admin.require((c) => `Sign out of the MCP server "${c.req.param('name')}" on this machine`),
     async (c) => {
-      const cwd = projectFolder(c.req.query('projectId'))
+      const cwd = configDir(c.req.query('projectId'))
       const result = mcpOAuth.signOut(cwd, c.req.param('name'))
       if ('error' in result) return c.json({ error: result.error }, 400)
       hub.broadcast({ type: 'plugins' })

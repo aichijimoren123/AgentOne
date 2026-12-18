@@ -28,6 +28,7 @@ import type {
   Provider,
   Session,
   SlashCommand,
+  ConnectorList,
   McpServer,
   Skill,
   SkillIssue,
@@ -839,34 +840,36 @@ export async function listMcpServers(projectId: string, refresh = false) {
 
 /** Adds or replaces a server. `config` is the entry in the usual `mcpServers` shape. */
 export async function saveMcpServer(
-  projectId: string,
+  projectId: string | null,
   name: string,
   scope: 'user' | 'project',
   config: Record<string, unknown>,
 ) {
   const payload = await request<{ servers: McpServer[]; errors: string[] }>(
     node(`/api/plugins/mcp/${encodeURIComponent(name)}`),
-    { method: 'PUT', body: json({ projectId, scope, config }) },
+    { method: 'PUT', body: json({ ...(projectId ? { projectId } : {}), scope, config }) },
   )
   return payload
 }
 
 export async function setMcpServerEnabled(
-  projectId: string,
+  projectId: string | null,
   name: string,
   scope: 'user' | 'project',
   enabled: boolean,
 ) {
   const payload = await request<{ servers: McpServer[]; errors: string[] }>(
     node(`/api/plugins/mcp/${encodeURIComponent(name)}`),
-    { method: 'PATCH', body: json({ projectId, scope, enabled }) },
+    { method: 'PATCH', body: json({ ...(projectId ? { projectId } : {}), scope, enabled }) },
   )
   return payload
 }
 
-export async function removeMcpServer(projectId: string, name: string, scope: 'user' | 'project') {
+export async function removeMcpServer(projectId: string | null, name: string, scope: 'user' | 'project') {
+  const query = new URLSearchParams({ scope })
+  if (projectId) query.set('projectId', projectId)
   const payload = await request<{ servers: McpServer[]; errors: string[] }>(
-    node(`/api/plugins/mcp/${encodeURIComponent(name)}?projectId=${encodeURIComponent(projectId)}&scope=${scope}`),
+    node(`/api/plugins/mcp/${encodeURIComponent(name)}?${query}`),
     { method: 'DELETE' },
   )
   return payload
@@ -897,10 +900,10 @@ export function setSkillEnabled(projectId: string, path: string, enabled: boolea
 // Signing in to an OAuth-protected MCP server (docs/plan/plugins-and-models.md, D6)
 
 /** Starts a sign-in: open `authorizationUrl`, then paste the address bar back. */
-export function startMcpSignIn(projectId: string, name: string) {
+export function startMcpSignIn(projectId: string | null, name: string) {
   return request<{ id: string; authorizationUrl: string; redirectUrl: string }>(
     node(`/api/plugins/mcp/${encodeURIComponent(name)}/sign-in`),
-    { method: 'POST', body: json({ projectId }) },
+    { method: 'POST', body: json(projectId ? { projectId } : {}) },
   )
 }
 
@@ -921,9 +924,10 @@ export function mcpSignInStreamUrl(id: string) {
 }
 
 /** Deletes the stored tokens of a server, as `pi mcp logout` does. */
-export function signOutMcpServer(projectId: string, name: string) {
+export function signOutMcpServer(projectId: string | null, name: string) {
+  const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''
   return request<{ servers: McpServer[]; errors: string[] }>(
-    node(`/api/plugins/mcp/${encodeURIComponent(name)}/credentials?projectId=${encodeURIComponent(projectId)}`),
+    node(`/api/plugins/mcp/${encodeURIComponent(name)}/credentials${query}`),
     { method: 'DELETE' },
   )
 }
@@ -942,6 +946,11 @@ export async function listMcpCatalog() {
     }[]
   }>(node('/api/plugins/mcp/catalog'))
   return payload.servers
+}
+
+/** Settings → Apps: catalog, user-level servers and installed plugins as one list. */
+export function listConnectors(refresh = false) {
+  return request<ConnectorList>(node(`/api/connectors${refresh ? '?refresh=1' : ''}`))
 }
 
 // Agent Plugins (Agent Plugins 1.1.0 open standard on this terminal)

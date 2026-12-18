@@ -63,6 +63,8 @@ export type Services = {
   shells: ShellManager
   /** This desk's data folder; chats' worktrees live in `worktrees/` under it (docs/plan/lody-m2.md). */
   dataDir: string
+  /** pi's config directory. User-level `mcp.json` lives here, so Apps can use it with no project open. */
+  agentDir: string
   /** Chats' worktrees on disk: listing them and releasing them by hand. */
   worktrees: WorktreeManager
 }
