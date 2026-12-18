@@ -7,6 +7,7 @@ import {
   SettingsManager,
   type PathMetadata,
 } from '@earendil-works/pi-coding-agent'
+import type { PluginRegistry } from '../agent-plugins/registry.ts'
 import type { SkillDTO, SkillIssueDTO } from '../types.ts'
 
 /**
@@ -25,6 +26,8 @@ type Resolved = { skills: Resource[]; issues: SkillIssueDTO[] }
 export type SkillServiceOptions = {
   /** pi's config directory: user skills, packages and `settings.json` live here. */
   agentDir: string
+  /** Installed Agent Plugins on this machine, whose skills also appear here. */
+  pluginRegistry?: PluginRegistry
 }
 
 /** One `SKILL.md`, as the tab needs it. A bad frontmatter is not fatal: pi warns and skips only what it must. */
@@ -52,7 +55,7 @@ function readSkill(path: string) {
 
 const posix = (path: string) => path.split(sep).join('/')
 
-export function createSkillService({ agentDir }: SkillServiceOptions) {
+export function createSkillService({ agentDir, pluginRegistry }: SkillServiceOptions) {
   /** pi's settings for this project and this machine, shared with the `pi` command line. */
   function settingsFor(cwd: string) {
     return SettingsManager.create(cwd, agentDir)
@@ -127,19 +130,63 @@ export function createSkillService({ agentDir }: SkillServiceOptions) {
       seen.add(key)
       out.push(dto)
     }
+    const allIssues: SkillIssueDTO[] = [...issues]
+    if (pluginRegistry) {
+      const { records } = pluginRegistry.listInstalled()
+      for (const record of records) {
+        if (!record.entry.enabled || record.pendingApproval || !record.plugin.ok) continue
+        const disabled = new Set(record.entry.disabledSkills ?? [])
+        for (const diag of record.plugin.diagnostics) {
+          if (diag.scope === 'skills') {
+            allIssues.push({
+              type: diag.level === 'warning' ? 'warning' : 'error',
+              message: `[${record.name}] ${diag.message}`,
+              path: diag.where ? join(record.plugin.root, diag.where) : record.plugin.root,
+            })
+          }
+        }
+        for (const skill of record.plugin.skills) {
+          const enabled = !disabled.has(skill.name)
+          const key = `${skill.name}:${enabled}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          out.push({
+            name: skill.name,
+            description: skill.description,
+            path: skill.file,
+            baseDir: skill.dir,
+            scope: 'user',
+            origin: 'plugin',
+            source: record.name,
+            manualOnly: skill.manualOnly,
+            enabled,
+          })
+        }
+      }
+    }
     out.sort(
       (a, b) =>
         Number(b.enabled) - Number(a.enabled) || a.scope.localeCompare(b.scope) || a.name.localeCompare(b.name, 'en'),
     )
-    return { skills: out, issues }
+    return { skills: out, issues: allIssues }
   }
 
   /**
    * Turns one skill on or off by writing what pi's resource filter understands: `+path` loads it,
    * `-path` skips it. Top-level skills go in the `skills` list (global or project settings); a
-   * package's skill goes in that package's `skills` list.
+   * package's skill goes in that package's `skills` list; an Agent Plugin skill goes in `agent-plugins.json`.
    */
   async function setEnabled(cwd: string, path: string, enabled: boolean) {
+    if (pluginRegistry) {
+      for (const record of pluginRegistry.listInstalled().records) {
+        if (!record.entry.enabled || record.pendingApproval || !record.plugin.ok) continue
+        const hit = record.plugin.skills.find((item) => item.file === path)
+        if (hit) {
+          pluginRegistry.setSkillEnabled(record.name, hit.name, enabled)
+          return
+        }
+      }
+    }
     const { skills } = await resolve(cwd)
     const resource = skills.find((item) => item.path === path)
     if (!resource) throw new Error(`pi does not see a skill at ${path}. Reload the list and try again.`)

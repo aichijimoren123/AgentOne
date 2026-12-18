@@ -1,5 +1,10 @@
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { getPackageDir } from '@earendil-works/pi-coding-agent'
+import { McpAuthRequiredError, McpClient, StdioTransport, StreamableHttpTransport } from '@earendil-works/pi-mcp'
+import type { LoadedPluginOk } from '../agent-plugins/load.ts'
+import { piServerNameKey, sanitizePiServerName, type PluginMcpServer } from '../agent-plugins/mcp-config.ts'
+import type { PluginRegistry } from '../agent-plugins/registry.ts'
 import type { McpServerDTO, McpServerInput, McpServerState } from '../types.ts'
 import { filesMark, readJsonObject, writeJsonObject } from './json-file.ts'
 
@@ -106,14 +111,21 @@ export type McpServiceOptions = {
   env?: Record<string, string | undefined>
   /** Whether tokens for a server are stored in `mcp-auth.json`; the sign-in service knows. */
   signedIn?: (cwd: string, name: string) => boolean
+  /** Installed Agent Plugins on this machine, whose MCP servers also appear read-only here. */
+  pluginRegistry?: PluginRegistry
 }
 
-export function createMcpService({ agentDir, env = process.env, signedIn }: McpServiceOptions) {
+export function createMcpService({ agentDir, env = process.env, signedIn, pluginRegistry }: McpServiceOptions) {
   let cached: Cached | null = null
+  let cachedPluginProbes: { key: string; at: number; results: Map<string, ProbeServer> } | null = null
 
   const userFile = () => join(agentDir, 'mcp.json')
   const projectFile = (cwd: string) => join(cwd, '.pi', 'mcp.json')
-  const filesOf = (cwd: string) => [userFile(), projectFile(cwd)]
+  const filesOf = (cwd: string) => [
+    userFile(),
+    projectFile(cwd),
+    ...(pluginRegistry ? [pluginRegistry.registryPath()] : []),
+  ]
   const fileOf = (cwd: string, scope: Scope) => (scope === 'project' ? projectFile(cwd) : userFile())
 
   /** `pi` as this install ships it: run with the same runtime, pointed at the same config folder. */
@@ -175,6 +187,95 @@ export function createMcpService({ agentDir, env = process.env, signedIn }: McpS
     return probePromise
   }
 
+  async function probeOnePluginServer(
+    piName: string,
+    server: PluginMcpServer,
+    plugin: LoadedPluginOk,
+  ): Promise<ProbeServer> {
+    const client = new McpClient({ name: 'agent-desk-probe', version: '1.0.0', requestTimeoutMs: 10_000 })
+    const transport =
+      server.type === 'stdio'
+        ? (() => {
+            mkdirSync(plugin.dataDir, { recursive: true })
+            const cleanEnv: Record<string, string> = {}
+            for (const [k, v] of Object.entries(env)) {
+              if (v !== undefined) cleanEnv[k] = v
+            }
+            return new StdioTransport({
+              command: server.command,
+              args: server.args,
+              cwd: server.cwd,
+              env: {
+                ...cleanEnv,
+                ...server.env,
+                PLUGIN_ROOT: plugin.root,
+                PLUGIN_DATA: plugin.dataDir,
+              },
+              stderr: 'pipe',
+            })
+          })()
+        : new StreamableHttpTransport({
+            url: server.url,
+            headers: server.headers,
+            openGetStream: false,
+          })
+    try {
+      const timer = setTimeout(() => {
+        void client.close().catch(() => {})
+      }, 10_000)
+      try {
+        const init = await client.connect(transport)
+        const tools = init.capabilities?.tools ? (await client.listTools()).map((t) => t.name) : []
+        return {
+          name: piName,
+          enabled: true,
+          exposure: 'codemode',
+          state: 'connected',
+          tools,
+          resources: Boolean(init.capabilities?.resources),
+        }
+      } finally {
+        clearTimeout(timer)
+        await client.close().catch(() => {})
+      }
+    } catch (error) {
+      if (error instanceof McpAuthRequiredError) {
+        return { name: piName, enabled: true, exposure: 'codemode', state: 'needs-auth' }
+      }
+      return {
+        name: piName,
+        enabled: true,
+        exposure: 'codemode',
+        state: 'failed',
+        error: describe(error),
+      }
+    }
+  }
+
+  async function probePluginServers(
+    entries: { piName: string; server: PluginMcpServer; plugin: LoadedPluginOk }[],
+    refresh: boolean,
+  ): Promise<Map<string, ProbeServer>> {
+    if (!entries.length) return new Map()
+    const key = entries.map(({ piName, plugin }) => `${piName}:${filesMark([join(plugin.root, 'mcp.json')])}`).join('|')
+    if (
+      !refresh &&
+      cachedPluginProbes &&
+      cachedPluginProbes.key === key &&
+      Date.now() - cachedPluginProbes.at < PROBE_TTL_MS
+    ) {
+      return cachedPluginProbes.results
+    }
+    const pairs = await Promise.all(
+      entries.map(
+        async ({ piName, server, plugin }) => [piName, await probeOnePluginServer(piName, server, plugin)] as const,
+      ),
+    )
+    const results = new Map(pairs)
+    cachedPluginProbes = { key, at: Date.now(), results }
+    return results
+  }
+
   /** Everything the MCP tab lists: configuration from the files, state from the probe. */
   async function list(cwd: string, refresh = false): Promise<{ servers: McpServerDTO[]; errors: string[] }> {
     const files: [Scope, string][] = [
@@ -194,7 +295,21 @@ export function createMcpService({ agentDir, env = process.env, signedIn }: McpS
       for (const [name, config] of Object.entries(entries)) configured.push({ scope, file, name, config })
     }
 
-    const probed = await probe(cwd, refresh)
+    const seenKeys = new Set(configured.map((entry) => piServerNameKey(entry.name)))
+    const pluginEntries: { piName: string; server: PluginMcpServer; plugin: LoadedPluginOk }[] = []
+    if (pluginRegistry) {
+      for (const { plugin } of pluginRegistry.listEnabled()) {
+        for (const server of plugin.mcpServers) {
+          const piName = sanitizePiServerName(plugin.manifest.name, server.name)
+          const key = piServerNameKey(piName)
+          if (seenKeys.has(key)) continue
+          seenKeys.add(key)
+          pluginEntries.push({ piName, server, plugin })
+        }
+      }
+    }
+
+    const [probed, pluginProbed] = await Promise.all([probe(cwd, refresh), probePluginServers(pluginEntries, refresh)])
     errors.push(...probed.errors)
     const byName = new Map(probed.servers.map((server) => [server.name, server]))
 
@@ -236,6 +351,48 @@ export function createMcpService({ agentDir, env = process.env, signedIn }: McpS
         config: maskConfig(config),
       }
     })
+
+    for (const { piName, server, plugin } of pluginEntries) {
+      const report = pluginProbed.get(piName)
+      const state = STATE_NAMES[report?.state ?? ''] ?? 'unknown'
+      const rawConfig: Record<string, unknown> =
+        server.type === 'stdio'
+          ? {
+              type: 'stdio',
+              command: server.command,
+              args: server.args,
+              env: server.env,
+              cwd: server.cwd,
+            }
+          : {
+              type: 'streamable-http',
+              url: server.url,
+              headers: server.headers,
+            }
+      const mcpFile = join(plugin.root, 'mcp.json')
+      servers.push({
+        name: piName,
+        scope: 'user',
+        pluginName: plugin.manifest.name,
+        source: existsSync(mcpFile) ? mcpFile : plugin.root,
+        enabled: true,
+        exposure: 'codemode',
+        transport: server.type === 'stdio' ? 'stdio' : 'http',
+        command: server.type === 'stdio' ? [server.command, ...server.args].join(' ') : null,
+        url: server.type === 'streamable-http' ? server.url : null,
+        description: null,
+        state,
+        error: state === 'connected' ? null : (report?.error ?? null),
+        tools: (report?.tools ?? []).map((tool) => ({ name: tool, exposure: 'codemode' })),
+        resources: report?.resources === true,
+        authProvider: null,
+        oauth: false,
+        signedIn: false,
+        envKeys: server.type === 'stdio' ? Object.keys(server.env) : [],
+        headerKeys: server.type === 'streamable-http' ? Object.keys(server.headers) : [],
+        config: maskConfig(rawConfig),
+      })
+    }
 
     return { servers, errors }
   }

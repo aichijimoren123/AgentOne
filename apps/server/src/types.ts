@@ -132,6 +132,11 @@ export type WakeTag = {
  */
 export type MessageBody = 'notLoaded' | 'summary' | 'full'
 
+export type MessageBlocked = {
+  plugin: string
+  reason: string
+}
+
 export type MessageDTO = {
   order?: { group: number; position: number }
   wake?: WakeTag
@@ -150,6 +155,8 @@ export type MessageDTO = {
    * `followUp` after the turn. `dropped` means the server stopped before it was delivered.
    */
   queued?: QueueDelivery | 'dropped'
+  /** Set when a UserPromptSubmit plugin hook denied this message before delivery. */
+  blocked?: MessageBlocked
   createdAt: number
   /** Set on paged reads. Absent means the legacy full body. */
   body?: MessageBody
@@ -244,6 +251,8 @@ export type McpServerDTO = {
   name: string
   /** `user` for `~/.pi/agent/mcp.json`, `project` for the project's `.pi/mcp.json`. */
   scope: 'user' | 'project'
+  /** Set when this server comes from an installed Agent Plugin rather than `mcp.json`. */
+  pluginName?: string | null
   /** The file the entry is in. */
   source: string
   enabled: boolean
@@ -295,8 +304,8 @@ export type SkillDTO = {
   /** The skill's folder, which its instructions can refer to. */
   baseDir: string
   scope: 'user' | 'project' | 'other'
-  /** `package` when a pi package brings it. */
-  origin: 'top-level' | 'package'
+  /** `package` when a pi package brings it, `plugin` when an Agent Plugin brings it. */
+  origin: 'top-level' | 'package' | 'plugin'
   /** The package's source when `origin` is `package`. */
   source: string
   /** Available only through `/skill:name`, never chosen by the model on its own. */
@@ -490,4 +499,94 @@ export type ShellDTO = {
   exit: { code: number | null; signal: string | null } | null
   /** Browsers streaming it now. With none, it is closed after the idle timeout. */
   watchers: number
+}
+
+export type AgentPluginSourceDTO =
+  { kind: 'git'; url: string; ref?: string; subdir?: string; commit: string } | { kind: 'local'; path: string }
+
+export type AgentPluginDiagnosticDTO = {
+  level: 'error' | 'warning'
+  scope: 'plugin' | 'skills' | 'mcp' | 'hooks'
+  where?: string
+  message: string
+}
+
+export type AgentPluginFailureDTO = {
+  at: number
+  event: string
+  command: string
+  reason: string
+  detail: string
+  ms: number
+}
+
+export type AgentPluginSummaryDTO = {
+  name: string
+  displayName: string | null
+  version: string | null
+  description: string | null
+  enabled: boolean
+  ok: boolean
+  pendingApproval: boolean
+  hasIcon: boolean
+  counts: { skills: number; mcpServers: number; hooks: number }
+  diagnosticCount: number
+  failureCount: number
+  source: AgentPluginSourceDTO | null
+  installedAt: number | null
+}
+
+export type AgentPluginSkillDTO = {
+  name: string
+  description: string
+  path: string
+  enabled: boolean
+}
+
+export type AgentPluginMcpDTO = {
+  name: string
+  transport: 'stdio' | 'http'
+  command?: string
+  args?: string[]
+  url?: string
+  envKeys: string[]
+  headerKeys: string[]
+}
+
+export type AgentPluginHookDTO = {
+  event: string
+  command: string
+  args: string[]
+  failClosed: boolean
+}
+
+export type AgentPluginDetailDTO = AgentPluginSummaryDTO & {
+  author: { name?: string; email?: string; url?: string } | null
+  homepage: string | null
+  repository: string | null
+  license: string | null
+  privacyPolicyUrl: string | null
+  termsOfServiceUrl: string | null
+  skills: AgentPluginSkillDTO[]
+  mcpServers: AgentPluginMcpDTO[]
+  hooks: AgentPluginHookDTO[]
+  diagnostics: AgentPluginDiagnosticDTO[]
+  recentFailures: AgentPluginFailureDTO[]
+}
+
+export type AgentPluginPreviewDTO = {
+  previewId: string
+  source: AgentPluginSourceDTO
+  ok: boolean
+  alreadyInstalled: boolean
+  plugin: AgentPluginDetailDTO
+}
+
+export type AgentPluginDiffDTO = {
+  skillsAdded: string[]
+  skillsRemoved: string[]
+  mcpChanged: boolean
+  hooksChanged: boolean
+  previousCommit?: string
+  nextCommit?: string
 }

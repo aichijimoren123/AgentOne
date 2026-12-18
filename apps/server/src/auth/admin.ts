@@ -45,6 +45,11 @@ export type AdminChallengeBody = {
 
 type DeviceEnv = { Variables: { device: DeviceDTO } }
 
+export type AdminGateOptions = {
+  /** When true, bypasses the "Trust paired devices" personal-mode exemption. */
+  strict?: boolean
+}
+
 export function createAdminGate(options: {
   onCode: (notice: AdminCodeNotice) => void
   ttlMs?: number
@@ -84,8 +89,12 @@ export function createAdminGate(options: {
    * Verifies an admin action inside a route handler (for conditional gates such as raising approval
    * permissions). Returns `null` when allowed, or a 403 challenge Response to return right away.
    */
-  async function verify<E extends DeviceEnv>(c: Context<E>, operation: string): Promise<Response | null> {
-    if (isLocalRequest(c) || options.trusted?.()) return null
+  async function verify<E extends DeviceEnv>(
+    c: Context<E>,
+    operation: string,
+    gateOptions?: AdminGateOptions,
+  ): Promise<Response | null> {
+    if (isLocalRequest(c) || (!gateOptions?.strict && options.trusted?.())) return null
 
     const device = c.get('device')
     const body = c.req.method === 'GET' || c.req.method === 'HEAD' ? '' : await c.req.text()
@@ -132,10 +141,13 @@ export function createAdminGate(options: {
   }
 
   /** Route middleware. `describe` names the action in the terminal and the dialog. */
-  function require<E extends DeviceEnv>(describe: string | ((c: Context<E>) => string)): MiddlewareHandler<E> {
+  function require<E extends DeviceEnv>(
+    describe: string | ((c: Context<E>) => string),
+    gateOptions?: AdminGateOptions,
+  ): MiddlewareHandler<E> {
     return async (c, next) => {
       const operation = typeof describe === 'string' ? describe : describe(c)
-      const denied = await verify(c, operation)
+      const denied = await verify(c, operation, gateOptions)
       if (denied) return denied
       return next()
     }

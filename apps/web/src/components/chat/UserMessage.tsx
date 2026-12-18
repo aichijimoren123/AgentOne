@@ -13,14 +13,15 @@ import { SentAttachments } from './ImageAttachments'
 export function UserMessage({ message }: { message: Message }) {
   const text = message.content.trim()
   const waiting = message.status === 'pending'
+  const dimmed = waiting || Boolean(message.blocked)
   const files = message.attachments.filter(isFileAttachment)
   const images = files.length ? message.attachments.filter((item) => !isFileAttachment(item)) : message.attachments
   return (
     <>
-      <SentAttachments attachments={images} className={cn('max-w-[85%] self-end', waiting && 'opacity-60')} />
-      <SentFiles files={files} className={cn('max-w-[85%] self-end', waiting && 'opacity-60')} />
+      <SentAttachments attachments={images} className={cn('max-w-[85%] self-end', dimmed && 'opacity-60')} />
+      <SentFiles files={files} className={cn('max-w-[85%] self-end', dimmed && 'opacity-60')} />
       {text ? (
-        <Bubble variant="muted" align="end" className={cn('max-w-[85%]', waiting && 'opacity-60')}>
+        <Bubble variant="muted" align="end" className={cn('max-w-[85%]', dimmed && 'opacity-60')}>
           <BubbleContent className="rounded-[18px] bg-bubble px-4 py-2.5 text-(length:--prose-size) leading-[1.6] whitespace-pre-wrap max-md:leading-[1.5]">
             {message.content}
           </BubbleContent>
@@ -29,6 +30,12 @@ export function UserMessage({ message }: { message: Message }) {
       {waiting ? (
         <p role="status" className="self-end pr-1 text-[12px] text-muted-foreground">
           Sends when the background update finishes
+        </p>
+      ) : null}
+      {message.blocked ? (
+        <p role="status" className="self-end pr-1 text-[12px] text-destructive">
+          Blocked by {message.blocked.plugin}
+          {message.blocked.reason ? `: ${message.blocked.reason}` : ''}
         </p>
       ) : null}
       <ExpandBody message={message} />

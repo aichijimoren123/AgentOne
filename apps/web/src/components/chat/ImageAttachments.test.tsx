@@ -54,8 +54,11 @@ test('a sent image previews in place instead of opening a new tab', async () => 
 })
 
 test('stepping to another image mid-close cancels the collapse animation and keeps the lightbox open', async () => {
-  const realRect = HTMLElement.prototype.getBoundingClientRect
-  const realAnimate = Element.prototype.animate
+  // Put back exactly what was there. Reassigning the inherited method would leave an own property on
+  // HTMLElement.prototype that shadows later mocks on Element.prototype (pin-scroll's geometry), in whichever
+  // test file the runner happens to order after this one.
+  const restoreRect = stubPrototype(HTMLElement.prototype, 'getBoundingClientRect')
+  const restoreAnimate = stubPrototype(Element.prototype, 'animate')
   const cancelled: boolean[] = []
   HTMLElement.prototype.getBoundingClientRect = function () {
     return new DOMRect(40, 40, 160, 160)
@@ -91,7 +94,16 @@ test('stepping to another image mid-close cancels the collapse animation and kee
     expect(cancelled.some(Boolean)).toBe(true)
     expect(screen.getByRole('dialog').querySelector('img')?.getAttribute('alt')).toBe('second.png')
   } finally {
-    HTMLElement.prototype.getBoundingClientRect = realRect
-    Element.prototype.animate = realAnimate
+    restoreRect()
+    restoreAnimate()
   }
 })
+
+/** Lets a test assign `target[key]`, and afterwards restores the own property, or removes it if there was none. */
+function stubPrototype<T extends object>(target: T, key: keyof T & string) {
+  const own = Object.getOwnPropertyDescriptor(target, key)
+  return () => {
+    if (own) Object.defineProperty(target, key, own)
+    else delete (target as Record<string, unknown>)[key]
+  }
+}

@@ -109,7 +109,7 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
   } else if (screen === 'plugins' && route.name === 'plugins') {
     page = (
       <MobilePage title="Plugins" onBack={backToMobileList}>
-        {hostOffline ? <HostOfflineNotice /> : <PluginsPage tab={route.tab} />}
+        {hostOffline ? <HostOfflineNotice /> : <PluginsPage tab={route.tab} pluginName={route.pluginName} />}
       </MobilePage>
     )
   } else {
