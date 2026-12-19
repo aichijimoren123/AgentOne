@@ -858,6 +858,14 @@ export type ConnectorCategory = 'developer' | 'docs' | 'productivity' | 'design'
 export type ConnectorState =
   'available' | 'connected' | 'needs-auth' | 'failed' | 'disabled' | 'pending-approval' | 'checking'
 
+/** One MCP server a plugin brings, under pi's name for it (`<plugin>-<server>`). */
+export type ConnectorPluginServer = {
+  name: string
+  state: ConnectorState
+  error: string | null
+  tools: string[]
+}
+
 export type Connector = {
   id: string
   kind: 'mcp-catalog' | 'mcp-custom' | 'plugin-featured' | 'plugin-installed'
@@ -884,6 +892,8 @@ export type Connector = {
     source?: string
     hasHooks: boolean
     pendingApproval: boolean
+    /** The MCP servers it brings, as the probe found them. */
+    servers?: ConnectorPluginServer[]
   }
   keywords: string[]
 }

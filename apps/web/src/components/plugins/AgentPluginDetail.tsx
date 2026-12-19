@@ -5,26 +5,39 @@ import * as api from '@/api/endpoints'
 import {
   PhoneButtonRow,
   PhoneConfirmSheet,
+  PhoneFormNote,
   PhoneGroup,
+  PhoneInfoRow,
   PhonePage,
   PhoneSwitchRow,
 } from '@/components/mobile/phone-form'
+import { contentsLine, piServerName, stateLabel } from '@/components/settings/app-detail'
+import {
+  AppDetailHeader,
+  HooksGroup,
+  ServersGroup,
+  SkillsGroup,
+  type DetailServer,
+} from '@/components/settings/app-detail-parts'
 import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import type { AgentPluginDetail as DetailDTO, AgentPluginDiff } from '@/types'
+import type { AgentPluginDetail as DetailDTO, AgentPluginDiff, ConnectorPluginServer } from '@/types'
 import { AgentPluginIcon } from './AgentPluginIcon'
 import { SourceTag } from './parts'
 
 export function AgentPluginDetail({
   name,
   phone,
+  servers,
   onChanged,
   onUninstalled,
 }: {
   name: string
   phone?: boolean
+  /** How its MCP servers are doing, from the MCP probe (Settings → Apps has it); the page shows tools from it. */
+  servers?: ConnectorPluginServer[]
   onChanged: () => void
   onUninstalled: () => void
 }) {
@@ -262,6 +275,7 @@ export function AgentPluginDetail({
                 {server.headerKeys.length ? (
                   <p className="mt-1 text-[11.5px] text-muted-foreground">Headers: {server.headerKeys.join(', ')}</p>
                 ) : null}
+                <ProbedTools probed={servers?.find((item) => item.name === piServerName(plugin.name, server.name))} />
               </li>
             ))}
           </ul>
@@ -368,36 +382,131 @@ export function AgentPluginDetail({
   )
 
   if (phone) {
+    const title = plugin.displayName ?? plugin.name
+    const publisher = [plugin.version ? `v${plugin.version}` : null, plugin.author?.name ?? null]
+      .filter(Boolean)
+      .join(' · ')
     return (
       <PhonePage>
-        <PhoneGroup>
+        <AppDetailHeader
+          icon={plugin.hasIcon ? { kind: 'plugin', name: plugin.name } : null}
+          name={title}
+          publisher={publisher || null}
+          description={plugin.description}
+          contents={contentsLine(plugin.counts)}
+        />
+        {error ? <PhoneFormNote tone="error">{error}</PhoneFormNote> : null}
+
+        {plugin.pendingApproval ? (
+          <PhoneGroup
+            title="Needs Review"
+            footer="Its hooks or MCP servers changed in the last update. It stays off until you approve them."
+          >
+            <PhoneButtonRow onClick={() => void handleApprove()} disabled={busy}>
+              Approve Changes
+            </PhoneButtonRow>
+          </PhoneGroup>
+        ) : null}
+
+        {updateDiff ? (
+          <PhoneGroup title="Last Update">
+            {updateSummary(updateDiff).map((line) => (
+              <PhoneInfoRow key={line} title={line} />
+            ))}
+          </PhoneGroup>
+        ) : null}
+
+        {plugin.diagnostics.length > 0 ? (
+          <PhoneGroup title="Problems">
+            {plugin.diagnostics.map((diag, index) => (
+              <PhoneInfoRow
+                key={index}
+                title={<span className="text-destructive">{diag.message}</span>}
+                subtitle={diag.where}
+              />
+            ))}
+          </PhoneGroup>
+        ) : null}
+
+        <ServersGroup
+          servers={plugin.mcpServers.map((server): DetailServer => {
+            const probed = servers?.find((item) => item.name === piServerName(plugin.name, server.name))
+            return {
+              name: server.name,
+              state: probed?.state ?? null,
+              // A plugin's server cannot sign in from the desk yet (its OAuth is not wired up); say so
+              // rather than leave a red dot with nothing to press.
+              error:
+                probed?.error ??
+                (probed?.state === 'needs-auth' ? 'Signing in to a plugin’s MCP server is not supported yet.' : null),
+              tools: probed?.tools ?? [],
+              where:
+                server.transport === 'http'
+                  ? server.url
+                  : `${server.command ?? ''}${server.args?.length ? ` ${server.args.join(' ')}` : ''}`,
+            }
+          })}
+          footer="Tools that only read run without asking. The rest follow the chat's permissions."
+        />
+
+        <SkillsGroup
+          skills={plugin.skills}
+          busy={busy}
+          onToggle={(skillName, enabled) => void toggleSkill(skillName, enabled)}
+        />
+
+        <HooksGroup hooks={plugin.hooks} />
+
+        {plugin.recentFailures.length > 0 ? (
+          <PhoneGroup title="Recent Hook Failures">
+            {plugin.recentFailures.map((fail, index) => (
+              <PhoneInfoRow
+                key={index}
+                title={<span className="text-destructive">{`${fail.event} · ${fail.reason}`}</span>}
+                subtitle={<span className="font-mono break-all">{fail.detail}</span>}
+              />
+            ))}
+          </PhoneGroup>
+        ) : null}
+
+        <PhoneGroup label="Use">
           <PhoneSwitchRow
-            title="Enabled"
-            subtitle={plugin.pendingApproval ? 'Approve pending changes to re-enable' : plugin.description}
+            title="Turn On"
+            subtitle={plugin.pendingApproval ? 'Approve the changes to turn it on.' : undefined}
             checked={plugin.enabled}
             disabled={busy || plugin.pendingApproval}
             onChange={(checked) => void toggleEnabled(checked)}
           />
           {plugin.source ? (
             <PhoneButtonRow onClick={() => void handleUpdate()} disabled={busy}>
-              {busy ? 'Updating…' : 'Check for updates'}
+              {busy ? 'Updating…' : 'Check for Updates'}
             </PhoneButtonRow>
           ) : null}
         </PhoneGroup>
 
-        <div className="pt-4">{body}</div>
+        {plugin.license || plugin.homepage || plugin.repository || plugin.privacyPolicyUrl ? (
+          <PhoneGroup title="About">
+            {plugin.license ? <PhoneInfoRow title="License" value={plugin.license} /> : null}
+            {plugin.repository ? (
+              <PhoneInfoRow title="Repository" subtitle={<span className="break-all">{plugin.repository}</span>} />
+            ) : null}
+            {plugin.homepage ? <LinkRow title="Homepage" href={plugin.homepage} /> : null}
+            {plugin.privacyPolicyUrl ? <LinkRow title="Privacy Policy" href={plugin.privacyPolicyUrl} /> : null}
+            {plugin.termsOfServiceUrl ? <LinkRow title="Terms of Service" href={plugin.termsOfServiceUrl} /> : null}
+          </PhoneGroup>
+        ) : null}
 
-        <PhoneGroup footer="Uninstalling removes the plugin files. Keep plugin data if you plan to reinstall later.">
-          <PhoneSwitchRow title="Keep plugin data" checked={keepData} onChange={setKeepData} />
+        <PhoneGroup footer="Uninstalling removes its files. Keep its data to pick up where it left off if you install it again.">
+          <PhoneSwitchRow title="Keep Plugin Data" checked={keepData} onChange={setKeepData} />
           <PhoneButtonRow tone="destructive" onClick={() => setConfirmUninstall(true)} disabled={busy}>
-            Uninstall plugin
+            Uninstall
           </PhoneButtonRow>
         </PhoneGroup>
 
         <PhoneConfirmSheet
           open={confirmUninstall}
           onOpenChange={setConfirmUninstall}
-          message={`Uninstall "${plugin.displayName ?? plugin.name}"?`}
+          message={`Uninstall "${title}"?`}
           action="Uninstall"
           busy={busy}
           onConfirm={() => void handleUninstall()}
@@ -468,5 +577,54 @@ export function AgentPluginDetail({
         )}
       </DialogFooter>
     </>
+  )
+}
+
+/** How a plugin's MCP server is doing, and its tools, when Settings → Apps passed the probe result. */
+function ProbedTools({ probed }: { probed: ConnectorPluginServer | undefined }) {
+  if (!probed) return null
+  return (
+    <p className="mt-1 text-[11.5px]">
+      <span className={probed.state === 'connected' ? 'text-success' : 'text-destructive'}>
+        {stateLabel(probed.state)}
+      </span>
+      {probed.error ? <span className="text-destructive"> · {probed.error}</span> : null}
+      {probed.tools.length ? (
+        <span className="text-muted-foreground">
+          {' '}
+          · {probed.tools.length} tools: <span className="font-mono">{probed.tools.join(', ')}</span>
+        </span>
+      ) : null}
+    </p>
+  )
+}
+
+/** What the last update changed, one line each. */
+function updateSummary(diff: AgentPluginDiff) {
+  const lines = [
+    diff.skillsAdded.length ? `Added skills: ${diff.skillsAdded.join(', ')}` : null,
+    diff.skillsRemoved.length ? `Removed skills: ${diff.skillsRemoved.join(', ')}` : null,
+    diff.mcpChanged ? 'MCP servers changed' : null,
+    diff.hooksChanged ? 'Hooks changed' : null,
+  ].filter((line): line is string => line !== null)
+  return lines.length ? lines : ['Files updated; nothing it brings changed']
+}
+
+/** A row that opens a page on the publisher's site, in a new tab. */
+function LinkRow({ title, href }: { title: string; href: string }) {
+  return (
+    <li className="group">
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        className="flex w-full items-stretch pl-4 transition-colors select-none active:bg-foreground/12 active:duration-0"
+      >
+        <span className="mr-4 flex min-h-12 min-w-0 flex-1 items-center gap-3 border-b border-border-subtle py-2.5 group-last:border-b-0">
+          <span className="flex-1 text-body">{title}</span>
+          <ExternalLink className="size-[18px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
+        </span>
+      </a>
+    </li>
   )
 }
