@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadPlugin } from './load.ts'
 import { computeApprovalHash, createPluginRegistry } from './registry.ts'
-import { HOOKS_SCHEMA_1_1, MCP_SCHEMA_1_1, PLUGIN_SCHEMA_1_1 } from './spec.ts'
+import { HOOKS_SCHEMA_1_1, MCP_SCHEMA_1_0, MCP_SCHEMA_1_1, PLUGIN_SCHEMA_1_0, PLUGIN_SCHEMA_1_1 } from './spec.ts'
 
 let dir: string
 let pluginRoot: string
@@ -87,11 +87,75 @@ test('§5.2-5.3 missing or bad $schema or invalid JSON rejects plugin', () => {
   writeJson(join(pluginRoot, 'plugin.json'), { name: 'my-plugin' })
   expect(loadPlugin(pluginRoot, { dataDir }).ok).toBe(false)
 
+  // A version this client does not recognize (1.0.0 and 1.1.0 load; see the 1.0.0 tests below).
   writeJson(join(pluginRoot, 'plugin.json'), {
-    $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
+    $schema: 'https://agent-plugins.org/schemas/2.0.0/plugin.schema.json',
     name: 'my-plugin',
   })
   expect(loadPlugin(pluginRoot, { dataDir }).ok).toBe(false)
+})
+
+// --- Agent Plugins 1.0.0, read as compatible with 1.1.0 (§5.2) ---
+
+test('§5.2 a 1.0.0 plugin loads with its skills and its 1.0.0 mcp.json', () => {
+  writeJson(join(pluginRoot, 'plugin.json'), {
+    $schema: PLUGIN_SCHEMA_1_0,
+    name: 'my-plugin',
+    version: '1.0.4',
+    description: 'Shaped like cloudflare/skills.',
+    author: { name: 'Cloudflare' },
+    repository: 'https://github.com/cloudflare/skills',
+    license: 'Apache-2.0',
+    keywords: ['cloudflare'],
+  })
+  mkdirSync(join(pluginRoot, 'skills', 'workers'), { recursive: true })
+  writeFileSync(join(pluginRoot, 'skills', 'workers', 'SKILL.md'), '---\nname: workers\ndescription: Workers.\n---\n')
+  writeJson(join(pluginRoot, 'mcp.json'), {
+    $schema: MCP_SCHEMA_1_0,
+    mcpServers: { cloudflare: { type: 'streamable-http', url: 'https://mcp.cloudflare.com/mcp' } },
+  })
+  const res = loadPlugin(pluginRoot, { dataDir })
+  expect(res.ok).toBe(true)
+  if (!res.ok) return
+  expect(res.specVersion).toBe('1.0.0')
+  expect(res.manifest.version).toBe('1.0.4')
+  expect(res.skills.map((skill) => skill.name)).toEqual(['workers'])
+  expect(res.mcpServers).toMatchObject([
+    { name: 'cloudflare', type: 'streamable-http', url: 'https://mcp.cloudflare.com/mcp' },
+  ])
+  expect(res.diagnostics).toEqual([])
+})
+
+test('§7.2.2 a 1.0.0 plugin with a 1.1.0 mcp.json disables only MCP', () => {
+  writeJson(join(pluginRoot, 'plugin.json'), { $schema: PLUGIN_SCHEMA_1_0, name: 'my-plugin' })
+  mkdirSync(join(pluginRoot, 'skills', 'ok'), { recursive: true })
+  writeFileSync(join(pluginRoot, 'skills', 'ok', 'SKILL.md'), '---\nname: ok\ndescription: Ok.\n---\n')
+  writeJson(join(pluginRoot, 'mcp.json'), {
+    $schema: MCP_SCHEMA_1_1,
+    mcpServers: { s: { type: 'streamable-http', url: 'https://example.com/mcp' } },
+  })
+  const res = loadPlugin(pluginRoot, { dataDir })
+  expect(res.ok).toBe(true)
+  if (!res.ok) return
+  expect(res.mcpServers).toEqual([])
+  expect(res.skills).toHaveLength(1)
+  expect(res.diagnostics.some((d) => d.scope === 'mcp' && d.level === 'error')).toBe(true)
+})
+
+test('§7.3.2 1.0.0 has no hooks: a hooks.json next to a 1.0.0 manifest is ignored and reported', () => {
+  writeJson(join(pluginRoot, 'plugin.json'), { $schema: PLUGIN_SCHEMA_1_0, name: 'my-plugin' })
+  writeExec('hooks/check')
+  writeJson(join(pluginRoot, 'hooks.json'), {
+    $schema: HOOKS_SCHEMA_1_1,
+    hooks: { PreToolUse: [{ command: './hooks/check' }] },
+  })
+  const res = loadPlugin(pluginRoot, { dataDir })
+  expect(res.ok).toBe(true)
+  if (!res.ok) return
+  expect(res.hooks).toEqual([])
+  const hooks = res.diagnostics.filter((d) => d.scope === 'hooks')
+  expect(hooks).toHaveLength(1)
+  expect(hooks[0]!.message).toContain('1.0.0')
 })
 
 test('§5.5 enforces plugin name constraints', () => {

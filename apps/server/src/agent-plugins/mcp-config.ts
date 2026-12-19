@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import type { McpServerConfig } from '@earendil-works/pi-coding-agent'
 import { validateExtensionsObject } from './manifest.ts'
 import { expandPlaceholders, inspectRootEntry, isWithinRoot, resolveCommand, resolveWithNonexistent } from './paths.ts'
-import { isPlainObject, MCP_SCHEMA_1_1, type Diagnostic } from './spec.ts'
+import { isPlainObject, mcpSchemaFor, SPEC_VERSION, type Diagnostic, type SpecVersion } from './spec.ts'
 
 export type PluginMcpServer =
   | {
@@ -51,7 +51,9 @@ function hasPiExpansionHazard(value: string): boolean {
 export function loadMcpServers(
   realRoot: string,
   realDataDir: string,
+  specVersion: SpecVersion = SPEC_VERSION,
 ): { servers: PluginMcpServer[]; diagnostics: Diagnostic[] } {
+  const expectedSchema = mcpSchemaFor(specVersion)
   const diagnostics: Diagnostic[] = []
   const entry = inspectRootEntry(realRoot, 'mcp.json', 'file')
   if (entry.kind === 'missing') return { servers: [], diagnostics }
@@ -89,12 +91,12 @@ export function loadMcpServers(
     return { servers: [], diagnostics }
   }
 
-  if (parsed.$schema !== MCP_SCHEMA_1_1) {
+  if (parsed.$schema !== expectedSchema) {
     diagnostics.push({
       level: 'error',
       scope: 'mcp',
       where: '$schema',
-      message: `Unsupported or mismatched mcp.json $schema "${String(parsed.$schema ?? '')}". Expected "${MCP_SCHEMA_1_1}".`,
+      message: `Unsupported or mismatched mcp.json $schema "${String(parsed.$schema ?? '')}". Expected "${expectedSchema}" to match plugin.json.`,
     })
     return { servers: [], diagnostics }
   }

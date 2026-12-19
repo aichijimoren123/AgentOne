@@ -27,6 +27,7 @@ test('every catalog entry has a category, a publisher, an icon and an auth kind'
     'developer',
     'developer',
     'developer',
+    'developer',
     'docs',
     'docs',
     'docs',
@@ -35,6 +36,15 @@ test('every catalog entry has a category, a publisher, an icon and an auth kind'
     'productivity',
   ]
   expect(seen.sort()).toEqual(expected.sort())
+})
+
+test('Cloudflare offers its API server (sign in) as well as the docs server (no account)', () => {
+  const api = MCP_CATALOG.find((entry) => entry.id === 'cloudflare')
+  const docs = MCP_CATALOG.find((entry) => entry.id === 'cloudflare-docs')
+  expect(api).toMatchObject({ url: 'https://mcp.cloudflare.com/mcp', oauth: true, auth: { kind: 'oauth' } })
+  expect(docs).toMatchObject({ url: 'https://docs.mcp.cloudflare.com/mcp', oauth: false, auth: { kind: 'none' } })
+  // The API server comes first, so a search for "cloudflare" leads with the one that can act on an account.
+  expect(MCP_CATALOG.indexOf(api!)).toBeLessThan(MCP_CATALOG.indexOf(docs!))
 })
 
 test('a featured plugin, when one is listed, names a source and a known category', () => {

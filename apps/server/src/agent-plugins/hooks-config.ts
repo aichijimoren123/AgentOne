@@ -4,10 +4,12 @@ import { expandPlaceholders, inspectRootEntry, resolveCommand } from './paths.ts
 import {
   DESK_EXTENSION_NAMESPACE,
   HOOK_EVENTS,
-  HOOKS_SCHEMA_1_1,
+  hooksSchemaFor,
   isPlainObject,
+  SPEC_VERSION,
   type Diagnostic,
   type HookEvent,
+  type SpecVersion,
 } from './spec.ts'
 
 export type HookHandler = {
@@ -23,10 +25,25 @@ const TOP_KEYS = new Set(['$schema', 'hooks'])
 const HANDLER_KEYS = new Set(['command', 'args', 'extensions'])
 const VALID_EVENTS = new Set<string>(HOOK_EVENTS)
 
-export function loadHooks(realRoot: string, realDataDir: string): { hooks: HookHandler[]; diagnostics: Diagnostic[] } {
+export function loadHooks(
+  realRoot: string,
+  realDataDir: string,
+  specVersion: SpecVersion = SPEC_VERSION,
+): { hooks: HookHandler[]; diagnostics: Diagnostic[] } {
   const diagnostics: Diagnostic[] = []
   const entry = inspectRootEntry(realRoot, 'hooks.json', 'file')
   if (entry.kind === 'missing') return { hooks: [], diagnostics }
+  const expectedSchema = hooksSchemaFor(specVersion)
+  if (!expectedSchema) {
+    // Agent Plugins 1.0.0 has no hooks component; a hooks.json next to a 1.0.0 manifest targets another version.
+    diagnostics.push({
+      level: 'error',
+      scope: 'hooks',
+      where: 'hooks.json',
+      message: `plugin.json targets Agent Plugins ${specVersion}, which has no hooks, so hooks.json was ignored.`,
+    })
+    return { hooks: [], diagnostics }
+  }
   if (entry.kind === 'invalid') {
     diagnostics.push({ level: 'error', scope: 'hooks', where: 'hooks.json', message: entry.reason })
     return { hooks: [], diagnostics }
@@ -67,12 +84,12 @@ export function loadHooks(realRoot: string, realDataDir: string): { hooks: HookH
     }
   }
 
-  if (parsed.$schema !== HOOKS_SCHEMA_1_1) {
+  if (parsed.$schema !== expectedSchema) {
     diagnostics.push({
       level: 'error',
       scope: 'hooks',
       where: '$schema',
-      message: `Unsupported or mismatched hooks.json $schema "${String(parsed.$schema ?? '')}". Expected "${HOOKS_SCHEMA_1_1}".`,
+      message: `Unsupported or mismatched hooks.json $schema "${String(parsed.$schema ?? '')}". Expected "${expectedSchema}".`,
     })
     return { hooks: [], diagnostics }
   }
