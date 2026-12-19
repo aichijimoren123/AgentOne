@@ -103,7 +103,7 @@ bun run check
 - 新对话先显示居中的输入框，发出第一条消息时才创建会话
 - 模型列表来自 pi：本机凭据能用的模型都会出现，选择记在浏览器
 - 回复和工具输出经 SSE 实时推送，连接静默断开后会自动重连
-- `bash`、`edit`、`write` 默认会先停下等你批准；输入框左下角支持三档权限切换（**Ask for approval** / **Approve for me** 自动放行工作区内普通文件修改与安全校验命令 / **Full access** 全放行。单机模式下从非本机设备调高权限需终端确认码；已经绑定的宿主机上，已登录客户端选择 **Full access** 不再要第二次确认码。后台唤醒回合始终保持只读）
+- `bash`、`edit`、`write` 默认会先停下等你批准；输入框左下角支持三档权限切换（**Ask for approval** / **Approve for me** 自动放行工作区内普通文件修改与安全校验命令 / **Full access** 全放行。任何已登录设备都能直接切换，不要终端确认码。后台唤醒回合始终保持只读）
 - 输入框的停止按钮会中断当前一轮
 - 代理工作时，工具调用与中间过程归入可折叠的整轮 `Worked for …` Trace（运行中与待批准时自动展开，最终回复到达后收起），对话末尾显示实时状态与已用时间；支持通过 `send_message` 拆出独立消息段
 - 后台唤醒（Wake）：支持定时提醒与检查（Schedule）、签名 Webhook、经批准的后台任务完成回调；事件先经过免打扰时段与频率预算，再由模型判断是否值得开口，需要时主动发消息并经 Web Push 推送通知
@@ -112,8 +112,8 @@ bun run check
 - 斜杠命令：在输入框开头打 `/` 弹出命令列表（方向键选、Enter / Tab 确认、Esc 关闭），也可以从 “+” 打开；手机上 “+” 是一个可搜索的底部抽屉。内置 `/compact`（压缩上下文，显示已用百分比）、`/model`、`/new`、`/images`、代理工作时的 `/stop`；另外列出 pi 在项目 `.pi/` 和 `~/.pi/agent` 里找到的 prompt 模板（`/name`）和技能（`/skill:name`），选中后填入输入框，发送时由 pi 展开
 - 登录后才能访问接口；旧浏览器配对 cookie 升级后自动失效，重新登录即可
 - 设置页（左下角菜单 → Settings）：**Account** 里登出、修改密码与管理已登录浏览器会话；**Hosts** 里查看、重命名、移除和通过 `--code` 添加宿主机；进入具体机器后还有 General、Models、Background 与 Activity
-- Plugins 页（侧栏 → Plugins，`#/plugins/mcps|skills`）：这台机器上 agent 能用到的 MCP 服务器和技能，配的是 `pi` 自己读的那几个文件，所以命令行看到的一样。**MCPs**：增删改、开关、工具列表（以及工具怎么提供给模型）、粘贴 Claude Desktop / Cursor / VS Code 的 JSON 导入，还有一份常用服务器清单一键添加；需要 OAuth 的在页面里登录（授权页在新标签打开，回来粘贴地址栏；浏览器就在这台机器上时自动完成），也能登出。`env`、`headers` 里的值一律不返回，只给名字。**Skills**：用户目录、项目和包里带的技能列在一处，能开关（写的是 pi 的 `/resources` 用的过滤条目），能读 `SKILL.md` 正文，加载出错的排在最上面。改配置、登录都算管理操作，从远端操作时需要该终端打印的确认码
-- 单机模式下的管理操作（添加项目、保存或删除 API key、改 MCP 服务器、登录 MCP、开关技能）：在服务端本机的浏览器里直接生效；从手机等其他浏览器发起时，服务端终端会打印一次性确认码，输入后只放行这一次操作。自己一个人用时，可以在服务端本机的 Settings → Account 打开 **Trust signed-in browsers**，之后已登录浏览器不再要终端确认码。只有本机能打开，任何已登录浏览器都能关闭
+- Plugins 页（侧栏 → Plugins，`#/plugins/mcps|skills`）：这台机器上 agent 能用到的 MCP 服务器和技能，配的是 `pi` 自己读的那几个文件，所以命令行看到的一样。**MCPs**：增删改、开关、工具列表（以及工具怎么提供给模型）、粘贴 Claude Desktop / Cursor / VS Code 的 JSON 导入，还有一份常用服务器清单一键添加；需要 OAuth 的在页面里登录（授权页在新标签打开，回来粘贴地址栏；浏览器就在这台机器上时自动完成），也能登出。`env`、`headers` 里的值一律不返回，只给名字。**Skills**：用户目录、项目和包里带的技能列在一处，能开关（写的是 pi 的 `/resources` 用的过滤条目），能读 `SKILL.md` 正文，加载出错的排在最上面。任何已登录设备都能直接改配置、登录，不要终端确认码
+- 管理操作（添加项目、保存或删除 API key、GitHub token、Webhook、改 MCP 服务器、登录 MCP、开关技能、安装和卸载 Agent Plugins、调高权限）：任何已登录设备直接生效，不分本机、手机还是经中心转发。终端确认码只在绑定终端时使用。账号密码和登录会话是唯一的保护，不认识的浏览器请在 Settings → Account → Signed-in browsers 里吊销
 - 已登录浏览器共享事件流（`/api/events`），宿主机上线/离线与同宿主机的新建或改名对话会实时更新
 
 ### 中心与终端（多台机器）
@@ -140,7 +140,7 @@ PORT=3110 AGENT_DESK_PUBLIC_URL=https://xbots.now bun apps/server/src/index.ts h
    ```
 
 - 绑定成功后宿主机立刻出现在列表中，在线状态随连接实时更新；重命名或移除宿主机在列表右上角菜单或 Settings → Hosts 中完成。
-- 宿主机上的配置管理（添加项目、API key、MCP 登录，以及调到 **Approve for me**）仍要那台宿主机终端里打印的确认码。主机绑定完成后，已登录客户端把对话切到 **Full access** 不再要第二次确认码。
+- 主机绑定完成后，宿主机上的配置管理（添加项目、API key、MCP 登录、调高权限）由任何已登录客户端直接完成，不再要确认码；绑定本身仍要一次性 `--code`。
 - 不加参数启动（`bun run dev`）仍然是单机模式。
 
 设计见 `docs/plan/accounts-and-hosts.md` 与 `docs/plan/hub-and-terminals.md`。
@@ -160,7 +160,7 @@ pi 的配置目录默认是 `~/.pi/agent`，与 `pi` 命令行共用；要单独
 | 目录 | 内容 |
 | :--- | :--- |
 | `index.ts`、`app.ts` | 启动入口（单机 / 中心 / 终端 / `auth` 管理命令）；`createApp` 创建各模块的服务并挂上路由 |
-| `auth/` | 账号注册与登录、Cookie 会话、密码重置码、管理操作确认码、单机信任模式 |
+| `auth/` | 账号注册与登录、Cookie 会话、密码重置码；管理操作确认码模块（路由不再使用） |
 | `agent/` | pi 会话运行时、审批规则、`send_message` 工具、演示模型 |
 | `chat/` | 对话与消息的存储和接口、展示投影、与 pi 会话文件同步、附件 |
 | `projects/` | 项目、本机文件夹浏览、git 分支 |
@@ -188,6 +188,6 @@ bun run dev
 `bun run dev` is the standalone UI (Vite on port 3100, server on 3110, data in `~/.agentone`). `bun run dev:local` is the other loop: a loopback hub at `http://127.0.0.1:3110`, Vite with HMR, and this machine's terminal, all using `~/.agentone-dev` only. The first run asks you to paste the Add host `--code` into that same terminal. `bun run dev:local -- --reset` deletes `~/.agentone-dev` and exits. Neither command talks to `https://xbots.now`.
 
 - **Login & single-owner hub:** Open the web app (`http://127.0.0.1:3100` in dev, or `https://xbots.now` in hub mode). The first account registered becomes the `owner` (in hub mode, absorbing any pre-existing unowned terminals), after which self-registration closes. Sessions use long-lived `HttpOnly; Secure; SameSite=Lax` cookies (~30 days with sliding renewal), so signing in from a new phone or browser only needs your email and password.
-- **Adding a host (hub mode):** Click **Add host** on the host list (or Settings → Hosts) to generate a short-lived one-time `--code` bind command targeting `https://xbots.now`. Run `bun apps/server/src/index.ts terminal join https://xbots.now --code <CODE>` on the host machine to store its credential (`0600` in `~/.agentone/link.json`), then run `bun apps/server/src/index.ts terminal` to keep an outbound auto-reconnecting link open. Online hosts open the chat workspace scoped to that machine; offline hosts open with a clear unavailable notice. After that bind, any signed-in client can set **Full access** on the host without a second terminal code. Approve for me and other admin actions still use the code printed on that host. A standalone desk still asks a remote browser for a code before raising permissions.
+- **Adding a host (hub mode):** Click **Add host** on the host list (or Settings → Hosts) to generate a short-lived one-time `--code` bind command targeting `https://xbots.now`. Run `bun apps/server/src/index.ts terminal join https://xbots.now --code <CODE>` on the host machine to store its credential (`0600` in `~/.agentone/link.json`), then run `bun apps/server/src/index.ts terminal` to keep an outbound auto-reconnecting link open. Online hosts open the chat workspace scoped to that machine; offline hosts open with a clear unavailable notice. After that bind, any signed-in client manages the host directly — projects, keys, plugins, and approval modes — with no further code. The bind is the only step that uses a one-time code.
 - **Password management & forgot-password recovery (no email sending in v1):** Change your password (requires current password), sign out, or revoke browser sessions in **Settings → Account**. If locked out, mint a single-use short-lived reset code on the server via `bun apps/server/src/index.ts auth reset-code <email>` (or request one to the server journal from the login screen's **Forgot password?** view), or set a new password directly with `bun apps/server/src/index.ts auth set-password <email>`. Never commit reset codes to the repository.
 - **Agent workspace & storage:** `bash`, `edit`, and `write` wait for browser approval unless relaxed per chat; SQLite lives in `~/.agentone/` (`AGENT_DESK_DATA`) and pi transcripts sync with `~/.pi/agent/sessions/`. Run `bun run check` to verify formatting, lint, types, and tests.
