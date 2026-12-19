@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import { useContext, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { errorMessage } from '@/api/client'
 import { DraftFiles } from '@/components/chat/FileAttachments'
@@ -17,7 +17,9 @@ import { isComposerImage } from '@/lib/attachments'
 import { finishImage, startImage } from '@/lib/images'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
+import { composerDraftKey, EMPTY_IMAGE_DRAFTS, useComposerDrafts } from '@/state/composer-draft-store'
 import { usePrefs } from '@/state/prefs'
+import { TerminalContext } from '@/state/terminal-context'
 import type { ImageDraft } from '@/types'
 
 const MAX_IMAGES = 6
@@ -38,11 +40,17 @@ type PhoneComposerProps = {
 export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps) {
   const { model, models, setModel, thinkingLevel, setThinkingLevel, approvalMode, sendMessage, startNewChat } =
     useChat()
-  const [draft, setDraft] = useState('')
-  const [images, setImages] = useState<ImageDraft[]>([])
+  const terminalId = useContext(TerminalContext)?.current?.id ?? null
+  const draftKey = composerDraftKey(terminalId, null)
+  const draft = useComposerDrafts((state) => state.texts[draftKey] ?? '')
+  const images = useComposerDrafts((state) => state.images[draftKey] ?? EMPTY_IMAGE_DRAFTS)
+  const setDraft = (next: string | ((current: string) => string)) =>
+    useComposerDrafts.getState().setText(draftKey, next)
+  const setImages = (update: (current: ImageDraft[]) => ImageDraft[]) =>
+    useComposerDrafts.getState().setImages(draftKey, update)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const fileDrafts = useFileDrafts(setError)
+  const fileDrafts = useFileDrafts(draftKey, (_key, message) => setError(message))
   const [modelOpen, setModelOpen] = useState(false)
   const [backdropShown, setBackdropShown] = useState(expanded)
   const [wasExpanded, setWasExpanded] = useState(expanded)
@@ -52,7 +60,6 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
   }
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  const imagesRef = useRef(images)
   /**
    * Until when a click on the backdrop is ignored. iOS can land a stray click on the page as its photo picker
    * closes, which shut the card on the images just chosen. Infinity while the picker is up.
@@ -69,16 +76,6 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
   const preparing = images.some((image) => image.state === 'processing') || fileDrafts.uploading
   const hasContent = draft.trim().length > 0 || ready.length > 0 || fileDrafts.ready.length > 0
   const canSend = hasContent && !sending && !preparing && model !== null
-
-  useEffect(() => {
-    imagesRef.current = images
-  }, [images])
-
-  useEffect(() => {
-    return () => {
-      for (const image of imagesRef.current) URL.revokeObjectURL(image.preview)
-    }
-  }, [])
 
   // The picker was dismissed without a choice. React has no prop for the input's `cancel` event.
   useEffect(() => {
@@ -124,24 +121,29 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
 
   /** Pictures the model can see go in as images; anything else goes as a file (docs/plan/file-attachments.md §6). */
   async function addFiles(files: File[]) {
+    const targetKey = draftKey
     // Chosen from the shut row, or the card was shut meanwhile: the attachments live in the card, so open it.
     if (files.length && !expanded) expand()
     const list = canAttach ? files.filter(isComposerImage) : []
     const others = files.filter((file) => !list.includes(file))
     if (others.length) {
       setError(null)
-      fileDrafts.add(others)
+      fileDrafts.add(others, targetKey)
     }
     if (list.length === 0) return
     setError(null)
-    const room = MAX_IMAGES - images.length
+    const store = useComposerDrafts.getState()
+    const currentImages = store.images[targetKey] ?? EMPTY_IMAGE_DRAFTS
+    const room = MAX_IMAGES - currentImages.length
     if (list.length > room) setError(`Attach at most ${MAX_IMAGES} images.`)
-    const drafts = list.slice(0, room).map((file) => ({ file, draft: startImage(file) }))
-    setImages((current) => [...current, ...drafts.map((item) => item.draft)])
+    const drafts = list.slice(0, Math.max(0, room)).map((file) => ({ file, draft: startImage(file) }))
+    store.setImages(targetKey, (current) => [...current, ...drafts.map((item) => item.draft)])
     await Promise.all(
       drafts.map(async ({ file, draft: image }) => {
         const done = await finishImage(image, file)
-        setImages((current) => current.map((item) => (item.id === image.id ? done : item)))
+        useComposerDrafts
+          .getState()
+          .setImages(targetKey, (current) => current.map((item) => (item.id === image.id ? done : item)))
       }),
     )
   }
@@ -155,24 +157,28 @@ export function PhoneComposer({ expanded, onExpandedChange }: PhoneComposerProps
   }
 
   async function submit() {
+    const targetKey = draftKey
     const content = draft.trim()
     if (!canSend) return
+    const clearedImages = images
     const sentImages = ready
+    const store = useComposerDrafts.getState()
     setSending(true)
     setError(null)
-    setDraft('')
-    setImages([])
+    store.setText(targetKey, '')
+    store.setImages(targetKey, () => [])
     const sentFiles = fileDrafts.files.filter((item) => item.state === 'done' && item.upload)
-    fileDrafts.clear()
+    fileDrafts.clear(targetKey)
     try {
       const uploads = sentFiles.map((item) => item.upload!)
       if (uploads.length) await sendMessage(content, sentImages, undefined, uploads)
       else await sendMessage(content, sentImages)
-      for (const image of sentImages) URL.revokeObjectURL(image.preview)
+      for (const image of clearedImages) URL.revokeObjectURL(image.preview)
     } catch (reason) {
-      setDraft((current) => current || content)
-      setImages((current) => (current.length ? current : sentImages))
-      fileDrafts.restore(sentFiles)
+      const latest = useComposerDrafts.getState()
+      latest.setText(targetKey, (current) => current || content)
+      latest.setImages(targetKey, (current) => (current.length ? current : sentImages))
+      fileDrafts.restore(sentFiles, targetKey)
       setError(errorMessage(reason, 'Could not send your message.'))
     } finally {
       setSending(false)

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, mock, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ChatContext, type ChatContextValue } from '@/state/chat-context'
+import { useComposerDrafts } from '@/state/composer-draft-store'
 import type { Project, Session } from '@/types'
 import { Composer } from './Composer'
 
@@ -70,6 +71,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  useComposerDrafts.getState().resetAll()
   globalThis.fetch = realFetch
 })
 

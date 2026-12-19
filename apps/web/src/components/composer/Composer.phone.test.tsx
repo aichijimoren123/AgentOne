@@ -2,6 +2,7 @@ import { afterEach, expect, mock, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ChatContext, type ChatContextValue } from '@/state/chat-context'
+import { useComposerDrafts } from '@/state/composer-draft-store'
 import { useProjects } from '@/state/projects-store'
 import type { Project, Session } from '@/types'
 import { Composer } from './Composer'
@@ -105,6 +106,7 @@ async function wait(ms: number) {
 
 afterEach(() => {
   cleanup()
+  useComposerDrafts.getState().resetAll()
   window.matchMedia = realMatchMedia
   Reflect.deleteProperty(window, 'visualViewport')
 })

@@ -1,28 +1,26 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { localId } from '@/lib/id'
 import { formatFileSize, MAX_FILE_BYTES, MAX_FILES } from '@/lib/attachments'
+import { EMPTY_FILE_DRAFTS, useComposerDrafts } from '@/state/composer-draft-store'
 import type { FileDraft, Upload } from '@/types'
 
 /**
- * Files waiting in a composer (docs/plan/file-attachments.md §6). Each one uploads as soon as it is picked, so
- * sending only names the upload ids. Removing a draft discards its upload; one that fails stays with its reason.
+ * Files waiting in a composer (docs/plan/file-attachments.md §6), scoped per session draft key.
+ * Each one uploads as soon as it is picked, so sending only names the upload ids. Removing a draft
+ * discards its upload; one that fails stays with its reason.
  */
-export function useFileDrafts(onError: (message: string) => void) {
-  const [files, setFilesState] = useState<FileDraft[]>([])
-  // The latest list, for the callbacks: uploads start and finish outside React's updaters, which must stay pure.
-  const latest = useRef<FileDraft[]>([])
-  const setFiles = useCallback((next: (current: FileDraft[]) => FileDraft[]) => {
-    latest.current = next(latest.current)
-    setFilesState(latest.current)
-  }, [])
+export function useFileDrafts(draftKey: string, onError: (key: string, message: string) => void) {
+  const files = useComposerDrafts((state) => state.files[draftKey] ?? EMPTY_FILE_DRAFTS)
 
   const add = useCallback(
-    (picked: File[]) => {
+    (picked: File[], key: string = draftKey) => {
       if (picked.length === 0) return
-      const room = MAX_FILES - latest.current.length
-      if (picked.length > room) onError(`Attach at most ${MAX_FILES} files.`)
+      const store = useComposerDrafts.getState()
+      const current = store.files[key] ?? EMPTY_FILE_DRAFTS
+      const room = MAX_FILES - current.length
+      if (picked.length > room) onError(key, `Attach at most ${MAX_FILES} files.`)
       const drafts = picked.slice(0, Math.max(0, room)).map((file) => {
         const tooBig = file.size > MAX_FILE_BYTES
         const empty = file.size === 0
@@ -37,56 +35,68 @@ export function useFileDrafts(onError: (message: string) => void) {
         }
         return { draft, file }
       })
-      setFiles((current) => [...current, ...drafts.map((item) => item.draft)])
+      store.setFiles(key, (list) => [...list, ...drafts.map((item) => item.draft)])
       for (const { draft, file } of drafts) {
         if (draft.state !== 'uploading') continue
         api.uploadFile(file).then(
           (upload) => {
+            const latest = useComposerDrafts.getState().files[key] ?? EMPTY_FILE_DRAFTS
             // Removed while it was uploading: nobody will send it.
-            if (!latest.current.some((item) => item.id === draft.id)) {
+            if (!latest.some((item) => item.id === draft.id)) {
               void api.discardUpload(upload.id).catch(() => {})
               return
             }
-            setFiles((list) =>
-              list.map((item) => (item.id === draft.id ? { ...item, state: 'done', upload, size: upload.size } : item)),
-            )
+            useComposerDrafts
+              .getState()
+              .setFiles(key, (list) =>
+                list.map((item) =>
+                  item.id === draft.id ? { ...item, state: 'done', upload, size: upload.size } : item,
+                ),
+              )
           },
           (reason: unknown) =>
-            setFiles((list) =>
-              list.map((item) =>
-                item.id === draft.id
-                  ? { ...item, state: 'error', error: errorMessage(reason, 'Could not upload this file.') }
-                  : item,
+            useComposerDrafts
+              .getState()
+              .setFiles(key, (list) =>
+                list.map((item) =>
+                  item.id === draft.id
+                    ? { ...item, state: 'error', error: errorMessage(reason, 'Could not upload this file.') }
+                    : item,
+                ),
               ),
-            ),
         )
       }
     },
-    [onError, setFiles],
+    [draftKey, onError],
   )
 
   const remove = useCallback(
-    (id: string) => {
-      const gone = latest.current.find((item) => item.id === id)
+    (id: string, key: string = draftKey) => {
+      const store = useComposerDrafts.getState()
+      const current = store.files[key] ?? EMPTY_FILE_DRAFTS
+      const gone = current.find((item) => item.id === id)
       if (gone?.upload) void api.discardUpload(gone.upload.id).catch(() => {})
-      setFiles((current) => current.filter((item) => item.id !== id))
+      store.setFiles(key, (list) => list.filter((item) => item.id !== id))
     },
-    [setFiles],
+    [draftKey],
   )
 
   /** Sent: the drafts leave the box, their uploads now belong to the message. */
-  const clear = useCallback(() => setFiles(() => []), [setFiles])
+  const clear = useCallback(
+    (key: string = draftKey) => useComposerDrafts.getState().setFiles(key, () => []),
+    [draftKey],
+  )
 
   /** Puts drafts back after a failed send, or files a queued message handed back, after what is there. */
   const restore = useCallback(
-    (drafts: FileDraft[]) => {
+    (drafts: FileDraft[], key: string = draftKey) => {
       if (drafts.length === 0) return
-      setFiles((current) => {
+      useComposerDrafts.getState().setFiles(key, (current) => {
         const known = new Set(current.map((item) => item.upload?.id).filter(Boolean))
         return [...current, ...drafts.filter((item) => !item.upload || !known.has(item.upload.id))]
       })
     },
-    [setFiles],
+    [draftKey],
   )
 
   const ready = files.flatMap((item) => (item.state === 'done' && item.upload ? [item.upload] : []))

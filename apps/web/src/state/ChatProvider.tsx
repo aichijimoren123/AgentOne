@@ -28,7 +28,8 @@ import type {
   ToolDecision,
   Upload,
 } from '@/types'
-import { ChatContext, type ChatContextValue } from './chat-context'
+import { ChatContext, FirstMessageError, type ChatContextValue } from './chat-context'
+import { composerDraftKey, useComposerDrafts } from './composer-draft-store'
 import { useServerEvents } from './events-context'
 import { useProjects } from './projects-store'
 import { reportViewing } from '@/lib/push'
@@ -102,6 +103,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         if (cancelled) return
         setProjects(projectList)
         setSessions([...sessionList].sort((a, b) => b.updatedAt - a.updatedAt))
+        // Drafts of chats deleted while this browser was away go now.
+        useComposerDrafts.getState().prune(
+          currentHostId,
+          sessionList.map((item) => item.id),
+        )
       })
       .catch((error: unknown) => {
         skipInitialHelloRef.current = false
@@ -159,6 +165,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setSessions((list) => list.filter((item) => item.id !== event.sessionId))
       setActiveSessionId((current) => (current === event.sessionId ? null : current))
       setTranscript((current) => (current?.sessionId === event.sessionId ? null : current))
+      useComposerDrafts.getState().removeDraft(composerDraftKey(currentHostId, event.sessionId))
     }
     if (event.type === 'projects' && hostOnline) refreshProjects()
     if (event.type === 'models' && hostOnline) refreshModels().catch(() => {})
@@ -171,7 +178,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       refreshModels().catch(() => {})
       api
         .listSessions()
-        .then((list) => setSessions([...list].sort((a, b) => b.updatedAt - a.updatedAt)))
+        .then((list) => {
+          setSessions([...list].sort((a, b) => b.updatedAt - a.updatedAt))
+          useComposerDrafts.getState().prune(
+            currentHostId,
+            list.map((item) => item.id),
+          )
+        })
         .catch(() => {})
     }
   })
@@ -341,10 +354,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setSessions((list) => list.filter((item) => item.id !== id))
       setActiveSessionId((current) => (current === id ? null : current))
       setTranscript((current) => (current?.sessionId === id ? null : current))
+      useComposerDrafts.getState().removeDraft(composerDraftKey(currentHostId, id))
       // The folder went with the chat; the work did not.
       if (worktree) notify(`Worktree removed. The chat’s work is on the branch ${worktree.branch}.`)
     },
-    [notify],
+    [currentHostId, notify],
   )
 
   const restoreWorktree = useCallback(async () => {
@@ -357,6 +371,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     async (content: string, images: ImageDraft[] = [], delivery?: QueueDelivery, files: Upload[] = []) => {
       if (!model) throw new Error('No model is available. Add an API key in Settings → Models.')
       let sessionId = activeSessionId
+      let created = false
       if (!sessionId) {
         const projectId = newChatProject?.id
         if (!projectId) throw new Error('Add a project folder first.')
@@ -365,21 +380,30 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           base: newChatWorktreeBase,
         })
         sessionId = session.id
+        created = true
         setSessions((list) => upsertSession(list, session))
         setTranscript({ sessionId, messages: [], nextCursor: null })
         setActiveSessionId(sessionId)
         setOpeningSessionId(sessionId)
       }
 
-      const { session, userMessage } = await api.sendMessage(
-        sessionId,
-        content,
-        model,
-        images.map(({ mimeType, data, name }) => ({ mimeType, data, name })),
-        selectedModel?.thinkingLevels ? thinkingLevel : undefined,
-        delivery,
-        files.map((file) => file.id),
-      )
+      let sent: Awaited<ReturnType<typeof api.sendMessage>>
+      try {
+        sent = await api.sendMessage(
+          sessionId,
+          content,
+          model,
+          images.map(({ mimeType, data, name }) => ({ mimeType, data, name })),
+          selectedModel?.thinkingLevels ? thinkingLevel : undefined,
+          delivery,
+          files.map((file) => file.id),
+        )
+      } catch (error) {
+        // The chat exists and is open now: say which, so the message goes back into its box.
+        if (created) throw new FirstMessageError(errorMessage(error, 'Could not send your message.'), sessionId)
+        throw error
+      }
+      const { session, userMessage } = sent
       setSessions((list) => upsertSession(list, session))
       updateMessages(sessionId, (list) => upsertMessage(list, userMessage))
     },

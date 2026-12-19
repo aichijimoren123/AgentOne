@@ -95,6 +95,7 @@ export type ChatContextValue = {
   /**
    * Sends a message. While the agent is working, `delivery` says how it joins the turn: `steer` as
    * soon as the running step finishes, `followUp` after it. Idle, both just start a turn.
+   * From a new chat it creates the chat first; if the message then fails, it throws `FirstMessageError`.
    */
   sendMessage: (content: string, images?: ImageDraft[], delivery?: QueueDelivery, files?: Upload[]) => Promise<void>
   decideToolCall: (toolId: string, decision: ToolDecision) => Promise<void>
@@ -122,6 +123,20 @@ export type ChatContextValue = {
 }
 
 export const ChatContext = createContext<ChatContextValue | null>(null)
+
+/**
+ * `sendMessage` from a new chat created the chat, then the message itself failed. The chat is open now,
+ * so the composer puts the message back in that chat's draft rather than the new-chat one.
+ */
+export class FirstMessageError extends Error {
+  readonly sessionId: string
+
+  constructor(message: string, sessionId: string) {
+    super(message)
+    this.name = 'FirstMessageError'
+    this.sessionId = sessionId
+  }
+}
 
 export function useChat() {
   const value = useContext(ChatContext)

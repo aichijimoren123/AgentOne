@@ -1,5 +1,7 @@
 import {
   useCallback,
+  useContext,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -38,8 +40,10 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { isComposerImage, MAX_FILES } from '@/lib/attachments'
 import { finishImage, startImage } from '@/lib/images'
 import { cn } from '@/lib/utils'
-import { useChat } from '@/state/chat-context'
+import { FirstMessageError, useChat } from '@/state/chat-context'
+import { composerDraftKey, EMPTY_IMAGE_DRAFTS, useComposerDrafts } from '@/state/composer-draft-store'
 import { usePrefs } from '@/state/prefs'
+import { TerminalContext } from '@/state/terminal-context'
 import * as api from '@/api/endpoints'
 import { navigate } from '@/hooks/use-hash-route'
 import type { ApprovalMode, ImageDraft, McpServer, QueueDelivery } from '@/types'
@@ -98,15 +102,54 @@ export function Composer() {
     compact,
     startNewChat,
   } = useChat()
-  const [draft, setDraft] = useState('')
-  const [images, setImages] = useState<ImageDraft[]>([])
-  const [sending, setSending] = useState(false)
-  const [stopping, setStopping] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const terminalId = useContext(TerminalContext)?.current?.id ?? null
+  const draftKey = composerDraftKey(terminalId, activeSessionId)
+  const draft = useComposerDrafts((state) => state.texts[draftKey] ?? '')
+  const images = useComposerDrafts((state) => state.images[draftKey] ?? EMPTY_IMAGE_DRAFTS)
+  const setDraft = useCallback(
+    (next: string | ((current: string) => string)) => {
+      useComposerDrafts.getState().setText(draftKey, next)
+    },
+    [draftKey],
+  )
+  const setImages = useCallback(
+    (update: (current: ImageDraft[]) => ImageDraft[]) => {
+      useComposerDrafts.getState().setImages(draftKey, update)
+    },
+    [draftKey],
+  )
+  const [sendingKeys, setSendingKeys] = useState<Record<string, boolean>>({})
+  const sending = Boolean(sendingKeys[draftKey])
+  const setSendingFor = useCallback((key: string, value: boolean) => {
+    setSendingKeys((current) => {
+      if (Boolean(current[key]) === value) return current
+      if (!value) {
+        const { [key]: _removed, ...rest } = current
+        return rest
+      }
+      return { ...current, [key]: true }
+    })
+  }, [])
+  /** The chat whose Stop is in flight; switching chats does not carry its spinner along. */
+  const [stoppingKey, setStoppingKey] = useState<string | null>(null)
+  const stopping = stoppingKey === draftKey
+  const [errors, setErrors] = useState<Record<string, string | null>>({})
+  const error = errors[draftKey] ?? null
+  const setErrorFor = useCallback((key: string, message: string | null) => {
+    setErrors((current) => {
+      if ((current[key] ?? null) === message) return current
+      if (message === null) {
+        const { [key]: _removed, ...rest } = current
+        return rest
+      }
+      return { ...current, [key]: message }
+    })
+  }, [])
+  const setError = useCallback((message: string | null) => setErrorFor(draftKey, message), [draftKey, setErrorFor])
   // Any other file: uploaded as soon as it is picked, read by the agent from the chat's folder.
-  const fileDrafts = useFileDrafts(setError)
+  const fileDrafts = useFileDrafts(draftKey, setErrorFor)
   /** The draft the user closed the slash menu on with Escape; it stays closed until the text changes. */
-  const [slashDismissed, setSlashDismissed] = useState<string | null>(null)
+  const [slashDismissed, setSlashDismissed] = useState<{ key: string; text: string } | null>(null)
   const [slashIndex, setSlashIndex] = useState(0)
   /** The "+" sheet: which page to open on. Kept mounted so Base UI Drawer animates on open and close. */
   const [sheet, setSheet] = useState<{ open: boolean; page: ContextPage }>({
@@ -125,6 +168,7 @@ export function Composer() {
   const [modelOpen, setModelOpen] = useState(false)
   const [approvalOpenIn, setApprovalOpenIn] = useState<object | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const lastCaretKeyRef = useRef<string | null>(null)
   const submitKind = useRef<'keyboard' | 'pointer'>('pointer')
   const fileRef = useRef<HTMLInputElement>(null)
   // State, not a ref: the slash menu's items hold the picker, and they are built during render.
@@ -141,6 +185,15 @@ export function Composer() {
   const touchKeyboard = useMediaQuery(TOUCH_KEYBOARD_QUERY)
   const finePointer = useMediaQuery('(pointer: fine)')
   useAutosizeTextarea(textareaRef, draft)
+  // Put the caret at the end when switching back to a chat that already has a cached draft.
+  useLayoutEffect(() => {
+    if (lastCaretKeyRef.current === draftKey) return
+    lastCaretKeyRef.current = draftKey
+    if (isPhone || !finePointer) return
+    const node = textareaRef.current
+    if (!node || !node.value) return
+    node.setSelectionRange(node.value.length, node.value.length)
+  }, [draftKey, finePointer, isPhone])
 
   const isNew = activeSessionId === null
   const selected = models.find((item) => item.id === model)
@@ -184,7 +237,7 @@ export function Composer() {
   const keyboardInset = useKeyboardInset(isPhone && phoneExpanded)
 
   const query = slashQuery(draft)
-  const slashOpen = query !== null && draft !== slashDismissed
+  const slashOpen = query !== null && !(slashDismissed?.key === draftKey && slashDismissed.text === draft)
   const [slashShown, setSlashShown] = useState(false)
   if (slashOpen && !slashShown) setSlashShown(true)
   const catalogOpen = slashOpen || sheet.open
@@ -219,13 +272,14 @@ export function Composer() {
   const [usageLook, setUsageLook] = useState(0)
   const usage = useContextUsage(activeSessionId, model, `${isWorking}:${catalogOpen}:${usageLook}`)
   const runCompact = useCallback(async () => {
-    setError(null)
+    const targetKey = draftKey
+    setErrorFor(targetKey, null)
     try {
       await compact()
     } catch (reason) {
-      setError(errorMessage(reason, 'Could not compact this chat.'))
+      setErrorFor(targetKey, errorMessage(reason, 'Could not compact this chat.'))
     }
-  }, [compact])
+  }, [compact, draftKey, setErrorFor])
   const contextMeter =
     !isNew && usage ? (
       <ContextMeter
@@ -247,20 +301,26 @@ export function Composer() {
   // Stable, so the slash menu's items (which offer Stop) are not rebuilt on every render.
   const restoreFiles = fileDrafts.restore
   const onStop = useCallback(async () => {
-    setStopping(true)
+    const targetKey = draftKey
+    setStoppingKey(targetKey)
     try {
       // Whatever never went comes back into the box, after any draft already there.
       const returned = await stop()
       const text = returned.map((item) => item.text).join('\n\n')
       const pictures = returned.reduce((sum, item) => sum + item.images, 0)
-      if (text) setDraft((current) => (current.trim() ? `${current}\n\n${text}` : text))
+      if (text) {
+        useComposerDrafts.getState().setText(targetKey, (current) => (current.trim() ? `${current}\n\n${text}` : text))
+      }
       // Files come back as drafts, already uploaded, ready to send again.
-      restoreFiles(returned.flatMap((item) => (item.files ?? []).map(draftOfUpload)))
-      if (pictures) setError(`${pictures} ${pictures === 1 ? 'image was' : 'images were'} not sent.`)
+      restoreFiles(
+        returned.flatMap((item) => (item.files ?? []).map(draftOfUpload)),
+        targetKey,
+      )
+      if (pictures) setErrorFor(targetKey, `${pictures} ${pictures === 1 ? 'image was' : 'images were'} not sent.`)
     } finally {
-      setStopping(false)
+      setStoppingKey((current) => (current === targetKey ? null : current))
     }
-  }, [stop, restoreFiles])
+  }, [draftKey, stop, restoreFiles, setErrorFor])
 
   const slashItems = useMemo<SlashItem[]>(() => {
     const percent = usage?.percent != null ? Math.round(usage.percent) : null
@@ -389,24 +449,29 @@ export function Composer() {
    * as files the agent opens from the chat's folder.
    */
   async function addFiles(files: Iterable<File>) {
+    const targetKey = draftKey
     const all = [...files]
     const list = canAttach ? all.filter(isComposerImage) : []
     const others = all.filter((file) => !list.includes(file))
     if (others.length) {
-      setError(null)
-      fileDrafts.add(others)
+      setErrorFor(targetKey, null)
+      fileDrafts.add(others, targetKey)
     }
     if (list.length === 0) return
-    setError(null)
-    const room = MAX_IMAGES - images.length
-    if (list.length > room) setError(`Attach at most ${MAX_IMAGES} images.`)
+    setErrorFor(targetKey, null)
+    const store = useComposerDrafts.getState()
+    const currentImages = store.images[targetKey] ?? EMPTY_IMAGE_DRAFTS
+    const room = MAX_IMAGES - currentImages.length
+    if (list.length > room) setErrorFor(targetKey, `Attach at most ${MAX_IMAGES} images.`)
     // Each image shows up right away as "Preparing…", then turns into its final card.
-    const drafts = list.slice(0, room).map((file) => ({ file, draft: startImage(file) }))
-    setImages((current) => [...current, ...drafts.map((item) => item.draft)])
+    const drafts = list.slice(0, Math.max(0, room)).map((file) => ({ file, draft: startImage(file) }))
+    store.setImages(targetKey, (current) => [...current, ...drafts.map((item) => item.draft)])
     await Promise.all(
-      drafts.map(async ({ file, draft }) => {
-        const done = await finishImage(draft, file)
-        setImages((current) => current.map((item) => (item.id === draft.id ? done : item)))
+      drafts.map(async ({ file, draft: itemDraft }) => {
+        const done = await finishImage(itemDraft, file)
+        useComposerDrafts
+          .getState()
+          .setImages(targetKey, (current) => current.map((item) => (item.id === itemDraft.id ? done : item)))
       }),
     )
   }
@@ -428,30 +493,37 @@ export function Composer() {
   async function submit(delivery?: QueueDelivery) {
     const keyboard = submitKind.current === 'keyboard'
     submitKind.current = 'pointer'
+    const targetKey = draftKey
     const content = draft.trim()
     if (!hasContent || busy || preparing) return
     if (keyboard) markMessagePinFromKeyboard()
     else clearMessagePinKeyboard()
+    const clearedImages = images
     const sentImages = ready
     const sentFiles = fileDrafts.files.filter((item) => item.state === 'done' && item.upload)
-    setSending(true)
-    setError(null)
-    setDraft('')
-    setImages([])
-    fileDrafts.clear()
+    const store = useComposerDrafts.getState()
+    setSendingFor(targetKey, true)
+    setErrorFor(targetKey, null)
+    store.setText(targetKey, '')
+    store.setImages(targetKey, () => [])
+    fileDrafts.clear(targetKey)
     try {
       const uploads = sentFiles.map((item) => item.upload!)
       if (uploads.length) await sendMessage(content, sentImages, delivery, uploads)
       else await sendMessage(content, sentImages, delivery)
-      for (const image of images) URL.revokeObjectURL(image.preview)
+      for (const image of clearedImages) URL.revokeObjectURL(image.preview)
     } catch (reason) {
       clearMessagePinKeyboard()
-      setDraft((current) => current || content)
-      setImages((current) => (current.length ? current : sentImages))
-      fileDrafts.restore(sentFiles)
-      setError(errorMessage(reason, 'Could not send your message.'))
+      // A new chat that was created before its first message failed is open now: the message goes back there.
+      const restoreKey =
+        reason instanceof FirstMessageError ? composerDraftKey(terminalId, reason.sessionId) : targetKey
+      const latest = useComposerDrafts.getState()
+      latest.setText(restoreKey, (current) => current || content)
+      latest.setImages(restoreKey, (current) => (current.length ? current : sentImages))
+      fileDrafts.restore(sentFiles, restoreKey)
+      setErrorFor(restoreKey, errorMessage(reason, 'Could not send your message.'))
     } finally {
-      setSending(false)
+      setSendingFor(targetKey, false)
     }
   }
 
@@ -577,7 +649,7 @@ export function Composer() {
       }
       if (event.key === 'Escape') {
         event.preventDefault()
-        setSlashDismissed(draft)
+        setSlashDismissed({ key: draftKey, text: draft })
         return
       }
     }
