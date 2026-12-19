@@ -184,7 +184,7 @@ type ConnectorDTO = {
 
 | 分类 | 条目 |
 |---|---|
-| Developer | GitHub、Sentry、Supabase、Cloudflare Docs |
+| Developer | GitHub、Sentry、Supabase、Cloudflare（API，OAuth）、Cloudflare Docs |
 | Docs & Search | Context7、DeepWiki、Microsoft Learn、Exa |
 | Productivity | Notion、Linear |
 | Design | Figma |

@@ -1,6 +1,8 @@
 # 用 Agent Plugins 1.1 做插件系统
 
-状态：方案草稿（2026-12），§8 先按推荐默认做（见 `agent-plugins-impl.md` §0）。实现方案：`agent-plugins-impl.md`。依据：[Agent Plugins 1.1.0 规范](https://agent-plugins.org)（2026-12-16 发布，带 portable hooks）、pi `@earendil-works/pi-coding-agent` 1.5.1（npm 上最新 1.10.0 也还不认 Agent Plugins）、`plugins-and-models.md` 的 P0–P2b。
+状态：方案草稿（2026-12），§8 先按推荐默认做（见 `agent-plugins-impl.md` §0）。
+
+**1.0.0 兼容（2026-12-19）**：1.1.0 相对 1.0.0 只有新增和放宽（manifest 多了 `displayName`、`privacyPolicyUrl`、`termsOfServiceUrl`；MCP 服务器多了 `extensions`，`cwd` 放宽；新增 hooks 组件），合法的 1.0.0 插件一定是合法的 1.1.0 插件。按规范 §5.2"客户端可以把明确认为兼容的版本映射到同一实现"，`spec.ts` 把 1.0.0 的 `plugin` / `mcp` schema 登记为兼容，用同一套 1.1 规则加载。`mcp.json` / `hooks.json` 的版本必须和 `plugin.json` 一致；1.0.0 没有 hooks，1.0.0 插件里的 `hooks.json` 按版本不匹配处理（忽略 hooks，报诊断，其余组件照常）。社区里 Cloudflare、Sentry、Microsoft、RevenueCat、Upwork、Vuetify、K-Dense 的插件都是 1.0.0，原样即可安装。实现方案：`agent-plugins-impl.md`。依据：[Agent Plugins 1.1.0 规范](https://agent-plugins.org)（2026-12-16 发布，带 portable hooks）、pi `@earendil-works/pi-coding-agent` 1.5.1（npm 上最新 1.10.0 也还不认 Agent Plugins）、`plugins-and-models.md` 的 P0–P2b。
 
 ## 0. 结论
 

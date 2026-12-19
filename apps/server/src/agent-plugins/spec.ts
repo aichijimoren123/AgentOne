@@ -4,6 +4,40 @@ export const PLUGIN_SCHEMA_1_1 = 'https://agent-plugins.org/schemas/1.1.0/plugin
 export const MCP_SCHEMA_1_1 = 'https://agent-plugins.org/schemas/1.1.0/mcp.schema.json'
 export const HOOKS_SCHEMA_1_1 = 'https://agent-plugins.org/schemas/1.1.0/hooks.schema.json'
 
+export const PLUGIN_SCHEMA_1_0 = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json'
+export const MCP_SCHEMA_1_0 = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json'
+
+/**
+ * The Agent Plugins versions this client loads. 1.1.0 only adds to 1.0.0: optional manifest fields
+ * (`displayName`, `privacyPolicyUrl`, `termsOfServiceUrl`), per-server `extensions`, a wider `cwd`, and
+ * the hooks component. Every valid 1.0.0 plugin is a valid 1.1.0 plugin, so both are read by the same
+ * rules (spec §5.2: a client MAY map versions it explicitly recognizes as compatible to one implementation).
+ */
+export type SpecVersion = '1.0.0' | '1.1.0'
+
+const SCHEMAS: Record<SpecVersion, { plugin: string; mcp: string; hooks: string | null }> = {
+  '1.0.0': { plugin: PLUGIN_SCHEMA_1_0, mcp: MCP_SCHEMA_1_0, hooks: null },
+  '1.1.0': { plugin: PLUGIN_SCHEMA_1_1, mcp: MCP_SCHEMA_1_1, hooks: HOOKS_SCHEMA_1_1 },
+}
+
+/** The version a `plugin.json` `$schema` declares, or null when this client does not load it. */
+export function specVersionOfPluginSchema(schema: unknown): SpecVersion | null {
+  for (const [version, schemas] of Object.entries(SCHEMAS)) {
+    if (schemas.plugin === schema) return version as SpecVersion
+  }
+  return null
+}
+
+/** The `mcp.json` `$schema` a plugin of this version must declare. */
+export function mcpSchemaFor(version: SpecVersion) {
+  return SCHEMAS[version].mcp
+}
+
+/** The `hooks.json` `$schema` a plugin of this version must declare; null when that version has no hooks. */
+export function hooksSchemaFor(version: SpecVersion) {
+  return SCHEMAS[version].hooks
+}
+
 export const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'] as const
 export type HookEvent = (typeof HOOK_EVENTS)[number]
 

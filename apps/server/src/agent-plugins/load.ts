@@ -5,7 +5,7 @@ import { loadHooks, type HookHandler } from './hooks-config.ts'
 import { discoverIcon, loadManifest, type PluginManifest } from './manifest.ts'
 import { loadMcpServers, type PluginMcpServer } from './mcp-config.ts'
 import { inspectRootEntry, isWithinRoot, resolveWithNonexistent } from './paths.ts'
-import type { Diagnostic, SPEC_VERSION } from './spec.ts'
+import type { Diagnostic, SpecVersion } from './spec.ts'
 
 export type PluginSkill = {
   name: string
@@ -19,7 +19,7 @@ export type LoadedPluginOk = {
   ok: true
   root: string
   dataDir: string
-  specVersion: typeof SPEC_VERSION
+  specVersion: SpecVersion
   manifest: PluginManifest
   icon: string | null
   skills: PluginSkill[]
@@ -160,7 +160,7 @@ function discoverSkills(realRoot: string): { skills: PluginSkill[]; diagnostics:
   return { skills, diagnostics }
 }
 
-/** Loads and validates an Agent Plugin directory against Agent Plugins 1.1.0. */
+/** Loads and validates an Agent Plugin directory: Agent Plugins 1.1.0, or 1.0.0 read by the same rules. */
 export function loadPlugin(root: string, options: { dataDir: string }): LoadedPlugin {
   if (!existsSync(root)) {
     return {
@@ -201,8 +201,8 @@ export function loadPlugin(root: string, options: { dataDir: string }): LoadedPl
   const realDataDir = resolveWithNonexistent(options.dataDir)
   const icon = discoverIcon(realRoot)
   const skillsResult = discoverSkills(realRoot)
-  const mcpResult = loadMcpServers(realRoot, realDataDir)
-  const hooksResult = loadHooks(realRoot, realDataDir)
+  const mcpResult = loadMcpServers(realRoot, realDataDir, manifestResult.specVersion)
+  const hooksResult = loadHooks(realRoot, realDataDir, manifestResult.specVersion)
 
   return {
     ok: true,

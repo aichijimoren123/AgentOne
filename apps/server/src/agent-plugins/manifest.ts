@@ -1,7 +1,13 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { inspectRootEntry, isWithinRoot } from './paths.ts'
-import { isPlainObject, PLUGIN_SCHEMA_1_1, SPEC_VERSION, type Diagnostic } from './spec.ts'
+import {
+  isPlainObject,
+  PLUGIN_SCHEMA_1_1,
+  specVersionOfPluginSchema,
+  type Diagnostic,
+  type SpecVersion,
+} from './spec.ts'
 
 export type PluginAuthor = {
   name?: string
@@ -80,7 +86,7 @@ export function validateExtensionsObject(
 export function loadManifest(
   realRoot: string,
 ):
-  | { ok: true; manifest: PluginManifest; specVersion: typeof SPEC_VERSION; diagnostics: Diagnostic[] }
+  | { ok: true; manifest: PluginManifest; specVersion: SpecVersion; diagnostics: Diagnostic[] }
   | { ok: false; diagnostics: Diagnostic[] } {
   const diagnostics: Diagnostic[] = []
   const entry = inspectRootEntry(realRoot, 'plugin.json', 'file')
@@ -136,12 +142,13 @@ export function loadManifest(
     })
     return { ok: false, diagnostics }
   }
-  if (parsed.$schema !== PLUGIN_SCHEMA_1_1) {
+  const specVersion = specVersionOfPluginSchema(parsed.$schema)
+  if (!specVersion) {
     diagnostics.push({
       level: 'error',
       scope: 'plugin',
       where: '$schema',
-      message: `Unsupported plugin.json $schema "${parsed.$schema}". Expected "${PLUGIN_SCHEMA_1_1}".`,
+      message: `Unsupported plugin.json $schema "${parsed.$schema}". Expected Agent Plugins 1.1.0 ("${PLUGIN_SCHEMA_1_1}") or 1.0.0.`,
     })
     return { ok: false, diagnostics }
   }
@@ -231,7 +238,7 @@ export function loadManifest(
     manifest.extensions = checked.data
   }
 
-  return { ok: true, manifest, specVersion: SPEC_VERSION, diagnostics }
+  return { ok: true, manifest, specVersion, diagnostics }
 }
 
 const ICON_EXT_PRIORITY = ['png', 'svg', 'webp'] as const

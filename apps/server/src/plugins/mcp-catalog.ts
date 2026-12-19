@@ -86,6 +86,18 @@ export const MCP_CATALOG: McpCatalogEntry[] = [
     auth: { kind: 'none' },
   },
   {
+    // Cloudflare's own "the only MCP server you need": the whole API in Code Mode (search / execute), plus docs.
+    id: 'cloudflare',
+    name: 'Cloudflare',
+    description: 'The whole Cloudflare API — DNS, Workers, R2, Zero Trust — and its documentation, for your account.',
+    url: 'https://mcp.cloudflare.com/mcp',
+    oauth: true,
+    category: 'developer',
+    publisher: 'Cloudflare · mcp.cloudflare.com',
+    icon: 'cloudflare',
+    auth: { kind: 'oauth' },
+  },
+  {
     id: 'cloudflare-docs',
     name: 'Cloudflare Docs',
     description: 'Cloudflare’s own documentation: Workers, R2, D1, DNS.',
