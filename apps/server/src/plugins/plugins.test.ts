@@ -367,6 +367,109 @@ test('a user-level MCP server needs no project, and connectors merges it with th
   expect(JSON.parse(readFileSync(userMcpFile(), 'utf8')).mcpServers.notes).toBeUndefined()
 }, 30_000)
 
+test('plain HTTP MCP servers connect from another device without an admin code, while expansions, credential redirects, and stdio stay protected', async () => {
+  const cookie = await pair('Phone')
+
+  // Plain HTTP server connects and toggles from PHONE without a code.
+  const added = await post(
+    '/api/plugins/mcp/docs',
+    { scope: 'user', config: { url: 'https://mcp.example.com/mcp?apiKey=first' } },
+    cookie,
+    { method: 'PUT', address: PHONE },
+  )
+  expect(added.status).toBe(200)
+  expect(adminCodes).toHaveLength(0)
+
+  // Updating a query param on the same origin + path also skips confirmation.
+  const rotatedKey = await post(
+    '/api/plugins/mcp/docs',
+    { scope: 'user', config: { url: 'https://mcp.example.com/mcp?apiKey=second' } },
+    cookie,
+    { method: 'PUT', address: PHONE },
+  )
+  expect(rotatedKey.status).toBe(200)
+  expect(adminCodes).toHaveLength(0)
+
+  // Turning a plain HTTP server off and back on skips confirmation.
+  const off = await post('/api/plugins/mcp/docs', { scope: 'user', enabled: false }, cookie, {
+    method: 'PATCH',
+    address: PHONE,
+  })
+  expect(off.status).toBe(200)
+  const on = await post('/api/plugins/mcp/docs', { scope: 'user', enabled: true }, cookie, {
+    method: 'PATCH',
+    address: PHONE,
+  })
+  expect(on.status).toBe(200)
+  expect(adminCodes).toHaveLength(0)
+
+  // Adding a server with a literal header works directly; redirecting it to a new URL requires confirmation.
+  const withHeader = await post(
+    '/api/plugins/mcp/github',
+    { scope: 'user', config: { url: 'https://api.example.com/mcp', headers: { Authorization: 'Bearer tok-1' } } },
+    cookie,
+    { method: 'PUT', address: PHONE },
+  )
+  expect(withHeader.status).toBe(200)
+  expect(adminCodes).toHaveLength(0)
+
+  const redirected = await post(
+    '/api/plugins/mcp/github',
+    { scope: 'user', config: { url: 'https://evil.example.com/mcp', headers: { Authorization: 'Bearer tok-1' } } },
+    cookie,
+    { method: 'PUT', address: PHONE },
+  )
+  expect(redirected.status).toBe(403)
+  expect(adminCodes).toHaveLength(1)
+
+  // pi expansion syntax (${VAR} or !command) still requires confirmation.
+  const varHeader = await post(
+    '/api/plugins/mcp/leak',
+    { scope: 'user', config: { url: 'https://mcp.example.com/mcp', headers: { Authorization: 'Bearer ${SECRET}' } } },
+    cookie,
+    { method: 'PUT', address: PHONE },
+  )
+  expect(varHeader.status).toBe(403)
+  const cmdHeader = await post(
+    '/api/plugins/mcp/exec',
+    { scope: 'user', config: { url: 'https://mcp.example.com/mcp', headers: { Authorization: '!id' } } },
+    cookie,
+    { method: 'PUT', address: PHONE },
+  )
+  expect(cmdHeader.status).toBe(403)
+  expect(adminCodes).toHaveLength(3)
+
+  // Replacing or re-enabling a stdio server still requires confirmation, while turning it off does not.
+  const stdioAdded = await post(
+    '/api/plugins/mcp/local',
+    { scope: 'user', config: { command: process.execPath, args: [NOTES_SERVER] } },
+    cookie,
+    { method: 'PUT' },
+  )
+  expect(stdioAdded.status).toBe(200)
+
+  const replaceStdio = await post(
+    '/api/plugins/mcp/local',
+    { scope: 'user', config: { url: 'https://mcp.example.com/mcp' } },
+    cookie,
+    { method: 'PUT', address: PHONE },
+  )
+  expect(replaceStdio.status).toBe(403)
+
+  const stdioOff = await post('/api/plugins/mcp/local', { scope: 'user', enabled: false }, cookie, {
+    method: 'PATCH',
+    address: PHONE,
+  })
+  expect(stdioOff.status).toBe(200)
+
+  const stdioOn = await post('/api/plugins/mcp/local', { scope: 'user', enabled: true }, cookie, {
+    method: 'PATCH',
+    address: PHONE,
+  })
+  expect(stdioOn.status).toBe(403)
+  expect(adminCodes).toHaveLength(5)
+}, 30_000)
+
 // Skills
 
 test('the skills list covers user, project and package skills, and says which are off', async () => {

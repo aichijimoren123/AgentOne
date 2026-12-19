@@ -250,6 +250,29 @@ test('pi reads the tokens this page stored: a sign-in here is a sign-in for the 
   })
 })
 
+test('starting a sign-in for a plain HTTP server from another device needs no admin code', async () => {
+  const cookie = await pair('Phone')
+  const id = await projectId(cookie)
+  const response = await desk.app.request(
+    '/api/plugins/mcp/notes/sign-in',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({ projectId: id }),
+    },
+    from('192.168.1.23'),
+  )
+  expect(response.status).toBe(200)
+  expect(adminCodes).toHaveLength(0)
+  const signIn = (await response.json()) as { id: string; authorizationUrl: string }
+  expect(signIn.authorizationUrl).toContain('/authorize')
+  await desk.app.request(
+    `/api/plugins/mcp/sign-in/${signIn.id}`,
+    { method: 'DELETE', headers: { cookie } },
+    from(LOCAL),
+  )
+})
+
 test('starting a sign-in for an unknown server is a 400 with a readable reason', async () => {
   const cookie = await pair()
   const id = await projectId(cookie)
