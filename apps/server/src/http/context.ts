@@ -50,12 +50,12 @@ export type Services = {
   attachments: AttachmentStore
   /** Files uploaded for messages: any type, kept in `<data>/attachments/<id>/`. */
   uploads: UploadStore
-  admin: AdminGate
   /**
-   * This process is a host already bound to a hub account. Full access on it does not ask for
-   * another terminal code; the bind was that confirmation. Standalone desks stay false.
+   * One-time admin codes printed in the terminal. No route asks for one any more (2026-12-19): the only
+   * codes in Agent Desk are the ones that bind a terminal to an account (`link/gateway.ts`). The gate
+   * stays wired so a route can opt back in, and so tests can see that nothing prints a code.
    */
-  boundHost: boolean
+  admin: AdminGate
   /** Picks up chats the pi CLI wrote, before the desk lists or opens them. */
   piSync: SyncDeps
   streams: Streams

@@ -598,7 +598,7 @@ test('revoking a session cuts the streams it had open through the hub', async ()
   expect((await call(`/api/terminals/${id}/sessions`, phone)).status).toBe(401)
 })
 
-test('an admin action on a terminal needs the code that terminal prints, and webhooks are checked there', async () => {
+test('an admin action on a terminal through the hub needs no code, and webhooks are checked there', async () => {
   const cookie = await pair('Phone')
   const id = await joinAndConnect(cookie)
   const base = `/api/terminals/${id}`
@@ -606,19 +606,13 @@ test('an admin action on a terminal needs the code that terminal prints, and web
   const sessionId = (await json(await call(`${base}/sessions`, cookie, { body: { projectId: projects[0].id } })))
     .session.id
 
-  // Requests through the hub are never "this machine", so the terminal asks for its own code.
+  // Requests through the hub are never "this machine", and still need no code: the terminal was bound,
+  // and binding is the only place Agent Desk asks for one.
   const body = { sessionId, name: 'CI' }
-  const asked = await call(`${base}/webhooks`, cookie, { body })
-  expect(asked.status).toBe(403)
-  const { challenge } = await json(asked)
-  expect(terminalCodes).toHaveLength(1)
-  expect(adminCodes).toHaveLength(0)
-  expect(terminalCodes[0]).toMatchObject({ device: 'Phone' })
-  const created = await call(`${base}/webhooks`, cookie, {
-    body,
-    headers: { 'x-agent-desk-admin-challenge': challenge.id, 'x-agent-desk-admin-code': terminalCodes[0]!.code },
-  })
+  const created = await call(`${base}/webhooks`, cookie, { body })
   expect(created.status).toBe(201)
+  expect(terminalCodes).toHaveLength(0)
+  expect(adminCodes).toHaveLength(0)
   const { webhook, secret } = await json(created)
 
   const unsigned = await call(`${base}/hooks/${webhook.id}`, null, { body: { status: 'failed' } })
@@ -852,7 +846,7 @@ test('full access on an already-bound host skips the terminal code; binding a ne
   expect((await json(raised)).session.approvalMode).toBe('full')
   expect(terminalCodes).toHaveLength(0)
 
-  // Unsigned clients still cannot reach the host, and Approve for me still needs the terminal code.
+  // Unsigned clients still cannot reach the host. Approve for me needs no code either.
   expect(
     (await call(`${base}/sessions`, null, { body: { projectId: projects[0].id, approvalMode: 'full' } })).status,
   ).toBe(401)
@@ -865,10 +859,9 @@ test('full access on an already-bound host skips the terminal code; binding a ne
     method: 'PATCH',
     body: { approvalMode: 'auto' },
   })
-  expect(auto.status).toBe(403)
-  expect((await json(auto)).code).toBe('admin_confirmation_required')
-  expect(terminalCodes).toHaveLength(1)
-  expect(terminalCodes[0]?.operation).toContain('Auto-approve')
+  expect(auto.status).toBe(200)
+  expect((await json(auto)).session.approvalMode).toBe('auto')
+  expect(terminalCodes).toHaveLength(0)
   expect(adminCodes).toHaveLength(0)
 })
 

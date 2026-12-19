@@ -18,53 +18,48 @@ import {
 } from './webhooks.ts'
 
 /** Background updates: test wakes, the activity log, webhooks, and the rules they follow. */
-export function mountWakeRoutes(app: App, { db, hub, waker, admin }: Services) {
+export function mountWakeRoutes(app: App, { db, hub, waker }: Services) {
   /**
    * Hands this chat a background event, as a scheduler or webhook later will. The model decides whether
-   * it is worth saying; nothing is written to the chat when it is not. Spends model tokens, so devices
-   * other than this machine need an admin code.
+   * it is worth saying; nothing is written to the chat when it is not. Spends model tokens.
    */
-  app.post(
-    '/api/sessions/:id/wake',
-    admin.require('Wake a chat with a test event (the model may answer in it)'),
-    async (c) => {
-      const session = getSession(db, c.req.param('id'))
-      if (!session) return c.json({ error: 'Session not found.' }, 404)
-      const body = await readJson(c)
-      const summary = clipText(body?.summary, 500)
-      if (!summary) return c.json({ error: 'Describe the event in a summary of up to 500 characters.' }, 400)
-      const payload = body?.payload
-      if (payload !== undefined && JSON.stringify(payload).length > 8000) {
-        return c.json({ error: 'The payload is too large.' }, 400)
+  app.post('/api/sessions/:id/wake', async (c) => {
+    const session = getSession(db, c.req.param('id'))
+    if (!session) return c.json({ error: 'Session not found.' }, 404)
+    const body = await readJson(c)
+    const summary = clipText(body?.summary, 500)
+    if (!summary) return c.json({ error: 'Describe the event in a summary of up to 500 characters.' }, 400)
+    const payload = body?.payload
+    if (payload !== undefined && JSON.stringify(payload).length > 8000) {
+      return c.json({ error: 'The payload is too large.' }, 400)
+    }
+    let dedupeKey: string | undefined
+    if (body?.dedupeKey !== undefined) {
+      dedupeKey = clipText(body.dedupeKey, 200) ?? undefined
+      if (!dedupeKey) return c.json({ error: 'dedupeKey must be a short string.' }, 400)
+    }
+    let expiresAt: number | null = null
+    if (body?.expiresInMs !== undefined) {
+      const ms = body.expiresInMs
+      if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) {
+        return c.json({ error: 'expiresInMs must be a positive number.' }, 400)
       }
-      let dedupeKey: string | undefined
-      if (body?.dedupeKey !== undefined) {
-        dedupeKey = clipText(body.dedupeKey, 200) ?? undefined
-        if (!dedupeKey) return c.json({ error: 'dedupeKey must be a short string.' }, 400)
-      }
-      let expiresAt: number | null = null
-      if (body?.expiresInMs !== undefined) {
-        const ms = body.expiresInMs
-        if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) {
-          return c.json({ error: 'expiresInMs must be a positive number.' }, 400)
-        }
-        expiresAt = Date.now() + ms
-      }
-      if (body?.urgent !== undefined && typeof body.urgent !== 'boolean') {
-        return c.json({ error: 'urgent must be true or false.' }, 400)
-      }
-      const result = waker.enqueue({
-        sessionId: session.id,
-        source: 'manual',
-        summary,
-        payload,
-        dedupeKey,
-        expiresAt,
-        urgent: body?.urgent === true,
-      })
-      return c.json(result, result.created ? 202 : 200)
-    },
-  )
+      expiresAt = Date.now() + ms
+    }
+    if (body?.urgent !== undefined && typeof body.urgent !== 'boolean') {
+      return c.json({ error: 'urgent must be true or false.' }, 400)
+    }
+    const result = waker.enqueue({
+      sessionId: session.id,
+      source: 'manual',
+      summary,
+      payload,
+      dedupeKey,
+      expiresAt,
+      urgent: body?.urgent === true,
+    })
+    return c.json(result, result.created ? 202 : 200)
+  })
 
   app.get('/api/sessions/:id/wakes', (c) => {
     const session = getSession(db, c.req.param('id'))
@@ -82,11 +77,10 @@ export function mountWakeRoutes(app: App, { db, hub, waker, admin }: Services) {
   /** What background events did lately, across chats: held, dropped, silent, said. */
   app.get('/api/wakes', (c) => c.json({ wakes: listActivity(db) }))
 
-  // Webhooks: outside services post events for one chat. Creating one opens a door from outside,
-  // so devices other than this machine need an admin code.
+  // Webhooks: outside services post events for one chat.
   app.get('/api/webhooks', (c) => c.json({ webhooks: listWebhooks(db) }))
 
-  app.post('/api/webhooks', admin.require('Create a webhook that outside services can post to'), async (c) => {
+  app.post('/api/webhooks', async (c) => {
     const body = await readJson(c)
     const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
     if (!getSession(db, sessionId)) return c.json({ error: 'Pick the chat it wakes.' }, 400)

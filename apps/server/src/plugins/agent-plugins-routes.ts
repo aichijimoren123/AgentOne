@@ -146,11 +146,6 @@ function toDetailDTO(
   }
 }
 
-/** Hooks and stdio MCP servers run programs on this machine; a plugin that did not load is treated the same. */
-function runsCode(plugin: LoadedPlugin) {
-  return !plugin.ok || plugin.hooks.length > 0 || plugin.mcpServers.some((server) => server.type === 'stdio')
-}
-
 function handleInstallError(error: unknown): never {
   if (error instanceof HttpError) throw error
   if (error instanceof PluginInstallError) {
@@ -161,7 +156,7 @@ function handleInstallError(error: unknown): never {
 
 export function mountAgentPluginRoutes(
   app: App,
-  { admin, hub, pluginRegistry, hookMonitor, pluginInstaller }: Services & { pluginInstaller: PluginInstaller },
+  { hub, pluginRegistry, hookMonitor, pluginInstaller }: Services & { pluginInstaller: PluginInstaller },
 ) {
   function findInstalledOrThrow(name: string) {
     const { records } = pluginRegistry.listInstalled()
@@ -244,16 +239,6 @@ export function mountAgentPluginRoutes(
   app.post('/api/plugins/agent/install', async (c) => {
     const body = await readJson(c)
     const previewId = typeof body?.previewId === 'string' ? body.previewId : ''
-    const staged = previewId ? pluginInstaller.getPreview(previewId) : null
-    const strict =
-      !staged ||
-      !staged.plugin.ok ||
-      staged.plugin.hooks.length > 0 ||
-      staged.plugin.mcpServers.some((server) => server.type === 'stdio')
-    const pluginLabel = staged?.plugin.ok ? staged.plugin.manifest.name : 'a plugin'
-    const denied = await admin.verify(c, `Install plugin "${pluginLabel}" on this machine`, { strict })
-    if (denied) return denied
-
     if (!previewId) throw new HttpError(400, 'Missing previewId.')
     try {
       const { name } = pluginInstaller.installFromPreview(previewId)
@@ -273,21 +258,12 @@ export function mountAgentPluginRoutes(
     }
   })
 
-  /**
-   * Turning a plugin off and switching its skills need no code: they take away from what runs here.
-   * Turning on a plugin that runs code on this machine (hooks or a stdio MCP server), or one that did
-   * not load, still goes through the admin gate.
-   */
   app.patch('/api/plugins/agent/:name', async (c) => {
     const name = c.req.param('name')
-    const record = findInstalledOrThrow(name)
+    findInstalledOrThrow(name)
     const body = await readJson(c)
     if (!body || (typeof body.enabled !== 'boolean' && !Array.isArray(body.disabledSkills))) {
       throw new HttpError(400, 'Send enabled or disabledSkills.')
-    }
-    if (body.enabled === true && !record.entry.enabled && runsCode(record.plugin)) {
-      const denied = await admin.verify(c, `Turn on plugin "${name}" on this machine`)
-      if (denied) return denied
     }
     if (typeof body.enabled === 'boolean') {
       pluginRegistry.setEnabled(name, body.enabled)
@@ -313,59 +289,49 @@ export function mountAgentPluginRoutes(
     })
   })
 
-  app.post(
-    '/api/plugins/agent/:name/update',
-    admin.require((c) => `Update plugin "${c.req.param('name')}" on this machine`),
-    async (c) => {
-      const name = c.req.param('name')
-      try {
-        const result = await pluginInstaller.updatePlugin(name)
-        hub.broadcast({ type: 'plugins' })
-        const updated = findInstalledOrThrow(name)
-        return c.json({
-          plugin: toDetailDTO(
-            updated.name,
-            updated.plugin,
-            updated.entry,
-            updated.pendingApproval,
-            hookMonitor.recentFailures(updated.name),
-          ),
-          approvalRequired: result.approvalRequired,
-          diff: result.diff,
-        })
-      } catch (error) {
-        handleInstallError(error)
-      }
-    },
-  )
+  app.post('/api/plugins/agent/:name/update', async (c) => {
+    const name = c.req.param('name')
+    try {
+      const result = await pluginInstaller.updatePlugin(name)
+      hub.broadcast({ type: 'plugins' })
+      const updated = findInstalledOrThrow(name)
+      return c.json({
+        plugin: toDetailDTO(
+          updated.name,
+          updated.plugin,
+          updated.entry,
+          updated.pendingApproval,
+          hookMonitor.recentFailures(updated.name),
+        ),
+        approvalRequired: result.approvalRequired,
+        diff: result.diff,
+      })
+    } catch (error) {
+      handleInstallError(error)
+    }
+  })
 
-  app.post(
-    '/api/plugins/agent/:name/approve',
-    admin.require((c) => `Approve updated hooks or MCP servers for plugin "${c.req.param('name')}"`, {
-      strict: true,
-    }),
-    (c) => {
-      const name = c.req.param('name')
-      try {
-        pluginInstaller.approvePlugin(name)
-        hub.broadcast({ type: 'plugins' })
-        const updated = findInstalledOrThrow(name)
-        return c.json({
-          plugin: toDetailDTO(
-            updated.name,
-            updated.plugin,
-            updated.entry,
-            updated.pendingApproval,
-            hookMonitor.recentFailures(updated.name),
-          ),
-        })
-      } catch (error) {
-        handleInstallError(error)
-      }
-    },
-  )
+  app.post('/api/plugins/agent/:name/approve', (c) => {
+    const name = c.req.param('name')
+    try {
+      pluginInstaller.approvePlugin(name)
+      hub.broadcast({ type: 'plugins' })
+      const updated = findInstalledOrThrow(name)
+      return c.json({
+        plugin: toDetailDTO(
+          updated.name,
+          updated.plugin,
+          updated.entry,
+          updated.pendingApproval,
+          hookMonitor.recentFailures(updated.name),
+        ),
+      })
+    } catch (error) {
+      handleInstallError(error)
+    }
+  })
 
-  /** Uninstalling takes code away from this machine, so it needs no code; the page confirms it first. */
+  /** Uninstalls; the page confirms it first. */
   app.delete('/api/plugins/agent/:name', (c) => {
     const name = c.req.param('name')
     const keepData = c.req.query('keepData') === '1'

@@ -315,9 +315,11 @@ test('after a restart a delivered wake is never repeated and an undecided one ru
 test('waking from another device needs an admin code; bad input and unknown chats are refused', async () => {
   const cookie = await pair()
   const id = await newSession(cookie)
-  const phone = await post(`/api/sessions/${id}/wake`, { summary: 'From the phone' }, cookie, PHONE)
-  expect(phone.status).toBe(403)
-  expect((await readJson(phone)).code).toBe('admin_confirmation_required')
+  // Another device reaches the route without a code (codes are only for binding a terminal): a bad
+  // request from it gets the route's own answer, not a challenge.
+  const phone = await post(`/api/sessions/${id}/wake`, {}, cookie, PHONE)
+  expect(phone.status).toBe(400)
+  expect((await readJson(phone)).code).toBeUndefined()
   expect((await post(`/api/sessions/${id}/wake`, {}, cookie)).status).toBe(400)
   expect((await post(`/api/sessions/${id}/wake`, { summary: 'x', expiresInMs: -1 }, cookie)).status).toBe(400)
   expect((await post('/api/sessions/sess_missing/wake', { summary: 'x' }, cookie)).status).toBe(404)

@@ -49,10 +49,10 @@ export function ApplicationSection() {
           label="This browser"
           hint={
             hub
-              ? 'Signed in to the hub. Admin changes on a host ask for a code printed on that host.'
+              ? 'Signed in to the hub. Changes on a host apply right away.'
               : me.local
-                ? 'Runs on the server machine. Admin changes apply right away.'
-                : 'Another browser. Admin changes ask for a code printed in the server terminal, unless Account → Trust signed-in browsers is on.'
+                ? 'Runs on the server machine.'
+                : 'Another browser, signed in to this desk. Changes apply right away.'
           }
         >
           <span className="text-[13px] text-muted-foreground">

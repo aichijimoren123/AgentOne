@@ -267,7 +267,8 @@ test('Account on a phone: Change Password and Signed-in Browsers are rows, Sign 
   await waitFor(() =>
     expect(within(dialog).getByRole('button', { name: /^Signed-in Browsers/ }).textContent).toContain('2'),
   )
-  expect(within(dialog).getByRole('switch', { name: 'Trust Signed-in Browsers' })).toBeTruthy()
+  // No trust switch: no change asks for a terminal code any more (codes are only for binding a terminal).
+  expect(within(dialog).queryByRole('switch', { name: 'Trust Signed-in Browsers' })).toBeNull()
   act(() => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Sign Out' }))
   })

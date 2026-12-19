@@ -184,7 +184,7 @@ function AddProvider({ providers, onChanged }: { providers: Provider[]; onChange
   )
 }
 
-/** Paste a key and save it. From another device the save asks for the terminal code first. */
+/** Paste a key and save it. */
 function KeyForm({
   provider,
   onCancel,

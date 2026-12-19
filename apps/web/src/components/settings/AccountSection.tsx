@@ -7,7 +7,6 @@ import { formatRelative } from '@/lib/time'
 import { useAuth } from '@/state/auth-context'
 import type { AuthSessionListItem } from '@/types'
 import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
-import { TrustGroup } from './TrustGroup'
 import { usePasswordChange, useAuthSessions } from './account-data'
 
 /** Account details, logout, password change (requires current password), and active browser sessions. */
@@ -132,8 +131,6 @@ export function AccountSection() {
           </div>
         </form>
       </SettingsGroup>
-
-      <TrustGroup />
 
       <SettingsGroup
         title="Signed-in browsers"

@@ -10,16 +10,17 @@ import {
   type FauxProviderHandle,
 } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { Hono } from 'hono'
 import { createApp } from './app.ts'
 import { resultText, titleFromPrompt } from './agent/agent.ts'
 import { mergeSnapshot, orderMessages, replaceProjection, upsertMessage } from '../../web/src/lib/transcript'
 import type { PasswordResetNotice } from './auth/account-auth.ts'
 import { findAuthSessionByToken, issuePasswordResetCode, SESSION_TTL_MS } from './auth/account-store.ts'
-import type { AdminCodeNotice } from './auth/admin.ts'
+import { createAdminGate, type AdminCodeNotice } from './auth/admin.ts'
 import { insertMessage } from './chat/session-store.ts'
 import { countWrites, failWrites } from './fixtures/busy-db.ts'
 import { isAlive } from './shells/process-tree.ts'
-import type { MessageDTO, SessionDTO } from './types.ts'
+import type { DeviceDTO, MessageDTO, SessionDTO } from './types.ts'
 
 type Desk = ReturnType<typeof createApp>
 
@@ -984,11 +985,11 @@ test('a browser on this machine is local, and a forwarded or remote one is not',
 })
 
 test('an admin action from another device needs the terminal code, once, for that exact request', async () => {
-  const cookie = await pair('Phone')
+  const gated = gatedApp()
   const body = { name: 'Widget', workspacePath: workspace }
   const phone = { address: PHONE }
 
-  const first = await post('/api/projects', body, cookie, phone)
+  const first = await gated.post(body, phone)
   expect(first.status).toBe(403)
   const challenge = (await readJson(first)).challenge
   expect(adminCodes).toHaveLength(1)
@@ -1001,39 +1002,39 @@ test('an admin action from another device needs the terminal code, once, for tha
     headers: { 'x-agent-desk-admin-challenge': id, 'x-agent-desk-admin-code': value },
   })
 
-  const wrong = await post('/api/projects', body, cookie, withCode('AAA-AAA'))
+  const wrong = await gated.post(body, withCode('AAA-AAA'))
   expect(wrong.status).toBe(403)
   expect((await readJson(wrong)).code).toBe('admin_code_invalid')
 
   // The right code cannot approve a different request.
-  const swapped = await post('/api/projects', { ...body, workspacePath: dir }, cookie, withCode(code))
+  const swapped = await gated.post({ ...body, workspacePath: dir }, withCode(code))
   expect(swapped.status).toBe(403)
   expect((await readJson(swapped)).code).toBe('admin_confirmation_required')
   expect(adminCodes).toHaveLength(2)
   const second = adminCodes[1].code
-  const secondId = (await readJson(await post('/api/projects', body, cookie, phone))).challenge.id
+  const secondId = (await readJson(await gated.post(body, phone))).challenge.id
   // Asking again replaced that challenge too.
   expect(adminCodes).toHaveLength(3)
   const third = adminCodes[2].code
   expect(third).not.toBe(second)
 
-  const ok = await post('/api/projects', body, cookie, withCode(third, secondId))
+  const ok = await gated.post(body, withCode(third, secondId))
   expect(ok.status).toBe(201)
-  const reused = await post('/api/projects', body, cookie, withCode(third, secondId))
+  const reused = await gated.post(body, withCode(third, secondId))
   expect(reused.status).toBe(403)
 
   // This machine needs no code.
-  const local = await post('/api/projects', { name: 'Local', workspacePath: workspace }, cookie)
+  const local = await gated.post({ name: 'Local', workspacePath: workspace })
   expect(local.status).toBe(201)
 })
 
 test('five wrong admin codes burn the challenge', async () => {
-  const cookie = await pair()
+  const gated = gatedApp()
   const body = { name: 'X', workspacePath: workspace }
-  const first = await post('/api/projects', body, cookie, { address: PHONE })
+  const first = await gated.post(body, { address: PHONE })
   const { id } = (await readJson(first)).challenge
   const attempt = () =>
-    post('/api/projects', body, cookie, {
+    gated.post(body, {
       address: PHONE,
       headers: { 'x-agent-desk-admin-challenge': id, 'x-agent-desk-admin-code': 'ZZZ-ZZZ' },
     })
@@ -1041,7 +1042,7 @@ test('five wrong admin codes burn the challenge', async () => {
   const last = await readJson(await attempt())
   expect(last.code).toBe('admin_confirmation_required')
   expect(last.challenge.id).not.toBe(id)
-  const stale = await post('/api/projects', body, cookie, {
+  const stale = await gated.post(body, {
     address: PHONE,
     headers: { 'x-agent-desk-admin-challenge': id, 'x-agent-desk-admin-code': adminCodes[0].code },
   })
@@ -1056,11 +1057,12 @@ test('trusting paired devices lets another device act without a code, and only t
   expect((await getJson('/api/security', cookie)).trustPairedDevices).toBe(false)
   expect((await getJson('/api/me', cookie, PHONE)).trustPairedDevices).toBe(false)
 
-  // A remote device cannot switch the gate off for itself.
+  // A remote device cannot switch it on for itself. No route asks for a code any more, so another
+  // device adds a project either way (codes are only for binding a terminal).
   const remoteOn = await post('/api/security', { trustPairedDevices: true }, cookie, { ...phone, method: 'PUT' })
   expect(remoteOn.status).toBe(403)
-  expect((await post('/api/projects', body, cookie, phone)).status).toBe(403)
-  expect(adminCodes).toHaveLength(1)
+  expect((await post('/api/projects', body, cookie, phone)).status).toBe(201)
+  expect(adminCodes).toHaveLength(0)
 
   const bad = await post('/api/security', { trustPairedDevices: 'yes' }, cookie, { method: 'PUT' })
   expect(bad.status).toBe(400)
@@ -1074,13 +1076,13 @@ test('trusting paired devices lets another device act without a code, and only t
   const { projects } = await getJson('/api/projects', cookie)
   const raised = await post('/api/sessions', { projectId: projects[0].id, approvalMode: 'full' }, cookie, phone)
   expect(raised.status).toBe(201)
-  expect(adminCodes).toHaveLength(1)
+  expect(adminCodes).toHaveLength(0)
 
-  // Any device may turn it back off, and the code is required again.
+  // Any device may turn it back off; still no code.
   const remoteOff = await post('/api/security', { trustPairedDevices: false }, cookie, { ...phone, method: 'PUT' })
   expect(remoteOff.status).toBe(200)
-  expect((await post('/api/projects', { ...body, name: 'Again' }, cookie, phone)).status).toBe(403)
-  expect(adminCodes).toHaveLength(2)
+  expect((await post('/api/projects', { ...body, name: 'Again' }, cookie, phone)).status).toBe(201)
+  expect(adminCodes).toHaveLength(0)
 })
 
 test('trusting paired devices survives a restart and never admits an unpaired browser', async () => {
@@ -1181,12 +1183,13 @@ test('an API key saved from the desk lands in auth.json and is never sent back',
     expect(deepseek.configured).toBe(false)
     expect(deepseek.acceptsApiKey).toBe(true)
 
-    // From another device it needs the terminal code.
+    // Another device saves it directly: no terminal code (codes are only for binding a terminal).
     const remote = await post('/api/providers/deepseek/key', { key: 'sk-test-123' }, cookie, {
       method: 'PUT',
       address: PHONE,
     })
-    expect(remote.status).toBe(403)
+    expect(remote.status).toBe(200)
+    expect(adminCodes).toHaveLength(0)
 
     const blank = await post('/api/providers/deepseek/key', { key: '  ' }, cookie, { method: 'PUT' })
     expect(blank.status).toBe(400)
@@ -1670,29 +1673,17 @@ test('raising approval mode from another device requires an admin code, while lo
   const sessionId = await newSession(cookie)
   const phone = { address: PHONE, method: 'PATCH' as const }
 
-  // Standalone desk, not a host bound to a hub: raising ask -> full from a remote browser still
-  // needs the terminal code. A bound host skips that second code; see the gateway tests.
-  const denied = await post(`/api/sessions/${sessionId}`, { approvalMode: 'full' }, cookie, phone)
-  expect(denied.status).toBe(403)
-  const { challenge } = await readJson(denied)
-  expect(adminCodes).toHaveLength(1)
-  expect(adminCodes[0].operation).toContain('Full access')
-
-  const approved = await post(`/api/sessions/${sessionId}`, { approvalMode: 'full' }, cookie, {
-    ...phone,
-    headers: {
-      'x-agent-desk-admin-challenge': challenge.id,
-      'x-agent-desk-admin-code': adminCodes[0].code,
-    },
-  })
+  // Raising ask -> full from a remote browser goes straight through: codes are only for binding a terminal.
+  const approved = await post(`/api/sessions/${sessionId}`, { approvalMode: 'full' }, cookie, phone)
   expect(approved.status).toBe(200)
   expect((await readJson(approved)).session.approvalMode).toBe('full')
+  expect(adminCodes).toHaveLength(0)
 
   // Lowering full -> ask from the same remote device goes straight through without a code.
   const lowered = await post(`/api/sessions/${sessionId}`, { approvalMode: 'ask' }, cookie, phone)
   expect(lowered.status).toBe(200)
   expect((await readJson(lowered)).session.approvalMode).toBe('ask')
-  expect(adminCodes).toHaveLength(1)
+  expect(adminCodes).toHaveLength(0)
 })
 
 test('changing password requires current password and revokes other browser sessions', async () => {
@@ -1784,6 +1775,35 @@ async function newSession(cookie: string, title?: string): Promise<string> {
 /** Bun hands Hono its server as the env; `requestIP` is how the app sees the socket address. */
 function from(address: string) {
   return { requestIP: () => ({ address }) }
+}
+
+/**
+ * The admin gate on its own. No route asks for a code since 2026-12-19 (codes are only for binding a
+ * terminal), so the code tests guard a stand-in for the old "Add a project" route with the same gate.
+ */
+function gatedApp() {
+  const gate = createAdminGate({ onCode: (notice) => adminCodes.push(notice) })
+  const app = new Hono<{ Variables: { device: DeviceDTO } }>()
+  app.use('*', async (c, next) => {
+    c.set('device', { id: 'device-phone', label: 'Phone', pairedAt: 0, lastSeenAt: null })
+    await next()
+  })
+  app.post('/api/projects', gate.require('Add a project folder the agent can work in'), (c) =>
+    c.json({ ok: true }, 201),
+  )
+  return {
+    post(body: unknown, options: { address?: string; headers?: Record<string, string> } = {}) {
+      return app.request(
+        '/api/projects',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...options.headers },
+          body: JSON.stringify(body),
+        },
+        from(options.address ?? LOCAL),
+      )
+    },
+  }
 }
 
 async function post(

@@ -150,7 +150,7 @@ export type GitHubRouteOptions = {
   linked?: boolean
 }
 
-export function mountGitHubRoutes(app: App, { db, admin }: Services, options: GitHubRouteOptions = {}) {
+export function mountGitHubRoutes(app: App, { db }: Services, options: GitHubRouteOptions = {}) {
   const fetcher = options.fetch ?? fetch
   const cached = createCache()
   /** The token answers were cached for; another token (linked, unlinked, replaced) starts afresh. */
@@ -226,8 +226,8 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, options: Gi
 
   app.get('/api/github', async (c) => c.json(await status(c.req.query('fresh') === '1')))
 
-  // The token reads this desk's repositories on GitHub; saving or removing it is an admin action.
-  app.put('/api/github/token', admin.require('Save a GitHub token'), async (c) => {
+  // The token reads this desk's repositories on GitHub.
+  app.put('/api/github/token', async (c) => {
     const body = await readJson(c)
     const token = typeof body?.token === 'string' ? body.token.trim() : ''
     if (!token) return c.json({ error: 'Paste the token first.' }, 400)
@@ -243,7 +243,7 @@ export function mountGitHubRoutes(app: App, { db, admin }: Services, options: Gi
     return c.json(await status())
   })
 
-  app.delete('/api/github/token', admin.require('Remove the GitHub token'), async (c) => {
+  app.delete('/api/github/token', async (c) => {
     removeGitHubToken(db)
     cached.clear()
     return c.json(await status())

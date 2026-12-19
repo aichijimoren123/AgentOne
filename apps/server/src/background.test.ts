@@ -194,7 +194,8 @@ test('an urgent event goes out during quiet hours; the ordinary one next to it w
 test('webhooks need an admin code off this machine, and show their secret once', async () => {
   const cookie = await pair()
   const id = await newSession(cookie)
-  expect((await post('/api/webhooks', { sessionId: id, name: 'CI' }, cookie, PHONE)).status).toBe(403)
+  // Another device creates one directly: codes are only for binding a terminal.
+  expect((await post('/api/webhooks', { sessionId: id, name: 'From the phone' }, cookie, PHONE)).status).toBe(201)
   expect((await post('/api/webhooks', { sessionId: 'sess_missing', name: 'CI' }, cookie)).status).toBe(400)
   expect((await post('/api/webhooks', { sessionId: id, name: '' }, cookie)).status).toBe(400)
   const created = await post('/api/webhooks', { sessionId: id, name: 'CI' }, cookie)

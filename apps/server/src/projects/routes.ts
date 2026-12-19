@@ -12,7 +12,7 @@ import { createProject, getProject, listProjects } from './project-store.ts'
 import { listBranches } from './worktrees.ts'
 
 /** Projects: folders on this machine the agent works in, and browsing for one. */
-export function mountProjectRoutes(app: App, { db, hub, agent, admin, piSync }: Services) {
+export function mountProjectRoutes(app: App, { db, hub, agent, piSync }: Services) {
   const branchOf = (project: { workspacePath: string }) => gitBranch(project.workspacePath)
 
   app.get('/api/projects', (c) => {
@@ -32,7 +32,7 @@ export function mountProjectRoutes(app: App, { db, hub, agent, admin, piSync }: 
   })
 
   // A project names a folder the agent can read, edit, and run commands in.
-  app.post('/api/projects', admin.require('Add a project folder the agent can work in'), async (c) => {
+  app.post('/api/projects', async (c) => {
     const body = await readJson(c)
     const name = clipText(body?.name, 80)
     const workspacePath = clipText(body?.workspacePath, 240)

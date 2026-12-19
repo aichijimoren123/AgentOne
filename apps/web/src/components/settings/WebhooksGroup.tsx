@@ -12,7 +12,7 @@ import { Mono, RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
 
 /**
  * Addresses outside services (CI, monitoring, a script) post events to. Each wakes one chat; the model
- * decides whether a delivery is worth saying. Making one needs an admin code from another device.
+ * decides whether a delivery is worth saying.
  */
 export function WebhooksGroup() {
   const { sessions } = useChat()

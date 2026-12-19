@@ -22,7 +22,7 @@ type NewProjectDialogProps = {
 
 /**
  * Adds a folder on the server machine as a project. Work on another machine runs on that machine's
- * own terminal. From another device the server asks for a terminal code.
+ * own terminal.
  */
 export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDialogProps) {
   const { addProject } = useChat()

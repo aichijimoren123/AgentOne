@@ -137,19 +137,6 @@ export function revokeAuthSession(id: string) {
   return request<{ ok: true }>(`/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-/** Personal mode: whether signed-in browsers may run admin actions without a terminal code. */
-export function getSecurity() {
-  return request<{ trustPairedDevices: boolean }>(node('/api/security'))
-}
-
-/** Turning it on only works from a browser on the server machine. */
-export function setTrustPairedDevices(on: boolean) {
-  return request<{ trustPairedDevices: boolean }>(node('/api/security'), {
-    method: 'PUT',
-    body: json({ trustPairedDevices: on }),
-  })
-}
-
 /** Server-sent events every signed-in browser gets from the desk (or, on a hub, the current terminal). */
 export function globalEventsUrl() {
   return node('/api/events')
@@ -207,7 +194,6 @@ export async function listProjects() {
   return payload.projects
 }
 
-/** Admin action: from another device it asks for a code from the server terminal. */
 export async function createProject(name: string, workspacePath: string) {
   const payload = await request<{ project: Project }>(node('/api/projects'), {
     method: 'POST',
@@ -569,7 +555,7 @@ export async function setSessionWake(id: string, wakeEnabled: boolean) {
   return payload.session
 }
 
-/** How file edits and shell commands are approved in this chat. Raising permissions off-machine asks for an admin code. */
+/** How file edits and shell commands are approved in this chat. */
 export async function setSessionApprovalMode(id: string, approvalMode: ApprovalMode) {
   const payload = await request<{ session: Session }>(sessionPath(id), {
     method: 'PATCH',
@@ -829,7 +815,7 @@ export function sessionStreamUrl(sessionId: string) {
 
 /**
  * Every MCP server configured in this terminal's `mcp.json` files. `refresh` asks pi to connect
- * again instead of using what it reported a moment ago. Writes need the admin code off-machine.
+ * again instead of using what it reported a moment ago.
  */
 export async function listMcpServers(projectId: string, refresh = false) {
   const payload = await request<{ servers: McpServer[]; errors: string[] }>(
