@@ -16,10 +16,56 @@ import { FEATURED_PLUGINS } from '../agent-plugins/featured.ts'
  * machine's `~/.pi/agent` and in the project's `.pi/`. Through a hub the same paths work, because the
  * browser prefixes them with `/api/terminals/<id>` and the hub forwards to this desk unchanged.
  *
- * Reads are open to any paired device. Writes install code paths and credentials on the machine, so
- * they go through the admin gate: a browser on this machine acts directly, another device needs the
- * code printed in this terminal.
+ * Reads are open to any paired device. Local-command (stdio) MCP servers, configs using `${VAR}` or
+ * `!command` expansion, redirecting an existing server's credentials, and switching skills go through
+ * the admin gate. Connecting plain HTTP MCP servers (no local command or expansion) works directly
+ * from any signed-in device so Settings → Apps does not ask for a terminal code.
  */
+
+/** True when a value contains no `${VAR}` or `!command` syntax that pi would expand or run. */
+function hasNoPiExpansion(value: unknown): boolean {
+  if (typeof value === 'string') return !value.includes('${') && !value.startsWith('!')
+  if (Array.isArray(value)) return value.every(hasNoPiExpansion)
+  if (value && typeof value === 'object') return Object.values(value).every(hasNoPiExpansion)
+  return true
+}
+
+/**
+ * True when an MCP entry only talks to an HTTP URL with literal values (no local command,
+ * no `${VAR}` or `!command` expansion, and no custom oauth endpoint overrides).
+ */
+function isPlainHttpConfig(config: unknown): config is Record<string, unknown> {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return false
+  const record = config as Record<string, unknown>
+  if (typeof record.url !== 'string' || !record.url.trim()) return false
+  let parsed: URL
+  try {
+    parsed = new URL(record.url)
+  } catch {
+    return false
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false
+  if (record.type === 'stdio') return false
+  if (
+    record.command !== undefined ||
+    record.args !== undefined ||
+    record.env !== undefined ||
+    record.cwd !== undefined
+  ) {
+    return false
+  }
+  if (record.oauth !== undefined && typeof record.oauth !== 'boolean') return false
+  return hasNoPiExpansion(record)
+}
+
+function hasStoredHeaders(config: Record<string, unknown>): boolean {
+  return Boolean(config.headers && typeof config.headers === 'object' && Object.keys(config.headers).length > 0)
+}
+
+function urlOriginAndPath(url: string): string {
+  const parsed = new URL(url)
+  return `${parsed.origin}${parsed.pathname}`
+}
 
 /** A `SKILL.md`, for the detail view. */
 function readSkillFile(path: string) {
@@ -92,23 +138,34 @@ export function mountPluginRoutes(
     return c.json(await mcp.list(cwd, c.req.query('refresh') === '1'))
   })
 
-  app.put(
-    '/api/plugins/mcp/:name',
-    admin.require((c) => `Change the MCP server "${c.req.param('name')}" on this machine`),
-    async (c) => {
-      const body = await readJson(c)
-      const scope = body?.scope === 'project' ? 'project' : 'user'
-      const cwd = configDir(typeof body?.projectId === 'string' ? body.projectId : undefined, scope)
-      const input: McpServerInput = {
-        name: c.req.param('name'),
-        scope: body?.scope === 'project' ? 'project' : 'user',
-        config: (body?.config ?? {}) as Record<string, unknown>,
-      }
-      edit(() => mcp.save(cwd, input))
-      hub.broadcast({ type: 'plugins' })
-      return c.json(await mcp.list(cwd, true))
-    },
-  )
+  app.put('/api/plugins/mcp/:name', async (c) => {
+    const name = c.req.param('name')
+    const body = await readJson(c)
+    const scope = body?.scope === 'project' ? 'project' : 'user'
+    const cwd = configDir(typeof body?.projectId === 'string' ? body.projectId : undefined, scope)
+    const nextConfig = body?.config
+    const existing = mcp.getConfig(cwd, name, scope)
+    const redirectsCredentials =
+      existing !== null &&
+      isPlainHttpConfig(existing) &&
+      isPlainHttpConfig(nextConfig) &&
+      urlOriginAndPath(String(nextConfig.url)) !== urlOriginAndPath(String(existing.url)) &&
+      (hasStoredHeaders(existing) || mcpOAuth.signedIn(cwd, name))
+    const needsAdmin =
+      !isPlainHttpConfig(nextConfig) || (existing !== null && !isPlainHttpConfig(existing)) || redirectsCredentials
+    if (needsAdmin) {
+      const denied = await admin.verify(c, `Change the MCP server "${name}" on this machine`)
+      if (denied) return denied
+    }
+    const input: McpServerInput = {
+      name,
+      scope,
+      config: (nextConfig ?? {}) as Record<string, unknown>,
+    }
+    edit(() => mcp.save(cwd, input))
+    hub.broadcast({ type: 'plugins' })
+    return c.json(await mcp.list(cwd, true))
+  })
 
   app.delete(
     '/api/plugins/mcp/:name',
@@ -122,21 +179,23 @@ export function mountPluginRoutes(
     },
   )
 
-  /** On or off without removing the entry. */
-  app.patch(
-    '/api/plugins/mcp/:name',
-    admin.require((c) => `Switch the MCP server "${c.req.param('name')}"`),
-    async (c) => {
-      const body = await readJson(c)
-      const scope = body?.scope === 'project' ? 'project' : 'user'
-      const cwd = configDir(typeof body?.projectId === 'string' ? body.projectId : undefined, scope)
-      if (typeof body?.enabled !== 'boolean') return c.json({ error: 'Send whether the server is enabled.' }, 400)
-      const enabled = body.enabled
-      edit(() => mcp.setEnabled(cwd, c.req.param('name'), scope, enabled))
-      hub.broadcast({ type: 'plugins' })
-      return c.json(await mcp.list(cwd, true))
-    },
-  )
+  /** On or off without removing the entry. Turning a stdio server back on still needs admin confirmation. */
+  app.patch('/api/plugins/mcp/:name', async (c) => {
+    const name = c.req.param('name')
+    const body = await readJson(c)
+    const scope = body?.scope === 'project' ? 'project' : 'user'
+    const cwd = configDir(typeof body?.projectId === 'string' ? body.projectId : undefined, scope)
+    if (typeof body?.enabled !== 'boolean') return c.json({ error: 'Send whether the server is enabled.' }, 400)
+    const enabled = body.enabled
+    const existing = mcp.getConfig(cwd, name, scope)
+    if (enabled && (!existing || !isPlainHttpConfig(existing))) {
+      const denied = await admin.verify(c, `Switch the MCP server "${name}"`)
+      if (denied) return denied
+    }
+    edit(() => mcp.setEnabled(cwd, name, scope, enabled))
+    hub.broadcast({ type: 'plugins' })
+    return c.json(await mcp.list(cwd, true))
+  })
 
   // Skills.
   app.get('/api/plugins/skills', async (c) => {
@@ -173,19 +232,23 @@ export function mountPluginRoutes(
   // finishes without pasting anything, and any other browser pastes the address bar back. The flow
   // spans several requests, so the pending sign-in lives in the service, keyed by its id.
 
-  // Storing tokens for an account is an admin action, like saving an API key; the paste that finishes
-  // the same sign-in is not, so a device that started it can complete it.
-  app.post(
-    '/api/plugins/mcp/:name/sign-in',
-    admin.require((c) => `Sign in to the MCP server "${c.req.param('name')}" on this machine`),
-    async (c) => {
-      const body = await readJson(c)
-      const cwd = configDir(typeof body?.projectId === 'string' ? body.projectId : undefined)
-      const started = await mcpOAuth.start(cwd, c.req.param('name'), () => hub.broadcast({ type: 'plugins' }))
-      if ('error' in started) return c.json({ error: started.error }, 400)
-      return c.json(started)
-    },
-  )
+  // Plain HTTP OAuth sign-in does not execute code on this machine: the user authorizes it in their
+  // browser, so any signed-in device can start and finish it without a terminal code. Custom oauth
+  // config blocks or `${VAR}` / `!command` expansions still go through the admin gate.
+  app.post('/api/plugins/mcp/:name/sign-in', async (c) => {
+    const name = c.req.param('name')
+    const body = await readJson(c)
+    const hasProject = typeof body?.projectId === 'string'
+    const cwd = configDir(hasProject ? (body!.projectId as string) : undefined)
+    const existing = (hasProject ? mcp.getConfig(cwd, name, 'project') : null) ?? mcp.getConfig(cwd, name, 'user')
+    if (existing && !isPlainHttpConfig(existing)) {
+      const denied = await admin.verify(c, `Sign in to the MCP server "${name}" on this machine`)
+      if (denied) return denied
+    }
+    const started = await mcpOAuth.start(cwd, name, () => hub.broadcast({ type: 'plugins' }))
+    if ('error' in started) return c.json({ error: started.error }, 400)
+    return c.json(started)
+  })
 
   /** The redirect URL from the browser's address bar; the sign-in continues in the background. */
   app.post('/api/plugins/mcp/sign-in/:id/paste', async (c) => {
