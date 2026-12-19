@@ -501,6 +501,116 @@ test('installing from another device asks for the terminal code, then installs w
   }
 })
 
+test('an installed plugin shows what it brings: its MCP server with tools, its skills, its hooks', async () => {
+  const skills = Array.from({ length: 7 }, (_, index) => ({
+    name: `skill-${index + 1}`,
+    description: `Does step ${index + 1}.`,
+    path: `/p/skills/skill-${index + 1}/SKILL.md`,
+    enabled: index !== 2,
+  }))
+  list = {
+    ...list,
+    items: [
+      connector({
+        id: 'plugin:cloudflare',
+        kind: 'plugin-installed',
+        name: 'Cloudflare',
+        state: 'connected',
+        plugin: {
+          name: 'cloudflare',
+          hasHooks: true,
+          pendingApproval: false,
+          servers: [{ name: 'cloudflare-api', state: 'connected', error: null, tools: ['deploy', 'list_zones'] }],
+        },
+      }),
+    ],
+  }
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
+    const bare = String(input).replace(/^\/api\/terminals\/[^/]+/, '/api')
+    if (bare === '/api/plugins/agent/cloudflare') {
+      return json({
+        plugin: {
+          name: 'cloudflare',
+          displayName: 'Cloudflare',
+          version: '1.2.0',
+          description: 'Build and deploy on Cloudflare.',
+          enabled: true,
+          ok: true,
+          pendingApproval: false,
+          hasIcon: false,
+          counts: { skills: 7, mcpServers: 1, hooks: 1 },
+          diagnosticCount: 0,
+          failureCount: 0,
+          source: { kind: 'local', path: '/p' },
+          installedAt: 1,
+          author: { name: 'Cloudflare' },
+          homepage: null,
+          repository: 'https://github.com/cloudflare/skills',
+          license: 'Apache-2.0',
+          privacyPolicyUrl: null,
+          termsOfServiceUrl: null,
+          skills,
+          mcpServers: [
+            { name: 'api', transport: 'http', url: 'https://mcp.cloudflare.com/mcp', envKeys: [], headerKeys: [] },
+          ],
+          hooks: [{ event: 'PreToolUse', command: './check.sh', args: ['--fast'], failClosed: false }],
+          diagnostics: [],
+          recentFailures: [],
+        },
+      })
+    }
+    return prevFetch(input, init)
+  }) as unknown as typeof fetch
+
+  const dialog = await openApps()
+  fireEvent.click(within(dialog).getByRole('button', { name: /^Cloudflare/ }))
+  // The page's own heading, under the sheet's title of the same name.
+  expect(await within(dialog).findByText('v1.2.0 · Cloudflare')).toBeTruthy()
+  expect(within(dialog).getAllByRole('heading', { name: 'Cloudflare' })).toHaveLength(2)
+  expect(within(dialog).getByText('1 MCP server · 7 skills · 1 hook')).toBeTruthy()
+
+  // The server, as the probe found it: its state, then its tools behind a disclosure.
+  expect(within(dialog).getByText('https://mcp.cloudflare.com/mcp')).toBeTruthy()
+  expect(within(dialog).getByText('Connected')).toBeTruthy()
+  const tools = within(dialog).getByRole('button', { name: /^Tools/ })
+  expect(tools.getAttribute('aria-expanded')).toBe('false')
+  expect(within(dialog).queryByText('list_zones')).toBeNull()
+  fireEvent.click(tools)
+  expect(within(dialog).getByText('list_zones')).toBeTruthy()
+
+  // Five skills, then the rest on request; each can be turned off on its own.
+  expect(within(dialog).getByText('Skills · 7')).toBeTruthy()
+  expect(within(dialog).getByRole('switch', { name: 'skill-3' }).getAttribute('aria-checked')).toBe('false')
+  expect(within(dialog).queryByRole('switch', { name: 'skill-7' })).toBeNull()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Show All 7 Skills' }))
+  expect(within(dialog).getByRole('switch', { name: 'skill-7' })).toBeTruthy()
+
+  // A hook says what it runs.
+  expect(within(dialog).getByText('PreToolUse')).toBeTruthy()
+  expect(within(dialog).getByText('./check.sh --fast')).toBeTruthy()
+  expect(within(dialog).getByRole('button', { name: 'Uninstall' })).toBeTruthy()
+})
+
+test('a catalog server shows its account and its tools, and one not added yet says what Connect does', async () => {
+  list = {
+    ...list,
+    items: [{ ...notion, state: 'connected' }, context7],
+  }
+  const dialog = await openApps()
+  fireEvent.click(within(dialog).getByRole('button', { name: /^Notion/ }))
+  expect(within(dialog).getAllByRole('heading', { name: 'Notion' })).toHaveLength(2)
+  expect(within(dialog).getByText('Signed In')).toBeTruthy()
+  expect(within(dialog).getByText('MCP Server')).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: /^Tools/ }))
+  expect(within(dialog).getByText('fetch')).toBeTruthy()
+
+  popTo(2)
+  fireEvent.click(within(dialog).getByRole('button', { name: /^Context7/ }))
+  expect(within(dialog).getByText('Adds the server. It needs no account.')).toBeTruthy()
+  expect(within(dialog).queryByText('MCP Server')).toBeNull()
+})
+
 /** The EventSource the sign-in listens to, with a way for the test to push a status. */
 class FakeSource {
   url: string

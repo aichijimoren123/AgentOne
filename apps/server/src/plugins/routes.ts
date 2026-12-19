@@ -6,7 +6,7 @@ import { expandHome } from '../projects/folders.ts'
 import { HttpError } from '../agent/agent.ts'
 import type { McpServerInput } from '../types.ts'
 import { MCP_CATALOG } from './mcp-catalog.ts'
-import { mergeConnectors, mergePluginFromRecord, serversForConnectors } from './connectors.ts'
+import { mergeConnectors, mergePluginFromRecord, pluginServers, serversForConnectors } from './connectors.ts'
 import { FEATURED_PLUGINS } from '../agent-plugins/featured.ts'
 
 /**
@@ -77,7 +77,7 @@ export function mountPluginRoutes(
     const merged = mergeConnectors({
       catalog: MCP_CATALOG,
       servers: serversForConnectors(listed.servers),
-      plugins: records.map(mergePluginFromRecord),
+      plugins: records.map((record) => mergePluginFromRecord(record, pluginServers(listed.servers, record.name))),
       featured: FEATURED_PLUGINS,
     })
     const errors = [...listed.errors]

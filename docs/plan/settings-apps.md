@@ -109,18 +109,19 @@
 
 ### 4.3 详情页（`section:apps/<itemId>`）
 
-页面标题是这一项的名字。
+页面标题是这一项的名字。详情页回答"连上以后 agent 能做什么"：目录里的 MCP 服务和装好的插件用同一套部件（`app-detail-parts.tsx`），先讲它是什么，再列它带来的东西。
 
-- **头部**：居中的 `64px` 图标，名字 Title 3，提供方 Footnote。描述是 Subhead，完整显示，不截断。
-- **MCP（目录里的或用户自己加的）**：
-  - **Status** 组：状态一行（Connected / Needs Sign-In / Failed，前面一个彩色圆点），出错时下面跟原因；"Tools" 一行显示数量，点进去是工具名称列表（只读）；
-  - **Use** 组：一个 `PhoneSwitchRow`，标题 "Turn On"，就是 `setMcpServerEnabled`；
-  - 支持 OAuth 的：已登录显示红色 **Sign Out** 按钮（用 `PhoneConfirmSheet` 确认），没登录显示蓝色 **Sign In**；
-  - 用 header token 的（GitHub）：**Replace Token**；
-  - 最底下红色 **Remove**，确认后从 `mcp.json` 删除这一条；
-  - 来自 Agent Plugin 的 MCP 服务不在这里单独出现，在插件的详情页里。
-- **Agent Plugin（已安装的）**：直接用现有的 `AgentPluginDetail phone` 组件（AP3 已经是分组页布局）：启用开关、skill 开关、hook、诊断、更新、确认、卸载都在里面。
-- **推荐插件（还没装的）**：显示描述、来源、会带来哪些组件，加一个蓝色 **Install** 按钮，进入 §4.4。
+- **头部**：居中 `64px` 图标，名字 Title 2，提供方（插件加版本号）Footnote，描述 Subhead，下面一行 Faint 的数量（"1 MCP server · 25 skills · 1 hook"）。
+- **还没连的**：最上面一行蓝色 Connect，脚注说明点了会怎样（接下来登录 / 粘贴 token / 不需要账户）。推荐插件是 Install。
+- **Account**（要登录或要 token 的）：Signed In / Not Signed In，下面 Sign In 或红色 Sign Out（`PhoneConfirmSheet` 确认）；token 类是 Replace Token。
+- **MCP Server**（插件是 MCP Servers · n）：每个服务器一行，写 URL 或命令和状态（彩色圆点 + Connected / Needs Sign-In / Failed / Off）；下面一行 Tools 带数量，点开在原地列出工具名（monospace），不另推一页。脚注："只读的工具不问，其余按聊天的权限设置"。插件的服务器状态和工具来自 `GET /api/connectors` 里的 `plugin.servers`（MCP 探测结果）。
+- **Skills · n**（插件）：名字加两行描述，每个一个开关；先显示 5 个，再 Show All n Skills。
+- **Hooks · n**（插件）：事件名加 monospace 的命令，不折叠，脚注说明它们以你的权限在这台主机上运行。
+- **之后**：Turn On（插件另有 Check for Updates）、About（许可证、仓库、主页、隐私政策链接），最底下红色 Remove，或者 Keep Plugin Data + Uninstall，都用 `PhoneConfirmSheet` 确认。插件等待确认时，最上面先显示 Needs Review 和 Approve Changes。
+- **暂不做的**：
+  - 截图里每组工具的权限选择（始终允许 / 先询问）：现在权限按聊天设，改成按插件设涉及审批逻辑，单独做；
+  - 工具按读取 / 写入分组：pi 列工具时只给名字，`readOnlyHint` 要到调用时才有；
+  - 插件自带的 MCP 服务器登录：插件服务器的 OAuth 还没接上，需要登录时页面直接说明"暂不支持"，不留一个点不动的红点。
 
 ### 4.4 连接流程
 

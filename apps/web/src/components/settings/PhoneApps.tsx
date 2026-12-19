@@ -22,8 +22,10 @@ import { Spinner } from '@/components/ui/spinner'
 import { navigate } from '@/hooks/use-hash-route'
 import { cn } from '@/lib/utils'
 import { useSettingsSheet } from '@/state/settings-sheet'
-import type { AgentPluginPreview, Connector, ConnectorState } from '@/types'
+import type { AgentPluginPreview, Connector, ConnectorPluginServer } from '@/types'
 import { AppIcon } from './AppIcon'
+import { contentsLine } from './app-detail'
+import { AppDetailHeader, ServersGroup } from './app-detail-parts'
 import {
   connectorActionLabel,
   filterConnectors,
@@ -46,7 +48,6 @@ export function PhoneApps({ subpath }: { subpath: string }) {
   const [page, key] = subpath.split('/')
   if (page === 'sign-in' && key) return <SignInPage itemKey={decodeURIComponent(key)} apps={apps} />
   if (page === 'token' && key) return <SecretPage itemKey={decodeURIComponent(key)} apps={apps} />
-  if (page === 'tools' && key) return <ToolsPage itemKey={decodeURIComponent(key)} apps={apps} />
   if (page === 'plugin' && key) return <PluginPage name={decodeURIComponent(key)} onChanged={() => apps.reload()} />
   if (page === 'add') return <AddPluginPage source={key ? decodeURIComponent(key) : ''} apps={apps} />
   if (page) return <AppDetail itemKey={decodeURIComponent(page)} apps={apps} />
@@ -244,47 +245,27 @@ function AppDetail({ itemKey, apps }: { itemKey: string; apps: Apps }) {
     ) : null
   }
   if (item.kind === 'plugin-installed' && item.plugin) {
-    return <PluginPage name={item.plugin.name} onChanged={() => apps.reload()} />
+    return <PluginPage name={item.plugin.name} servers={item.plugin.servers} onChanged={() => apps.reload()} />
   }
   const mcp = item.mcp
   const added = item.state !== 'available'
+  const busy = apps.busyId === item.id
   return (
     <PhonePage>
-      <div className="flex flex-col items-center px-6 pt-2 pb-1 text-center">
-        <AppIcon icon={item.icon} size="hero" />
-        <h2 className="mt-3 text-title-3">{item.name}</h2>
-        {item.publisher ? <p className="mt-0.5 text-footnote text-muted-foreground">{item.publisher}</p> : null}
-      </div>
-      {item.description ? <p className="px-4 pt-3 text-subhead text-foreground">{item.description}</p> : null}
+      <AppDetailHeader
+        icon={item.icon}
+        name={item.name}
+        publisher={item.publisher}
+        description={item.description}
+        contents={mcp ? contentsLine({ mcpServers: 1, skills: 0, hooks: 0 }) : null}
+      />
       {item.error ? <PhoneFormNote tone="error">{item.error}</PhoneFormNote> : null}
 
-      {mcp && added ? (
-        <PhoneGroup label="Status">
-          <PhoneInfoRow
-            title="Status"
-            value={
-              <span className="inline-flex items-center gap-2">
-                <span aria-hidden="true" className={cn('size-2 rounded-full', statusDot(item.state))} />
-                {statusLabel(item.state)}
-              </span>
-            }
-          />
-          <PhoneNavRow
-            title="Tools"
-            value={String(mcp.toolCount)}
-            onClick={() => nav.push(`tools/${encodeURIComponent(item.id)}`, 'Tools')}
-          />
-        </PhoneGroup>
-      ) : null}
-
-      {mcp && added ? (
-        <PhoneGroup label="Use">
-          <PhoneSwitchRow
-            title="Turn On"
-            checked={item.state !== 'disabled'}
-            disabled={apps.busyId === item.id}
-            onChange={(checked) => void apps.setEnabled(item, checked)}
-          />
+      {mcp && !added ? (
+        <PhoneGroup footer={connectFooter(mcp.auth, item.name)}>
+          <PhoneButtonRow tone="action" disabled={busy} onClick={() => void connect(nav, apps, item)}>
+            {busy ? 'Connecting…' : 'Connect'}
+          </PhoneButtonRow>
         </PhoneGroup>
       ) : null}
 
@@ -299,16 +280,9 @@ function AppDetail({ itemKey, apps }: { itemKey: string; apps: Apps }) {
         </PhoneGroup>
       ) : null}
 
-      {mcp && !added ? (
-        <PhoneGroup>
-          <PhoneButtonRow tone="action" onClick={() => void connect(nav, apps, item)}>
-            Connect
-          </PhoneButtonRow>
-        </PhoneGroup>
-      ) : null}
-
       {mcp && added && mcp.auth === 'oauth' ? (
-        <PhoneGroup>
+        <PhoneGroup title="Account">
+          <PhoneInfoRow title={item.state === 'needs-auth' ? 'Not Signed In' : 'Signed In'} />
           {item.state === 'needs-auth' ? (
             <PhoneButtonRow
               tone="action"
@@ -325,12 +299,30 @@ function AppDetail({ itemKey, apps }: { itemKey: string; apps: Apps }) {
       ) : null}
 
       {mcp && added && (mcp.auth === 'token' || mcp.auth === 'key') ? (
-        <PhoneGroup>
+        <PhoneGroup title="Account" footer="Stored on this host. It is never shown again.">
           <PhoneNavRow
             title={mcp.auth === 'token' ? 'Replace Token' : 'Replace Key'}
             onClick={() =>
               nav.push(`token/${encodeURIComponent(item.id)}`, mcp.auth === 'token' ? 'Add Token' : 'Add Key')
             }
+          />
+        </PhoneGroup>
+      ) : null}
+
+      {mcp && added ? (
+        <ServersGroup
+          servers={[{ name: mcp.name, state: item.state, error: null, tools: mcp.tools, where: mcp.url }]}
+          footer="Tools that only read run without asking. The rest follow the chat's permissions."
+        />
+      ) : null}
+
+      {mcp && added ? (
+        <PhoneGroup label="Use">
+          <PhoneSwitchRow
+            title="Turn On"
+            checked={item.state !== 'disabled'}
+            disabled={busy}
+            onChange={(checked) => void apps.setEnabled(item, checked)}
           />
         </PhoneGroup>
       ) : null}
@@ -348,7 +340,7 @@ function AppDetail({ itemKey, apps }: { itemKey: string; apps: Apps }) {
         onOpenChange={(open) => (!open ? setConfirmAction(null) : undefined)}
         message={`Sign out of ${item.name}? Stored credentials will be removed from this host.`}
         action="Sign Out"
-        busy={apps.busyId === item.id}
+        busy={busy}
         onConfirm={() => {
           void apps.signOut(item).then(() => setConfirmAction(null))
         }}
@@ -359,7 +351,7 @@ function AppDetail({ itemKey, apps }: { itemKey: string; apps: Apps }) {
         onOpenChange={(open) => (!open ? setConfirmAction(null) : undefined)}
         message={`Remove ${item.name}? The agent can no longer use it.`}
         action="Remove"
-        busy={apps.busyId === item.id}
+        busy={busy}
         onConfirm={() => {
           void apps
             .remove(item)
@@ -374,22 +366,18 @@ function AppDetail({ itemKey, apps }: { itemKey: string; apps: Apps }) {
   )
 }
 
-function ToolsPage({ itemKey, apps }: { itemKey: string; apps: Apps }) {
-  const item = findConnector(apps.items, itemKey)
-  const tools = item?.mcp?.tools ?? []
-  return (
-    <PhonePage>
-      {tools.length === 0 ? (
-        <PhoneFormNote tone="success">No tools reported yet. A server shows them once it connects.</PhoneFormNote>
-      ) : (
-        <PhoneGroup label="Tools">
-          {tools.map((tool) => (
-            <PhoneInfoRow key={tool} title={tool} />
-          ))}
-        </PhoneGroup>
-      )}
-    </PhonePage>
-  )
+/** What Connect will do, said before it does it. */
+function connectFooter(auth: NonNullable<Connector['mcp']>['auth'], name: string) {
+  switch (auth) {
+    case 'oauth':
+      return `Adds the server, then opens ${name} to sign in.`
+    case 'token':
+      return 'Adds the server with a token you paste next.'
+    case 'key':
+      return 'Adds the server with an API key you paste next.'
+    case 'none':
+      return 'Adds the server. It needs no account.'
+  }
 }
 
 function SignInPage({ itemKey, apps }: { itemKey: string; apps: Apps }) {
@@ -566,12 +554,21 @@ function SecretPage({ itemKey, apps }: { itemKey: string; apps: Apps }) {
   )
 }
 
-function PluginPage({ name, onChanged }: { name: string; onChanged: () => void }) {
+function PluginPage({
+  name,
+  servers,
+  onChanged,
+}: {
+  name: string
+  servers?: ConnectorPluginServer[]
+  onChanged: () => void
+}) {
   const nav = usePhoneSheetNav()
   return (
     <AgentPluginDetail
       name={name}
       phone
+      servers={servers}
       onChanged={onChanged}
       onUninstalled={() => {
         onChanged()
@@ -745,37 +742,4 @@ function leaveToPlugins(nav: ReturnType<typeof usePhoneSheetNav>) {
 function sheetDepth() {
   const value = (history.state as Record<string, unknown> | null)?.settingsSheet
   return typeof value === 'number' ? value : 0
-}
-
-function statusDot(state: ConnectorState) {
-  switch (state) {
-    case 'connected':
-      return 'bg-success'
-    case 'needs-auth':
-    case 'failed':
-      return 'bg-destructive'
-    case 'pending-approval':
-      return 'bg-warning'
-    default:
-      return 'bg-muted-foreground'
-  }
-}
-
-function statusLabel(state: ConnectorState) {
-  switch (state) {
-    case 'connected':
-      return 'Connected'
-    case 'needs-auth':
-      return 'Needs Sign-In'
-    case 'failed':
-      return 'Failed'
-    case 'disabled':
-      return 'Off'
-    case 'pending-approval':
-      return 'Needs Review'
-    case 'checking':
-      return 'Checking'
-    case 'available':
-      return 'Not Connected'
-  }
 }
