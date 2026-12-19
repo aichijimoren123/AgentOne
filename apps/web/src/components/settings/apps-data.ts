@@ -155,8 +155,6 @@ export function appsPageTitle(subpath: string, items: Connector[]): string | und
       return `Sign In to ${name}`
     case 'token':
       return item?.mcp?.auth === 'key' ? 'Add Key' : 'Add Token'
-    case 'tools':
-      return 'Tools'
     case 'add':
       return key ? `Install ${name}` : 'Add Plugin'
     case 'plugin':

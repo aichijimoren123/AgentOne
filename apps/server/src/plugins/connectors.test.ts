@@ -6,6 +6,7 @@ import {
   canonicalMcpUrl,
   mergeConnectors,
   mergePluginFromRecord,
+  pluginServers,
   serversForConnectors,
   type MergePlugin,
   type MergeServer,
@@ -196,5 +197,36 @@ test('a git source on GitHub reads as github:owner/repo', () => {
     publisher: 'Ada',
     source: 'github:acme/demo/plugins/demo#v1',
     ok: true,
+  })
+})
+
+test('an installed plugin lists its MCP servers with their tools, and reads by its display name', () => {
+  const listed = [
+    {
+      ...server({ name: 'cloudflare__api', tools: [{ name: 'deploy' }, { name: 'list_zones' }] }),
+      pluginName: 'cloudflare',
+    },
+    { ...server({ name: 'cloudflare__docs', state: 'needs-auth', error: 'Sign in first.' }), pluginName: 'cloudflare' },
+    { ...server({ name: 'other', tools: [{ name: 'x' }] }), pluginName: 'other-plugin' },
+    { ...server({ name: 'mine' }), pluginName: null },
+  ]
+  const servers = pluginServers(listed, 'cloudflare')
+  expect(servers).toEqual([
+    { name: 'cloudflare__api', state: 'connected', error: null, tools: ['deploy', 'list_zones'] },
+    { name: 'cloudflare__docs', state: 'needs-auth', error: 'Sign in first.', tools: [] },
+  ])
+
+  const merged = mergeConnectors({
+    catalog: [],
+    servers: [],
+    plugins: [plugin({ name: 'cloudflare', displayName: 'Cloudflare', servers }), plugin({ name: 'plain' })],
+  })
+  const cloudflare = merged.items.find((item) => item.id === 'plugin:cloudflare')!
+  expect(cloudflare.name).toBe('Cloudflare')
+  expect(cloudflare.plugin?.servers).toEqual(servers)
+  // Without a display name the package name stands, and a plugin with no servers lists none.
+  expect(merged.items.find((item) => item.id === 'plugin:plain')).toMatchObject({
+    name: 'plain',
+    plugin: { servers: [] },
   })
 })

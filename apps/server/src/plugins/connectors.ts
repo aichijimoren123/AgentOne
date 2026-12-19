@@ -50,8 +50,18 @@ export type ConnectorDTO = {
     source?: string
     hasHooks: boolean
     pendingApproval: boolean
+    /** The MCP servers it brings, as the probe found them. The plugin's detail lists them with their tools. */
+    servers?: ConnectorPluginServer[]
   }
   keywords: string[]
+}
+
+/** One MCP server a plugin brings: its pi name, how it is doing, and the tools it offers. */
+export type ConnectorPluginServer = {
+  name: string
+  state: ConnectorState
+  error: string | null
+  tools: string[]
 }
 
 export type ConnectorList = {
@@ -76,6 +86,8 @@ export type MergeServer = {
 
 export type MergePlugin = {
   name: string
+  /** `displayName` from plugin.json; the row and the detail read it before the package name. */
+  displayName?: string | null
   enabled: boolean
   pendingApproval: boolean
   ok: boolean
@@ -86,6 +98,7 @@ export type MergePlugin = {
   skillNames: string[]
   error: string | null
   hasIcon: boolean
+  servers?: ConnectorPluginServer[]
 }
 
 /** The host, scheme and path. The query (an API key) and a trailing slash do not make a second server. */
@@ -155,7 +168,31 @@ export function serversForConnectors<T extends MergeServer & { scope: 'user' | '
   return servers.filter((server) => server.scope === 'user' && !server.pluginName)
 }
 
-export function mergePluginFromRecord(record: InstalledPluginRecord): MergePlugin {
+/**
+ * A plugin's MCP servers from the MCP list (`pluginName` set), shaped for its row. The list probes them like
+ * any other server, so state and tools come from there.
+ */
+export function pluginServers(
+  servers: readonly (MergeServer & { pluginName?: string | null })[],
+  pluginName: string,
+): ConnectorPluginServer[] {
+  return servers
+    .filter((server) => server.pluginName === pluginName)
+    .map((server) => {
+      const state = mcpState(server, 'none')
+      return {
+        name: server.name,
+        state,
+        error: state === 'connected' || state === 'disabled' ? null : server.error,
+        tools: server.tools.map((tool) => tool.name),
+      }
+    })
+}
+
+export function mergePluginFromRecord(
+  record: InstalledPluginRecord,
+  servers: ConnectorPluginServer[] = [],
+): MergePlugin {
   const plugin = record.plugin
   const manifest = plugin.ok ? plugin.manifest : null
   const source = formatPluginSource(record.entry.source)
@@ -165,6 +202,7 @@ export function mergePluginFromRecord(record: InstalledPluginRecord): MergePlugi
     : plugin.diagnostics.filter((item) => item.level === 'error').map((item) => item.message)
   return {
     name: record.name,
+    displayName: manifest?.displayName?.trim() || null,
     enabled: record.entry.enabled,
     pendingApproval: record.pendingApproval,
     ok: plugin.ok,
@@ -175,6 +213,7 @@ export function mergePluginFromRecord(record: InstalledPluginRecord): MergePlugi
     skillNames: plugin.ok ? plugin.skills.map((skill) => skill.name) : [],
     error: errors.length > 0 ? errors.join(' ') : null,
     hasIcon: plugin.ok && plugin.icon !== null,
+    servers,
   }
 }
 
@@ -308,7 +347,7 @@ function installedItem(plugin: MergePlugin, featured: FeaturedPlugin | null): Co
   return {
     id: `plugin:${plugin.name}`,
     kind: 'plugin-installed',
-    name: plugin.name,
+    name: plugin.displayName || plugin.name,
     description: plugin.description,
     publisher: plugin.publisher,
     category: featured?.category ?? null,
@@ -324,6 +363,7 @@ function installedItem(plugin: MergePlugin, featured: FeaturedPlugin | null): Co
       source: plugin.source,
       hasHooks: plugin.hasHooks,
       pendingApproval: plugin.pendingApproval,
+      servers: plugin.servers ?? [],
     },
     keywords: plugin.skillNames,
   }

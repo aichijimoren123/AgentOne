@@ -238,6 +238,7 @@ function AppDialog({
     return (
       <AgentPluginDetail
         name={item.plugin.name}
+        servers={item.plugin.servers}
         onChanged={() => apps.reload()}
         onUninstalled={() => {
           apps.reload()
