@@ -146,6 +146,11 @@ function toDetailDTO(
   }
 }
 
+/** Hooks and stdio MCP servers run programs on this machine; a plugin that did not load is treated the same. */
+function runsCode(plugin: LoadedPlugin) {
+  return !plugin.ok || plugin.hooks.length > 0 || plugin.mcpServers.some((server) => server.type === 'stdio')
+}
+
 function handleInstallError(error: unknown): never {
   if (error instanceof HttpError) throw error
   if (error instanceof PluginInstallError) {
@@ -268,40 +273,45 @@ export function mountAgentPluginRoutes(
     }
   })
 
-  app.patch(
-    '/api/plugins/agent/:name',
-    admin.require((c) => `Change settings for plugin "${c.req.param('name')}"`),
-    async (c) => {
-      const name = c.req.param('name')
-      findInstalledOrThrow(name)
-      const body = await readJson(c)
-      if (!body || (typeof body.enabled !== 'boolean' && !Array.isArray(body.disabledSkills))) {
-        throw new HttpError(400, 'Send enabled or disabledSkills.')
+  /**
+   * Turning a plugin off and switching its skills need no code: they take away from what runs here.
+   * Turning on a plugin that runs code on this machine (hooks or a stdio MCP server), or one that did
+   * not load, still goes through the admin gate.
+   */
+  app.patch('/api/plugins/agent/:name', async (c) => {
+    const name = c.req.param('name')
+    const record = findInstalledOrThrow(name)
+    const body = await readJson(c)
+    if (!body || (typeof body.enabled !== 'boolean' && !Array.isArray(body.disabledSkills))) {
+      throw new HttpError(400, 'Send enabled or disabledSkills.')
+    }
+    if (body.enabled === true && !record.entry.enabled && runsCode(record.plugin)) {
+      const denied = await admin.verify(c, `Turn on plugin "${name}" on this machine`)
+      if (denied) return denied
+    }
+    if (typeof body.enabled === 'boolean') {
+      pluginRegistry.setEnabled(name, body.enabled)
+    }
+    if (Array.isArray(body.disabledSkills)) {
+      const current = findInstalledOrThrow(name)
+      const nextDisabled = new Set(body.disabledSkills.filter((s): s is string => typeof s === 'string'))
+      const known = current.plugin.ok ? current.plugin.skills.map((s) => s.name) : []
+      for (const skill of known) {
+        pluginRegistry.setSkillEnabled(name, skill, !nextDisabled.has(skill))
       }
-      if (typeof body.enabled === 'boolean') {
-        pluginRegistry.setEnabled(name, body.enabled)
-      }
-      if (Array.isArray(body.disabledSkills)) {
-        const current = findInstalledOrThrow(name)
-        const nextDisabled = new Set(body.disabledSkills.filter((s): s is string => typeof s === 'string'))
-        const known = current.plugin.ok ? current.plugin.skills.map((s) => s.name) : []
-        for (const skill of known) {
-          pluginRegistry.setSkillEnabled(name, skill, !nextDisabled.has(skill))
-        }
-      }
-      hub.broadcast({ type: 'plugins' })
-      const updated = findInstalledOrThrow(name)
-      return c.json({
-        plugin: toDetailDTO(
-          updated.name,
-          updated.plugin,
-          updated.entry,
-          updated.pendingApproval,
-          hookMonitor.recentFailures(updated.name),
-        ),
-      })
-    },
-  )
+    }
+    hub.broadcast({ type: 'plugins' })
+    const updated = findInstalledOrThrow(name)
+    return c.json({
+      plugin: toDetailDTO(
+        updated.name,
+        updated.plugin,
+        updated.entry,
+        updated.pendingApproval,
+        hookMonitor.recentFailures(updated.name),
+      ),
+    })
+  })
 
   app.post(
     '/api/plugins/agent/:name/update',
@@ -355,19 +365,16 @@ export function mountAgentPluginRoutes(
     },
   )
 
-  app.delete(
-    '/api/plugins/agent/:name',
-    admin.require((c) => `Uninstall plugin "${c.req.param('name')}" from this machine`),
-    (c) => {
-      const name = c.req.param('name')
-      const keepData = c.req.query('keepData') === '1'
-      try {
-        pluginInstaller.uninstallPlugin(name, { keepData })
-        hub.broadcast({ type: 'plugins' })
-        return c.json({ ok: true })
-      } catch (error) {
-        handleInstallError(error)
-      }
-    },
-  )
+  /** Uninstalling takes code away from this machine, so it needs no code; the page confirms it first. */
+  app.delete('/api/plugins/agent/:name', (c) => {
+    const name = c.req.param('name')
+    const keepData = c.req.query('keepData') === '1'
+    try {
+      pluginInstaller.uninstallPlugin(name, { keepData })
+      hub.broadcast({ type: 'plugins' })
+      return c.json({ ok: true })
+    } catch (error) {
+      handleInstallError(error)
+    }
+  })
 }

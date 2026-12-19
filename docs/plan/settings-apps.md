@@ -125,7 +125,7 @@
 
 ### 4.4 连接流程
 
-所有写操作都走现有接口和管理确认（`AdminConfirmProvider`）。非本机设备会弹出确认码输入。
+所有写操作都走现有接口。需要终端确认码（`AdminConfirmProvider`）的只剩会在本机跑代码或挪动凭据的操作：stdio MCP、带 `${VAR}` / `!command` 的配置、把已有凭据的服务器改到别的地址、安装或重新打开带 hooks / stdio MCP 的插件、更新后的重新批准。连接纯 HTTP 服务器和登录不要码；只减不增的操作（关掉、移除、退出登录、卸载插件、关掉插件的技能）也不要码，页面上用确认弹窗代替。
 
 1. **不需要登录的 MCP**（Context7、DeepWiki、Microsoft Learn、Cloudflare Docs）：
    - 点 Connect，调 `PUT /api/plugins/mcp/:name`，`scope: 'user'`，不带 `projectId`（§7.2）；

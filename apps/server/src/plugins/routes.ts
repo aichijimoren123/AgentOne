@@ -19,7 +19,8 @@ import { FEATURED_PLUGINS } from '../agent-plugins/featured.ts'
  * Reads are open to any paired device. Local-command (stdio) MCP servers, configs using `${VAR}` or
  * `!command` expansion, redirecting an existing server's credentials, and switching skills go through
  * the admin gate. Connecting plain HTTP MCP servers (no local command or expansion) works directly
- * from any signed-in device so Settings → Apps does not ask for a terminal code.
+ * from any signed-in device so Settings → Apps does not ask for a terminal code, and so does anything
+ * that only takes away: turning a server off, removing it, signing out.
  */
 
 /** True when a value contains no `${VAR}` or `!command` syntax that pi would expand or run. */
@@ -167,17 +168,14 @@ export function mountPluginRoutes(
     return c.json(await mcp.list(cwd, true))
   })
 
-  app.delete(
-    '/api/plugins/mcp/:name',
-    admin.require((c) => `Remove the MCP server "${c.req.param('name')}" from this machine`),
-    async (c) => {
-      const scope = c.req.query('scope') === 'project' ? 'project' : 'user'
-      const cwd = configDir(c.req.query('projectId'), scope)
-      edit(() => mcp.remove(cwd, c.req.param('name'), scope))
-      hub.broadcast({ type: 'plugins' })
-      return c.json(await mcp.list(cwd, true))
-    },
-  )
+  /** Removing a server takes it away from this machine, so it needs no code; the page confirms it first. */
+  app.delete('/api/plugins/mcp/:name', async (c) => {
+    const scope = c.req.query('scope') === 'project' ? 'project' : 'user'
+    const cwd = configDir(c.req.query('projectId'), scope)
+    edit(() => mcp.remove(cwd, c.req.param('name'), scope))
+    hub.broadcast({ type: 'plugins' })
+    return c.json(await mcp.list(cwd, true))
+  })
 
   /** On or off without removing the entry. Turning a stdio server back on still needs admin confirmation. */
   app.patch('/api/plugins/mcp/:name', async (c) => {
@@ -291,16 +289,12 @@ export function mountPluginRoutes(
     return c.json({ ok: true })
   })
 
-  /** Deletes the stored tokens, as `pi mcp logout` does. Admin action: it changes this machine. */
-  app.delete(
-    '/api/plugins/mcp/:name/credentials',
-    admin.require((c) => `Sign out of the MCP server "${c.req.param('name')}" on this machine`),
-    async (c) => {
-      const cwd = configDir(c.req.query('projectId'))
-      const result = mcpOAuth.signOut(cwd, c.req.param('name'))
-      if ('error' in result) return c.json({ error: result.error }, 400)
-      hub.broadcast({ type: 'plugins' })
-      return c.json(await mcp.list(cwd, true))
-    },
-  )
+  /** Deletes the stored tokens, as `pi mcp logout` does. It only takes access away, so it needs no code. */
+  app.delete('/api/plugins/mcp/:name/credentials', async (c) => {
+    const cwd = configDir(c.req.query('projectId'))
+    const result = mcpOAuth.signOut(cwd, c.req.param('name'))
+    if ('error' in result) return c.json({ error: result.error }, 400)
+    hub.broadcast({ type: 'plugins' })
+    return c.json(await mcp.list(cwd, true))
+  })
 }

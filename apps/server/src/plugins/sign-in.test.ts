@@ -273,6 +273,27 @@ test('starting a sign-in for a plain HTTP server from another device needs no ad
   )
 })
 
+test('signing out from another device needs no admin code', async () => {
+  const cookie = await pair()
+  const id = await projectId(cookie)
+  const started = await post(`/api/plugins/mcp/notes/sign-in`, { projectId: id }, cookie)
+  const signIn = (await started.json()) as { id: string; authorizationUrl: string }
+  const approved = await fetch(signIn.authorizationUrl, { redirect: 'manual' })
+  await post(`/api/plugins/mcp/sign-in/${signIn.id}/paste`, { url: approved.headers.get('location') }, cookie)
+  await waitForStatus(cookie, signIn.id, ['done'])
+
+  const phone = await pair('Phone')
+  const out = await desk.app.request(
+    `/api/plugins/mcp/notes/credentials?projectId=${id}`,
+    { method: 'DELETE', headers: { cookie: phone } },
+    from('192.168.1.23'),
+  )
+  expect(out.status).toBe(200)
+  expect(adminCodes).toHaveLength(0)
+  const notes = ((await out.json()) as { servers: McpServerDTO[] }).servers.find((server) => server.name === 'notes')
+  expect(notes?.signedIn).toBe(false)
+})
+
 test('starting a sign-in for an unknown server is a 400 with a readable reason', async () => {
   const cookie = await pair()
   const id = await projectId(cookie)

@@ -470,6 +470,32 @@ test('plain HTTP MCP servers connect from another device without an admin code, 
   expect(adminCodes).toHaveLength(5)
 }, 30_000)
 
+test('from another device, removing an MCP server and turning one off need no code', async () => {
+  const localCookie = await pair()
+  const added = await post(
+    '/api/plugins/mcp/local',
+    { scope: 'user', config: { command: process.execPath, args: [NOTES_SERVER] } },
+    localCookie,
+    { method: 'PUT' },
+  )
+  expect(added.status).toBe(200)
+
+  const cookie = await pair('Phone')
+  const off = await post('/api/plugins/mcp/local', { scope: 'user', enabled: false }, cookie, {
+    method: 'PATCH',
+    address: PHONE,
+  })
+  expect(off.status).toBe(200)
+  const removed = await desk.app.request(
+    '/api/plugins/mcp/local?scope=user',
+    { method: 'DELETE', headers: { cookie } },
+    from(PHONE),
+  )
+  expect(removed.status).toBe(200)
+  expect(JSON.parse(readFileSync(userMcpFile(), 'utf8')).mcpServers.local).toBeUndefined()
+  expect(adminCodes).toHaveLength(0)
+}, 30_000)
+
 // Skills
 
 test('the skills list covers user, project and package skills, and says which are off', async () => {

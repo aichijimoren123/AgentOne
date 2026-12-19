@@ -312,6 +312,51 @@ test('remote device install with hooks or stdio MCP requires admin code even whe
   expect(skillOk.status).toBe(200)
 })
 
+test('from another device, turning a plugin off, switching its skills and uninstalling need no code; turning on one that runs code does', async () => {
+  const localCookie = await pair(LOCAL)
+  const remoteCookie = await pair(REMOTE)
+
+  // A plugin with a stdio MCP server and a skill, installed on this machine.
+  const src = join(dir, 'runs-code')
+  mkdirSync(join(src, 'bin'), { recursive: true })
+  mkdirSync(join(src, 'skills', 'sk'), { recursive: true })
+  writeFileSync(join(src, 'plugin.json'), JSON.stringify({ $schema: PLUGIN_SCHEMA_1_1, name: 'runs-code' }))
+  writeFileSync(join(src, 'bin', 'srv'), '#!/bin/sh\nexit 0\n')
+  chmodSync(join(src, 'bin', 'srv'), 0o755)
+  writeFileSync(
+    join(src, 'mcp.json'),
+    JSON.stringify({ $schema: MCP_SCHEMA_1_1, mcpServers: { srv: { type: 'stdio', command: './bin/srv' } } }),
+  )
+  writeFileSync(join(src, 'skills', 'sk', 'SKILL.md'), '---\nname: sk\ndescription: A skill.\n---\nHi\n')
+  const preview = (await (
+    await req('/api/plugins/agent/preview', { body: { source: src }, cookie: localCookie })
+  ).json()) as any
+  expect(
+    (await req('/api/plugins/agent/install', { body: { previewId: preview.previewId }, cookie: localCookie })).status,
+  ).toBe(200)
+
+  const remote = (path: string, method: string, body?: unknown) =>
+    req(path, { method, body, cookie: remoteCookie, ip: REMOTE })
+
+  // Skills and turning it off take away from what runs here: no code.
+  expect((await remote('/api/plugins/agent/runs-code', 'PATCH', { disabledSkills: ['sk'] })).status).toBe(200)
+  expect((await remote('/api/plugins/agent/runs-code', 'PATCH', { enabled: false })).status).toBe(200)
+  expect(notices).toHaveLength(0)
+
+  // Turning it back on starts its stdio server again: that needs the code from this machine.
+  const denied = await remote('/api/plugins/agent/runs-code', 'PATCH', { enabled: true })
+  expect(denied.status).toBe(403)
+  expect(((await denied.json()) as any).code).toBe('admin_confirmation_required')
+  expect(notices).toHaveLength(1)
+
+  // Uninstalling, data and all, needs no code.
+  const installedDir = join(pluginsDir, 'runs-code')
+  expect(existsSync(installedDir)).toBe(true)
+  expect((await remote('/api/plugins/agent/runs-code', 'DELETE')).status).toBe(200)
+  expect(existsSync(installedDir)).toBe(false)
+  expect(notices).toHaveLength(1)
+})
+
 test('an update that changes code a hook or MCP server runs through an interpreter needs approval; docs and skills do not', async () => {
   const src = join(dir, 'interp-plug')
   const write = (rel: string, text: string) => {
