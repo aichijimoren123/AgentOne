@@ -378,8 +378,6 @@ export function buildApp(options: BuildOptions) {
     attachments,
     uploads,
     admin,
-    // A terminal only runs after `link.json` exists, so every request here is to an already-bound host.
-    boundHost: identity === 'link',
     piSync: {
       db,
       agentDir: options.agentDir,

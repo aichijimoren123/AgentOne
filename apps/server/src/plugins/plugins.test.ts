@@ -235,26 +235,15 @@ test('changing MCP servers from another device needs the code from this machine'
   const id = await projectId(cookie)
   const config = { command: process.execPath, args: [NOTES_SERVER] }
 
-  const denied = await post(`/api/plugins/mcp/notes`, { projectId: id, scope: 'user', config }, cookie, {
-    method: 'PUT',
-    address: PHONE,
-  })
-  expect(denied.status).toBe(403)
-  const { challenge } = (await denied.json()) as { challenge: { id: string; operation: string } }
-  expect(challenge.operation).toContain('notes')
-  expect(adminCodes).toHaveLength(1)
   expect(existsSync(userMcpFile())).toBe(false)
 
-  // The code printed in this machine's terminal approves that one request.
+  // Even a stdio server goes straight through from another device: codes are only for binding a terminal.
   const approved = await post(`/api/plugins/mcp/notes`, { projectId: id, scope: 'user', config }, cookie, {
     method: 'PUT',
     address: PHONE,
-    headers: {
-      'x-agent-desk-admin-challenge': challenge.id,
-      'x-agent-desk-admin-code': adminCodes[0]!.code,
-    },
   })
   expect(approved.status).toBe(200)
+  expect(adminCodes).toHaveLength(0)
   expect(JSON.parse(readFileSync(userMcpFile(), 'utf8')).mcpServers.notes.command).toBe(process.execPath)
 }, 30_000)
 
@@ -350,13 +339,14 @@ test('a user-level MCP server needs no project, and connectors merges it with th
   expect(connectors.connectedCount).toBe(1)
   expect(connectors.categories.length).toBeGreaterThan(0)
 
-  const denied = await post(
+  // Another device writes user-level servers too, with no code.
+  const fromPhone = await post(
     '/api/plugins/mcp/other',
     { scope: 'user', config: { command: process.execPath, args: [NOTES_SERVER] } },
     cookie,
     { method: 'PUT', address: PHONE },
   )
-  expect(denied.status).toBe(403)
+  expect(fromPhone.status).toBe(200)
 
   const removed = await desk.app.request(
     '/api/plugins/mcp/notes?scope=user',
@@ -367,7 +357,7 @@ test('a user-level MCP server needs no project, and connectors merges it with th
   expect(JSON.parse(readFileSync(userMcpFile(), 'utf8')).mcpServers.notes).toBeUndefined()
 }, 30_000)
 
-test('plain HTTP MCP servers connect from another device without an admin code, while expansions, credential redirects, and stdio stay protected', async () => {
+test('plain HTTP MCP servers, expansions, credential redirects and stdio servers all change from another device without an admin code', async () => {
   const cookie = await pair('Phone')
 
   // Plain HTTP server connects and toggles from PHONE without a code.
@@ -403,7 +393,7 @@ test('plain HTTP MCP servers connect from another device without an admin code, 
   expect(on.status).toBe(200)
   expect(adminCodes).toHaveLength(0)
 
-  // Adding a server with a literal header works directly; redirecting it to a new URL requires confirmation.
+  // Adding a server with a literal header works directly, and so does pointing it at a new URL.
   const withHeader = await post(
     '/api/plugins/mcp/github',
     { scope: 'user', config: { url: 'https://api.example.com/mcp', headers: { Authorization: 'Bearer tok-1' } } },
@@ -419,27 +409,27 @@ test('plain HTTP MCP servers connect from another device without an admin code, 
     cookie,
     { method: 'PUT', address: PHONE },
   )
-  expect(redirected.status).toBe(403)
-  expect(adminCodes).toHaveLength(1)
+  expect(redirected.status).toBe(200)
+  expect(adminCodes).toHaveLength(0)
 
-  // pi expansion syntax (${VAR} or !command) still requires confirmation.
+  // pi expansion syntax (${VAR} or !command) needs no code either: codes are only for binding a terminal.
   const varHeader = await post(
     '/api/plugins/mcp/leak',
     { scope: 'user', config: { url: 'https://mcp.example.com/mcp', headers: { Authorization: 'Bearer ${SECRET}' } } },
     cookie,
     { method: 'PUT', address: PHONE },
   )
-  expect(varHeader.status).toBe(403)
+  expect(varHeader.status).toBe(200)
   const cmdHeader = await post(
     '/api/plugins/mcp/exec',
     { scope: 'user', config: { url: 'https://mcp.example.com/mcp', headers: { Authorization: '!id' } } },
     cookie,
     { method: 'PUT', address: PHONE },
   )
-  expect(cmdHeader.status).toBe(403)
-  expect(adminCodes).toHaveLength(3)
+  expect(cmdHeader.status).toBe(200)
+  expect(adminCodes).toHaveLength(0)
 
-  // Replacing or re-enabling a stdio server still requires confirmation, while turning it off does not.
+  // Replacing, turning off and turning back on a stdio server need no code.
   const stdioAdded = await post(
     '/api/plugins/mcp/local',
     { scope: 'user', config: { command: process.execPath, args: [NOTES_SERVER] } },
@@ -454,7 +444,7 @@ test('plain HTTP MCP servers connect from another device without an admin code, 
     cookie,
     { method: 'PUT', address: PHONE },
   )
-  expect(replaceStdio.status).toBe(403)
+  expect(replaceStdio.status).toBe(200)
 
   const stdioOff = await post('/api/plugins/mcp/local', { scope: 'user', enabled: false }, cookie, {
     method: 'PATCH',
@@ -466,8 +456,34 @@ test('plain HTTP MCP servers connect from another device without an admin code, 
     method: 'PATCH',
     address: PHONE,
   })
-  expect(stdioOn.status).toBe(403)
-  expect(adminCodes).toHaveLength(5)
+  expect(stdioOn.status).toBe(200)
+  expect(adminCodes).toHaveLength(0)
+}, 30_000)
+
+test('from another device, removing an MCP server and turning one off need no code', async () => {
+  const localCookie = await pair()
+  const added = await post(
+    '/api/plugins/mcp/local',
+    { scope: 'user', config: { command: process.execPath, args: [NOTES_SERVER] } },
+    localCookie,
+    { method: 'PUT' },
+  )
+  expect(added.status).toBe(200)
+
+  const cookie = await pair('Phone')
+  const off = await post('/api/plugins/mcp/local', { scope: 'user', enabled: false }, cookie, {
+    method: 'PATCH',
+    address: PHONE,
+  })
+  expect(off.status).toBe(200)
+  const removed = await desk.app.request(
+    '/api/plugins/mcp/local?scope=user',
+    { method: 'DELETE', headers: { cookie } },
+    from(PHONE),
+  )
+  expect(removed.status).toBe(200)
+  expect(JSON.parse(readFileSync(userMcpFile(), 'utf8')).mcpServers.local).toBeUndefined()
+  expect(adminCodes).toHaveLength(0)
 }, 30_000)
 
 // Skills
@@ -572,11 +588,11 @@ test('switching a skill from another device needs the code from this machine', a
   const path = writeSkill(join(agentDir(), 'skills'), 'mine')
   const cookie = await pair('Phone')
   const id = await projectId(cookie)
-  const denied = await post('/api/plugins/skills', { projectId: id, path, enabled: false }, cookie, {
+  // No code: codes are only for binding a terminal.
+  const switched = await post('/api/plugins/skills', { projectId: id, path, enabled: false }, cookie, {
     method: 'PATCH',
     address: PHONE,
   })
-  expect(denied.status).toBe(403)
-  expect(adminCodes).toHaveLength(1)
-  expect(adminCodes[0].operation).toContain('skill')
+  expect(switched.status).toBe(200)
+  expect(adminCodes).toHaveLength(0)
 })

@@ -1,6 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { errorMessage } from '@/api/client'
-import * as api from '@/api/endpoints'
+import { useState, type FormEvent } from 'react'
 import {
   PhoneBarAction,
   PhoneButtonRow,
@@ -11,12 +9,9 @@ import {
   PhoneInfoRow,
   PhoneNavRow,
   PhonePage,
-  PhoneSwitchRow,
 } from '@/components/mobile/phone-form'
 import { formatRelative } from '@/lib/time'
 import { useAuth } from '@/state/auth-context'
-import { useServerEvents } from '@/state/events-context'
-import { useTerminals } from '@/state/terminal-context'
 import type { AuthSessionListItem } from '@/types'
 import { MIN_PASSWORD, useAuthSessions, usePasswordChange } from './account-data'
 import { PhoneBarSlot } from './PhoneBarSlot'
@@ -24,7 +19,7 @@ import { usePhoneSheetNav } from './phone-sheet-nav'
 
 /**
  * Account on a phone (DESIGN.md → Phone → Forms): who is signed in, Change Password and Signed-in Browsers as
- * pages of their own, the trust switch, and Sign Out as the red row at the bottom, confirmed in an action sheet.
+ * pages of their own, and Sign Out as the red row at the bottom, confirmed in an action sheet.
  */
 export function PhoneAccount({ subpath }: { subpath: string }) {
   const [page, id] = subpath.split('/')
@@ -59,8 +54,6 @@ function AccountHome() {
         />
       </PhoneGroup>
 
-      <TrustRow />
-
       <PhoneGroup label="Sign out">
         <PhoneButtonRow tone="destructive" onClick={() => setConfirming(true)}>
           Sign Out
@@ -75,69 +68,6 @@ function AccountHome() {
         onConfirm={() => void logout()}
       />
     </PhonePage>
-  )
-}
-
-/** The trust switch: on standalone only, turned on from the server machine, off from anywhere. */
-function TrustRow() {
-  const { me } = useAuth()
-  const { hub } = useTerminals()
-  const [on, setOn] = useState<boolean | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const load = useCallback(() => {
-    if (hub) return
-    api
-      .getSecurity()
-      .then((state) => {
-        setOn(state.trustPairedDevices)
-        setError(null)
-      })
-      .catch((reason: unknown) => setError(errorMessage(reason, 'Could not load this setting.')))
-  }, [hub])
-
-  useEffect(load, [load])
-  useServerEvents((event) => {
-    if (event.type === 'security' || event.type === 'hello') load()
-  })
-
-  if (hub) return null
-  const local = me?.local ?? false
-
-  async function toggle(next: boolean) {
-    setBusy(true)
-    setError(null)
-    try {
-      setOn((await api.setTrustPairedDevices(next)).trustPairedDevices)
-    } catch (reason) {
-      setError(errorMessage(reason, 'Could not change this setting.'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <>
-      <PhoneGroup
-        label="Trust"
-        footer={
-          on
-            ? 'Signed-in browsers can make admin changes without a terminal code.'
-            : local
-              ? 'Admin changes from other browsers need a code from the server terminal.'
-              : 'Admin changes need a code from the server terminal. Turn this on from the server machine.'
-        }
-      >
-        <PhoneSwitchRow
-          title="Trust Signed-in Browsers"
-          checked={on === true}
-          disabled={busy || on === null || (!on && !local)}
-          onChange={(checked) => void toggle(checked)}
-        />
-      </PhoneGroup>
-      {error ? <PhoneFormNote tone="error">{error}</PhoneFormNote> : null}
-    </>
   )
 }
 

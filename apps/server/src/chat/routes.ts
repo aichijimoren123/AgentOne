@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs'
 import { HttpError } from '../agent/agent.ts'
-import { approvalRank, isApprovalMode } from '../agent/permissions.ts'
+import { isApprovalMode } from '../agent/permissions.ts'
 import { clipText, readJsonBody as readJson } from '../http/body.ts'
 import type { App, Services } from '../http/context.ts'
 import { isThinkingLevel } from '../models/models.ts'
@@ -41,7 +41,7 @@ import {
 /** Chats: creating and changing them, sending messages, approvals, and their live streams. */
 export function mountChatRoutes(
   app: App,
-  { db, hub, agent, waker, tasks, attachments, uploads, admin, boundHost, piSync, streams, shells, dataDir }: Services,
+  { db, hub, agent, waker, tasks, attachments, uploads, piSync, streams, shells, dataDir }: Services,
 ) {
   // Index only: titles and previews, not transcript bodies. `fast=1` skips fs scan (SQLite state DB only).
   // Optional `limit` / `cursor` / `projectId` / `q` enable Codex-style keyset-paginated listing.
@@ -86,10 +86,6 @@ export function mountChatRoutes(
         return c.json({ error: 'approvalMode must be ask, auto, or full.' }, 400)
       }
       approvalMode = body.approvalMode
-    }
-    if (needsApprovalCode(approvalMode, 'ask', boundHost)) {
-      const denied = await admin.verify(c, describeApprovalAction(approvalMode))
-      if (denied) return denied
     }
     const title = clipText(body?.title, 120) ?? 'New chat'
     let session = createSession(db, projectId, title, approvalMode)
@@ -138,10 +134,6 @@ export function mountChatRoutes(
         return c.json({ error: 'approvalMode must be ask, auto, or full.' }, 400)
       }
       nextApproval = body.approvalMode
-      if (needsApprovalCode(nextApproval, existing.approvalMode, boundHost)) {
-        const denied = await admin.verify(c, describeApprovalAction(nextApproval, existing.title))
-        if (denied) return denied
-      }
     }
     let session = existing
     if (title) {
@@ -479,25 +471,6 @@ function historyParams(c: { req: { query: (name: string) => string | undefined }
     view: c.req.query('view'),
     toolView: c.req.query('toolView'),
   }
-}
-
-/**
- * Raising a chat's approval mode prints a one-time code on the terminal, except Full access on a
- * host that is already bound. That bind (`terminal join --code`, or the legacy join confirmation)
- * is the risk acceptance: any signed-in client may then grant Full access without touching the
- * machine again. Approve for me, other admin actions, and a standalone desk still ask for the code.
- * Lowering the mode never does.
- */
-function needsApprovalCode(next: ApprovalMode, current: ApprovalMode, boundHost: boolean) {
-  if (approvalRank(next) <= approvalRank(current)) return false
-  return !(boundHost && next === 'full')
-}
-
-function describeApprovalAction(mode: ApprovalMode, title?: string) {
-  const target = title ? ` in "${title}"` : ''
-  return mode === 'full'
-    ? `Grant Full access (run commands and edit any file without asking)${target}`
-    : `Enable Auto-approve for safe workspace edits and commands${target}`
 }
 
 /** Files one message can carry (docs/plan/file-attachments.md §8 Q1). */

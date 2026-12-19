@@ -136,7 +136,7 @@ export function useEnabledModels() {
   return { allModels, defaultModel, modelsLoaded, enabledOf, enabledCount, save, enableAll, makeDefault, error }
 }
 
-/** Saves a provider's key. From another device the save asks for the terminal code first. */
+/** Saves a provider's key. */
 export function useSaveKey(provider: Provider | undefined, onSaved: () => Promise<void>) {
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)

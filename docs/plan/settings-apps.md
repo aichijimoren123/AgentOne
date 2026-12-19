@@ -125,7 +125,7 @@
 
 ### 4.4 连接流程
 
-所有写操作都走现有接口和管理确认（`AdminConfirmProvider`）。非本机设备会弹出确认码输入。
+所有写操作都走现有接口，任何已登录设备都直接生效，不要终端确认码（2026-12-19 起，确认码只在绑定终端时用，见 `trusted-devices.md`）。移除、退出登录、卸载用页面上的确认弹窗。
 
 1. **不需要登录的 MCP**（Context7、DeepWiki、Microsoft Learn、Cloudflare Docs）：
    - 点 Connect，调 `PUT /api/plugins/mcp/:name`，`scope: 'user'`，不带 `projectId`（§7.2）；

@@ -5,6 +5,9 @@ import { hashesEqual, sha256 } from '../db/ids.ts'
 import type { DeviceDTO } from '../types.ts'
 
 /**
+ * Not used by any route since 2026-12-19: codes are only for binding a terminal (`link/gateway.ts`), and
+ * every signed-in device acts directly. Kept as a library so a route can opt back in.
+ *
  * Admin actions (install plugins, change model sources, add projects, revoke devices) can run code
  * or spend credentials on this machine. A browser on this machine may do them directly. Any other
  * paired device has to type a one-time code that the server prints in its terminal, and that code

@@ -245,7 +245,7 @@ test('git install and update: skill-only change applies immediately, hook change
   repo.remove()
 })
 
-test('remote device install with hooks or stdio MCP requires admin code even when trustPairedDevices is enabled', async () => {
+test('remote device install with hooks or stdio MCP needs no admin code, with or without trustPairedDevices', async () => {
   const localCookie = await pair(LOCAL)
   const remoteCookie = await pair(REMOTE)
 
@@ -274,27 +274,14 @@ test('remote device install with hooks or stdio MCP requires admin code even whe
     await req('/api/plugins/agent/preview', { body: { source: mcpPlugDir }, cookie: remoteCookie, ip: REMOTE })
   ).json()) as any
 
-  // Install requires admin code despite trustPairedDevices=true
-  const deniedRes = await req('/api/plugins/agent/install', {
-    body: { previewId: preview.previewId },
-    cookie: remoteCookie,
-    ip: REMOTE,
-  })
-  expect(deniedRes.status).toBe(403)
-  const challenge = (await deniedRes.json()) as any
-  expect(challenge.code).toBe('admin_confirmation_required')
-  const code = notices.at(-1)!.code
-
+  // Installs directly: codes are only for binding a terminal.
   const okRes = await req('/api/plugins/agent/install', {
     body: { previewId: preview.previewId },
     cookie: remoteCookie,
     ip: REMOTE,
-    headers: {
-      'x-agent-desk-admin-challenge': challenge.challenge.id,
-      'x-agent-desk-admin-code': code,
-    },
   })
   expect(okRes.status).toBe(200)
+  expect(notices).toHaveLength(0)
 
   // Skills-only plugin can install remotely under trustPairedDevices=true without code
   const skillPlugDir = join(dir, 'skill-only')
@@ -310,6 +297,47 @@ test('remote device install with hooks or stdio MCP requires admin code even whe
     ip: REMOTE,
   })
   expect(skillOk.status).toBe(200)
+})
+
+test("from another device, switching a plugin's skills, turning it off and on, and uninstalling need no code", async () => {
+  const localCookie = await pair(LOCAL)
+  const remoteCookie = await pair(REMOTE)
+
+  // A plugin with a stdio MCP server and a skill, installed on this machine.
+  const src = join(dir, 'runs-code')
+  mkdirSync(join(src, 'bin'), { recursive: true })
+  mkdirSync(join(src, 'skills', 'sk'), { recursive: true })
+  writeFileSync(join(src, 'plugin.json'), JSON.stringify({ $schema: PLUGIN_SCHEMA_1_1, name: 'runs-code' }))
+  writeFileSync(join(src, 'bin', 'srv'), '#!/bin/sh\nexit 0\n')
+  chmodSync(join(src, 'bin', 'srv'), 0o755)
+  writeFileSync(
+    join(src, 'mcp.json'),
+    JSON.stringify({ $schema: MCP_SCHEMA_1_1, mcpServers: { srv: { type: 'stdio', command: './bin/srv' } } }),
+  )
+  writeFileSync(join(src, 'skills', 'sk', 'SKILL.md'), '---\nname: sk\ndescription: A skill.\n---\nHi\n')
+  const preview = (await (
+    await req('/api/plugins/agent/preview', { body: { source: src }, cookie: localCookie })
+  ).json()) as any
+  expect(
+    (await req('/api/plugins/agent/install', { body: { previewId: preview.previewId }, cookie: localCookie })).status,
+  ).toBe(200)
+
+  const remote = (path: string, method: string, body?: unknown) =>
+    req(path, { method, body, cookie: remoteCookie, ip: REMOTE })
+
+  // No code for any of it: codes are only for binding a terminal.
+  expect((await remote('/api/plugins/agent/runs-code', 'PATCH', { disabledSkills: ['sk'] })).status).toBe(200)
+  expect((await remote('/api/plugins/agent/runs-code', 'PATCH', { enabled: false })).status).toBe(200)
+  expect(notices).toHaveLength(0)
+
+  expect((await remote('/api/plugins/agent/runs-code', 'PATCH', { enabled: true })).status).toBe(200)
+
+  // Uninstalling, data and all.
+  const installedDir = join(pluginsDir, 'runs-code')
+  expect(existsSync(installedDir)).toBe(true)
+  expect((await remote('/api/plugins/agent/runs-code', 'DELETE')).status).toBe(200)
+  expect(existsSync(installedDir)).toBe(false)
+  expect(notices).toHaveLength(0)
 })
 
 test('an update that changes code a hook or MCP server runs through an interpreter needs approval; docs and skills do not', async () => {

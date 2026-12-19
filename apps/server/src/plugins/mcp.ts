@@ -488,13 +488,7 @@ export function createMcpService({ agentDir, env = process.env, signedIn, plugin
     cached = null
   }
 
-  /** The stored entry for one server, or null when it is not in that file. */
-  function getConfig(cwd: string, name: string, scope: Scope): Record<string, unknown> | null {
-    const existing = serverNames(readJsonObject(fileOf(cwd, scope)))[name]
-    return existing ? structuredClone(existing) : null
-  }
-
-  return { list, getConfig, save, setEnabled, remove }
+  return { list, save, setEnabled, remove }
 }
 
 /** Names of `env` or `headers` entries. Their values stay on this machine. */
