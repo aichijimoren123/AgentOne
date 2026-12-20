@@ -112,7 +112,7 @@ bun run check
 - 斜杠命令：在输入框开头打 `/` 弹出命令列表（方向键选、Enter / Tab 确认、Esc 关闭），也可以从 “+” 打开；手机上 “+” 是一个可搜索的底部抽屉。内置 `/compact`（压缩上下文，显示已用百分比）、`/model`、`/new`、`/images`、代理工作时的 `/stop`；另外列出 pi 在项目 `.pi/` 和 `~/.pi/agent` 里找到的 prompt 模板（`/name`）和技能（`/skill:name`），选中后填入输入框，发送时由 pi 展开
 - 登录后才能访问接口；旧浏览器配对 cookie 升级后自动失效，重新登录即可
 - 设置页（左下角菜单 → Settings）：**Account** 里登出、修改密码与管理已登录浏览器会话；**Hosts** 里查看、重命名、移除和通过 `--code` 添加宿主机；进入具体机器后还有 General、Models、Background 与 Activity
-- Plugins 页（侧栏 → Plugins，`#/plugins/mcps|skills`）：这台机器上 agent 能用到的 MCP 服务器和技能，配的是 `pi` 自己读的那几个文件，所以命令行看到的一样。**MCPs**：增删改、开关、工具列表（以及工具怎么提供给模型）、粘贴 Claude Desktop / Cursor / VS Code 的 JSON 导入，还有一份常用服务器清单一键添加；需要 OAuth 的在页面里登录（授权页在新标签打开，回来粘贴地址栏；浏览器就在这台机器上时自动完成），也能登出。`env`、`headers` 里的值一律不返回，只给名字。**Skills**：用户目录、项目和包里带的技能列在一处，能开关（写的是 pi 的 `/resources` 用的过滤条目），能读 `SKILL.md` 正文，加载出错的排在最上面。任何已登录设备都能直接改配置、登录，不要终端确认码
+- Plugins 页（侧栏 → Plugins，`#/plugins/mcps|skills`）：这台机器上 agent 能用到的 MCP 服务器和技能，配的是 `pi` 自己读的那几个文件，所以命令行看到的一样。**MCPs**：增删改、开关、工具列表（以及工具怎么提供给模型）、粘贴 Claude Desktop / Cursor / VS Code 的 JSON 导入，还有一份常用服务器清单一键添加；需要 OAuth 的在页面里登录：经中心（如 xbots.now）连接的宿主机上，授权页在新标签打开，点授权后经中心回到这台宿主机，自动完成，不用粘贴任何东西（授权页上显示的应用名是 Agent Desk）；单机版在新标签授权后把地址栏粘贴回来，浏览器就在这台机器上时自动完成。也能登出。`env`、`headers` 里的值一律不返回，只给名字。**Skills**：用户目录、项目和包里带的技能列在一处，能开关（写的是 pi 的 `/resources` 用的过滤条目），能读 `SKILL.md` 正文，加载出错的排在最上面。任何已登录设备都能直接改配置、登录，不要终端确认码
 - 管理操作（添加项目、保存或删除 API key、GitHub token、Webhook、改 MCP 服务器、登录 MCP、开关技能、安装和卸载 Agent Plugins、调高权限）：任何已登录设备直接生效，不分本机、手机还是经中心转发。终端确认码只在绑定终端时使用。账号密码和登录会话是唯一的保护，不认识的浏览器请在 Settings → Account → Signed-in browsers 里吊销
 - 已登录浏览器共享事件流（`/api/events`），宿主机上线/离线与同宿主机的新建或改名对话会实时更新
 
