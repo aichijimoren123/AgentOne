@@ -885,9 +885,13 @@ export function setSkillEnabled(projectId: string, path: string, enabled: boolea
 
 // Signing in to an OAuth-protected MCP server (docs/plan/plugins-and-models.md, D6)
 
-/** Starts a sign-in: open `authorizationUrl`, then paste the address bar back. */
+/**
+ * Starts a sign-in: open `authorizationUrl`. `mode` `callback` (a host behind a hub): the provider sends the
+ * browser back through the hub and the sign-in finishes by itself. `paste` (or missing, from an older host):
+ * paste the address bar back, unless the browser runs on the host (docs/plan/mcp-oauth-hub-callback.md).
+ */
 export function startMcpSignIn(projectId: string | null, name: string) {
-  return request<{ id: string; authorizationUrl: string; redirectUrl: string }>(
+  return request<{ id: string; authorizationUrl: string; redirectUrl: string; mode?: 'callback' | 'paste' }>(
     node(`/api/plugins/mcp/${encodeURIComponent(name)}/sign-in`),
     { method: 'POST', body: json(projectId ? { projectId } : {}) },
   )

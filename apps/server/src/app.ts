@@ -33,7 +33,7 @@ import { createModelService, type ModelService } from './models/models.ts'
 import { mountModelRoutes } from './models/routes.ts'
 import { mountAgentPluginRoutes } from './plugins/agent-plugins-routes.ts'
 import { createMcpService, type McpService } from './plugins/mcp.ts'
-import { createMcpOAuthService, type McpOAuthService } from './plugins/mcp-oauth.ts'
+import { createMcpOAuthService, MCP_OAUTH_CALLBACK_PATH, type McpOAuthService } from './plugins/mcp-oauth.ts'
 import { mountPluginRoutes } from './plugins/routes.ts'
 import { createSkillService, type SkillService } from './plugins/skills.ts'
 import { expandHome } from './projects/folders.ts'
@@ -108,6 +108,11 @@ export type CreateAppOptions = {
   onAdminCode?: (notice: AdminCodeNotice) => void
   /** `link` runs this desk as a hub's terminal: no account auth of its own. Default `cookie`. */
   identity?: Identity
+  /**
+   * The hub's public redirect URI for MCP sign-ins on this terminal (`mcpOAuthCallbackUrl` in
+   * `link/terminal-link.ts`), or null for the loopback one. Asked at each sign-in.
+   */
+  mcpOAuthCallbackUrl?: () => string | null
   /** Where a chat's notification goes. Default: Web Push to this desk's signed-in sessions. */
   notify?: (message: PushMessage) => void
   /** Terminals: shell command, idle timeout, and so on. Tests use a plain `/bin/sh`. */
@@ -176,6 +181,7 @@ export function createApp(options: CreateAppOptions) {
   const mcpOAuth = createMcpOAuthService({
     agentDir: options.agentDir,
     onChange: () => hub.broadcast({ type: 'plugins' }),
+    callbackUrl: options.mcpOAuthCallbackUrl,
   })
   const mcp = createMcpService({
     agentDir: options.agentDir,
@@ -348,8 +354,14 @@ export function buildApp(options: BuildOptions) {
     })
   } else {
     // Requests reach a terminal only through its hub link; the hub names the session that sent them.
+    // Webhook deliveries and the provider's redirect after an MCP sign-in come without one.
     app.use('/api/*', async (c, next) => {
-      if (c.req.path === '/api/health' || c.req.path.startsWith('/api/hooks/')) return next()
+      if (
+        c.req.path === '/api/health' ||
+        c.req.path.startsWith('/api/hooks/') ||
+        c.req.path === MCP_OAUTH_CALLBACK_PATH
+      )
+        return next()
       const device = readLinkedDevice(c.req.header(DEVICE_HEADER))
       if (!device) return c.json({ error: 'Not signed in.' }, 401)
       c.set('device', device)

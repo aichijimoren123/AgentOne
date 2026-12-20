@@ -103,12 +103,15 @@ let list: ConnectorList = {
   errors: [],
 }
 const calls: { method: string; path: string; body: unknown }[] = []
+/** What the host says about the sign-in's redirect: `callback` behind a hub, `paste` (or nothing, older hosts) otherwise. */
+let signInMode: 'callback' | 'paste' | undefined
 
 const realFetch = globalThis.fetch
 const realMatchMedia = window.matchMedia
 
 beforeEach(() => {
   calls.length = 0
+  signInMode = undefined
   list = {
     items: [context7, notion, exa, plugin],
     connectedCount: 1,
@@ -137,7 +140,11 @@ beforeEach(() => {
       return json({
         id: 'flow-1',
         authorizationUrl: 'https://notion.example/auth',
-        redirectUrl: 'http://127.0.0.1/callback',
+        redirectUrl:
+          signInMode === 'callback'
+            ? 'https://xbots.now/api/terminals/t1/plugins/mcp/oauth/callback'
+            : 'http://127.0.0.1/callback',
+        ...(signInMode ? { mode: signInMode } : {}),
       })
     }
     if (bare.includes('/sign-in/') && bare.endsWith('/paste')) return json({ ok: true })
@@ -609,6 +616,49 @@ test('a catalog server shows its account and its tools, and one not added yet sa
   fireEvent.click(within(dialog).getByRole('button', { name: /^Context7/ }))
   expect(within(dialog).getByText('Adds the server. It needs no account.')).toBeTruthy()
   expect(within(dialog).queryByText('MCP Server')).toBeNull()
+})
+
+test('behind a hub, signing in has nothing to paste: open the provider, approve, and it comes back by itself', async () => {
+  signInMode = 'callback'
+  const opened: string[] = []
+  const realOpen = window.open
+  window.open = ((url: string) => {
+    opened.push(url)
+    return null
+  }) as typeof window.open
+  const sources: FakeSource[] = []
+  const RealSource = globalThis.EventSource
+  globalThis.EventSource = class extends FakeSource {
+    constructor(url: string) {
+      super(url)
+      sources.push(this)
+    }
+  } as unknown as typeof EventSource
+
+  try {
+    const dialog = await openApps()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sign In Notion' }))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.getByRole('dialog', { name: 'Sign In to Notion' })).toBeTruthy()
+    // No paste field and no Finish: the provider's redirect finishes it through the hub.
+    expect(within(dialog).queryByRole('button', { name: 'Finish' })).toBeNull()
+    expect(within(dialog).queryByRole('textbox')).toBeNull()
+    expect(within(dialog).getByText('Waiting for Notion…')).toBeTruthy()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open Notion' }))
+    expect(opened).toEqual(['https://notion.example/auth'])
+    expect(calls.some((call) => call.path.includes('/paste'))).toBe(false)
+
+    act(() => sources[0]?.emit({ state: 'done' }))
+    popTo(2)
+    expect(useSettingsSheet.getState().page).toBe('section:apps')
+    expect(within(dialog).getByText('Connected to Notion.')).toBeTruthy()
+  } finally {
+    window.open = realOpen
+    globalThis.EventSource = RealSource
+  }
 })
 
 /** The EventSource the sign-in listens to, with a way for the test to push a status. */

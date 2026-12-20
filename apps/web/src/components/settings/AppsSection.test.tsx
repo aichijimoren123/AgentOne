@@ -46,9 +46,12 @@ const list: ConnectorList = {
 
 const calls: { method: string; path: string; body: unknown }[] = []
 const realFetch = globalThis.fetch
+/** `callback`: the host is behind a hub and the provider's redirect finishes the sign-in. */
+let signInMode: 'callback' | undefined
 
 beforeEach(() => {
   calls.length = 0
+  signInMode = undefined
   globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
     const path = String(input)
     const body = init?.body ? JSON.parse(String(init.body)) : null
@@ -59,6 +62,7 @@ beforeEach(() => {
         id: 'flow-1',
         authorizationUrl: 'https://notion.example/auth',
         redirectUrl: 'http://127.0.0.1/callback',
+        ...(signInMode ? { mode: signInMode } : {}),
       })
     }
     return json({ servers: [], errors: [] })
@@ -135,6 +139,33 @@ test('signing in to one that needs it opens the sign-in dialog', async () => {
     await settle()
     expect(screen.getByRole('heading', { name: 'Sign in to notion' })).toBeTruthy()
     expect(opened).toEqual(['https://notion.example/auth'])
+  } finally {
+    window.open = realOpen
+    globalThis.EventSource = RealSource
+  }
+})
+
+test('behind a hub, the sign-in dialog only waits: no address to paste', async () => {
+  signInMode = 'callback'
+  const realOpen = window.open
+  window.open = (() => null) as typeof window.open
+  const RealSource = globalThis.EventSource
+  globalThis.EventSource = class {
+    addEventListener() {}
+    close() {}
+  } as unknown as typeof EventSource
+  try {
+    renderSection()
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In Notion' }))
+    await settle()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sign In' }))
+    await settle()
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText(/Waiting for you to approve/)).toBeTruthy()
+    expect(within(dialog).queryByLabelText('The address it lands on')).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Finish sign-in' })).toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Open the sign-in page again' })).toBeTruthy()
   } finally {
     window.open = realOpen
     globalThis.EventSource = RealSource

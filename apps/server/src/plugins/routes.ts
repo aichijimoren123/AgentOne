@@ -1,12 +1,20 @@
 import { readFileSync } from 'node:fs'
 import { readJsonBody as readJson } from '../http/body.ts'
+import { callbackPage } from '../http/oauth-callback-page.ts'
 import type { App, Services } from '../http/context.ts'
 import { getProject } from '../projects/project-store.ts'
 import { expandHome } from '../projects/folders.ts'
 import { HttpError } from '../agent/agent.ts'
 import type { McpServerInput } from '../types.ts'
 import { MCP_CATALOG } from './mcp-catalog.ts'
-import { mergeConnectors, mergePluginFromRecord, pluginServers, serversForConnectors } from './connectors.ts'
+import { MCP_OAUTH_CALLBACK_PATH } from './mcp-oauth.ts'
+import {
+  canonicalMcpUrl,
+  mergeConnectors,
+  mergePluginFromRecord,
+  pluginServers,
+  serversForConnectors,
+} from './connectors.ts'
 import { FEATURED_PLUGINS } from '../agent-plugins/featured.ts'
 
 /**
@@ -211,6 +219,33 @@ export function mountPluginRoutes(
   app.delete('/api/plugins/mcp/sign-in/:id', (c) => {
     mcpOAuth.cancel(c.req.param('id'))
     return c.json({ ok: true })
+  })
+
+  /**
+   * Where the provider sends the browser after the user approves, through the hub
+   * (docs/plan/mcp-oauth-hub-callback.md). No session: the hub forwards it without one, and the `state` it
+   * carries is what ties it to a sign-in this machine started. Answers once the code is exchanged.
+   */
+  app.get(MCP_OAUTH_CALLBACK_PATH, async (c) => {
+    const query = (name: string) => c.req.query(name) ?? null
+    const result = await mcpOAuth.receive({
+      code: query('code'),
+      state: query('state'),
+      iss: query('iss'),
+      error: query('error'),
+      errorDescription: query('error_description'),
+    })
+    if (result.ok) {
+      // The catalog's name when it is a catalog server ("Cloudflare"), else the entry's own name.
+      const canonical = canonicalMcpUrl(result.serverUrl)
+      const known = MCP_CATALOG.find((entry) => canonicalMcpUrl(entry.url) === canonical)
+      return callbackPage({
+        ok: true,
+        title: `Connected to ${known?.name ?? result.name}`,
+        message: 'You can close this tab and go back to Agent Desk.',
+      })
+    }
+    return callbackPage({ ok: false, title: 'Could not connect', message: result.error })
   })
 
   /** Deletes the stored tokens, as `pi mcp logout` does. */

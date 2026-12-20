@@ -419,13 +419,21 @@ function SignInFlow({ item, serverName, apps }: { item: Connector; serverName: s
     void signIn.paste()
   }
 
+  // Through a hub the provider's redirect finishes the sign-in: nothing to paste, no Finish.
+  const pastes = !(phase.kind === 'waiting' && phase.mode === 'callback')
+
   return (
     <form id="mcp-sign-in" onSubmit={submit}>
-      <PhoneBarSlot>
-        <PhoneBarAction form="mcp-sign-in" disabled={phase.kind !== 'waiting' || signIn.busy || !signIn.pasted.trim()}>
-          Finish
-        </PhoneBarAction>
-      </PhoneBarSlot>
+      {pastes ? (
+        <PhoneBarSlot>
+          <PhoneBarAction
+            form="mcp-sign-in"
+            disabled={phase.kind !== 'waiting' || signIn.busy || !signIn.pasted.trim()}
+          >
+            Finish
+          </PhoneBarAction>
+        </PhoneBarSlot>
+      ) : null}
       <PhonePage>
         {phase.kind === 'starting' ? (
           <p className="flex items-center gap-2 px-4 pt-4 text-subhead text-muted-foreground">
@@ -439,6 +447,20 @@ function SignInFlow({ item, serverName, apps }: { item: Connector; serverName: s
                 Try Again
               </PhoneButtonRow>
             </PhoneGroup>
+          </>
+        ) : phase.kind === 'waiting' && phase.mode === 'callback' ? (
+          <>
+            <PhoneGroup footer={`Approve access on ${item.name}, then come back to this tab. It finishes on its own.`}>
+              <PhoneButtonRow
+                tone="action"
+                onClick={() => window.open(phase.authorizationUrl, '_blank', 'noopener,noreferrer')}
+              >
+                Open {item.name}
+              </PhoneButtonRow>
+            </PhoneGroup>
+            <p className="flex items-center gap-2 px-8 text-footnote text-muted-foreground" role="status">
+              <Spinner className="size-3.5" /> Waiting for {item.name}…
+            </p>
           </>
         ) : phase.kind === 'waiting' ? (
           <>

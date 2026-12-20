@@ -4,14 +4,16 @@ import * as api from '@/api/endpoints'
 
 export type McpSignInPhase =
   | { kind: 'starting' }
-  | { kind: 'waiting'; id: string; authorizationUrl: string; redirectUrl: string }
+  /** `callback`: the provider's redirect finishes it (through the hub), nothing to paste. */
+  | { kind: 'waiting'; id: string; authorizationUrl: string; redirectUrl: string; mode: 'callback' | 'paste' }
   | { kind: 'done' }
   | { kind: 'failed'; message: string }
 
 /**
  * Signing in to an OAuth MCP server. Desktop opens the provider immediately; the phone waits for a tap.
- * Either way the user pastes the address bar back, unless the browser is on the host and the loopback
- * callback finishes it (docs/plan/plugins-and-models.md, D6).
+ * On a host behind a hub the provider's redirect comes back through the hub and finishes it by itself
+ * (docs/plan/mcp-oauth-hub-callback.md). Otherwise the user pastes the address bar back, unless the browser
+ * is on the host and the loopback callback finishes it (docs/plan/plugins-and-models.md, D6).
  */
 export function useMcpSignIn(
   name: string,
@@ -48,6 +50,7 @@ export function useMcpSignIn(
         id: result.id,
         authorizationUrl: result.authorizationUrl,
         redirectUrl: result.redirectUrl,
+        mode: result.mode ?? 'paste',
       })
     } catch (reason) {
       setPhase({ kind: 'failed', message: errorMessage(reason, 'Could not start the sign-in.') })

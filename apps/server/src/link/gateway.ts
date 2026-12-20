@@ -6,6 +6,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { isLocalRequest, type AdminCodeNotice } from '../auth/admin.ts'
+import { callbackPage } from '../http/oauth-callback-page.ts'
 import { mountAccountAuth, type AuthEnv, type PasswordResetNotice } from '../auth/account-auth.ts'
 import { countUsers } from '../auth/account-store.ts'
 import { formatPairingCode, generatePairingCode, normalizePairingCode } from '../auth/device-store.ts'
@@ -143,6 +144,16 @@ type JoinRequest = {
 }
 
 export type TerminalDTO = TerminalRecord & { online: boolean }
+
+/** The terminal route the provider's redirect after an MCP sign-in reaches (`MCP_OAUTH_CALLBACK_PATH` there). */
+const MCP_CALLBACK_REST = '/plugins/mcp/oauth/callback'
+
+/** Paths under a terminal that take no account cookie: webhook deliveries and the MCP sign-in redirect. */
+function isPublicTerminalPath(path: string) {
+  const match = /^\/api\/terminals\/[^/]+(\/.*)$/.exec(path)
+  if (!match) return false
+  return match[1]!.startsWith('/hooks/') || match[1] === MCP_CALLBACK_REST
+}
 
 export function createGateway(options: GatewayOptions) {
   const db = openHubDatabase(options.dataDir)
@@ -447,7 +458,8 @@ export function createGateway(options: GatewayOptions) {
     closeStreams,
     onPasswordResetCode: options.onPasswordResetCode,
     profile,
-    isPublic: (path) => path.startsWith('/api/link/') || /^\/api\/terminals\/[^/]+\/hooks\//.test(path),
+    // Terminals linking, webhook deliveries, and an MCP provider's redirect after a sign-in (no account cookie).
+    isPublic: (path) => path.startsWith('/api/link/') || isPublicTerminalPath(path),
   })
 
   mountGitHubAccountRoutes(app, githubAccounts, { publicUrl: options.publicUrl })
@@ -633,6 +645,23 @@ export function createGateway(options: GatewayOptions) {
     if (!match) return c.json({ error: 'Not found.' }, 404)
     const rest = match[1]!
     const path = `/api${rest}${url.search}`
+    if (rest === MCP_CALLBACK_REST) {
+      // A browser lands here from the provider, so answer with a page, not JSON, when the host cannot.
+      const terminal = getTerminal(db, id)
+      if (!terminal)
+        return callbackPage({ ok: false, title: 'Could not connect', message: 'That host is not on this hub.' }, 404)
+      if (!links.has(id)) {
+        return callbackPage(
+          {
+            ok: false,
+            title: 'Could not connect',
+            message: `${terminal.label} is offline. Start it, then connect again from Agent Desk.`,
+          },
+          503,
+        )
+      }
+      return forward(id, c.req.raw, path, null)
+    }
     const isHook = rest.startsWith('/hooks/')
     return forward(id, c.req.raw, path, isHook ? null : c.get('device'), isHook ? undefined : c.get('user').id)
   })

@@ -46,6 +46,23 @@ export function loadLinkConfig(dataDir: string): LinkConfig | null {
   }
 }
 
+/**
+ * The hub's public address that takes an MCP provider's redirect for this terminal
+ * (docs/plan/mcp-oauth-hub-callback.md), or null when providers would refuse it: they accept plain http
+ * only on loopback, so a hub on a LAN address keeps the paste-back sign-in.
+ */
+export function mcpOAuthCallbackUrl(config: Pick<LinkConfig, 'hub' | 'terminalId'>): string | null {
+  let hub: URL
+  try {
+    hub = new URL(config.hub)
+  } catch {
+    return null
+  }
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(hub.hostname)
+  if (hub.protocol !== 'https:' && !(hub.protocol === 'http:' && loopback)) return null
+  return `${hub.origin}/api/terminals/${encodeURIComponent(config.terminalId)}/plugins/mcp/oauth/callback`
+}
+
 export function saveLinkConfig(dataDir: string, config: LinkConfig) {
   mkdirSync(dataDir, { recursive: true })
   const file = join(dataDir, CONFIG_FILE)

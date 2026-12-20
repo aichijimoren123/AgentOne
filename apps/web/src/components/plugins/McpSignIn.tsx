@@ -10,9 +10,10 @@ import { useMcpSignIn } from './mcp-sign-in-data'
 /**
  * Signs in to an OAuth-protected MCP server without leaving the desk.
  *
- * The browser opens the authorization page; after approving, the user pastes the address bar URL
- * back. A browser that runs on this very machine skips the paste: the server listens on its own
- * loopback, exactly as `pi mcp login` does, and the redirect lands there (docs/plan/plugins-and-models.md, D6).
+ * The browser opens the authorization page. On a host behind a hub the provider sends the browser back
+ * through the hub and the sign-in finishes by itself (docs/plan/mcp-oauth-hub-callback.md). Otherwise the
+ * user pastes the address bar URL back; a browser that runs on this very machine skips the paste, because
+ * the server listens on its own loopback, as `pi mcp login` does (docs/plan/plugins-and-models.md, D6).
  */
 export function McpSignIn({
   projectId,
@@ -38,8 +39,9 @@ export function McpSignIn({
       <DialogHeader>
         <DialogTitle>Sign in to {name}</DialogTitle>
         <DialogDescription>
-          Approve access in the browser, then paste the address it lands on back here. If that browser is on this
-          machine, the page finishes by itself.
+          {phase.kind === 'waiting' && phase.mode === 'callback'
+            ? 'Approve access on the page that opened. This finishes by itself; you can close that tab afterwards.'
+            : 'Approve access in the browser, then paste the address it lands on back here. If that browser is on this machine, the page finishes by itself.'}
         </DialogDescription>
       </DialogHeader>
 
@@ -47,6 +49,26 @@ export function McpSignIn({
         <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
           <Spinner className="size-3.5" /> Asking {name} what it needs…
         </p>
+      ) : phase.kind === 'waiting' && phase.mode === 'callback' ? (
+        <div className="grid gap-3">
+          <p className="flex items-center gap-2 text-[13px] text-muted-foreground" role="status">
+            <Spinner className="size-3.5" /> Waiting for you to approve…
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="justify-start"
+            onClick={() => window.open(phase.authorizationUrl, '_blank', 'noopener')}
+          >
+            <ExternalLink className="size-4" aria-hidden="true" />
+            Open the sign-in page again
+          </Button>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onCancel}>
+              Cancel
+            </Button>
+          </DialogFooter>
+        </div>
       ) : phase.kind === 'waiting' ? (
         <form className="grid gap-3" onSubmit={paste}>
           <Button
