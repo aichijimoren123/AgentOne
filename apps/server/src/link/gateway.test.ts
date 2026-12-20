@@ -21,10 +21,12 @@ import { createTerminal } from './terminal-store.ts'
 import { DEVICE_HEADER, encodeDevice } from './protocol.ts'
 import type { PushMessage } from '../push/push.ts'
 import type { GitHubFetch } from '../github/github-api.ts'
+import { startOAuthServer } from '../fixtures/oauth-mcp-server.ts'
 import {
   bindWithCode,
   connectToHub,
   loadLinkConfig,
+  mcpOAuthCallbackUrl,
   requestJoin,
   saveLinkConfig,
   type HubLink,
@@ -48,6 +50,8 @@ let adminCodes: AdminCodeNotice[]
 let resetCodes: PasswordResetNotice[]
 /** Admin codes the terminal printed on its own console. */
 let terminalCodes: AdminCodeNotice[]
+/** The hub redirect for MCP sign-ins, known once the terminal has joined, as `index.ts` reads it from link.json. */
+let terminalCallback: string | null
 /** Requests to the fake GitHub: who made it (the hub or the terminal), the path, and the token it carried. */
 let githubCalls: { from: 'hub' | 'terminal'; path: string; token: string | null }[]
 
@@ -102,6 +106,7 @@ beforeEach(async () => {
   adminCodes = []
   resetCodes = []
   terminalCodes = []
+  terminalCallback = null
   statuses = []
   link = null
   githubCalls = []
@@ -130,6 +135,7 @@ beforeEach(async () => {
     agentDir: join(dir, 'pi-agent'),
     extraModels: faux.models,
     identity: 'link',
+    mcpOAuthCallbackUrl: () => terminalCallback,
     notify: (message) => link?.notify(message),
     onAdminCode: (notice) => terminalCodes.push(notice),
     githubFetch: fakeGitHub('terminal'),
@@ -1080,4 +1086,59 @@ test("a host reads a chat's pull request with the account's GitHub, linked on th
   expect(gone.unavailable).toContain('Connect GitHub')
   expect(githubCalls.filter((item) => item.from === 'terminal')).toEqual([])
   await settled(base, cookie, session.id).catch(() => {})
+})
+
+test('an MCP sign-in on a terminal comes back through the hub: no cookie, no paste, and a page when the host is away', async () => {
+  const oauth = await startOAuthServer()
+  try {
+    mkdirSync(join(dir, 'pi-agent'), { recursive: true })
+    writeFileSync(join(dir, 'pi-agent', 'mcp.json'), JSON.stringify({ mcpServers: { notes: { url: oauth.url } } }))
+    const cookie = await pair()
+    const id = await joinAndConnect(cookie)
+    terminalCallback = mcpOAuthCallbackUrl({ hub: hubUrl, terminalId: id })
+    const base = `/api/terminals/${id}`
+
+    const started = await call(`${base}/plugins/mcp/notes/sign-in`, cookie, { body: {} })
+    expect(started.status).toBe(200)
+    const signIn = await json(started)
+    expect(signIn.mode).toBe('callback')
+    expect(signIn.redirectUrl).toBe(`${hubUrl}/api/terminals/${id}/plugins/mcp/oauth/callback`)
+    expect(oauth.registrations[0]).toMatchObject({ client_name: 'Agent Desk', redirect_uris: [signIn.redirectUrl] })
+
+    // The provider sends the browser to the hub. It carries no Agent Desk cookie.
+    const location = (await fetch(signIn.authorizationUrl, { redirect: 'manual' })).headers.get('location')!
+    expect(location.startsWith(signIn.redirectUrl)).toBe(true)
+    const landed = await fetch(location)
+    expect(landed.status).toBe(200)
+    expect(landed.headers.get('content-type')).toContain('text/html')
+    expect(landed.headers.get('cache-control')).toBe('no-store')
+    expect(landed.headers.get('content-security-policy')).toContain("default-src 'none'")
+    expect(await landed.text()).toContain('Connected to notes')
+    expect((await json(await call(`${base}/plugins/mcp/sign-in/${signIn.id}`, cookie))).state).toBe('done')
+    expect(oauth.tokenRequests).toHaveLength(1)
+    // Nothing about the sign-in needed a code, and the hub kept nothing: the tokens are on the terminal.
+    expect(terminalCodes).toHaveLength(0)
+    expect(adminCodes).toHaveLength(0)
+
+    // Only that path is open without a cookie: the rest of the terminal still needs a signed-in browser.
+    expect((await call(`${base}/plugins/mcp`, null)).status).toBe(401)
+
+    // A host this hub does not know, or one that is offline, still answers the browser with a page.
+    const unknown = await fetch(`${hubUrl}/api/terminals/term_nope/plugins/mcp/oauth/callback?state=x&code=y`)
+    expect(unknown.status).toBe(404)
+    expect(await unknown.text()).toContain('not on this hub')
+    link?.close()
+    link = null
+    await until(
+      () => gateway.online(id),
+      (online) => !online,
+      'the terminal to go offline',
+    )
+    const away = await fetch(location)
+    expect(away.status).toBe(503)
+    expect(away.headers.get('content-type')).toContain('text/html')
+    expect(await away.text()).toContain('is offline')
+  } finally {
+    await oauth.close()
+  }
 })

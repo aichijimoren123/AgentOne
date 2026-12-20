@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useState } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { EventsContext } from '@/state/events-context'
+import { TerminalContext } from '@/state/terminal-context'
 import type { Connector, ConnectorList, ConnectorState, McpServer } from '@/types'
 
 /**
@@ -10,32 +11,50 @@ import type { Connector, ConnectorList, ConnectorState, McpServer } from '@/type
  */
 
 let lastConnectors: ConnectorList | null = null
+/** The host `lastConnectors` came from (a hub's terminal id; null on a standalone desk). */
+let lastHost: string | null = null
 
 /** A line the list shows after a sign-in or an install, until the next load replaces it. */
 let appsNotice: string | null = null
 
 export function resetAppsCache() {
   lastConnectors = null
+  lastHost = null
   appsNotice = null
 }
 
 export function useApps() {
-  const [data, setData] = useState<ConnectorList | null>(lastConnectors)
+  // On a hub the apps belong to the open host; on its host list there is none to ask.
+  const terminals = useContext(TerminalContext)
+  const noHost = Boolean(terminals?.hub && !terminals.current)
+  const host = terminals?.current?.id ?? null
+  const [data, setData] = useState<ConnectorList | null>(lastHost === host ? lastConnectors : null)
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [notice, setNoticeState] = useState<string | null>(appsNotice)
   const events = useContext(EventsContext)
+  // Another host opened: its own list, not the last one's, until it loads.
+  const [shownHost, setShownHost] = useState(host)
+  if (shownHost !== host) {
+    setShownHost(host)
+    setData(lastHost === host ? lastConnectors : null)
+  }
 
-  const load = useCallback((refresh = false) => {
-    api
-      .listConnectors(refresh)
-      .then((next) => {
-        lastConnectors = next
-        setData(next)
-        setError(next.errors[0] ?? null)
-      })
-      .catch((reason: unknown) => setError(errorMessage(reason, 'Could not load apps.')))
-  }, [])
+  const load = useCallback(
+    (refresh = false) => {
+      if (noHost) return
+      api
+        .listConnectors(refresh)
+        .then((next) => {
+          lastConnectors = next
+          lastHost = host
+          setData(next)
+          setError(next.errors[0] ?? null)
+        })
+        .catch((reason: unknown) => setError(errorMessage(reason, 'Could not load apps.')))
+    },
+    [host, noHost],
+  )
 
   useEffect(() => {
     load()

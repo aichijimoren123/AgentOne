@@ -17,6 +17,8 @@ export type OAuthServer = {
   tokenRequests: URLSearchParams[]
   /** Access tokens issued so far. */
   accessTokens: string[]
+  /** Client metadata of the dynamic client registrations, in order. */
+  registrations: Record<string, unknown>[]
   close: () => Promise<void>
 }
 
@@ -30,7 +32,13 @@ async function readBody(request: IncomingMessage) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-export async function startOAuthServer(): Promise<OAuthServer> {
+/**
+ * `refreshTokens` also issues refresh tokens (and an expiry) and answers the `refresh_token` grant, for
+ * the client it registered only. Off by default, so a second sign-in still needs the browser step.
+ */
+export async function startOAuthServer(options: { refreshTokens?: boolean } = {}): Promise<OAuthServer> {
+  const registrations: Record<string, unknown>[] = []
+  const refreshTokens = new Set<string>()
   const authorizations: URLSearchParams[] = []
   const tokenRequests: URLSearchParams[] = []
   const challenges = new Map<string, string>()
@@ -54,6 +62,7 @@ export async function startOAuthServer(): Promise<OAuthServer> {
         })
       case '/register': {
         const metadata = JSON.parse(await readBody(request)) as Record<string, unknown>
+        registrations.push(metadata)
         return json(response, 201, { ...metadata, client_id: 'test-client' })
       }
       case '/authorize': {
@@ -70,15 +79,29 @@ export async function startOAuthServer(): Promise<OAuthServer> {
       case '/token': {
         const params = new URLSearchParams(await readBody(request))
         tokenRequests.push(params)
+        const issue = () => {
+          const token = `access-${accessTokens.length + 1}`
+          accessTokens.push(token)
+          if (!options.refreshTokens) return { access_token: token, token_type: 'Bearer', scope: 'tools' }
+          const refresh = `refresh-${accessTokens.length}`
+          refreshTokens.add(refresh)
+          return { access_token: token, token_type: 'Bearer', scope: 'tools', expires_in: 3600, refresh_token: refresh }
+        }
+        if (params.get('grant_type') === 'refresh_token') {
+          const refresh = params.get('refresh_token') ?? ''
+          // Only the client that was registered may refresh, as a real authorization server checks.
+          if (params.get('client_id') !== 'test-client' || !refreshTokens.delete(refresh)) {
+            return json(response, 400, { error: 'invalid_grant' })
+          }
+          return json(response, 200, issue())
+        }
         const code = params.get('code') ?? ''
         const verifier = createHash('sha256')
           .update(params.get('code_verifier') ?? '')
           .digest('base64url')
         if (challenges.get(code) !== verifier) return json(response, 400, { error: 'invalid_grant' })
         challenges.delete(code)
-        const token = `access-${accessTokens.length + 1}`
-        accessTokens.push(token)
-        return json(response, 200, { access_token: token, token_type: 'Bearer', scope: 'tools' })
+        return json(response, 200, issue())
       }
       case '/mcp': {
         const authorization = request.headers.authorization ?? ''
@@ -128,6 +151,7 @@ export async function startOAuthServer(): Promise<OAuthServer> {
     authorizations,
     tokenRequests,
     accessTokens,
+    registrations,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   }
 }

@@ -1,12 +1,18 @@
 import { expect, test } from 'bun:test'
-import type { Connector } from '@/types'
+import type { ReactNode } from 'react'
+import { act, renderHook } from '@testing-library/react'
+import { setTerminal } from '@/api/endpoints'
+import { TerminalContext, type TerminalContextValue } from '@/state/terminal-context'
+import type { Connector, Terminal } from '@/types'
 import {
   appsPageTitle,
   appsPathForServer,
   filterConnectors,
   groupConnectors,
   nextServerName,
+  resetAppsCache,
   urlWithKey,
+  useApps,
 } from './apps-data'
 
 function item(patch: Partial<Connector> & Pick<Connector, 'id' | 'kind' | 'name'>): Connector {
@@ -101,3 +107,60 @@ test('Connect from the composer opens your server in Apps, on its sign-in when i
 function mcp(name: string, auth: 'none' | 'oauth' | 'token' | 'key'): NonNullable<Connector['mcp']> {
   return { name, url: `https://${name}.example/mcp`, auth, toolCount: 0, tools: [] }
 }
+
+test('on a hub, the apps list waits for a host, and a host shows its own list rather than the last one', async () => {
+  const asked: string[] = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const path = String(input)
+    asked.push(path)
+    const host = /\/api\/terminals\/([^/]+)\//.exec(path)?.[1] ?? 'none'
+    return new Response(
+      JSON.stringify({
+        items: [item({ id: `server:${host}`, kind: 'mcp-custom', name: host, state: 'connected' })],
+        connectedCount: 1,
+        categories: [],
+        errors: [],
+      }),
+      { headers: { 'content-type': 'application/json' } },
+    )
+  }) as typeof fetch
+  resetAppsCache()
+  const terminal = (id: string) => ({ id, label: id, online: true }) as unknown as Terminal
+  let value = { hub: true, current: null as Terminal | null } as TerminalContextValue
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <TerminalContext.Provider value={value}>{children}</TerminalContext.Provider>
+  )
+  try {
+    const { result, rerender } = renderHook(() => useApps(), { wrapper })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    // The hub's host list: nobody to ask, so no request (it would 404 on the hub).
+    expect(asked).toEqual([])
+    expect(result.current.loaded).toBe(false)
+
+    setTerminal('host-a')
+    value = { hub: true, current: terminal('host-a') } as TerminalContextValue
+    rerender()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(asked).toEqual(['/api/terminals/host-a/connectors'])
+    expect(result.current.items.map((row) => row.name)).toEqual(['host-a'])
+
+    setTerminal('host-b')
+    value = { hub: true, current: terminal('host-b') } as TerminalContextValue
+    rerender()
+    // Until host-b answers, nothing of host-a's shows.
+    expect(result.current.items).toEqual([])
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(result.current.items.map((row) => row.name)).toEqual(['host-b'])
+  } finally {
+    globalThis.fetch = realFetch
+    setTerminal(null)
+    resetAppsCache()
+  }
+})

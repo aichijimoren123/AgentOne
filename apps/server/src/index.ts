@@ -25,6 +25,7 @@ import {
   bindWithCode,
   connectToHub,
   loadLinkConfig,
+  mcpOAuthCallbackUrl,
   requestJoin,
   saveLinkConfig,
   type HubLink,
@@ -241,6 +242,8 @@ async function runTerminal() {
     agentDir,
     extraModels,
     identity,
+    // MCP sign-ins come back through the hub, so a phone never pastes a redirect (docs/plan/mcp-oauth-hub-callback.md).
+    mcpOAuthCallbackUrl: () => mcpOAuthCallbackUrl(config),
     notify: (message) => link?.notify(message),
     // Asked from a browser through the hub: the code shows here, on the terminal it changes.
     onAdminCode: printAdminCode,

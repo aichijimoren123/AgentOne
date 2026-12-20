@@ -13,6 +13,7 @@ import {
   type McpClientMetadataDocuments,
   type McpLoopbackCallback,
   type McpOAuthServerStore,
+  type McpAuthorizationResponse,
   type McpOAuthSettings,
   type McpSignInRedirect,
   type OAuthChallenge,
@@ -34,6 +35,12 @@ import { readJsonObject } from './json-file.ts'
  *
  * Each step is a plain function, so a sign-in spans several requests: the state waits here, keyed by
  * an id the browser holds, for up to five minutes.
+ *
+ * Behind a hub (docs/plan/mcp-oauth-hub-callback.md) the redirect URI is a public address on the hub
+ * instead of loopback: the provider sends the browser there, the hub forwards it to this machine
+ * (`receive`), and nothing is pasted. That mode registers its own client, named Agent Desk, by dynamic
+ * client registration, because pi refreshes tokens with the stored client and would refresh a Client ID
+ * Metadata Document sign-in with pi.dev's document instead.
  */
 
 /**
@@ -51,6 +58,11 @@ const PI_CLIENT_METADATA_DOCUMENTS: McpClientMetadataDocuments = {
 
 /** The name sent with a dynamic client registration; pi sends this too. */
 const CLIENT_NAME = 'pi'
+/** The route that takes the provider's redirect on this machine; the hub forwards `/api/terminals/<id>/…` to it. */
+export const MCP_OAUTH_CALLBACK_PATH = '/api/plugins/mcp/oauth/callback'
+
+/** The name a sign-in through the hub registers, shown on the provider's authorization page. */
+const CALLBACK_CLIENT_NAME = 'Agent Desk'
 const SIGN_IN_TTL_MS = 5 * 60_000
 /** How long a finished sign-in keeps answering, so a page that asks just after `done` still sees it. */
 const KEEP_ANSWER_MS = 60_000
@@ -59,16 +71,38 @@ const LOCK_STALE_MS = 20_000
 const LOCK_WAIT_MS = 25_000
 const LOCK_RETRY_MS = 100
 
+/**
+ * How the authorization response comes back. `callback`: the provider redirects to the hub, which hands it
+ * to this machine, so the browser does nothing more. `paste`: the loopback redirect, which only a browser on
+ * this machine reaches by itself; any other pastes the address bar back.
+ */
+export type SignInMode = 'callback' | 'paste'
+
 export type SignInStatus =
-  | { state: 'pending'; authorizationUrl: string; redirectUrl: string }
+  | { state: 'pending'; authorizationUrl: string; redirectUrl: string; mode: SignInMode }
   | { state: 'done' }
   | { state: 'failed'; error: string }
+
+export type SignInStarted = { id: string; authorizationUrl: string; redirectUrl: string; mode: SignInMode }
+
+/** What the provider put on the redirect URI: an authorization code, or an error. */
+export type CallbackParams = {
+  code?: string | null
+  state?: string | null
+  iss?: string | null
+  error?: string | null
+  errorDescription?: string | null
+}
 
 type Pending = {
   name: string
   serverUrl: string
   authorization: McpSignInRedirect
-  callback: McpLoopbackCallback
+  mode: SignInMode
+  /** The loopback callback server; null when the redirect goes to the hub. */
+  callback: McpLoopbackCallback | null
+  /** Hands over a response that arrived through the hub's callback (`receive`). */
+  arrive: (response: McpAuthorizationResponse | Error) => void
   paste: (url: string | undefined) => void
   abort: () => void
   done: Promise<void>
@@ -170,10 +204,16 @@ function createCredentialStore(file: string) {
 export function createMcpOAuthService({
   agentDir,
   onChange = () => {},
+  callbackUrl = () => null,
 }: {
   agentDir: string
   /** Called when a sign-in starts, finishes or fails, so every browser can re-read it. */
   onChange?: () => void
+  /**
+   * The public redirect URI on the hub that reaches this machine (`link/terminal-link.ts`), or null for the
+   * loopback redirect. Asked at each sign-in: a terminal learns its hub address only once it has joined.
+   */
+  callbackUrl?: () => string | null
 }) {
   // The file pi reads and writes, so a sign-in here is a sign-in for the `pi` command line too.
   const credentials = createCredentialStore(join(agentDir, 'mcp-auth.json'))
@@ -190,7 +230,7 @@ export function createMcpOAuthService({
     pending.delete(id)
     if (byServer.get(serverKey(item.name, item.serverUrl)) === id) byServer.delete(serverKey(item.name, item.serverUrl))
     clearTimeout(item.timer)
-    void item.callback.callback.close().catch(() => undefined)
+    void item.callback?.callback.close().catch(() => undefined)
   }
 
   /**
@@ -201,7 +241,7 @@ export function createMcpOAuthService({
     clearTimeout(item.timer)
     const key = serverKey(item.name, item.serverUrl)
     for (const [id, waiting] of pending) if (waiting === item && byServer.get(key) === id) byServer.delete(key)
-    void item.callback.callback.close().catch(() => undefined)
+    void item.callback?.callback.close().catch(() => undefined)
     const id = [...pending].find(([, waiting]) => waiting === item)?.[0]
     if (!id) return
     item.timer = setTimeout(() => forget(id), KEEP_ANSWER_MS)
@@ -282,14 +322,21 @@ export function createMcpOAuthService({
   }
 
   /**
-   * Starts a sign-in and returns its id, the URL to open, and the redirect URI it will listen on.
-   * A second sign-in to the same server replaces the first.
+   * The hub's redirect URI, when this sign-in can use it: a client registered in advance (`clientId`), a
+   * loopback redirect of its own (`callbackUrl`, `callbackPort`) or a Client ID Metadata Document
+   * (`cimd`) keeps the loopback redirect it was set up for.
    */
-  async function start(
-    cwd: string,
-    name: string,
-    onDone?: () => void,
-  ): Promise<{ id: string; authorizationUrl: string; redirectUrl: string } | { error: string }> {
+  function hubRedirect(settings: McpOAuthSettings) {
+    if (settings.clientId || settings.callbackUrl || settings.callbackPort !== undefined) return null
+    if (settings.clientRegistration === 'cimd') return null
+    return callbackUrl()
+  }
+
+  /**
+   * Starts a sign-in and returns its id, the URL to open, the redirect URI, and whether the browser has to
+   * paste the redirect back. A second sign-in to the same server replaces the first.
+   */
+  async function start(cwd: string, name: string, onDone?: () => void): Promise<SignInStarted | { error: string }> {
     const config = configOf(cwd, name)
     const target = oauthUrlOf(config)
     if ('error' in target) return { error: target.error }
@@ -305,12 +352,21 @@ export function createMcpOAuthService({
           id: previous,
           authorizationUrl: item.authorization.authorizationUrl,
           redirectUrl: item.authorization.redirectUrl,
+          mode: item.mode,
         }
       }
       forget(previous)
     }
 
-    const settings = settingsOf(config!)
+    const configured = settingsOf(config!)
+    const hub = hubRedirect(configured)
+    const mode: SignInMode = hub ? 'callback' : 'paste'
+    // Through the hub: a client of our own, registered for the hub's redirect URI and kept in mcp-auth.json,
+    // which is the one pi refreshes with.
+    const settings: McpOAuthSettings = hub
+      ? { ...configured, clientRegistration: 'dcr', clientName: configured.clientName ?? CALLBACK_CLIENT_NAME }
+      : configured
+    const documents = hub ? undefined : PI_CLIENT_METADATA_DOCUMENTS
     const challenge = await challengeOf(url)
     if (challenge === null) {
       return { error: `"${name}" answered without asking for a sign-in, so it does not use OAuth.` }
@@ -319,26 +375,29 @@ export function createMcpOAuthService({
 
     const store = credentials.forServer(name, url)
     const controller = new AbortController()
-    let callback: McpLoopbackCallback
-    try {
-      callback = await listenForLoopbackSignIn({
-        serverUrl: url,
-        store,
-        settings,
-        clientMetadataDocuments: PI_CLIENT_METADATA_DOCUMENTS,
-      })
-    } catch (error) {
-      return { error: `Could not open the sign-in callback on this machine: ${describe(error)}` }
+    let callback: McpLoopbackCallback | null = null
+    if (!hub) {
+      try {
+        callback = await listenForLoopbackSignIn({
+          serverUrl: url,
+          store,
+          settings,
+          clientMetadataDocuments: documents,
+        })
+      } catch (error) {
+        return { error: `Could not open the sign-in callback on this machine: ${describe(error)}` }
+      }
     }
+    const redirectUrl = hub ?? callback!.redirectUrl
 
     const signIn = {
       serverUrl: url,
       store,
       settings,
-      redirectUrl: callback.redirectUrl,
+      redirectUrl,
       challenge,
       clientName: settings.clientName ?? CLIENT_NAME,
-      clientMetadataDocuments: PI_CLIENT_METADATA_DOCUMENTS,
+      clientMetadataDocuments: documents,
       signal: controller.signal,
     }
 
@@ -346,13 +405,13 @@ export function createMcpOAuthService({
     try {
       const step = await startMcpSignIn(signIn)
       if (step.kind === 'authorized') {
-        await callback.callback.close().catch(() => undefined)
+        await callback?.callback.close().catch(() => undefined)
         onDone?.()
-        return { id: 'authorized', authorizationUrl: '', redirectUrl: callback.redirectUrl }
+        return { id: 'authorized', authorizationUrl: '', redirectUrl, mode }
       }
       authorization = step
     } catch (error) {
-      await callback.callback.close().catch(() => undefined)
+      await callback?.callback.close().catch(() => undefined)
       return { error: `Could not start the sign-in: ${describe(error)}` }
     }
 
@@ -360,13 +419,19 @@ export function createMcpOAuthService({
     const pasted = new Promise<string | undefined>((resolve) => {
       answer = resolve
     })
+    let arrive: (response: McpAuthorizationResponse | Error) => void = () => undefined
+    const arrived = new Promise<McpAuthorizationResponse | Error>((resolve) => {
+      arrive = resolve
+    })
     const id = `signin_${++counter}_${randomBytes(4).toString('hex')}`
 
     const item: Pending = {
       name,
       serverUrl: url,
       authorization,
+      mode,
       callback,
+      arrive: (response) => arrive(response),
       paste: (value) => answer(value ?? undefined),
       abort: () => {
         controller.abort()
@@ -388,17 +453,19 @@ export function createMcpOAuthService({
 
     item.done = (async () => {
       try {
-        const response = await waitForLoopbackSignIn({
-          callback: callback.callback,
-          authorization,
-          // The user finishes by pasting the address bar back; cancelling the prompt cancels the sign-in.
-          promptForRedirectUrl: (signal) =>
-            new Promise<string | undefined>((resolve) => {
-              signal.addEventListener('abort', () => resolve(undefined), { once: true })
-              void pasted.then(resolve)
-            }),
-          signal: controller.signal,
-        })
+        const response = callback
+          ? await waitForLoopbackSignIn({
+              callback: callback.callback,
+              authorization,
+              // The user finishes by pasting the address bar back; cancelling the prompt cancels the sign-in.
+              promptForRedirectUrl: (signal) =>
+                new Promise<string | undefined>((resolve) => {
+                  signal.addEventListener('abort', () => resolve(undefined), { once: true })
+                  void pasted.then(resolve)
+                }),
+              signal: controller.signal,
+            })
+          : await waitForHubCallback(authorization, arrived, pasted, controller.signal)
         await completeMcpSignIn({ ...signIn, authorization, response })
         item.status = 'done'
         settle(item)
@@ -415,7 +482,32 @@ export function createMcpOAuthService({
       }
     })()
 
-    return { id, authorizationUrl: authorization.authorizationUrl, redirectUrl: callback.redirectUrl }
+    return { id, authorizationUrl: authorization.authorizationUrl, redirectUrl, mode }
+  }
+
+  /**
+   * The provider's redirect, forwarded by the hub: hands it to the sign-in its `state` belongs to and waits
+   * until the code is exchanged, so the page the browser lands on can say how it went.
+   */
+  async function receive(
+    params: CallbackParams,
+  ): Promise<{ ok: true; name: string; serverUrl: string } | { ok: false; error: string }> {
+    const state = params.state ?? ''
+    const entry = state
+      ? [...pending.values()].find((item) => item.mode === 'callback' && item.authorization.state === state)
+      : undefined
+    if (!entry) {
+      return { ok: false, error: 'This sign-in is no longer waiting. Start it again from Agent Desk.' }
+    }
+    if (entry.status === 'pending') {
+      if (params.error) entry.arrive(new Error(params.errorDescription || params.error))
+      else if (!params.code) entry.arrive(new Error('The provider sent no authorization code.'))
+      else entry.arrive({ code: params.code, state, ...(params.iss ? { iss: params.iss } : {}) })
+    }
+    await entry.done
+    return entry.status === 'done'
+      ? { ok: true, name: entry.name, serverUrl: entry.serverUrl }
+      : { ok: false, error: entry.error ?? 'The sign-in failed.' }
   }
 
   /** The redirect URL the user pasted from the browser address bar. */
@@ -441,6 +533,7 @@ export function createMcpOAuthService({
       state: 'pending',
       authorizationUrl: item.authorization.authorizationUrl,
       redirectUrl: item.authorization.redirectUrl,
+      mode: item.mode,
     }
   }
 
@@ -465,7 +558,33 @@ export function createMcpOAuthService({
     return 'url' in target && Boolean(credentials.tokens(name, target.url))
   }
 
-  return { start, paste, status, cancel, signOut, signedIn }
+  return { start, receive, paste, status, cancel, signOut, signedIn }
+}
+
+/**
+ * The authorization response of a sign-in through the hub: whichever comes first of the forwarded redirect
+ * and a pasted address bar (still accepted, in case a browser could not reach the hub). An error the
+ * provider reported, an empty paste, or `signal` ends the wait.
+ */
+async function waitForHubCallback(
+  authorization: McpSignInRedirect,
+  arrived: Promise<McpAuthorizationResponse | Error>,
+  pasted: Promise<string | undefined>,
+  signal: AbortSignal,
+): Promise<McpAuthorizationResponse> {
+  const aborted = new Promise<never>((_, reject) => {
+    if (signal.aborted) reject(new McpSignInCancelledError())
+    signal.addEventListener('abort', () => reject(new McpSignInCancelledError()), { once: true })
+  })
+  const fromPaste = pasted.then((raw) => {
+    if (!raw) throw new McpSignInCancelledError()
+    return responseFromRedirectUrl(raw, authorization)
+  })
+  const fromHub = arrived.then((response) => {
+    if (response instanceof Error) throw response
+    return response
+  })
+  return Promise.race([fromHub, fromPaste, aborted])
 }
 
 function describe(error: unknown) {
