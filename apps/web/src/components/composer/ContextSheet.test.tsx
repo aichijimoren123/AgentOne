@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ApprovalMode, McpServer } from '@/types'
 import { ContextSheet, type ContextSkill } from './ContextSheet'
@@ -67,6 +67,14 @@ function open(overrides: Partial<Parameters<typeof ContextSheet>[0]> = {}) {
   }
   const view = render(<ContextSheet {...props} />)
   return { ...view, props }
+}
+
+/** The browser's Back to an entry: the state below, then popstate (happy-dom's history.back() does neither). */
+function systemBackTo(state: Record<string, unknown> | null) {
+  act(() => {
+    history.replaceState(state, '', location.href)
+    window.dispatchEvent(new PopStateEvent('popstate', { state }))
+  })
 }
 
 /** Lets the sheet's server list arrive. */
@@ -223,6 +231,66 @@ describe('the MCP Servers page', () => {
     expect((screen.getByRole('switch', { name: 'Turn on figma' }) as HTMLElement).getAttribute('aria-checked')).toBe(
       'false',
     )
+  })
+})
+
+describe('Apps inside the sheet', () => {
+  const realFetch = globalThis.fetch
+  // Apps loads its list from the host; held pending, the pages show their loading state.
+  beforeEach(() => {
+    globalThis.fetch = mock(() => new Promise<Response>(() => {})) as unknown as typeof fetch
+  })
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  test('Connect Apps… opens Apps in the same sheet, and Back returns to MCP Servers', async () => {
+    const { props } = open()
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /^MCP Servers/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Connect Apps/ }))
+    expect(screen.getByText('Apps', { selector: 'h2' })).toBeTruthy()
+    expect(screen.getByRole('searchbox', { name: 'Search apps' })).toBeTruthy()
+    expect(props.onOpenChange).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByText('MCP Servers', { selector: 'h2' })).toBeTruthy()
+  })
+
+  test('your own server signs in on its Apps page inside the sheet', async () => {
+    const { props } = open({
+      appsPageFor: (item: McpServer) => (item.scope === 'user' ? `sign-in/${item.name}` : null),
+    })
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /^MCP Servers/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Connect github' }))
+    expect(screen.getByText('Sign In to github', { selector: 'h2' })).toBeTruthy()
+    expect(props.onConnectMcp).not.toHaveBeenCalled()
+    expect(props.onOpenChange).not.toHaveBeenCalled()
+  })
+
+  test('with no servers yet, Connect Apps… is still there', async () => {
+    open({ loadMcpServers: mock(async () => []) })
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /^MCP Servers/ }))
+    expect(screen.getByText('No MCP servers yet.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Connect Apps/ })).toBeTruthy()
+  })
+
+  test('the system Back walks back a page at a time, then closes the sheet', async () => {
+    // A sheet that unmounted open in an earlier test leaves its entry behind.
+    history.replaceState(null, '', location.href)
+    const { props } = open()
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: /^MCP Servers/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Connect Apps/ }))
+    expect(history.state).toEqual({ contextSheet: 3 })
+    systemBackTo({ contextSheet: 2 })
+    expect(screen.getByText('MCP Servers', { selector: 'h2' })).toBeTruthy()
+    systemBackTo({ contextSheet: 1 })
+    expect(screen.getByText('Context', { selector: 'h2' })).toBeTruthy()
+    systemBackTo(null)
+    expect(props.onOpenChange).toHaveBeenCalledWith(false)
   })
 })
 

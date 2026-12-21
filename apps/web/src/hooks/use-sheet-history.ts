@@ -35,9 +35,11 @@ export function useSheetHistory(key: string, open: boolean, onDepth: (depth: num
   }, [key, open])
 
   return {
-    /** Opens a page inside the sheet, with an entry of its own so the system Back returns here. */
+    /** Opens a page inside the sheet, with an entry of its own so the system Back returns here. Returns its depth. */
     pushPage() {
-      push(Math.max(1, depthOf()) + 1)
+      const depth = Math.max(1, depthOf()) + 1
+      push(depth)
+      return depth
     },
     /** The sheet's own Back: through history when the page has an entry, so Forward stays honest. */
     back() {

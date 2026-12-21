@@ -144,6 +144,27 @@ export function PhoneSettingsSheet() {
     else useSettingsSheet.getState().pop(count)
   }
 
+  /** Closes Settings, then runs `then`, so the sheet's history goes before the new page. */
+  function leave(then: () => void) {
+    const depth = sheetDepth()
+    if (depth === 0) {
+      back()
+      then()
+      return
+    }
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      window.removeEventListener('popstate', finish)
+      window.clearTimeout(timer)
+      then()
+    }
+    window.addEventListener('popstate', finish)
+    const timer = window.setTimeout(finish, 400)
+    history.go(-depth)
+  }
+
   const options: Record<string, OptionPage> = {
     permission: {
       title: 'Permission Preset',
@@ -221,6 +242,11 @@ export function PhoneSettingsSheet() {
     push: (path, pageTitle) => section && openPage(`section:${section.id}/${path}`, pageTitle),
     back,
     barSlot,
+    up: () => {
+      if (stack.length <= 1 && section) useSettingsSheet.getState().setPage(`section:${section.id}`)
+      else back()
+    },
+    leave,
   }
 
   return (
