@@ -24,6 +24,7 @@ type PhoneSessionRowProps = {
 /**
  * One chat on the phone session list: a status dot, the title, and a subtitle of the workspace
  * and the updated time. Blue means working or unread. Long-press still renames, mutes, or deletes.
+ * Its side padding is `--row-inset` (16px), so the Search sheet can line it up with its own margin.
  */
 export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSelect }: PhoneSessionRowProps) {
   const { renameSession, deleteSession, setSessionWake, unreadIds } = useChat()
@@ -70,7 +71,7 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
           event.preventDefault()
           void commitRename()
         }}
-        className="flex min-h-16 items-center px-4"
+        className="flex min-h-16 items-center px-[var(--row-inset,1rem)]"
       >
         <input
           ref={inputRef}
@@ -116,7 +117,7 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
               if (blockSelect.current) return
               onSelect(session.id)
             }}
-            className="flex min-h-16 w-full items-center gap-3 px-4 text-left"
+            className="flex min-h-16 w-full items-center gap-3 px-[var(--row-inset,1rem)] text-left"
           >
             <span
               aria-hidden="true"

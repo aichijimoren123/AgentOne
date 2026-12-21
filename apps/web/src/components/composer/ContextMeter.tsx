@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
 import { FoldVertical } from 'lucide-react'
-import { BottomSheet } from '@/components/common/BottomSheet'
+import { Sheet } from '@/components/common/Sheet'
 import { contextLevel, contextSummary, formatCost, formatTokenCount } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import type { ContextUsage } from '@/types'
@@ -216,9 +216,9 @@ export function ContextMeter({ usage, modelName, compactDisabledReason, onCompac
         >
           {face}
         </button>
-        <BottomSheet open={open} onOpenChange={change} title="Context">
-          <div className="px-1 pt-1 pb-3">{details}</div>
-        </BottomSheet>
+        <Sheet open={open} onOpenChange={change} title="Context">
+          <div className="px-sheet pt-1 pb-3">{details}</div>
+        </Sheet>
       </>
     )
   }

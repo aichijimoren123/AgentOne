@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Check, Folder, FolderPlus, Search } from 'lucide-react'
-import { BottomSheet } from '@/components/common/BottomSheet'
+import { Sheet } from '@/components/common/Sheet'
 import { cn } from '@/lib/utils'
 import { useProjects } from '@/state/projects-store'
 import type { Project } from '@/types'
@@ -45,7 +45,7 @@ export function PhoneProjectSheet({
   }
 
   return (
-    <BottomSheet
+    <Sheet
       open={open}
       onOpenChange={setOpen}
       title="Start in"
@@ -75,7 +75,7 @@ export function PhoneProjectSheet({
         ) : undefined
       }
     >
-      <ul aria-label="Projects" className="space-y-1 py-1">
+      <ul aria-label="Projects" className="space-y-1 px-sheet-list py-1">
         {visible.map((project) => {
           const selected = project.id === newChatProject?.id
           return (
@@ -90,12 +90,12 @@ export function PhoneProjectSheet({
         })}
       </ul>
       {visible.length === 0 ? (
-        <p className="px-3 py-6 text-center text-subhead text-muted-foreground">
+        <p className="px-sheet py-6 text-center text-subhead text-muted-foreground">
           {projects.length === 0 ? 'No projects yet.' : `No projects match “${query.trim()}”.`}
         </p>
       ) : null}
       {needle ? null : (
-        <ul aria-label="Add" className="mt-1 border-t border-border-subtle pt-2 pb-1">
+        <ul aria-label="Add" className="mt-1 border-t border-border-subtle px-sheet-list pt-2 pb-1">
           <li>
             <button
               type="button"
@@ -111,7 +111,7 @@ export function PhoneProjectSheet({
           </li>
         </ul>
       )}
-    </BottomSheet>
+    </Sheet>
   )
 }
 

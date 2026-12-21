@@ -3,7 +3,7 @@ import { ChevronRight, Plus, TriangleAlert } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { PhoneButtonRow, PhoneGroup, PhoneNavRow } from '@/components/mobile/phone-form'
-import { PhoneSheet } from '@/components/mobile/PhoneSheet'
+import { Sheet } from '@/components/common/Sheet'
 import { RowButton } from '@/components/settings/SettingsGroup'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -223,7 +223,7 @@ export function AgentPluginsTab({ query, initialPlugin }: { query: string; initi
 
       {isPhone ? (
         <>
-          <PhoneSheet
+          <Sheet
             open={openName !== null}
             onOpenChange={(next) => {
               if (!next) setOpenName(null)
@@ -242,9 +242,9 @@ export function AgentPluginsTab({ query, initialPlugin }: { query: string; initi
                 }}
               />
             ) : null}
-          </PhoneSheet>
+          </Sheet>
 
-          <PhoneSheet open={adding} onOpenChange={setAdding} title="Add plugin" surface="grouped">
+          <Sheet open={adding} onOpenChange={setAdding} title="Add plugin" surface="grouped">
             <AddAgentPlugin
               phone
               onInstalled={(installed) => {
@@ -254,7 +254,7 @@ export function AgentPluginsTab({ query, initialPlugin }: { query: string; initi
               }}
               onCancel={() => setAdding(false)}
             />
-          </PhoneSheet>
+          </Sheet>
         </>
       ) : (
         <>

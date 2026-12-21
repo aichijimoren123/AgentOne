@@ -8,7 +8,7 @@ import type { Project } from '@/types'
 import { PhoneCircleButton } from './phone-controls'
 import { PhoneAvatar } from './PhoneToolbar'
 import { PhoneComposer } from './PhoneComposer'
-import { PhoneSheet } from './PhoneSheet'
+import { Sheet } from '@/components/common/Sheet'
 
 type MobileWorkspacesProps = {
   searchOpen: boolean
@@ -79,15 +79,14 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
       </div>
 
       <PhoneComposer expanded={composerOpen} onExpandedChange={setComposerOpen} />
-      <PhoneSheet
+      <Sheet
         open={searchOpen}
         onOpenChange={(open) => {
           onSearchOpenChange(open)
           if (!open) setQuery('')
         }}
         title="Search"
-      >
-        <div className="px-4 pb-2">
+        header={
           <label className="flex h-11 items-center gap-2 rounded-xl bg-muted px-3">
             <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <input
@@ -102,14 +101,15 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
-        </div>
+        }
+      >
         <ul>
           {matches.map((project) => (
             <li key={project.id}>
               <button
                 type="button"
                 onClick={() => openWorkspace(project.id)}
-                className="flex min-h-14 w-full items-center px-4 text-left text-body text-foreground transition-colors active:bg-foreground/12 active:duration-0"
+                className="flex min-h-14 w-full items-center px-sheet text-left text-body text-foreground transition-colors active:bg-foreground/12 active:duration-0"
               >
                 <span className="truncate">{project.name}</span>
               </button>
@@ -117,9 +117,9 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
           ))}
         </ul>
         {matches.length === 0 ? (
-          <p className="px-4 py-6 text-center text-subhead text-muted-foreground">No matching workspaces</p>
+          <p className="px-sheet py-6 text-center text-subhead text-muted-foreground">No matching workspaces</p>
         ) : null}
-      </PhoneSheet>
+      </Sheet>
       <NewWorkspaceSheet open={adding} onOpenChange={setAdding} onAdded={openWorkspace} />
     </div>
   )

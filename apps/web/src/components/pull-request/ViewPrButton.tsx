@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ChevronRight, GitPullRequestArrow } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
-import { BottomSheet } from '@/components/common/BottomSheet'
+import { Sheet } from '@/components/common/Sheet'
 import { MOBILE_PR_STATE, navigate, parseHashRoute, pullRequestRoutePath } from '@/hooks/use-hash-route'
 import { primaryPullRequest, useSessionPullRequests } from '@/hooks/use-pull-request'
 import { cn } from '@/lib/utils'
@@ -57,7 +57,7 @@ export function ViewPrButton({ sessionId, className }: { sessionId: string; clas
         {many ? `${items.length} PRs` : 'View PR'}
       </button>
       {many ? (
-        <BottomSheet key={sheetKey} open={picking} onOpenChange={setPicking} title="Pull Requests">
+        <Sheet key={sheetKey} open={picking} onOpenChange={setPicking} title="Pull Requests">
           <ul aria-label="Pull requests of this chat" className="pb-2">
             {[...items].reverse().map((item) => (
               <PickerRow
@@ -74,7 +74,7 @@ export function ViewPrButton({ sessionId, className }: { sessionId: string; clas
               />
             ))}
           </ul>
-        </BottomSheet>
+        </Sheet>
       ) : null}
     </>
   )
@@ -89,14 +89,14 @@ function PickerRow({ item, onClick }: { item: SessionPullRequest; onClick: () =>
       <button
         type="button"
         onClick={onClick}
-        className="flex w-full items-center gap-3 pl-4 text-left transition-colors select-none active:bg-foreground/12 active:duration-0"
+        className="flex w-full items-center gap-3 pl-sheet text-left transition-colors select-none active:bg-foreground/12 active:duration-0"
       >
         <Icon
           className={cn('size-5 shrink-0', look?.tone ?? 'text-muted-foreground')}
           strokeWidth={1.75}
           aria-hidden="true"
         />
-        <span className="flex min-h-14 min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 pr-4 group-last:border-b-0">
+        <span className="flex min-h-14 min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 pr-sheet group-last:border-b-0">
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-body">{item.summary?.title ?? `Pull request #${item.number}`}</span>
             <span className="truncate text-footnote text-muted-foreground">

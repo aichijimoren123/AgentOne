@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
 import { Check, ChevronDown, ChevronRight, Search, ShieldAlert } from 'lucide-react'
-import { BottomSheet } from '@/components/common/BottomSheet'
+import { Sheet } from '@/components/common/Sheet'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -640,7 +640,7 @@ function ModelSheet({
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </Button>
 
-      <BottomSheet
+      <Sheet
         open={open}
         onOpenChange={setOpen}
         title="Model"
@@ -689,10 +689,10 @@ function ModelSheet({
       >
         {groups.map((group) => (
           <section key={group.label} aria-label={group.label}>
-            <h3 className="sticky top-0 z-1 bg-card px-3 pt-3 pb-1.5 text-subhead text-muted-foreground">
+            <h3 className="sticky top-0 z-1 bg-popover px-sheet pt-3 pb-1.5 text-subhead text-muted-foreground">
               {group.label}
             </h3>
-            <ul>
+            <ul className="px-sheet-list">
               {group.items.map((model) => {
                 const selected = model.id === current.id
                 const display = parseModelDisplay(model, multipleProviders)
@@ -726,9 +726,11 @@ function ModelSheet({
           </section>
         ))}
         {groups.length === 0 ? (
-          <p className="px-3 py-8 text-center text-subhead text-muted-foreground">No models match “{query.trim()}”.</p>
+          <p className="px-sheet py-8 text-center text-subhead text-muted-foreground">
+            No models match “{query.trim()}”.
+          </p>
         ) : null}
-      </BottomSheet>
+      </Sheet>
     </>
   )
 }

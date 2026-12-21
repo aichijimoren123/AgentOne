@@ -70,7 +70,7 @@ function AppsHome({ apps }: { apps: Apps }) {
 
   return (
     <div
-      className="px-4 pb-10"
+      className="px-sheet pb-10"
       onTouchMove={() => {
         const active = document.activeElement
         if (active instanceof HTMLInputElement && active.type === 'search') active.blur()
@@ -78,7 +78,7 @@ function AppsHome({ apps }: { apps: Apps }) {
     >
       <PhoneSearchField value={query} onChange={setQuery} placeholder="Search apps" label="Search apps" />
       {!query.trim() ? (
-        <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+        <div className="-mx-sheet mt-3 flex gap-2 overflow-x-auto px-sheet pb-1 [scrollbar-width:none]">
           {chips.map((chip) => (
             <Chip
               key={chip.id}

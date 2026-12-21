@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, FolderGit2, GitBranch, GitBranchPlus } from 'lucide-react'
 import { errorMessage } from '@/api/client'
-import { BottomSheet } from '@/components/common/BottomSheet'
+import { Sheet } from '@/components/common/Sheet'
+import { PhoneCircleButton } from '@/components/mobile/phone-controls'
 import { PhoneSearchField } from '@/components/mobile/phone-form'
 import {
   DropdownMenu,
@@ -281,19 +282,14 @@ function PhoneWorktreeSheet({
   if (page === 'branches') {
     const searchable = (branches?.length ?? 0) > SEARCH_AFTER
     return (
-      <BottomSheet
+      <Sheet
         open={open}
         onOpenChange={onOpenChange}
         title="New Worktree From"
         leading={
-          <button
-            type="button"
-            aria-label="Back"
-            onClick={() => setPage('choice')}
-            className="flex size-11 items-center justify-center rounded-full text-foreground transition-colors active:bg-foreground/12 active:duration-0"
-          >
-            <ChevronLeft className="size-6" aria-hidden="true" />
-          </button>
+          <PhoneCircleButton label="Back" onClick={() => setPage('choice')}>
+            <ChevronLeft className="size-5" aria-hidden="true" />
+          </PhoneCircleButton>
         }
         header={
           searchable ? (
@@ -302,13 +298,13 @@ function PhoneWorktreeSheet({
         }
       >
         {branches === null ? (
-          <p className="px-3 py-6 text-center text-subhead text-muted-foreground">Loading branches…</p>
+          <p className="px-sheet py-6 text-center text-subhead text-muted-foreground">Loading branches…</p>
         ) : visible.length === 0 ? (
-          <p className="px-3 py-6 text-center text-subhead text-muted-foreground">
+          <p className="px-sheet py-6 text-center text-subhead text-muted-foreground">
             {error ?? (needle ? `No branches match “${query.trim()}”.` : 'No other branches.')}
           </p>
         ) : (
-          <ul aria-label="Branches" className="py-1">
+          <ul aria-label="Branches" className="px-sheet-list py-1">
             {visible.map((name) => (
               <PhoneRow
                 key={name}
@@ -321,13 +317,13 @@ function PhoneWorktreeSheet({
             ))}
           </ul>
         )}
-      </BottomSheet>
+      </Sheet>
     )
   }
 
   return (
-    <BottomSheet open={open} onOpenChange={onOpenChange} title="Work in">
-      <ul aria-label="Work in" className="py-1">
+    <Sheet open={open} onOpenChange={onOpenChange} title="Work in">
+      <ul aria-label="Work in" className="px-sheet-list py-1">
         {options(branch).map((option) => (
           <PhoneRow
             key={String(option.worktree)}
@@ -348,7 +344,7 @@ function PhoneWorktreeSheet({
           />
         )}
       </ul>
-    </BottomSheet>
+    </Sheet>
   )
 }
 

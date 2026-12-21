@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Check, ChevronLeft, ChevronRight, Image, Paperclip, Plug, Sparkles, type LucideIcon } from 'lucide-react'
 import { errorMessage } from '@/api/client'
-import { PhoneSheet } from '@/components/mobile/PhoneSheet'
+import { Sheet } from '@/components/common/Sheet'
 import { PhoneCircleButton, PhoneDoneButton } from '@/components/mobile/phone-controls'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
@@ -114,7 +114,7 @@ export function ContextSheet(props: ContextSheetProps) {
   const sub = page !== 'root'
 
   return (
-    <PhoneSheet
+    <Sheet
       open={open}
       onOpenChange={onOpenChange}
       title={TITLES[page]}
@@ -232,7 +232,7 @@ export function ContextSheet(props: ContextSheetProps) {
           ))}
         </Section>
       ) : null}
-    </PhoneSheet>
+    </Sheet>
   )
 }
 
@@ -291,7 +291,7 @@ function McpPage({
   ].filter((group) => group.items.length > 0)
   return (
     <>
-      {error ? <p className="px-4 pt-2 text-footnote text-destructive">{error}</p> : null}
+      {error ? <p className="px-sheet pt-2 text-footnote text-destructive">{error}</p> : null}
       {groups.map((group) => (
         <Section key={group.label} label={group.label}>
           {group.items.map((server) => (
@@ -335,11 +335,11 @@ function McpRow({
           ? 'bg-muted-foreground'
           : null
   return (
-    <li className="group flex min-h-14 items-stretch pl-4">
+    <li className="group flex min-h-14 items-stretch pl-sheet">
       <Plug className="my-auto mr-3 size-5 shrink-0 text-foreground/60" aria-hidden="true" />
       <div
         data-slot="row-line"
-        className="flex min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 mr-4 group-last:border-b-0"
+        className="flex min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 mr-sheet group-last:border-b-0"
       >
         <span className="min-w-0 flex-1 truncate text-body">{server.name}</span>
         {dot ? (
@@ -372,7 +372,9 @@ function McpRow({
 function Section({ label, hideLabel, children }: { label: string; hideLabel?: boolean; children: ReactNode }) {
   return (
     <section className="pb-2">
-      {hideLabel ? null : <h3 className="px-4 pt-4 pb-1 text-subhead font-normal text-muted-foreground">{label}</h3>}
+      {hideLabel ? null : (
+        <h3 className="px-sheet pt-4 pb-1 text-subhead font-normal text-muted-foreground">{label}</h3>
+      )}
       <ul aria-label={label}>{children}</ul>
     </section>
   )
@@ -414,7 +416,7 @@ function Row({
         aria-pressed={pressed}
         onClick={onClick}
         className={cn(
-          'flex min-h-14 w-full items-stretch pl-4 text-left transition-colors select-none active:bg-foreground/12 active:duration-0',
+          'flex min-h-14 w-full items-stretch pl-sheet text-left transition-colors select-none active:bg-foreground/12 active:duration-0',
           disabled && 'opacity-45',
         )}
       >
@@ -426,7 +428,7 @@ function Row({
         ) : null}
         <span
           data-slot="row-line"
-          className="flex min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 mr-4 group-last:border-b-0"
+          className="flex min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 mr-sheet group-last:border-b-0"
         >
           <span className="flex min-w-0 flex-1 flex-col">
             <span data-slot="row-label" className={cn('truncate text-body', caution && 'text-destructive')}>
@@ -448,5 +450,5 @@ function Row({
 }
 
 function Empty({ children }: { children: ReactNode }) {
-  return <p className="px-4 py-8 text-center text-subhead text-muted-foreground">{children}</p>
+  return <p className="px-sheet py-8 text-center text-subhead text-muted-foreground">{children}</p>
 }

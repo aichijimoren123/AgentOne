@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { ArrowDownWideNarrow, Check, ChevronsUpDown, Clock, Folder, Layers, type LucideIcon } from 'lucide-react'
 import { PhoneSwitchTrack } from './phone-controls'
 import type { PhoneSessionPrefs } from './phone-session-prefs'
-import { PhoneSheet } from './PhoneSheet'
+import { Sheet } from '@/components/common/Sheet'
 import { isPhoneGroupBy, type PhoneGroupBy } from './session-list-view'
 
 type PhoneSessionCustomizeProps = {
@@ -25,7 +25,7 @@ const SORT_OPTIONS = [{ id: 'updated', label: 'Recently updated' }]
 export function PhoneSessionCustomize({ open, onOpenChange, prefs, onChange }: PhoneSessionCustomizeProps) {
   const groupLabel = GROUP_OPTIONS.find((option) => option.id === prefs.groupBy)?.label ?? 'Status'
   return (
-    <PhoneSheet open={open} onOpenChange={onOpenChange} title="Customize">
+    <Sheet open={open} onOpenChange={onOpenChange} title="Customize">
       <Section label="Grouping">
         <ChoiceRow
           icon={Layers}
@@ -60,14 +60,14 @@ export function PhoneSessionCustomize({ open, onOpenChange, prefs, onChange }: P
           onChange={(showUpdated) => onChange({ showUpdated })}
         />
       </Section>
-    </PhoneSheet>
+    </Sheet>
   )
 }
 
 function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
     <section className="pb-2" aria-labelledby={`phone-customize-${label}`}>
-      <h3 id={`phone-customize-${label}`} className="px-4 pt-4 pb-1 text-subhead font-normal text-muted-foreground">
+      <h3 id={`phone-customize-${label}`} className="px-sheet pt-4 pb-1 text-subhead font-normal text-muted-foreground">
         {label}
       </h3>
       {children}
@@ -96,7 +96,7 @@ function ChoiceRow({
       <button
         type="button"
         aria-expanded={open}
-        className="flex min-h-14 w-full items-center gap-3 px-4 text-left"
+        className="flex min-h-14 w-full items-center gap-3 px-sheet text-left"
         onClick={() => setOpen((current) => !current)}
       >
         <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -105,7 +105,7 @@ function ChoiceRow({
         <ChevronsUpDown className="size-4 shrink-0 text-faint" aria-hidden="true" />
       </button>
       {open ? (
-        <div role="radiogroup" aria-label={label} className="px-2 pb-2">
+        <div role="radiogroup" aria-label={label} className="px-[calc(var(--sheet-inset)-8px)] pb-2">
           {options.map((option) => {
             const selected = option.id === value
             return (
@@ -154,7 +154,7 @@ function ToggleRow({
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className="flex min-h-14 w-full items-center gap-3 border-b border-border-subtle px-4 text-left"
+      className="flex min-h-14 w-full items-center gap-3 border-b border-border-subtle px-sheet text-left"
     >
       <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="min-w-0 flex-1 text-body text-foreground">{label}</span>

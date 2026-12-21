@@ -3,7 +3,7 @@ import { Check, ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { HostOfflineNotice } from '@/components/chat/HostOfflineNotice'
 import { APPROVAL_MODE_OPTIONS } from '@/components/composer/approval-modes'
 import { PhoneCircleButton, PhoneDoneButton, PhoneSwitchTrack } from '@/components/mobile/phone-controls'
-import { PhoneSheet } from '@/components/mobile/PhoneSheet'
+import { Sheet } from '@/components/common/Sheet'
 import { chatRoutePath, navigate } from '@/hooks/use-hash-route'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/state/auth-context'
@@ -224,7 +224,7 @@ export function PhoneSettingsSheet() {
   }
 
   return (
-    <PhoneSheet
+    <Sheet
       open={open}
       onOpenChange={(next) => {
         if (!next) close()
@@ -261,7 +261,7 @@ export function PhoneSettingsSheet() {
       ) : section && PhoneSection ? (
         <PhoneSheetNavContext.Provider value={nav}>
           {section.hostScoped && hostOffline ? (
-            <div className="px-4 pt-1 pb-8">
+            <div className="px-sheet pt-1 pb-8">
               <HostOfflineNotice />
             </div>
           ) : (
@@ -269,7 +269,7 @@ export function PhoneSettingsSheet() {
           )}
         </PhoneSheetNavContext.Provider>
       ) : section ? (
-        <div className="px-4 pt-1 pb-8">
+        <div className="px-sheet pt-1 pb-8">
           {section.description ? (
             <p className="px-1 pb-5 text-subhead text-muted-foreground">{section.description}</p>
           ) : null}
@@ -283,7 +283,7 @@ export function PhoneSettingsSheet() {
           onOpen={(next) => openPage(next)}
         />
       )}
-    </PhoneSheet>
+    </Sheet>
   )
 }
 
@@ -407,7 +407,7 @@ function SettingsRoot({
     .filter((group) => group.rows.length > 0)
 
   return (
-    <div className="px-4 pb-8">
+    <div className="px-sheet pb-8">
       <label className="mb-4 flex h-11 items-center gap-2 rounded-xl bg-control-fill px-3">
         <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -514,7 +514,7 @@ function Row({ row, onOpen }: { row: RootRow; onOpen: (page: SettingsSheetPage) 
 /** A choice page: the options on one card, a check on the chosen one; a tap chooses and goes back. */
 function OptionList({ option, onChoose }: { option: OptionPage; onChoose: (value: string) => void }) {
   return (
-    <div className="px-4 pt-1 pb-8">
+    <div className="px-sheet pt-1 pb-8">
       <Card label={option.title}>
         {option.options.map((item) => {
           const selected = item.value === option.value

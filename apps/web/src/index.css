@@ -68,6 +68,11 @@
      the composer so their edges line up. px like every other size here, so it keeps step with the px type. */
   --container-chat: 792px;
 
+  /* A sheet's margin (`px-sheet`, `pl-sheet`…): the ✕ sits this far from the top and the side, and the content
+     starts this far in (DESIGN.md → Phone → Sheets). `sheet-list` is for rows that pad their own 12px. */
+  --spacing-sheet: var(--sheet-inset);
+  --spacing-sheet-list: calc(var(--sheet-inset) - 12px);
+
   /* Phone text styles (DESIGN.md → Typography → Phone): Apple's iOS text styles at the default (Large) size,
      in px. Phone-only surfaces use them as `text-body` etc.; shared components switch below 768px with
      `max-md:text-*`. Weight comes from the ladder, so Headline is the phone semibold (600). Registered with
@@ -199,6 +204,10 @@
   ); /* 10px: rows inside a popover; concentric with its p-1.5. */
   --radius-composer: 20px; /* The chat Composer box only. */
   --radius-dialog: 20px; /* Modal dialogs. */
+  --radius-sheet: 28px; /* Bottom sheets (`Sheet`). */
+
+  /* iOS's layout margin: 16px on a phone, 20px from the large phones (414px wide) up. */
+  --sheet-inset: 16px;
 
   /* Lift only what floats or sits in the conversation flow (DESIGN.md → Elevation). Use as `shadow-(--shadow-card)`. */
   --shadow-card: 0 1px 2px rgb(10 10 12 / 0.04), 0 4px 12px -6px rgb(10 10 12 / 0.08);
@@ -287,6 +296,12 @@
     10 10 12 / 0.28
   ); /* Decorative glyphs only: leading row icons, chevrons, the idle status dot. Never text, never a control's only mark. */
   --status-offline: #d13361; /* The offline dot beside a host. */
+}
+
+@media (min-width: 414px) {
+  :root {
+    --sheet-inset: 20px;
+  }
 }
 
 /* Dark tokens (DESIGN.md → Dark). Not switched on yet; add `class="dark"` to <html> to preview. Layers read by

@@ -19,7 +19,7 @@ import {
   PhonePage,
   PhoneWideFieldRow,
 } from './phone-form'
-import { PhoneSheet } from './PhoneSheet'
+import { Sheet } from '@/components/common/Sheet'
 
 /** The history entries the sheet pushes: 1 for its first page, 2 for Rename opened from the details. */
 const SHEET_STATE = 'chatDetailsSheet'
@@ -77,7 +77,7 @@ export function PhoneChatDetailsSheet({
 
   const renaming = page === 'rename'
   return (
-    <PhoneSheet
+    <Sheet
       open={open && activeSession !== null}
       onOpenChange={onOpenChange}
       title={renaming ? 'Rename' : 'Details'}
@@ -100,7 +100,7 @@ export function PhoneChatDetailsSheet({
           <DetailsPage session={activeSession} onRename={openRename} onForked={() => onOpenChange(false)} />
         )
       ) : null}
-    </PhoneSheet>
+    </Sheet>
   )
 }
 
