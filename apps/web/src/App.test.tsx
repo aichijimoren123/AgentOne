@@ -45,6 +45,7 @@ const authValue: AuthContextValue = {
   register: async () => {},
   retry: () => {},
   logout: async () => {},
+  setDisplayName: async () => {},
 }
 
 const eventsValue: EventsContextValue = { subscribe: () => () => {} }

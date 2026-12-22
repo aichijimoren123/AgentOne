@@ -10,6 +10,7 @@ import { SidePanel } from '@/components/side-panel/SidePanel'
 import { MobileSessionList } from '@/components/mobile/MobileSessionList'
 import { MobileWorkspaces } from '@/components/mobile/MobileWorkspaces'
 import { PhoneChatBar } from '@/components/mobile/PhoneChatBar'
+import { PhoneNewChatBar } from '@/components/mobile/PhoneNewChat'
 import { PhonePullRequestPage } from '@/components/pull-request/PhonePullRequestPage'
 import { PhoneSettingsSheet } from '@/components/settings/PhoneSettings'
 import { backFromPullRequest, backToMobileList, useHashRoute } from '@/hooks/use-hash-route'
@@ -116,9 +117,15 @@ export function MobileShell({ searchOpen, onSearchOpenChange, panelOpen, onPanel
     page = (
       // The bar floats over the transcript (DESIGN.md → Phone → Chat); index.css pads the messages by its height.
       <main data-phone-thread="" className="relative flex h-full min-h-0 flex-col bg-background">
-        <PhoneChatBar onBack={backToMobileList} onOpenTools={() => onPanelOpenChange(true)}>
-          <OfflineBanner />
-        </PhoneChatBar>
+        {route.name === 'chat' && route.compose ? (
+          <PhoneNewChatBar onClose={backToMobileList}>
+            <OfflineBanner />
+          </PhoneNewChatBar>
+        ) : (
+          <PhoneChatBar onBack={backToMobileList} onOpenTools={() => onPanelOpenChange(true)}>
+            <OfflineBanner />
+          </PhoneChatBar>
+        )}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <ChatView />
         </div>

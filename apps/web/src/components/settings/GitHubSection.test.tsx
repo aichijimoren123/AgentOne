@@ -31,6 +31,7 @@ const auth = {
   registrationOpen: false,
   hubMode: false,
   logout: async () => {},
+  setDisplayName: async () => {},
 } as unknown as AuthContextValue
 
 const terminals = {

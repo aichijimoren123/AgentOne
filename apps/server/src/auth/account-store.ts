@@ -17,6 +17,7 @@ type UserRow = {
   password_hash: string
   role: UserRole
   created_at: number
+  display_name: string | null
 }
 
 type AuthSessionRow = {
@@ -53,6 +54,26 @@ export function normalizeEmail(input: unknown): string | null {
   if (!email || email.length > 254) return null
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null
   return email
+}
+
+export const MAX_DISPLAY_NAME = 60
+
+/** One line, no control characters, single spaces. Empty means no name. */
+export function normalizeDisplayName(
+  input: unknown,
+): { ok: true; displayName: string | null } | { ok: false; error: string } {
+  if (input !== null && typeof input !== 'string') return { ok: false, error: 'Display name must be text.' }
+  const name = (input ?? '').replace(/[\s\p{Cc}]+/gu, ' ').trim()
+  if (name.length > MAX_DISPLAY_NAME) {
+    return { ok: false, error: `Display name must be at most ${MAX_DISPLAY_NAME} characters.` }
+  }
+  return { ok: true, displayName: name || null }
+}
+
+export function setDisplayName(db: Database, userId: string, displayName: string | null): UserDTO | null {
+  db.query('UPDATE users SET display_name = ? WHERE id = ?').run(displayName, userId)
+  const row = db.query<UserRow, [string]>('SELECT * FROM users WHERE id = ?').get(userId)
+  return row ? toUserDTO(row) : null
 }
 
 export function validatePassword(input: unknown): { ok: true; password: string } | { ok: false; error: string } {
@@ -427,6 +448,7 @@ export function toUserDTO(row: UserRow): UserDTO {
   return {
     id: row.id,
     email: row.email,
+    displayName: row.display_name,
     role: row.role,
     createdAt: row.created_at,
   }

@@ -32,12 +32,17 @@ const me = {
   agentDir: '/home/me/.pi/agent',
 } as unknown as Me
 
+const savedNames: string[] = []
+
 const auth = {
   status: 'ready',
   me,
   registrationOpen: false,
   hubMode: false,
   logout: async () => {},
+  setDisplayName: async (name: string) => {
+    savedNames.push(name)
+  },
 } as unknown as AuthContextValue
 
 const terminals = {
@@ -273,6 +278,24 @@ test('Account on a phone: Change Password and Signed-in Browsers are rows, Sign 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Sign Out' }))
   })
   expect(within(await screen.findByRole('alertdialog')).getByText('Sign out of the desk in this browser?')).toBeTruthy()
+})
+
+test('the display name: a row with its value, a page with one field, Save in the title bar', async () => {
+  savedNames.length = 0
+  renderSheet('section:account')
+  const dialog = await screen.findByRole('dialog', { name: 'Account' })
+  const row = within(dialog).getByRole('button', { name: /^Display Name/ })
+  expect(row.textContent).toContain('Not Set')
+  act(() => {
+    fireEvent.click(row)
+  })
+  const page = screen.getByRole('dialog', { name: 'Display Name' })
+  const save = within(page).getByRole('button', { name: 'Save' }) as HTMLButtonElement
+  expect(save.disabled).toBe(true)
+  fireEvent.change(within(page).getByRole('textbox', { name: 'Display name' }), { target: { value: ' Albert ' } })
+  expect(save.disabled).toBe(false)
+  fireEvent.click(save)
+  await waitFor(() => expect(savedNames).toEqual(['Albert']))
 })
 
 test('changing the password: three fields, checked as typed, Save in the title bar', async () => {

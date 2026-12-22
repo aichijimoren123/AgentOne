@@ -296,6 +296,63 @@ test('tapping a second chat after Back slides once, from the list to that chat',
   window.matchMedia = phone
 })
 
+test('a chat sent from the New Chat page takes that page’s history entry and cross-fades', () => {
+  const phone = window.matchMedia
+  window.matchMedia = ((query: string) => ({
+    matches: query === '(max-width: 767px)',
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia
+  window.history.replaceState({ mobileStack: 'sessions', newChat: 1 }, '', '/#/w/p1')
+  const entries = window.history.length
+
+  let create: (id: string) => void = () => {}
+  function Chat({ children }: { children: ReactNode }) {
+    const [activeSessionId, setActive] = useState<string | null>(null)
+    create = setActive
+    const value = { activeSessionId, openSession: setActive, startNewChat: () => setActive(null) }
+    return createElement(ChatContext.Provider, { value: value as unknown as ChatContextValue }, children)
+  }
+  const { unmount } = renderHook(() => useSessionRoute(), { wrapper: Chat })
+  act(() => {
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  act(() => create('s1'))
+
+  expect(window.location.hash).toBe('#/w/p1/s/s1')
+  expect(window.history.length).toBe(entries)
+  expect(window.history.state).toEqual(MOBILE_STACK_STATE)
+  expect(document.documentElement.dataset.nav).toBe('fade')
+  unmount()
+  window.matchMedia = phone
+})
+
+test('a chat created on #/new stays open while its URL waits for the transition', () => {
+  window.history.replaceState(null, '', '/#/new')
+  const cleared = mock(() => {})
+  let create: (id: string) => void = () => {}
+  function Chat({ children }: { children: ReactNode }) {
+    const [activeSessionId, setActive] = useState<string | null>(null)
+    create = setActive
+    const value = { activeSessionId, openSession: setActive, startNewChat: cleared }
+    return createElement(ChatContext.Provider, { value: value as unknown as ChatContextValue }, children)
+  }
+  const { rerender, unmount } = renderHook(() => useSessionRoute(), { wrapper: Chat })
+  act(() => {
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  const vt = deferredViewTransition()
+  act(() => create('s1'))
+  // The first message arrives: another render before the browser has its snapshot.
+  rerender()
+  expect(window.location.hash).toBe('#/new')
+  vt.capture(() => null)
+  expect(window.location.hash).toBe('#/s/s1')
+  expect(cleared).not.toHaveBeenCalled()
+  unmount()
+})
+
 test('desktop Settings opens over the page without a slide, and closing goes Back to it', () => {
   const start = mock((update: () => void) => update())
   ;(document as { startViewTransition?: unknown }).startViewTransition = start

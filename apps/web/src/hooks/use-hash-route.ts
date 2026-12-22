@@ -49,6 +49,14 @@ export const MOBILE_HOST_STATE = { mobileStack: 'host' } as const
 /** History state set when a phone pushes one workspace's sessions on top of the workspaces page. */
 export const MOBILE_SESSIONS_STATE = { mobileStack: 'sessions' } as const
 
+/** History state key of the entry the phone's New Chat page takes over a list page (`PhoneNewChat`). */
+export const NEW_CHAT_STATE = 'newChat'
+
+/** Whether this history entry is an open New Chat page: a reload, or Back from a page opened over it, restores it. */
+export function newChatEntryOpen() {
+  return Boolean((history.state as Record<string, unknown> | null)?.[NEW_CHAT_STATE])
+}
+
 /** Phones show the settings list and each settings page as pages of their own; wider screens show both at once. */
 function phoneViewport() {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -56,7 +64,8 @@ function phoneViewport() {
     : false
 }
 
-type NavigateOptions = { replace?: boolean; state?: unknown }
+/** `fade`: a phone's New Chat page becoming its chat; the composer stays put, so the pages cross-fade, not slide. */
+type NavigateOptions = { replace?: boolean; state?: unknown; transition?: 'fade' }
 
 /** Returns the workspace path for the current context (standalone vs inside a hub host). */
 export function chatRoutePath(terminalId = currentTerminal()) {
@@ -168,7 +177,7 @@ export function navigate(path: string, options?: NavigateOptions) {
   if (overlay && next.name === 'settings' && !options?.replace) {
     options = { ...options, state: { ...(options?.state as object | undefined), [SETTINGS_OVERLAY_STATE]: true } }
   }
-  document.documentElement.dataset.nav = stackDirection(currentRoute, next)
+  document.documentElement.dataset.nav = options?.transition ?? stackDirection(currentRoute, next)
   currentRoute = next
   // `pushState` plus a synchronous event. Assigning `location.hash` fires `hashchange`
   // on a later task, which would start a second transition and abort the first.

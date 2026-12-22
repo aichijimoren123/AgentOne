@@ -39,6 +39,7 @@ import { useKeyboardDismissed, useKeyboardInset } from '@/hooks/use-keyboard-ins
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { isComposerImage, MAX_FILES } from '@/lib/attachments'
 import { finishImage, startImage } from '@/lib/images'
+import { PhoneHostPill } from '@/components/mobile/PhoneNewChat'
 import { cn } from '@/lib/utils'
 import { FirstMessageError, useChat } from '@/state/chat-context'
 import { composerDraftKey, EMPTY_IMAGE_DRAFTS, useComposerDrafts } from '@/state/composer-draft-store'
@@ -76,8 +77,11 @@ const MAX_IMAGES = 6
  * images, the message, and a row with "+" (attach images, commands) and permissions on the left and the model
  * and a round button on the right that turns from send into stop. It sits at the bottom of the vessel in a new
  * chat and a thread alike, so typing "/" opens the command menu above it.
+ *
+ * Phones: `newChatPage` is the list pages' composer (`PhoneNewChat`). There it rests as one row until a tap opens
+ * the New Chat page around it, and only that page closes it again, draft or not (`shown` while it is leaving).
  */
-export function Composer() {
+export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown: boolean; onOpen: () => void } }) {
   const {
     activeSessionId,
     activeSession,
@@ -101,6 +105,7 @@ export function Composer() {
     restoreWorktree,
     compact,
     startNewChat,
+    notify,
   } = useChat()
   const terminalId = useContext(TerminalContext)?.current?.id ?? null
   const draftKey = composerDraftKey(terminalId, activeSessionId)
@@ -233,7 +238,11 @@ export function Composer() {
   const formRef = useRef<HTMLFormElement | null>(null)
   const pressingInside = useRef(false)
   const settleTimer = useRef<number | null>(null)
-  const phoneExpanded = isNew || phoneOpen || hasContent || hasAttachments || error !== null
+  const phoneExpanded = newChatPage
+    ? newChatPage.open
+    : isNew || phoneOpen || hasContent || hasAttachments || error !== null
+  // The page closed under an open picker (the system Back): the picker goes with it.
+  if (newChatPage && !newChatPage.open && modelOpen) setModelOpen(false)
   const keyboardInset = useKeyboardInset(isPhone && phoneExpanded)
 
   const query = slashQuery(draft)
@@ -507,6 +516,11 @@ export function Composer() {
     store.setText(targetKey, '')
     store.setImages(targetKey, () => [])
     fileDrafts.clear(targetKey)
+    // The chat that opens starts with its composer shut and the keyboard away, whichever way New Chat was opened.
+    if (isPhone && isNew) {
+      textareaRef.current?.blur()
+      setPhoneOpen(false)
+    }
     try {
       const uploads = sentFiles.map((item) => item.upload!)
       if (uploads.length) await sendMessage(content, sentImages, delivery, uploads)
@@ -521,7 +535,10 @@ export function Composer() {
       latest.setText(restoreKey, (current) => current || content)
       latest.setImages(restoreKey, (current) => (current.length ? current : sentImages))
       fileDrafts.restore(sentFiles, restoreKey)
-      setErrorFor(restoreKey, errorMessage(reason, 'Could not send your message.'))
+      const message = errorMessage(reason, 'Could not send your message.')
+      setErrorFor(restoreKey, message)
+      // The New Chat page is gone by then, and this composer with it: the chat that opened has its own.
+      if (newChatPage && reason instanceof FirstMessageError) notify(message)
     } finally {
       setSendingFor(targetKey, false)
     }
@@ -825,7 +842,7 @@ export function Composer() {
           {slashShown ? (
             <SlashMenu
               open={slashOpen}
-              side={isNew ? 'bottom' : 'top'}
+              side="top"
               items={visibleSlash}
               activeIndex={activeSlash}
               query={query ?? ''}
@@ -838,15 +855,41 @@ export function Composer() {
           {missingBar}
           {/* Sent while working, not delivered yet. The transcript leaves them out, so this is where they show. */}
           <div className="mb-2 flex empty:hidden">{queueButton}</div>
+          {/* Where a new chat runs: the computer, the project, its branch. They scroll sideways past the screen. */}
+          {isNew && (newChatPage?.shown ?? true) ? (
+            <div
+              inert={phoneExpanded ? undefined : true}
+              className={cn(
+                'grid transition-[grid-template-rows,opacity] duration-300 ease-(--ease-continuity) motion-reduce:transition-none',
+                newChatPage && 'starting:grid-rows-[0fr] starting:opacity-0',
+                phoneExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+              )}
+            >
+              <div className="-mx-3 min-h-0 overflow-hidden">
+                <div
+                  data-slot="new-chat-place"
+                  className="flex scrollbar-none items-center gap-2 overflow-x-auto px-3 pt-1 pb-3 [&>button]:h-9 [&>button]:border [&>button]:border-border [&>button]:bg-card [&>button]:px-3 [&>button]:text-subhead"
+                >
+                  <PhoneHostPill />
+                  <ProjectContext />
+                </div>
+              </div>
+            </div>
+          ) : null}
           <PhoneComposerSurface
             formRef={attachPhoneForm}
-            data-slot="composer-frame"
+            // The dock (ChatView) measures the chat page's frame; a list page has none.
+            data-slot={newChatPage ? undefined : 'composer-frame'}
             data-phone-composer=""
+            data-phone-composer-card={newChatPage?.open ? '' : undefined}
             expanded={phoneExpanded}
-            placeholder={placeholder}
+            placeholder={newChatPage ? 'Plan, ask, build...' : placeholder}
             onOpen={() => {
               cancelSettle()
-              flushSync(() => setPhoneOpen(true))
+              flushSync(() => {
+                setPhoneOpen(true)
+                newChatPage?.onOpen()
+              })
               textareaRef.current?.focus({ preventScroll: true })
             }}
             // Only remember the press. Opening here would slide the model picker in under the finger before the
@@ -860,13 +903,7 @@ export function Composer() {
             }}
             top={
               <>
-                {isNew ? (
-                  <div className="-mx-3.5 -mt-1">
-                    <ComposerContext notice={notice}>
-                      <ProjectContext />
-                    </ComposerContext>
-                  </div>
-                ) : notice ? (
+                {notice ? (
                   <p role="alert" className="pb-1.5 text-footnote text-destructive">
                     {notice}
                   </p>
@@ -922,7 +959,11 @@ export function Composer() {
                 label="Add photos, skills, and more"
                 aria-haspopup="dialog"
                 aria-expanded={sheet.open}
-                onClick={() => openSheet()}
+                onClick={() => {
+                  // From the list's shut row the page opens first: its history entry goes under the sheet's.
+                  if (newChatPage && !newChatPage.open) flushSync(newChatPage.onOpen)
+                  openSheet()
+                }}
               />
             }
             picker={

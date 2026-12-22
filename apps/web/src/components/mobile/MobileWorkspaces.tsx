@@ -1,13 +1,19 @@
 import { useState } from 'react'
 import { ChevronRight, Folder, FolderPlus, Home, Plus, Search } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
-import { MOBILE_SESSIONS_STATE, navigate, useHashRoute, workspaceSessionsPath } from '@/hooks/use-hash-route'
+import {
+  MOBILE_SESSIONS_STATE,
+  navigate,
+  useHashRoute,
+  workspaceSessionsPath,
+  newChatEntryOpen,
+} from '@/hooks/use-hash-route'
 import { NewWorkspaceSheet } from '@/components/projects/NewWorkspaceSheet'
 import { useChat } from '@/state/chat-context'
 import type { Project } from '@/types'
 import { PhoneCircleButton } from './phone-controls'
 import { PhoneAvatar } from './PhoneToolbar'
-import { PhoneComposer } from './PhoneComposer'
+import { PhoneNewChat } from './PhoneNewChat'
 import { Sheet } from '@/components/common/Sheet'
 
 type MobileWorkspacesProps = {
@@ -23,7 +29,7 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
   const { projects, sessions } = useChat()
   const route = useHashRoute()
   const [adding, setAdding] = useState(false)
-  const [composerOpen, setComposerOpen] = useState(false)
+  const [newChatOpen, setNewChatOpen] = useState(newChatEntryOpen)
   const [query, setQuery] = useState('')
   const terminalId = route.name === 'chat' ? (route.hostId ?? currentTerminal()) : currentTerminal()
   const needle = query.trim().toLowerCase()
@@ -37,7 +43,7 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
 
   return (
     <div data-phone-screen="workspaces" className="relative flex h-full min-h-0 flex-col bg-grouped text-foreground">
-      <div inert={composerOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
+      <div inert={newChatOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-center gap-2 px-4 pt-[max(0.375rem,env(safe-area-inset-top,0px))] pb-2">
           <PhoneAvatar />
           <div className="ml-auto flex items-center gap-1">
@@ -78,7 +84,7 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
         </div>
       </div>
 
-      <PhoneComposer expanded={composerOpen} onExpandedChange={setComposerOpen} />
+      <PhoneNewChat open={newChatOpen} onOpenChange={setNewChatOpen} />
       <Sheet
         open={searchOpen}
         onOpenChange={(open) => {

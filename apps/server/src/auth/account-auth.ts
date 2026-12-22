@@ -13,11 +13,13 @@ import {
   issuePasswordResetCode,
   listAuthSessions,
   loginWithPassword,
+  normalizeDisplayName,
   normalizeEmail,
   registerOwner,
   RESET_REQUEST_COOLDOWN_MS,
   revokeAuthSession,
   SESSION_TTL_MS,
+  setDisplayName,
   toDeviceDTOFromSession,
   touchAuthSession,
   validatePassword,
@@ -225,6 +227,16 @@ export function mountAccountAuth<E extends AuthEnv>(app: Hono<E>, options: Accou
       options.sessionsChanged()
     }
     return c.json({ ok: true })
+  })
+
+  app.post('/auth/profile', async (c) => {
+    const body = await readJsonBody(c)
+    if (!body || !('displayName' in body)) return c.json({ error: 'Send a displayName.' }, 400)
+    const name = normalizeDisplayName(body.displayName)
+    if (!name.ok) return c.json({ error: name.error }, 400)
+    const user = setDisplayName(db, c.get('user').id, name.displayName)
+    if (!user) return c.json({ error: 'Account not found.' }, 404)
+    return c.json({ user })
   })
 
   app.post('/auth/password', async (c) => {

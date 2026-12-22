@@ -6,6 +6,7 @@ import { AuthContext, type AuthContextValue } from '@/state/auth-context'
 import { ChatContext, type ChatContextValue } from '@/state/chat-context'
 import { TerminalContext, type TerminalContextValue } from '@/state/terminal-context'
 import type { Me, Project, Session, Terminal } from '@/types'
+import { useComposerDrafts } from '@/state/composer-draft-store'
 import { useSettingsSheet } from '@/state/settings-sheet'
 import { MobileShell } from './MobileShell'
 
@@ -137,6 +138,7 @@ function renderShell(options?: {
     register: async () => {},
     retry: () => {},
     logout: async () => {},
+    setDisplayName: async () => {},
   }
 
   const view = render(
@@ -158,13 +160,33 @@ function renderShell(options?: {
   return { ...view, openSession, startNewChat, sendMessage }
 }
 
+const realMatchMedia = window.matchMedia
+
+/** A phone-wide screen: the list pages' composer is the phone one. */
+function installPhone() {
+  window.matchMedia = (query: string) =>
+    ({
+      matches: query.includes('max-width: 767px') || query.includes('coarse') || query.includes('hover: none'),
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }) as MediaQueryList
+}
+
 afterEach(() => {
   cleanup()
+  window.matchMedia = realMatchMedia
+  useComposerDrafts.getState().resetAll()
   window.history.pushState(null, '', '/')
   localStorage.removeItem(PHONE_SESSION_PREFS_KEY)
 })
 
 test('a host opens workspaces, a workspace opens its sessions, and Back walks back up', async () => {
+  installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1')
   const { openSession } = renderShell()
 
@@ -208,6 +230,7 @@ test('a host opens workspaces, a workspace opens its sessions, and Back walks ba
 })
 
 test('the session-list composer expands in place into one card and sends from there', async () => {
+  installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   const { startNewChat, sendMessage } = renderShell({ model: 'm1' })
   const bar = screen.getByRole('button', { name: 'Plan, ask, build...' })
@@ -236,7 +259,7 @@ test('the session-list composer expands in place into one card and sends from th
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
   })
-  expect(sendMessage).toHaveBeenCalledWith('Hello', [])
+  expect(sendMessage).toHaveBeenCalledWith('Hello', [], undefined)
   expect(window.location.hash).toBe('#/hosts/host-1/w/p1')
 
   fireEvent.click(screen.getByRole('button', { name: 'Close composer' }))
@@ -246,21 +269,28 @@ test('the session-list composer expands in place into one card and sends from th
 
 const imageModel = [{ id: 'm1', name: 'Model One', provider: 'p', images: true }]
 
+/** Photos is a row in the "+" sheet now, the same as on the chat page. */
+function pickPhotos() {
+  fireEvent.click(screen.getByRole('button', { name: 'Add photos, skills, and more' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Photos/ }))
+}
+
 function chooseImage() {
-  const input = document.querySelector<HTMLInputElement>('input[type="file"][name="attachments"]')!
+  const input = document.querySelector<HTMLInputElement>('input[type="file"][name="images"]')!
   const file = new File(['GIF89a'], 'shot.gif', { type: 'image/gif' })
   Object.defineProperty(input, 'files', { configurable: true, value: [file] })
   fireEvent.change(input)
 }
 
 test('the session-list composer’s + opens the card from the shut row, so the chosen images show', async () => {
+  installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   const { startNewChat } = renderShell({ model: 'm1', models: imageModel })
-  const input = document.querySelector<HTMLInputElement>('input[type="file"][name="attachments"]')!
+  const input = document.querySelector<HTMLInputElement>('input[type="file"][name="images"]')!
   const picked = mock(() => {})
   input.click = picked
 
-  fireEvent.click(screen.getByRole('button', { name: 'Attach photos or files' }))
+  pickPhotos()
   expect(picked).toHaveBeenCalledTimes(1)
   expect(startNewChat).toHaveBeenCalledTimes(1)
   expect(document.querySelector('[data-phone-composer-card]')).toBeTruthy()
@@ -271,33 +301,36 @@ test('the session-list composer’s + opens the card from the shut row, so the c
 })
 
 test('a stray click on the dimmed list as the photo picker closes keeps the card open', async () => {
+  installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   renderShell({ model: 'm1', models: imageModel })
-  const input = document.querySelector<HTMLInputElement>('input[type="file"][name="attachments"]')!
+  const input = document.querySelector<HTMLInputElement>('input[type="file"][name="images"]')!
   input.click = () => {}
   fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Attach photos or files' }))
+  pickPhotos()
 
-  // While the picker is up, and just after it closes, a click on the backdrop is the picker's, not a tap.
-  fireEvent.click(screen.getByRole('button', { name: 'Close composer' }))
+  // While the picker is up, and just after it closes, a click that lands on the page does not shut it.
+  const page = () => document.querySelector<HTMLElement>('[data-phone-composer-backdrop]')!
+  fireEvent.click(page())
   expect(document.querySelector('[data-phone-composer-card]')).toBeTruthy()
   await act(async () => chooseImage())
-  fireEvent.click(screen.getByRole('button', { name: 'Close composer' }))
+  fireEvent.click(page())
   expect(document.querySelector('[data-phone-composer-card]')).toBeTruthy()
 
-  // A real press later still shuts it.
+  // Close still shuts it.
   await act(async () => new Promise((resolve) => setTimeout(resolve, 650)))
   fireEvent.click(screen.getByRole('button', { name: 'Close composer' }))
   expect(document.querySelector('[data-phone-composer-card]')).toBeNull()
 })
 
 test('a real press on the backdrop shuts the card even when the picker never reported back', () => {
+  installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   renderShell({ model: 'm1', models: imageModel })
-  const input = document.querySelector<HTMLInputElement>('input[type="file"][name="attachments"]')!
+  const input = document.querySelector<HTMLInputElement>('input[type="file"][name="images"]')!
   input.click = () => {}
   fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Attach photos or files' }))
+  pickPhotos()
 
   const backdrop = screen.getByRole('button', { name: 'Close composer' })
   fireEvent.pointerDown(backdrop)
@@ -306,6 +339,7 @@ test('a real press on the backdrop shuts the card even when the picker never rep
 })
 
 test('tapping the open card outside the field still focuses the message', () => {
+  installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   renderShell({ model: 'm1' })
   fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
@@ -322,6 +356,63 @@ test('tapping the open card outside the field still focuses the message', () => 
     fireEvent.click(target)
     expect(document.activeElement).toBe(message)
   }
+})
+
+/** The browser's Back to an entry: the state below, then popstate (happy-dom's history.back() does neither). */
+function systemBackTo(state: Record<string, unknown> | null) {
+  act(() => {
+    window.history.replaceState(state, '', window.location.href)
+    window.dispatchEvent(new PopStateEvent('popstate', { state }))
+  })
+}
+
+test('New Chat opens over the list with the keyboard’s field focused, and the system Back closes it with the draft kept', () => {
+  installPhone()
+  window.history.pushState({ mobileStack: 'sessions' }, '', '/#/hosts/host-1/w/p1')
+  renderShell({ model: 'm1' })
+  // Shut, the page's parts are not in the list at all.
+  expect(screen.queryByText('What should we work on?')).toBeNull()
+  const field = document.querySelector('textarea[name="message"]')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
+  // The same element, focused inside the tap: that is what lets iOS open the keyboard.
+  expect(document.activeElement).toBe(field)
+  expect(screen.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/ })).toBeTruthy()
+  const place = document.querySelector<HTMLElement>('[data-slot="new-chat-place"]')!
+  expect(within(place).getByText('Studio Mac')).toBeTruthy()
+  expect(within(place).getByRole('button', { name: 'App' })).toBeTruthy()
+  expect(window.history.state).toEqual({ mobileStack: 'sessions', newChat: 1 })
+
+  fireEvent.change(field!, { target: { value: 'Half a thought' } })
+  systemBackTo({ mobileStack: 'sessions' })
+  expect(document.querySelector('[data-phone-composer-card]')).toBeNull()
+  expect(document.activeElement).not.toBe(field)
+  fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
+  expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('Half a thought')
+})
+
+test('+ on the list opens New Chat under its sheet, so Back closes the sheet first', () => {
+  installPhone()
+  window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
+  renderShell({ model: 'm1' })
+  fireEvent.click(screen.getByRole('button', { name: 'Add photos, skills, and more' }))
+  expect(screen.getByRole('dialog', { name: 'Context' })).toBeTruthy()
+  expect(window.history.state).toEqual({ newChat: 1, contextSheet: 1 })
+  systemBackTo({ newChat: 1 })
+  expect(document.querySelector('[data-phone-composer-card]')).toBeTruthy()
+  systemBackTo(null)
+  expect(document.querySelector('[data-phone-composer-card]')).toBeNull()
+})
+
+test('#/new is the same New Chat page: Close, the greeting, and the composer open at the bottom', () => {
+  installPhone()
+  window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/new')
+  renderShell({ model: 'm1' })
+  expect(screen.getByRole('button', { name: 'Close composer' })).toBeTruthy()
+  expect(document.querySelector('[data-phone-chat-bar]')).toBeNull()
+  expect(screen.getByText('What should we work on?')).toBeTruthy()
+  expect(document.querySelector('[data-phone-composer]')?.getAttribute('data-expanded')).toBe('true')
+  expect(document.querySelector('[data-slot="new-chat-place"]')?.textContent).toContain('Studio Mac')
 })
 
 test('search filters this host by title and opens the matching session', async () => {
@@ -376,6 +467,7 @@ test('customize groups by status, hides row details, and remembers the choice', 
 })
 
 test('each phone stack page is one full-screen transition layer', () => {
+  installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1')
   renderShell()
 
@@ -429,6 +521,7 @@ test('the side panel takes a history entry, so the system Back closes it and kee
 })
 
 test('the session-list composer does not animate its radius from rounded-full', () => {
+  installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   renderShell()
   const shell = screen.getByRole('button', { name: 'Plan, ask, build...' }).closest('[data-phone-composer]')

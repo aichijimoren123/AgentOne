@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Composer } from '@/components/composer/Composer'
+import { PhoneNewChatGreeting } from '@/components/mobile/PhoneNewChat'
 import { ViewPrButton } from '@/components/pull-request/ViewPrButton'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
@@ -16,8 +17,8 @@ import { foldTranslateIntoScroll, nudgeOpeningShift, registerOpeningRelease } fr
 const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
 
 /**
- * An empty chat: on desktop a question fills the page and the composer waits at the bottom, where it stays; on
- * phones the composer is centered. Once there are messages it docks at the bottom.
+ * An empty chat: a question (on desktop) or a greeting (on phones) fills the page and the composer waits at the
+ * bottom, where it stays once there are messages.
  * The composer keeps the same position in the tree so the draft survives that switch.
  * The column flips between those two spots with a transform, so the frame itself never jumps.
  * The first message rides that same motion up to the pin, instead of fading in and jumping afterward.
@@ -116,7 +117,13 @@ export function ChatView() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {isEmpty ? (
-        <NewChatGreeting className="max-md:hidden" />
+        !isPhone ? (
+          <NewChatGreeting />
+        ) : activeSessionId === null ? (
+          <PhoneNewChatGreeting />
+        ) : (
+          <div className="flex-1" />
+        )
       ) : (
         <div ref={listRef} className="flex min-h-0 flex-1 flex-col">
           <MessageList key={activeSessionId ?? 'new'} openingSettle={openingSettle} />
@@ -132,11 +139,7 @@ export function ChatView() {
             // Phones: 12px either side, the same as the list pages' composer; the messages keep the column's 16px.
             // Drop safe-area bottom padding while the software keyboard is open so it does not stack above keyboardInset.
             'shrink-0 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] max-md:px-3 has-data-keyboard-open:max-md:pb-2',
-            // Desktop: the bottom of the vessel in both states, so the first message does not move the composer.
-            // Phones: an empty chat centers it at rest (10svh stays stable when browser chrome toggles), and docks it
-            // above the keyboard once typing so line wraps do not shift both edges symmetrically via my-auto.
-            isEmpty &&
-              'max-md:my-auto max-md:pt-0 max-md:pb-[10svh] has-data-keyboard-open:max-md:mt-auto has-data-keyboard-open:max-md:mb-0 has-data-keyboard-open:max-md:pb-2',
+            // The bottom of the page in both states, so the first message does not move the composer.
           )}
         >
           {/* A phone chat whose branch has a pull request: View PR above the composer (DESIGN.md → Phone → Pull request). */}

@@ -455,11 +455,13 @@ function SettingsRoot({
               className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-foreground/12 active:duration-0"
             >
               <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-control-fill text-title-3 font-medium text-secondary-foreground">
-                {Array.from(me.user.email.trim())[0]?.toUpperCase() ?? '?'}
+                {Array.from((me.user.displayName || me.user.email).trim())[0]?.toUpperCase() ?? '?'}
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-body">{me.user.email}</span>
-                <span className="text-footnote text-muted-foreground">Account, password, and signed-in browsers</span>
+                <span className="truncate text-body">{me.user.displayName || me.user.email}</span>
+                <span className="truncate text-footnote text-muted-foreground">
+                  {me.user.displayName ? me.user.email : 'Account, password, and signed-in browsers'}
+                </span>
               </span>
               <ChevronRight className="size-[18px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
             </button>

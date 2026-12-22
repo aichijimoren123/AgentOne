@@ -1043,6 +1043,20 @@ html[data-nav='back']::view-transition-new(vessel) {
     z-index: 0;
     animation-name: phone-page-hold;
   }
+
+  /* The New Chat page becoming its chat: the composer is at the bottom of both, so nothing slides. The old page
+     fades out over the new one, which is opaque underneath, so the screen never dips. */
+  html[data-nav='fade']::view-transition-old(phone-page) {
+    z-index: 1;
+    animation-name: phone-page-fade-out;
+    animation-duration: 260ms;
+  }
+
+  html[data-nav='fade']::view-transition-new(phone-page) {
+    z-index: 0;
+    animation-name: phone-page-hold;
+    animation-duration: 260ms;
+  }
 }
 
 @keyframes phone-page-hold {

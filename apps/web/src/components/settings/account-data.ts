@@ -56,6 +56,46 @@ export function useAuthSessions() {
   return { sessions, error, busy, revoke, reload: load }
 }
 
+export const MAX_DISPLAY_NAME = 60
+
+/** Editing the display name: the field, whether there is anything to save, and the save. */
+export function useDisplayName() {
+  const { me, setDisplayName } = useAuth()
+  const saved = me?.user.displayName ?? ''
+  const [value, setValue] = useState(saved)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  /** Resolves true when the name was saved. */
+  async function submit() {
+    if (busy) return false
+    setBusy(true)
+    setError(null)
+    try {
+      await setDisplayName(value.trim())
+      setValue(value.trim())
+      return true
+    } catch (reason) {
+      setError(errorMessage(reason, 'Could not save your name.'))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return {
+    value,
+    setValue: (next: string) => {
+      setValue(next)
+      setError(null)
+    },
+    changed: value.trim() !== saved,
+    busy,
+    error,
+    submit,
+  }
+}
+
 export const MIN_PASSWORD = 8
 
 /**

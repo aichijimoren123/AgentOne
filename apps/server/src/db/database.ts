@@ -65,7 +65,8 @@ const AUTH_DDL = `
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'owner' CHECK (role IN ('owner')),
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    display_name TEXT
   );
 
   CREATE TABLE IF NOT EXISTS auth_sessions (
@@ -143,6 +144,7 @@ export function openHubDatabase(dataDir: string) {
     );
     CREATE INDEX IF NOT EXISTS idx_terminal_bind_codes_user ON terminal_bind_codes(user_id);
   `)
+  addColumns(db, 'users', [['display_name', 'TEXT']])
   addColumns(db, 'devices', [['user_id', 'TEXT REFERENCES users(id) ON DELETE CASCADE']])
   addColumns(db, 'terminals', [['user_id', 'TEXT REFERENCES users(id) ON DELETE CASCADE']])
   db.exec(`CREATE INDEX IF NOT EXISTS idx_terminals_user ON terminals(user_id);`)
@@ -223,6 +225,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   if (!columns.some((column) => column.name === 'attachments')) {
     db.exec(`ALTER TABLE messages ADD COLUMN attachments TEXT`)
   }
+  addColumns(db, 'users', [['display_name', 'TEXT']])
   addColumns(db, 'devices', [['user_id', 'TEXT REFERENCES users(id) ON DELETE CASCADE']])
   dropSshHosts(db)
   migrateDisplayProjection(db)
