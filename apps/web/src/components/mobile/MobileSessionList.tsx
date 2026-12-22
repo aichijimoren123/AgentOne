@@ -78,7 +78,7 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
 
   return (
     <div data-phone-screen="sessions" className="relative flex h-full min-h-0 flex-col bg-grouped text-foreground">
-      <div inert={newChatOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
+      <div data-phone-list-behind="" inert={newChatOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-center px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))]">
           <PhoneCircleButton label="Back" onClick={backToWorkspaces}>
             <ChevronLeft className="size-5" aria-hidden="true" />

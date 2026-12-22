@@ -860,9 +860,11 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
             <div
               inert={phoneExpanded ? undefined : true}
               className={cn(
-                'grid transition-[grid-template-rows,opacity] duration-300 ease-(--ease-continuity) motion-reduce:transition-none',
+                'grid transition-[grid-template-rows,opacity] ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:delay-0 motion-reduce:duration-150',
                 newChatPage && 'starting:grid-rows-[0fr] starting:opacity-0',
-                phoneExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+                phoneExpanded
+                  ? 'grid-rows-[1fr] opacity-100 delay-50 duration-(--composer-expand-ms,300ms)'
+                  : 'grid-rows-[0fr] opacity-0 duration-180',
               )}
             >
               <div className="-mx-3 min-h-0 overflow-hidden">

@@ -387,7 +387,9 @@ test('New Chat opens over the list with the keyboard’s field focused, and the 
   systemBackTo({ mobileStack: 'sessions' })
   expect(document.querySelector('[data-phone-composer-card]')).toBeNull()
   expect(document.activeElement).not.toBe(field)
-  fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
+  const trigger = screen.getByRole('button', { name: 'Plan, ask, build...' })
+  expect(document.activeElement).toBe(trigger)
+  fireEvent.click(trigger)
   expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('Half a thought')
 })
 

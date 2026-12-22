@@ -1057,6 +1057,24 @@ html[data-nav='back']::view-transition-new(vessel) {
     animation-name: phone-page-hold;
     animation-duration: 260ms;
   }
+
+  /* Underlying list page recedes gently behind the expanding New Chat page (mode c: scale 0.94 + 30% scrim). */
+  [data-phone-list-behind] {
+    transform: none;
+    transform-origin: center center;
+    transition: transform 440ms var(--ease-continuity);
+  }
+
+  [data-phone-screen]:has(> [data-phone-new-chat='open']) > [data-phone-list-behind] {
+    transform: scale(0.94);
+    transition-duration: 460ms;
+  }
+
+  [data-phone-screen]:has(> [data-phone-new-chat][data-instant]) > [data-phone-list-behind],
+  [data-phone-new-chat][data-instant],
+  [data-phone-new-chat][data-instant] * {
+    transition: none !important;
+  }
 }
 
 @keyframes phone-page-hold {
@@ -1144,6 +1162,11 @@ html[data-nav='back']::view-transition-new(vessel) {
     animation-name: phone-page-fade-in !important;
     animation-duration: var(--duration-reduced) !important;
     transform: none !important;
+  }
+  [data-phone-list-behind],
+  [data-phone-screen]:has(> [data-phone-new-chat='open']) > [data-phone-list-behind] {
+    transform: none !important;
+    transition: none !important;
   }
   *,
   *::before,

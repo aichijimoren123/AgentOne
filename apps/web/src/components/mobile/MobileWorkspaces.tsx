@@ -43,7 +43,7 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
 
   return (
     <div data-phone-screen="workspaces" className="relative flex h-full min-h-0 flex-col bg-grouped text-foreground">
-      <div inert={newChatOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
+      <div data-phone-list-behind="" inert={newChatOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-center gap-2 px-4 pt-[max(0.375rem,env(safe-area-inset-top,0px))] pb-2">
           <PhoneAvatar />
           <div className="ml-auto flex items-center gap-1">
