@@ -161,3 +161,112 @@ describe('UiBlock: catalog', () => {
     },
   )
 })
+
+describe('UiBlock: data components', () => {
+  const chart = (props: string) => render(<UiBlock source={`<Chart ${props} />`} />)
+  const points = () => document.querySelectorAll('svg [data-point]')
+
+  test('a line chart steps through its points with the arrow keys and says each one', () => {
+    chart(
+      'type="line" title="Build" unit="s" data={[{ x: "v1", web: 52, api: 9 }, { x: "v2", web: 47 }, { x: "v3", web: 41, api: 8 }]}',
+    )
+    expect(points()).toHaveLength(5)
+    const slider = screen.getByRole('slider', { name: 'Build' })
+    expect(slider.getAttribute('aria-valuetext')).toBe('v3: web 41s, api 8s')
+    fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+    expect(slider.getAttribute('aria-valuenow')).toBe('2')
+    expect(slider.getAttribute('aria-valuetext')).toBe('v2: web 47s, api –')
+    fireEvent.keyDown(slider, { key: 'Home' })
+    expect(slider.getAttribute('aria-valuetext')).toBe('v1: web 52s, api 9s')
+  })
+
+  test('bars with short labels stand up with their values written', () => {
+    chart('unit="s" data={[{ x: "web", t: 11 }, { x: "api", t: 85 }]}')
+    expect(points()).toHaveLength(2)
+    expect(document.querySelector('svg')?.textContent).toContain('85s')
+  })
+
+  test('bars with long labels lie on their side, each label with its value', () => {
+    chart('unit="KB" data={[{ x: "apps/web/src/index.css", size: 12 }, { x: "apps/web/src/main.tsx", size: 3 }]}')
+    expect(screen.queryByRole('slider')).toBeNull()
+    expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      'apps/web/src/index.css12 KB',
+      'apps/web/src/main.tsx3 KB',
+    ])
+  })
+
+  test('a chart with no numbers says so instead of drawing an empty frame', () => {
+    chart('data={[{ x: "a", state: "ok" }]}')
+    expect(block()?.textContent).toBe('No numbers to chart')
+  })
+
+  test('progress writes a share or a count, and never runs past the end', () => {
+    render(<UiBlock source={'<Progress label="Moved" value={34} max={50} /><Progress label="CPU" value={140} />'} />)
+    const [moved, cpu] = screen.getAllByRole('progressbar')
+    expect(moved?.getAttribute('aria-valuetext')).toBe('34 / 50')
+    expect((moved!.firstElementChild as HTMLElement).style.width).toBe('68%')
+    expect(cpu?.getAttribute('aria-valuetext')).toBe('140%')
+    expect((cpu!.firstElementChild as HTMLElement).style.width).toBe('100%')
+  })
+
+  test('steps say their state, not only by color', () => {
+    render(
+      <UiBlock
+        source={
+          '<Steps items={[{ title: "Parse `a`", status: "done" }, { title: "Draw", status: "failed", note: "2 of 5" }, { title: "Ship" }]} />'
+        }
+      />,
+    )
+    const rows = screen.getAllByRole('listitem')
+    expect(rows.map((row) => row.querySelector('[role="img"]')?.getAttribute('aria-label'))).toEqual([
+      'Done',
+      'Failed',
+      'To do',
+    ])
+    expect(rows.map((row) => row.textContent)).toEqual(['Parse a', 'Draw2 of 5', 'Ship'])
+  })
+
+  test('compare marks the suggested option', () => {
+    render(
+      <UiBlock
+        source={
+          '<Compare><Option title="SQLite" recommended><Text>One file.</Text></Option><Option title="Postgres" /></Compare>'
+        }
+      />,
+    )
+    expect(ui('Option')).toHaveLength(2)
+    const mark = screen.getByRole('img', { name: 'Recommended' })
+    expect(mark.closest('[data-ui="Option"]')?.textContent).toBe('SQLiteOne file.')
+  })
+})
+
+describe('UiBlock: tabs', () => {
+  const source =
+    '<Tabs><Tab label="Web"><Text>401</Text></Tab><Tab label="Server"><Text>475</Text></Tab><Tab label="All"><Text>876</Text></Tab></Tabs>'
+  const tab = (name: string) => screen.getByRole('tab', { name })
+  const shown = () => screen.getByRole('tabpanel').textContent
+
+  test('show the first, switch by click and by arrow keys', () => {
+    render(<UiBlock source={source} />)
+    expect(shown()).toBe('401')
+    fireEvent.click(tab('Server'))
+    expect(shown()).toBe('475')
+    expect(tab('Server').getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(tab('Server'), { key: 'ArrowRight' })
+    expect(shown()).toBe('876')
+    fireEvent.keyDown(tab('All'), { key: 'ArrowRight' })
+    expect(shown()).toBe('401')
+  })
+
+  test('the choice holds while later tabs stream in', () => {
+    const { rerender } = render(<UiBlock source={source.slice(0, source.indexOf('<Tab label="All"'))} />)
+    fireEvent.click(tab('Server'))
+    const panel = screen.getByRole('tabpanel')
+    for (let end = source.indexOf('<Tab label="All"'); end <= source.length; end += 1) {
+      rerender(<UiBlock source={source.slice(0, end)} />)
+      expect(screen.getByRole('tabpanel')).toBe(panel)
+      expect(shown()).toBe('475')
+    }
+    expect(screen.getAllByRole('tab')).toHaveLength(3)
+  })
+})

@@ -335,3 +335,12 @@ describe('parseUi: streaming guarantees', () => {
     expect(text.children[0]!.offset).toBe(source.indexOf('hi') + 1)
   })
 })
+
+test('parseUi: keys may be in any script, and stay unfinished while they stream', () => {
+  const source = '<Chart data={[{ x: "周一", 请求量: 12, größe: 3, $n: 1 }]} />'
+  expect(only(source).props).toEqual({ data: [{ x: '周一', 请求量: 12, größe: 3, $n: 1 }] })
+  for (let end = 1; end < source.length; end += 1) {
+    expect(parseUi(source.slice(0, end), { partial: true })).toMatchObject({ error: null, nodes: [] })
+  }
+  expect(parseUi('<T a={变量} />').error?.message).toContain('"变量" is not a value')
+})

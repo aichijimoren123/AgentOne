@@ -154,8 +154,8 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Chart',
-    planned: true,
-    summary: 'A bar, line, or area chart. Each row of data is one x value with one number per series.',
+    summary:
+      'A bar chart to compare amounts, a line or area for a trend. Each row of data is one x value with one number per series.',
     props: {
       type: oneOfEnum(['bar', 'line', 'area'], 'bar'),
       data: {
@@ -163,7 +163,7 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
         of: { kind: 'record', of: { kind: 'oneOf', options: [{ kind: 'number' }, { kind: 'text' }] } },
         required: true,
         max: 500,
-        doc: 'Rows like { x: "Mon", build: 41 }; every key but x is a series.',
+        doc: 'Rows like { x: "Mon", build: 41 }; every key but x is a series, named by its key. Up to 5 series.',
       },
       x: text('The key that holds the x value.', { default: 'x' }),
       unit: text('Suffix for values, e.g. "ms".'),
@@ -175,7 +175,6 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Progress',
-    planned: true,
     summary: 'A progress bar.',
     props: {
       value: { kind: 'number', required: true, min: 0, doc: 'Done so far.' },
@@ -187,7 +186,6 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Steps',
-    planned: true,
     summary: 'A checklist or sequence of steps with their state.',
     props: {
       items: {
@@ -217,7 +215,6 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Tabs',
-    planned: true,
     summary: 'Switches between a few views of the same thing.',
     props: {},
     children: { only: ['Tab'] },
@@ -226,7 +223,6 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Tab',
-    planned: true,
     summary: 'One view inside Tabs.',
     props: { label: text('The tab title.', { required: true }) },
     children: 'block',
@@ -235,7 +231,6 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Compare',
-    planned: true,
     summary: 'Two or three options side by side; stacked on a phone.',
     props: {},
     children: { only: ['Option'] },
@@ -244,11 +239,10 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Option',
-    planned: true,
     summary: 'One option inside Compare.',
     props: {
       title: text(undefined, { required: true }),
-      recommended: { kind: 'boolean', default: false, doc: 'Marks the one you suggest.' },
+      recommended: { kind: 'boolean', default: false, doc: 'Puts a check mark on the one you suggest; at most one.' },
     },
     children: 'block',
     parents: ['Compare'],
@@ -364,6 +358,8 @@ function check(spec: PropSpec, value: UiValue, issues: string[], at: string): Ch
     }
     case 'oneOf': {
       for (const option of spec.options) {
+        // Text only turns into a number when nothing is lost: "2" does, a version like "1.10" or an id "007" does not.
+        if (option.kind === 'number' && typeof value === 'string' && String(Number(value)) !== value) continue
         const result = check(option, value, [], at)
         if (result.ok) return result
       }

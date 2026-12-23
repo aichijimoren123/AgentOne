@@ -98,7 +98,9 @@ const NAME_START = /[A-Za-z_]/
 /** Tag names may hold `.` and `-` (`<Chart.Bar>`, `<my-tag>`), attributes `-`, keys and words neither. */
 const TAG_PART = /[\w.-]/
 const ATTR_PART = /[\w-]/
-const WORD_PART = /[\w$]/
+/** Keys are JavaScript names, which may be in any script: `{ x: "Mon", 请求量: 12 }`. */
+const WORD_START = /[\p{L}_$]/u
+const WORD_PART = /[\p{L}\p{M}\p{N}_$]/u
 const ENTITIES: Record<string, string> = {
   amp: '&',
   lt: '<',
@@ -206,9 +208,9 @@ class Parser {
     this.pos = end + 2
   }
 
-  private readName(what: string, part: RegExp): string {
+  private readName(what: string, part: RegExp, first = NAME_START): string {
     const start = this.pos
-    if (!NAME_START.test(this.need())) {
+    if (!first.test(this.need())) {
       throw new SyntaxProblem(`Expected ${what} but found "${this.src[this.pos]}".`, this.pos)
     }
     while (!this.atEnd() && part.test(this.src[this.pos]!)) this.pos += 1
@@ -484,9 +486,9 @@ class Parser {
     if (char === '[') return this.readArray(depth)
     if (char === '{') return this.readObject(depth)
     if (char === '-' || char === '+' || char === '.' || /\d/.test(char)) return this.readNumber()
-    if (NAME_START.test(char)) {
+    if (WORD_START.test(char)) {
       const start = this.pos
-      const word = this.readName('a value', WORD_PART)
+      const word = this.readName('a value', WORD_PART, WORD_START)
       if (word === 'true') return true
       if (word === 'false') return false
       if (word === 'null') return null
@@ -627,7 +629,7 @@ class Parser {
       let key: string
       if (char === '"' || char === "'") key = this.readString(char, true)
       else if (/[\d]/.test(char)) key = String(this.readNumber())
-      else key = this.readName('a key', WORD_PART)
+      else key = this.readName('a key', WORD_PART, WORD_START)
       this.skipSpace()
       this.expect(':')
       this.skipSpace()

@@ -14,7 +14,7 @@ import { UI_COMPONENTS, type ComponentSpec, type PropSpec } from '../apps/web/sr
 export const SKILL_FILE = join(dirname(fileURLToPath(import.meta.url)), '../apps/server/skills/intelligent-ui/SKILL.md')
 
 const DESCRIPTION =
-  'Draw cards, metrics, and tables inside a reply with a ```ui block. Read before answering with several numbers (tests, builds, benchmarks), a comparison of options or versions, or the status of several items.'
+  'Draw charts, tables, metrics, and comparisons inside a reply with a ```ui block. Read before answering with several numbers (tests, builds, benchmarks), a trend, a comparison of options or versions, or the status of several items or steps.'
 
 function typeOf(spec: PropSpec): string {
   switch (spec.kind) {
@@ -76,8 +76,10 @@ Use a block when the layout carries meaning that prose loses:
 - several numbers that belong together (tests, build size, benchmarks, costs)
 - two or three options or versions side by side
 - the status of several items, or rows with numbers to scan
+- a trend over three or more points, or amounts whose sizes are worth seeing
+- where a job of several steps stands
 
-Stay with plain Markdown for everything else: a short answer, one number, an explanation, a list of steps, code, or a two-column list. Most replies need no block. When unsure, leave it out.
+Stay with plain Markdown for everything else: a short answer, one number, an explanation, instructions to follow, code, or a two-column list. Most replies need no block. When unsure, leave it out.
 
 ## How to write one
 
@@ -116,15 +118,35 @@ Two options, with the recommendation in the text above the block:
 I'd stay on SQLite: one machine writes, and there is nothing to run.
 
 \`\`\`ui
-<Row>
-  <Card title="SQLite" subtitle="In use today">
-    <Badge tone="good">Recommended</Badge>
+<Compare>
+  <Option title="SQLite" recommended>
     <Text>No service to run. One writer at a time.</Text>
-  </Card>
-  <Card title="Postgres">
+  </Option>
+  <Option title="Postgres">
     <Text>Many writers. One more service to back up and update.</Text>
-  </Card>
-</Row>
+  </Option>
+</Compare>
+\`\`\`
+
+A trend:
+
+Startup got faster in every release, from 1.9s to 0.8s.
+
+\`\`\`ui
+<Chart type="line" unit="s" data={[{ x: "v0.8", startup: 1.9 }, { x: "v0.9", startup: 1.4 }, { x: "v0.10", startup: 1.1 }, { x: "v0.11", startup: 0.8 }]} />
+\`\`\`
+
+Where a longer job stands:
+
+The first two steps are done, and 34 of 50 files are moved.
+
+\`\`\`ui
+<Steps items={[
+  { title: "Add the new table", status: "done" },
+  { title: "Write to both", status: "done" },
+  { title: "Move old rows", status: "active", note: "34 of 50 files" },
+  { title: "Drop the old table", status: "todo" }
+]} />
 \`\`\`
 
 A build with something to watch:

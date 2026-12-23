@@ -193,3 +193,11 @@ describe('streaming helpers', () => {
     expect(newCard.children[1]).toMatchObject({ closed: true, children: [{ value: 'so far' }] })
   })
 })
+
+test('chart rows keep versions and ids as they were written', () => {
+  const node = first('<Chart data={[{ x: "1.10", a: "2" }, { x: "007", a: 3 }]} />')
+  expect(node.props.data).toEqual([
+    { x: '1.10', a: 2 },
+    { x: '007', a: 3 },
+  ])
+})

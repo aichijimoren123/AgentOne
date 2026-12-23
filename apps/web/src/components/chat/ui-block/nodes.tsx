@@ -1,9 +1,13 @@
 import { memo, useContext, useMemo, useState, type ComponentType, type ReactNode } from 'react'
-import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
+import { Circle, CircleAlert, CircleCheck, CircleDot, CircleMinus, CircleX, Info, TriangleAlert } from 'lucide-react'
+import { formatValue, readChart, type ChartRow } from '@/lib/ui-block/chart'
 import { parseInline, type InlineNode } from '@/lib/ui-block/inline'
 import type { UiResolved } from '@/lib/ui-block/registry'
+import { textWidth } from '@/lib/ui-block/text-width'
 import { cn } from '@/lib/utils'
+import { Chart } from './Chart'
 import { UiStreamingContext } from './streaming-context'
+import { Tabs } from './Tabs'
 
 type UiComponent = Extract<UiResolved, { kind: 'component' }>
 
@@ -338,14 +342,167 @@ function Table({ node, root }: ViewProps) {
   )
 }
 
-/** Roughly how wide a line of text is, in em: Chinese, Japanese and Korean characters are a full one. */
-function textWidth(text: string): number {
-  let width = 0
-  for (const char of text) width += /[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(char) ? 1 : 0.55
-  return width
+const SIDES: Record<string, string> = { left: 'text-left', right: 'text-right', center: 'text-center' }
+
+// ── data ──────────────────────────────────────────────────────
+
+function ChartView({ node, root }: ViewProps) {
+  const data = useMemo(() => {
+    const rows = Array.isArray(node.props.data) ? (node.props.data as ChartRow[]) : []
+    return readChart(rows, str(node.props.x))
+  }, [node.props])
+  const title = str(node.props.title)
+  return (
+    <figure {...root} className="flex flex-col gap-2 not-first:pt-1 in-[.ui-row]:pt-0">
+      {title ? (
+        <figcaption className="font-semibold font-stretch-normal">
+          <Inline text={title} />
+        </figcaption>
+      ) : null}
+      {data.series.length > 0 ? (
+        <Chart type={str(node.props.type)} data={data} unit={str(node.props.unit)} label={title || 'Chart'} />
+      ) : (
+        <span className="text-(length:--ui-label) text-muted-foreground">No numbers to chart</span>
+      )}
+    </figure>
+  )
 }
 
-const SIDES: Record<string, string> = { left: 'text-left', right: 'text-right', center: 'text-center' }
+function Progress({ node, root }: ViewProps) {
+  const value = typeof node.props.value === 'number' ? node.props.value : 0
+  const max = Number(node.props.max)
+  const label = str(node.props.label)
+  const percent = max > 0 ? Math.min(100, (value / max) * 100) : 0
+  const written = max === 100 ? formatValue(value, '%') : `${formatValue(value)} / ${formatValue(max)}`
+  return (
+    <div {...root} className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-3 text-(length:--ui-text-sm)">
+        <span className="min-w-0">
+          <Inline text={label} />
+        </span>
+        <span className="shrink-0 text-muted-foreground tabular-nums">{written}</span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label={label || 'Progress'}
+        aria-valuemin={0}
+        aria-valuemax={max}
+        aria-valuenow={Math.min(value, max)}
+        aria-valuetext={written}
+        className="h-1.5 overflow-hidden rounded-full bg-control-fill"
+      >
+        <div className="h-full rounded-full bg-accent-blue" style={{ width: `${percent}%` }} />
+      </div>
+    </div>
+  )
+}
+
+const STEP: Record<string, { Icon: typeof Info; color: string; label: string; title?: string }> = {
+  done: { Icon: CircleCheck, color: 'text-success', label: 'Done' },
+  active: { Icon: CircleDot, color: 'text-accent-blue', label: 'In progress', title: 'font-medium' },
+  todo: { Icon: Circle, color: 'text-muted-foreground', label: 'To do', title: 'text-muted-foreground' },
+  failed: { Icon: CircleX, color: 'text-destructive', label: 'Failed' },
+  skipped: { Icon: CircleMinus, color: 'text-muted-foreground', label: 'Skipped', title: 'text-muted-foreground' },
+}
+
+function Steps({ node, root }: ViewProps) {
+  const items = Array.isArray(node.props.items) ? (node.props.items as Record<string, unknown>[]) : []
+  return (
+    <ol {...root} className="m-0 list-none p-0">
+      {items.map((item, index) => {
+        const step = STEP[str(item.status)] ?? STEP.todo
+        const last = index === items.length - 1
+        return (
+          <li key={index} className="mt-0! flex gap-2.5">
+            <span className="flex shrink-0 flex-col items-center">
+              <span className="flex h-[1.5em] items-center">
+                <step.Icon role="img" aria-label={step.label} className={cn('size-4', step.color)} />
+              </span>
+              {last ? null : <span aria-hidden="true" className="w-px flex-1 bg-border" />}
+            </span>
+            <div className={cn('min-w-0', !last && 'pb-2.5')}>
+              <div className={step.title}>
+                <Inline text={str(item.title)} />
+              </div>
+              {str(item.note) ? (
+                <div className="text-(length:--ui-text-sm) text-muted-foreground">
+                  <Inline text={str(item.note)} />
+                </div>
+              ) : null}
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+// ── views and options ─────────────────────────────────────────
+
+function TabsView({ node, root }: ViewProps) {
+  const items = node.children.flatMap((child) =>
+    child.kind === 'component'
+      ? [
+          {
+            key: child.key,
+            label: <Inline text={str(child.props.label) || '–'} />,
+            panel: <Children nodes={child.children} />,
+          },
+        ]
+      : [],
+  )
+  return (
+    <div {...root} className="flex flex-col gap-3">
+      <Tabs items={items} />
+    </div>
+  )
+}
+
+/** Only reached outside Tabs, where its label becomes a heading over what it holds. */
+function Tab({ node, root }: ViewProps) {
+  return (
+    <div {...root} className="flex flex-col gap-3">
+      <div className="font-semibold">
+        <Inline text={str(node.props.label)} />
+      </div>
+      <Children nodes={node.children} />
+    </div>
+  )
+}
+
+function Compare({ node, root }: ViewProps) {
+  return (
+    <div {...root} className="ui-row flex flex-wrap gap-3">
+      <Children nodes={node.children} />
+    </div>
+  )
+}
+
+/** The suggested one has a mark rather than a word, so it reads the same in a reply in any language. */
+function Option({ node, root }: ViewProps) {
+  const recommended = node.props.recommended === true
+  return (
+    <section
+      {...root}
+      className={cn(
+        'flex flex-col gap-3 rounded-(--radius-block) bg-surface-subtle p-3',
+        recommended && 'ring-1 ring-success/50 ring-inset',
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div role="heading" aria-level={3} className="min-w-0 font-semibold font-stretch-normal">
+          <Inline text={str(node.props.title)} />
+        </div>
+        {recommended ? (
+          <span className="flex h-[1.5em] shrink-0 items-center" title="Recommended">
+            <CircleCheck role="img" aria-label="Recommended" className="size-4 text-success" />
+          </span>
+        ) : null}
+      </div>
+      <Children nodes={node.children} />
+    </section>
+  )
+}
 
 /** The catalog's components that can be drawn so far; the rest show as unsupported (docs/plan §11). */
 const VIEWS: Record<string, ComponentType<ViewProps> | undefined> = {
@@ -360,4 +517,11 @@ const VIEWS: Record<string, ComponentType<ViewProps> | undefined> = {
   Badge,
   Callout,
   Table,
+  Chart: ChartView,
+  Progress,
+  Steps,
+  Tabs: TabsView,
+  Tab,
+  Compare,
+  Option,
 }
