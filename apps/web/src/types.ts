@@ -459,6 +459,8 @@ export type Provider = {
 export type User = {
   id: string
   email: string
+  /** What the app calls this person; absent from a server that predates it. */
+  displayName?: string | null
   role: 'owner'
   createdAt: number
 }

@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronLeft, Search, SlidersHorizontal } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
-import { backToWorkspaces, MOBILE_STACK_STATE, navigate, sessionRoutePath, useHashRoute } from '@/hooks/use-hash-route'
+import {
+  backToWorkspaces,
+  MOBILE_STACK_STATE,
+  navigate,
+  sessionRoutePath,
+  useHashRoute,
+  newChatEntryOpen,
+} from '@/hooks/use-hash-route'
 import { useNow } from '@/hooks/use-now'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { PhoneCircleButton } from './phone-controls'
-import { PhoneComposer } from './PhoneComposer'
+import { PhoneNewChat } from './PhoneNewChat'
 import { usePhoneSessionPrefs } from './phone-session-prefs'
 import { PhoneSessionCustomize } from './PhoneSessionCustomize'
 import { PhoneSessionRow } from './PhoneSessionRow'
@@ -28,7 +35,7 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
   const now = useNow()
   const { prefs, update } = usePhoneSessionPrefs()
   const [customizeOpen, setCustomizeOpen] = useState(false)
-  const [composerOpen, setComposerOpen] = useState(false)
+  const [newChatOpen, setNewChatOpen] = useState(newChatEntryOpen)
   // The shell can open search (⌘K). The sheet also opens from the button, so this page keeps the
   // open flag and tells the shell when it changes.
   const [searching, setSearching] = useState(searchOpen)
@@ -71,7 +78,7 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
 
   return (
     <div data-phone-screen="sessions" className="relative flex h-full min-h-0 flex-col bg-grouped text-foreground">
-      <div inert={composerOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
+      <div data-phone-list-behind="" inert={newChatOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-center px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))]">
           <PhoneCircleButton label="Back" onClick={backToWorkspaces}>
             <ChevronLeft className="size-5" aria-hidden="true" />
@@ -138,7 +145,7 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
         </div>
       </div>
 
-      <PhoneComposer expanded={composerOpen} onExpandedChange={setComposerOpen} />
+      <PhoneNewChat open={newChatOpen} onOpenChange={setNewChatOpen} />
       <PhoneSessionSearch
         open={searching}
         onOpenChange={setSearchOpen}

@@ -14,7 +14,7 @@ import { PhoneSwitchTrack } from './phone-controls'
 
 /** A page's padding inside the sheet. */
 export function PhonePage({ children }: { children: ReactNode }) {
-  return <div className="px-4 pt-1 pb-10">{children}</div>
+  return <div className="px-sheet pt-1 pb-10">{children}</div>
 }
 
 /** A card of rows with an optional title above and a note below. */
@@ -341,7 +341,7 @@ export function PhoneBarAction({
       data-bar-action=""
       onClick={onClick}
       disabled={disabled}
-      className="inline-flex h-10 items-center rounded-full bg-accent-blue px-4 text-body font-semibold text-white transition-colors select-none active:bg-accent-blue/80 active:duration-0 disabled:bg-control-fill disabled:text-faint"
+      className="inline-flex h-11 items-center rounded-full bg-accent-blue px-4 text-body font-semibold text-white transition-colors select-none active:bg-accent-blue/80 active:duration-0 disabled:bg-control-fill disabled:text-faint"
     >
       {children}
     </button>

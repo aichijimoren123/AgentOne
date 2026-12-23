@@ -8,7 +8,7 @@ import { useAuth } from '@/state/auth-context'
 export function PhoneAvatar() {
   const { me } = useAuth()
   const email = me?.user.email ?? 'Account'
-  const initial = Array.from(email.trim())[0]?.toUpperCase() ?? '?'
+  const initial = Array.from((me?.user.displayName || email).trim())[0]?.toUpperCase() ?? '?'
 
   return (
     <button

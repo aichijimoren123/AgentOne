@@ -1,6 +1,5 @@
 import { ArrowUp, Trash2 } from 'lucide-react'
-import { BottomSheet } from '@/components/common/BottomSheet'
-import { PhoneDoneButton } from '@/components/mobile/phone-controls'
+import { Sheet } from '@/components/common/Sheet'
 import { isFileAttachment } from '@/lib/attachments'
 import { cn } from '@/lib/utils'
 import type { Message, QueueDelivery } from '@/types'
@@ -83,19 +82,19 @@ export function QueueSheet({
 }) {
   const queue = queuedFor(messages)
   return (
-    <BottomSheet
+    <Sheet
       open={open}
       onOpenChange={onOpenChange}
       title="Queue"
       // On a wide screen the sheet keeps to the conversation's width instead of spanning the window.
       className="mx-auto md:max-w-[640px]"
-      action={<PhoneDoneButton label="Close queue" onClick={() => onOpenChange(false)} />}
+      closeLabel="Close queue"
     >
       {queue.length === 0 ? (
         // Deleting the last one keeps the sheet open: it closes only when asked to.
-        <p className="px-3 py-6 text-center text-subhead text-muted-foreground">Nothing queued</p>
+        <p className="px-sheet py-6 text-center text-subhead text-muted-foreground">Nothing queued</p>
       ) : (
-        <ul aria-label="Queued messages" className="px-2">
+        <ul aria-label="Queued messages" className="px-[calc(var(--sheet-inset)-4px)]">
           {queue.map((message) => {
             const label = labelOf(message)
             const next = message.queued === 'steer'
@@ -132,6 +131,6 @@ export function QueueSheet({
           })}
         </ul>
       )}
-    </BottomSheet>
+    </Sheet>
   )
 }

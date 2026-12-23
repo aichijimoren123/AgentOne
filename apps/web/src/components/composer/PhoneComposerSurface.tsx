@@ -47,14 +47,14 @@ export function PhoneComposerSurface({
       {...form}
       className={cn(
         // Shut, the radius is half the 50px pill; open, 24px, concentric with the 32px circles 8px in (16 + 8).
-        'relative overflow-hidden border border-border bg-card',
+        'relative overflow-hidden border border-border bg-card transition-[border-radius,box-shadow] duration-(--composer-expand-ms,300ms) ease-(--ease-continuity) motion-reduce:transition-none',
         expanded ? 'rounded-[24px] shadow-(--shadow-composer)' : 'rounded-[25px]',
         className,
       )}
     >
       <div
         className={cn(
-          'grid transition-[grid-template-rows] duration-300 ease-(--ease-continuity) motion-reduce:transition-none',
+          'grid transition-[grid-template-rows] duration-(--composer-expand-ms,300ms) ease-(--ease-continuity) motion-reduce:transition-none',
           expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
         )}
       >
@@ -62,7 +62,7 @@ export function PhoneComposerSurface({
           <div
             data-focus-text
             className={cn(
-              'px-3.5 pt-3 transition-[opacity,translate] duration-300 ease-(--ease-continuity) motion-reduce:translate-y-0',
+              'px-3.5 pt-3 transition-[opacity,translate] duration-(--composer-expand-ms,300ms) ease-(--ease-continuity) motion-reduce:translate-y-0 motion-reduce:transition-opacity motion-reduce:duration-150',
               expanded ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0',
             )}
           >
@@ -88,8 +88,8 @@ export function PhoneComposerSurface({
             aria-hidden={expanded || undefined}
             onClick={onOpen}
             className={cn(
-              'absolute inset-0 truncate px-1.5 text-left text-body text-muted-foreground outline-none transition-opacity duration-200 ease-(--ease-continuity)',
-              expanded ? 'pointer-events-none opacity-0' : 'opacity-100',
+              'absolute inset-0 truncate px-1.5 text-left text-body text-muted-foreground outline-none transition-opacity ease-(--ease-continuity) motion-reduce:delay-0 motion-reduce:duration-150',
+              expanded ? 'pointer-events-none opacity-0 duration-150' : 'opacity-100 delay-150 duration-200',
             )}
           >
             {placeholder}
@@ -98,8 +98,10 @@ export function PhoneComposerSurface({
             <div
               inert={expanded ? undefined : true}
               className={cn(
-                'ml-auto flex min-w-0 transition-[opacity,translate] duration-300 ease-(--ease-continuity) motion-reduce:translate-x-0',
-                expanded ? 'translate-x-0 opacity-100' : 'pointer-events-none translate-x-2 opacity-0',
+                'ml-auto flex min-w-0 transition-[opacity,translate] ease-(--ease-continuity) motion-reduce:translate-x-0 motion-reduce:delay-0 motion-reduce:duration-150',
+                expanded
+                  ? 'translate-x-0 opacity-100 delay-75 duration-(--composer-expand-ms,300ms)'
+                  : 'pointer-events-none translate-x-2 opacity-0 duration-150',
               )}
             >
               {picker}

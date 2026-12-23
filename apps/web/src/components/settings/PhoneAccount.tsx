@@ -9,20 +9,22 @@ import {
   PhoneInfoRow,
   PhoneNavRow,
   PhonePage,
+  PhoneWideFieldRow,
 } from '@/components/mobile/phone-form'
 import { formatRelative } from '@/lib/time'
 import { useAuth } from '@/state/auth-context'
 import type { AuthSessionListItem } from '@/types'
-import { MIN_PASSWORD, useAuthSessions, usePasswordChange } from './account-data'
+import { MAX_DISPLAY_NAME, MIN_PASSWORD, useAuthSessions, useDisplayName, usePasswordChange } from './account-data'
 import { PhoneBarSlot } from './PhoneBarSlot'
 import { usePhoneSheetNav } from './phone-sheet-nav'
 
 /**
- * Account on a phone (DESIGN.md → Phone → Forms): who is signed in, Change Password and Signed-in Browsers as
+ * Account on a phone (DESIGN.md → Phone → Forms): who is signed in, Display Name, Change Password and Signed-in Browsers as
  * pages of their own, and Sign Out as the red row at the bottom, confirmed in an action sheet.
  */
 export function PhoneAccount({ subpath }: { subpath: string }) {
   const [page, id] = subpath.split('/')
+  if (page === 'name') return <NamePage />
   if (page === 'password') return <PasswordPage />
   if (page === 'browsers' && id) return <BrowserPage sessionId={id} />
   if (page === 'browsers') return <BrowsersPage />
@@ -42,6 +44,11 @@ function AccountHome() {
         <PhoneInfoRow
           title={me.user.email}
           subtitle={`${me.user.role === 'owner' ? 'Owner' : me.user.role} · account created ${formatRelative(me.user.createdAt)}`}
+        />
+        <PhoneNavRow
+          title="Display Name"
+          value={me.user.displayName || 'Not Set'}
+          onClick={() => nav.push('name', 'Display Name')}
         />
       </PhoneGroup>
 
@@ -67,6 +74,44 @@ function AccountHome() {
         action="Sign Out"
         onConfirm={() => void logout()}
       />
+    </PhonePage>
+  )
+}
+
+/** One field and Save in the title bar; Done on the keyboard saves too. Empty takes the name away. */
+function NamePage() {
+  const nav = usePhoneSheetNav()
+  const name = useDisplayName()
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (await name.submit()) nav.back()
+  }
+
+  return (
+    <PhonePage>
+      <PhoneBarSlot>
+        <PhoneBarAction form="display-name" disabled={name.busy || !name.changed}>
+          {name.busy ? 'Saving…' : 'Save'}
+        </PhoneBarAction>
+      </PhoneBarSlot>
+      <form id="display-name" onSubmit={(event) => void submit(event)}>
+        <PhoneGroup label="Display name" footer="Used to greet you on a new chat.">
+          <PhoneWideFieldRow
+            aria-label="Display name"
+            name="display-name"
+            autoComplete="nickname"
+            autoCapitalize="words"
+            enterKeyHint="done"
+            maxLength={MAX_DISPLAY_NAME}
+            placeholder="Your name"
+            autoFocus
+            value={name.value}
+            onChange={(event) => name.setValue(event.target.value)}
+          />
+        </PhoneGroup>
+      </form>
+      {name.error ? <PhoneFormNote tone="error">{name.error}</PhoneFormNote> : null}
     </PhonePage>
   )
 }

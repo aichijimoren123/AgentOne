@@ -21,7 +21,6 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { navigate } from '@/hooks/use-hash-route'
 import { cn } from '@/lib/utils'
-import { useSettingsSheet } from '@/state/settings-sheet'
 import type { AgentPluginPreview, Connector, ConnectorPluginServer } from '@/types'
 import { AppIcon } from './AppIcon'
 import { contentsLine } from './app-detail'
@@ -70,7 +69,7 @@ function AppsHome({ apps }: { apps: Apps }) {
 
   return (
     <div
-      className="px-4 pb-10"
+      className="px-sheet pb-10"
       onTouchMove={() => {
         const active = document.activeElement
         if (active instanceof HTMLInputElement && active.type === 'search') active.blur()
@@ -78,7 +77,7 @@ function AppsHome({ apps }: { apps: Apps }) {
     >
       <PhoneSearchField value={query} onChange={setQuery} placeholder="Search apps" label="Search apps" />
       {!query.trim() ? (
-        <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+        <div className="-mx-sheet mt-3 flex gap-2 overflow-x-auto px-sheet pb-1 [scrollbar-width:none]">
           {chips.map((chip) => (
             <Chip
               key={chip.id}
@@ -123,7 +122,7 @@ function AppsHome({ apps }: { apps: Apps }) {
 
       <PhoneGroup>
         <PhoneNavRow title="Add from Git or Folder…" onClick={() => nav.push('add', 'Add Plugin')} />
-        <PhoneNavRow title="More in Plugins" onClick={() => leaveToPlugins(nav)} />
+        <PhoneNavRow title="More in Plugins" onClick={() => nav.leave(() => navigate('/plugins/agent'))} />
       </PhoneGroup>
     </div>
   )
@@ -405,10 +404,8 @@ function SignInFlow({ item, serverName, apps }: { item: Connector; serverName: s
     onDone: () => {
       apps.setNotice(`Connected to ${item.name}.`)
       apps.reload(true)
-      // Opened by a link (the composer's Connect), the page is the sheet's only one: show Apps with the notice
-      // rather than going back to the Settings list. Pushed from Apps, it goes back there.
-      if (useSettingsSheet.getState().stack.length <= 1) useSettingsSheet.getState().setPage('section:apps')
-      else nav.back()
+      // Pushed from Apps it goes back there; opened by a link, it shows Apps with the notice.
+      nav.up()
     },
   })
   const { phase } = signIn
@@ -737,31 +734,4 @@ async function connect(nav: ReturnType<typeof usePhoneSheetNav>, apps: Apps, ite
     return
   }
   openItem(nav, item)
-}
-
-/** Closes Settings, then opens Plugins, so the sheet's history goes before the new page. */
-function leaveToPlugins(nav: ReturnType<typeof usePhoneSheetNav>) {
-  const depth = sheetDepth()
-  const go = () => navigate('/plugins/agent')
-  if (depth === 0) {
-    nav.back()
-    go()
-    return
-  }
-  let done = false
-  const finish = () => {
-    if (done) return
-    done = true
-    window.removeEventListener('popstate', finish)
-    window.clearTimeout(timer)
-    go()
-  }
-  window.addEventListener('popstate', finish)
-  const timer = window.setTimeout(finish, 400)
-  history.go(-depth)
-}
-
-function sheetDepth() {
-  const value = (history.state as Record<string, unknown> | null)?.settingsSheet
-  return typeof value === 'number' ? value : 0
 }

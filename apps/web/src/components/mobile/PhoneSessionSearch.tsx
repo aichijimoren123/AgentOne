@@ -3,7 +3,7 @@ import { Search } from 'lucide-react'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import type { Session } from '@/types'
 import { PhoneSessionRow } from './PhoneSessionRow'
-import { PhoneSheet } from './PhoneSheet'
+import { Sheet } from '@/components/common/Sheet'
 import { filterSessionsByTitle } from './session-list-view'
 
 const MEASURE_CAP = 30
@@ -129,8 +129,11 @@ export function PhoneSessionSearch({
   }, [open, query, visibleKey])
 
   return (
-    <PhoneSheet open={open} onOpenChange={changeOpen} title="Search">
-      <div className="px-4 pb-2">
+    <Sheet
+      open={open}
+      onOpenChange={changeOpen}
+      title="Search"
+      header={
         <label className="flex h-11 items-center gap-2 rounded-xl bg-muted px-3">
           <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <input
@@ -146,11 +149,12 @@ export function PhoneSessionSearch({
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
-      </div>
+      }
+    >
       {matches.length === 0 ? (
-        <p className="px-4 py-8 text-center text-subhead text-muted-foreground">No matching sessions</p>
+        <p className="px-sheet py-8 text-center text-subhead text-muted-foreground">No matching sessions</p>
       ) : (
-        <ul ref={listRef}>
+        <ul ref={listRef} className="[--row-inset:var(--sheet-inset)]">
           {matches.map((session) => (
             <li key={session.id} data-session-row-id={session.id}>
               <PhoneSessionRow
@@ -164,6 +168,6 @@ export function PhoneSessionSearch({
           ))}
         </ul>
       )}
-    </PhoneSheet>
+    </Sheet>
   )
 }

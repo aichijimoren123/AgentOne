@@ -108,6 +108,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch(() => {})
   }, [])
 
+  const setDisplayName = useCallback(async (name: string) => {
+    const user = await api.setDisplayName(name)
+    setMe((current) => (current ? { ...current, user } : current))
+  }, [])
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -119,8 +124,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       register,
       retry,
       logout,
+      setDisplayName,
     }),
-    [status, me, registrationOpen, hubMode, publicUrl, login, register, retry, logout],
+    [status, me, registrationOpen, hubMode, publicUrl, login, register, retry, logout, setDisplayName],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

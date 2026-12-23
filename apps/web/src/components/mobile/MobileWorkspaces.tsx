@@ -1,14 +1,20 @@
 import { useState } from 'react'
 import { ChevronRight, Folder, FolderPlus, Home, Plus, Search } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
-import { MOBILE_SESSIONS_STATE, navigate, useHashRoute, workspaceSessionsPath } from '@/hooks/use-hash-route'
+import {
+  MOBILE_SESSIONS_STATE,
+  navigate,
+  useHashRoute,
+  workspaceSessionsPath,
+  newChatEntryOpen,
+} from '@/hooks/use-hash-route'
 import { NewWorkspaceSheet } from '@/components/projects/NewWorkspaceSheet'
 import { useChat } from '@/state/chat-context'
 import type { Project } from '@/types'
 import { PhoneCircleButton } from './phone-controls'
 import { PhoneAvatar } from './PhoneToolbar'
-import { PhoneComposer } from './PhoneComposer'
-import { PhoneSheet } from './PhoneSheet'
+import { PhoneNewChat } from './PhoneNewChat'
+import { Sheet } from '@/components/common/Sheet'
 
 type MobileWorkspacesProps = {
   searchOpen: boolean
@@ -23,7 +29,7 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
   const { projects, sessions } = useChat()
   const route = useHashRoute()
   const [adding, setAdding] = useState(false)
-  const [composerOpen, setComposerOpen] = useState(false)
+  const [newChatOpen, setNewChatOpen] = useState(newChatEntryOpen)
   const [query, setQuery] = useState('')
   const terminalId = route.name === 'chat' ? (route.hostId ?? currentTerminal()) : currentTerminal()
   const needle = query.trim().toLowerCase()
@@ -37,7 +43,7 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
 
   return (
     <div data-phone-screen="workspaces" className="relative flex h-full min-h-0 flex-col bg-grouped text-foreground">
-      <div inert={composerOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
+      <div data-phone-list-behind="" inert={newChatOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-center gap-2 px-4 pt-[max(0.375rem,env(safe-area-inset-top,0px))] pb-2">
           <PhoneAvatar />
           <div className="ml-auto flex items-center gap-1">
@@ -78,16 +84,15 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
         </div>
       </div>
 
-      <PhoneComposer expanded={composerOpen} onExpandedChange={setComposerOpen} />
-      <PhoneSheet
+      <PhoneNewChat open={newChatOpen} onOpenChange={setNewChatOpen} />
+      <Sheet
         open={searchOpen}
         onOpenChange={(open) => {
           onSearchOpenChange(open)
           if (!open) setQuery('')
         }}
         title="Search"
-      >
-        <div className="px-4 pb-2">
+        header={
           <label className="flex h-11 items-center gap-2 rounded-xl bg-muted px-3">
             <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <input
@@ -102,14 +107,15 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
-        </div>
+        }
+      >
         <ul>
           {matches.map((project) => (
             <li key={project.id}>
               <button
                 type="button"
                 onClick={() => openWorkspace(project.id)}
-                className="flex min-h-14 w-full items-center px-4 text-left text-body text-foreground transition-colors active:bg-foreground/12 active:duration-0"
+                className="flex min-h-14 w-full items-center px-sheet text-left text-body text-foreground transition-colors active:bg-foreground/12 active:duration-0"
               >
                 <span className="truncate">{project.name}</span>
               </button>
@@ -117,9 +123,9 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
           ))}
         </ul>
         {matches.length === 0 ? (
-          <p className="px-4 py-6 text-center text-subhead text-muted-foreground">No matching workspaces</p>
+          <p className="px-sheet py-6 text-center text-subhead text-muted-foreground">No matching workspaces</p>
         ) : null}
-      </PhoneSheet>
+      </Sheet>
       <NewWorkspaceSheet open={adding} onOpenChange={setAdding} onAdded={openWorkspace} />
     </div>
   )

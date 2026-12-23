@@ -44,6 +44,7 @@ import type {
   ThinkingLevel,
   ReturnedMessage,
   Upload,
+  User,
   WorktreeOverview,
   GitHubAccountStatus,
   GitHubHostRepo,
@@ -105,6 +106,10 @@ export function login(email: string, password: string) {
 
 export function logout() {
   return request<{ ok: true }>('/auth/logout', { method: 'POST' })
+}
+
+export async function setDisplayName(displayName: string) {
+  return (await request<{ user: User }>('/auth/profile', { method: 'POST', body: json({ displayName }) })).user
 }
 
 export function changePassword(currentPassword: string, newPassword: string) {

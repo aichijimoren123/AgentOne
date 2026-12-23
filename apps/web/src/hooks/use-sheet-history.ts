@@ -9,9 +9,9 @@ const UNWIND_FALLBACK_MS = 400
  * Back) then walks back inside the sheet before it closes it, and the page under the sheet stays where it was.
  *
  * `onDepth` hears where history landed: `0` means the sheet's own entry is gone (close it), `1` its first page,
- * and so on. Closing the sheet any other way (✕, a swipe) drops the entries it pushed.
+ * and so on; the event is there when it was a Back or Forward. Closing the sheet any other way (✕, a swipe) drops the entries it pushed.
  */
-export function useSheetHistory(key: string, open: boolean, onDepth: (depth: number) => void) {
+export function useSheetHistory(key: string, open: boolean, onDepth: (depth: number, event?: PopStateEvent) => void) {
   const onDepthRef = useRef(onDepth)
   useLayoutEffect(() => {
     onDepthRef.current = onDepth
@@ -29,15 +29,17 @@ export function useSheetHistory(key: string, open: boolean, onDepth: (depth: num
 
   useEffect(() => {
     if (!open) return
-    const onPop = () => onDepthRef.current(sheetDepth(key))
+    const onPop = (event: PopStateEvent) => onDepthRef.current(sheetDepth(key), event)
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [key, open])
 
   return {
-    /** Opens a page inside the sheet, with an entry of its own so the system Back returns here. */
+    /** Opens a page inside the sheet, with an entry of its own so the system Back returns here. Returns its depth. */
     pushPage() {
-      push(Math.max(1, depthOf()) + 1)
+      const depth = Math.max(1, depthOf()) + 1
+      push(depth)
+      return depth
     },
     /** The sheet's own Back: through history when the page has an entry, so Forward stays honest. */
     back() {

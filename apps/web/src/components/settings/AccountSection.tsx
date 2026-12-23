@@ -7,7 +7,7 @@ import { formatRelative } from '@/lib/time'
 import { useAuth } from '@/state/auth-context'
 import type { AuthSessionListItem } from '@/types'
 import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
-import { usePasswordChange, useAuthSessions } from './account-data'
+import { MAX_DISPLAY_NAME, useAuthSessions, useDisplayName, usePasswordChange } from './account-data'
 
 /** Account details, logout, password change (requires current password), and active browser sessions. */
 export function AccountSection() {
@@ -17,6 +17,7 @@ export function AccountSection() {
   const sessionsState = useAuthSessions()
   const { sessions, error: sessionsError, busy: busySession } = sessionsState
   const [confirmingSession, setConfirmingSession] = useState<string | null>(null)
+  const name = useDisplayName()
   const password = usePasswordChange(sessionsState.reload)
   const pwBusy = password.busy
   const pwError = password.error
@@ -66,6 +67,36 @@ export function AccountSection() {
             </RowButton>
           )}
         </SettingsRow>
+        <SettingsRow label="Display name" hint="Used to greet you on a new chat, on a phone.">
+          <form
+            className="flex items-center gap-2 sm:justify-end"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void name.submit()
+            }}
+          >
+            <Input
+              aria-label="Display name"
+              autoComplete="nickname"
+              maxLength={MAX_DISPLAY_NAME}
+              placeholder="Your name"
+              value={name.value}
+              onChange={(event) => name.setValue(event.target.value)}
+            />
+            <Button type="submit" size="sm" disabled={name.busy || !name.changed}>
+              {name.busy ? 'Saving…' : 'Save'}
+            </Button>
+          </form>
+        </SettingsRow>
+        {name.error ? (
+          <SettingsRow
+            label={
+              <span role="alert" className="text-destructive">
+                {name.error}
+              </span>
+            }
+          />
+        ) : null}
       </SettingsGroup>
 
       <SettingsGroup

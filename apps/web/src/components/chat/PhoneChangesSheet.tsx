@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, LoaderCircle } from 'lucide-react'
-import { PhoneSheet } from '@/components/mobile/PhoneSheet'
+import { Sheet } from '@/components/common/Sheet'
 import { useSheetHistory } from '@/hooks/use-sheet-history'
 import { findFile, useTurnDiff, useTurnPatch, type TurnPatch, type TurnRef } from '@/hooks/use-turn-diff'
 import { formatCount, statusLabel } from '@/lib/changes'
@@ -116,7 +116,7 @@ export function PhoneChangesSheet({
   }
 
   return (
-    <PhoneSheet open={open} onOpenChange={onOpenChange} title="Changes">
+    <Sheet open={open} onOpenChange={onOpenChange} title="Changes">
       {error && !data ? (
         <Note>{error}</Note>
       ) : !data ? (
@@ -128,7 +128,7 @@ export function PhoneChangesSheet({
         <Note>The files this turn wrote have no uncommitted changes now (committed or reverted since).</Note>
       ) : (
         <div className="pb-6">
-          <div className="flex min-h-11 items-center gap-3 pr-2 pl-4">
+          <div className="flex min-h-11 items-center gap-3 pr-[calc(var(--sheet-inset)-8px)] pl-sheet">
             <p className="min-w-0 flex-1 truncate text-subhead text-muted-foreground">
               {data.files.length} {data.files.length === 1 ? 'File' : 'Files'}
               <span aria-hidden="true"> · </span>
@@ -152,13 +152,13 @@ export function PhoneChangesSheet({
             ))}
           </ul>
           {patch.patch?.truncated ? (
-            <p className="px-4 pt-3 text-footnote text-warning">
+            <p className="px-sheet pt-3 text-footnote text-warning">
               Too many changes to show them all; some diffs are left out.
             </p>
           ) : null}
         </div>
       )}
-    </PhoneSheet>
+    </Sheet>
   )
 }
 
@@ -191,7 +191,7 @@ function FileSection({
         title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
         onClick={onToggle}
         className={cn(
-          'sticky top-0 z-10 isolate flex min-h-14 w-full items-center gap-3 bg-popover py-2 pr-4 pl-3 text-left select-none',
+          'sticky top-0 z-10 isolate flex min-h-14 w-full items-center gap-3 bg-popover py-2 pr-sheet pl-[calc(var(--sheet-inset)-4px)] text-left select-none',
           'before:pointer-events-none before:absolute before:inset-0 before:-z-10 active:before:bg-foreground/12 active:before:duration-0',
           open && 'border-b border-border-subtle',
         )}

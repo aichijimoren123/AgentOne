@@ -13,6 +13,8 @@ export type AuthContextValue = {
   register: (email: string, password: string) => Promise<void>
   retry: () => void
   logout: () => Promise<void>
+  /** Saves what the app calls this person; empty clears it. */
+  setDisplayName: (name: string) => Promise<void>
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

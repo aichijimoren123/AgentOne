@@ -1707,6 +1707,29 @@ test('changing password requires current password and revokes other browser sess
   expect((await desk.app.request('/auth/me', { headers: { cookie: phone } }, from(LOCAL))).status).toBe(401)
 })
 
+test('a display name is saved on the account, tidied, and cleared by an empty one', async () => {
+  const laptop = await pair('Laptop')
+  const phone = await pair('Phone')
+  const nameOn = async (cookie: string) =>
+    (await readJson(await desk.app.request('/auth/me', { headers: { cookie } }, from(LOCAL)))).user.displayName
+
+  expect(await nameOn(laptop)).toBeNull()
+  const saved = await post('/auth/profile', { displayName: '  Albert \n  Mo ' }, laptop)
+  expect(saved.status).toBe(200)
+  expect((await readJson(saved)).user.displayName).toBe('Albert Mo')
+  // The account's, not the browser's.
+  expect(await nameOn(phone)).toBe('Albert Mo')
+
+  expect((await post('/auth/profile', { displayName: 'x'.repeat(61) }, laptop)).status).toBe(400)
+  expect((await post('/auth/profile', { displayName: 7 }, laptop)).status).toBe(400)
+  expect((await post('/auth/profile', {}, laptop)).status).toBe(400)
+  expect(await nameOn(laptop)).toBe('Albert Mo')
+  expect((await post('/auth/profile', { displayName: 'Nobody' })).status).toBe(401)
+
+  expect((await post('/auth/profile', { displayName: ' ' }, laptop)).status).toBe(200)
+  expect(await nameOn(laptop)).toBeNull()
+})
+
 test('session cookies renew via sliding expiration when past the sliding window', async () => {
   const cookie = await pair('Laptop')
   const token = cookie.slice('agent_desk_session='.length)

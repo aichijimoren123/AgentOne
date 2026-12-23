@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
-import { BottomSheet } from '@/components/common/BottomSheet'
+import { Sheet } from '@/components/common/Sheet'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -147,8 +147,8 @@ export function ApprovalModeSheet({
   onChange: (mode: ApprovalMode) => void | Promise<void>
 }) {
   return (
-    <BottomSheet open={open} onOpenChange={onOpenChange} title="Permissions">
-      <ul className="space-y-1 py-1">
+    <Sheet open={open} onOpenChange={onOpenChange} title="Permissions">
+      <ul className="space-y-1 px-sheet-list py-1">
         {APPROVAL_MODE_OPTIONS.map((option) => {
           const Icon = option.icon
           const selected = option.value === value
@@ -183,6 +183,6 @@ export function ApprovalModeSheet({
           )
         })}
       </ul>
-    </BottomSheet>
+    </Sheet>
   )
 }

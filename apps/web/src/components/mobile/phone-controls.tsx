@@ -3,7 +3,8 @@ import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /**
- * A 44px hit target around a 40px opaque circle. Same fill and hairline as the Remote Control bar.
+ * A 44px hit target around a 40px opaque circle. Same fill and hairline as the Remote Control bar. In a sheet's
+ * title bar the circle fills the whole 44px (`--phone-circle`, set by `Sheet`).
  * Extra props and the ref reach the button, so it can be a menu trigger (`render={<PhoneCircleButton … />}`).
  */
 export function PhoneCircleButton({
@@ -19,7 +20,7 @@ export function PhoneCircleButton({
       {...props}
       className={cn('group flex size-11 shrink-0 items-center justify-center outline-none', className)}
     >
-      <span className="flex size-10 items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring/50 group-active:bg-foreground/12 group-active:duration-0 group-aria-expanded:bg-foreground/12">
+      <span className="flex size-[var(--phone-circle,2.5rem)] items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring/50 group-active:bg-foreground/12 group-active:duration-0 group-aria-expanded:bg-foreground/12">
         {children}
       </span>
     </button>
@@ -27,7 +28,7 @@ export function PhoneCircleButton({
 }
 
 /**
- * Done at the right of a sheet's title bar: the same 44px target around a 40px circle as `PhoneCircleButton`,
+ * Done at the right of a sheet's title bar: the same circle as `PhoneCircleButton` (44px there),
  * filled Signal Blue with a white check. Extra props (`data-done`, `data-bar-action`) reach the button.
  */
 export function PhoneDoneButton({
@@ -42,7 +43,7 @@ export function PhoneDoneButton({
       {...props}
       className={cn('group flex size-11 shrink-0 items-center justify-center outline-none', className)}
     >
-      <span className="flex size-10 items-center justify-center rounded-full bg-accent-blue text-white transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring/50 group-active:bg-accent-blue/80 group-active:duration-0 group-disabled:bg-control-fill group-disabled:text-faint">
+      <span className="flex size-[var(--phone-circle,2.5rem)] items-center justify-center rounded-full bg-accent-blue text-white transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring/50 group-active:bg-accent-blue/80 group-active:duration-0 group-disabled:bg-control-fill group-disabled:text-faint">
         <Check className="size-5" strokeWidth={2.5} aria-hidden="true" />
       </span>
     </button>

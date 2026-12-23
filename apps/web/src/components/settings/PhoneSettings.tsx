@@ -3,7 +3,7 @@ import { Check, ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { HostOfflineNotice } from '@/components/chat/HostOfflineNotice'
 import { APPROVAL_MODE_OPTIONS } from '@/components/composer/approval-modes'
 import { PhoneCircleButton, PhoneDoneButton, PhoneSwitchTrack } from '@/components/mobile/phone-controls'
-import { PhoneSheet } from '@/components/mobile/PhoneSheet'
+import { Sheet } from '@/components/common/Sheet'
 import { chatRoutePath, navigate } from '@/hooks/use-hash-route'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/state/auth-context'
@@ -144,6 +144,27 @@ export function PhoneSettingsSheet() {
     else useSettingsSheet.getState().pop(count)
   }
 
+  /** Closes Settings, then runs `then`, so the sheet's history goes before the new page. */
+  function leave(then: () => void) {
+    const depth = sheetDepth()
+    if (depth === 0) {
+      back()
+      then()
+      return
+    }
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      window.removeEventListener('popstate', finish)
+      window.clearTimeout(timer)
+      then()
+    }
+    window.addEventListener('popstate', finish)
+    const timer = window.setTimeout(finish, 400)
+    history.go(-depth)
+  }
+
   const options: Record<string, OptionPage> = {
     permission: {
       title: 'Permission Preset',
@@ -221,10 +242,15 @@ export function PhoneSettingsSheet() {
     push: (path, pageTitle) => section && openPage(`section:${section.id}/${path}`, pageTitle),
     back,
     barSlot,
+    up: () => {
+      if (stack.length <= 1 && section) useSettingsSheet.getState().setPage(`section:${section.id}`)
+      else back()
+    },
+    leave,
   }
 
   return (
-    <PhoneSheet
+    <Sheet
       open={open}
       onOpenChange={(next) => {
         if (!next) close()
@@ -261,7 +287,7 @@ export function PhoneSettingsSheet() {
       ) : section && PhoneSection ? (
         <PhoneSheetNavContext.Provider value={nav}>
           {section.hostScoped && hostOffline ? (
-            <div className="px-4 pt-1 pb-8">
+            <div className="px-sheet pt-1 pb-8">
               <HostOfflineNotice />
             </div>
           ) : (
@@ -269,7 +295,7 @@ export function PhoneSettingsSheet() {
           )}
         </PhoneSheetNavContext.Provider>
       ) : section ? (
-        <div className="px-4 pt-1 pb-8">
+        <div className="px-sheet pt-1 pb-8">
           {section.description ? (
             <p className="px-1 pb-5 text-subhead text-muted-foreground">{section.description}</p>
           ) : null}
@@ -283,7 +309,7 @@ export function PhoneSettingsSheet() {
           onOpen={(next) => openPage(next)}
         />
       )}
-    </PhoneSheet>
+    </Sheet>
   )
 }
 
@@ -407,7 +433,7 @@ function SettingsRoot({
     .filter((group) => group.rows.length > 0)
 
   return (
-    <div className="px-4 pb-8">
+    <div className="px-sheet pb-8">
       <label className="mb-4 flex h-11 items-center gap-2 rounded-xl bg-control-fill px-3">
         <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -429,11 +455,13 @@ function SettingsRoot({
               className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-foreground/12 active:duration-0"
             >
               <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-control-fill text-title-3 font-medium text-secondary-foreground">
-                {Array.from(me.user.email.trim())[0]?.toUpperCase() ?? '?'}
+                {Array.from((me.user.displayName || me.user.email).trim())[0]?.toUpperCase() ?? '?'}
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-body">{me.user.email}</span>
-                <span className="text-footnote text-muted-foreground">Account, password, and signed-in browsers</span>
+                <span className="truncate text-body">{me.user.displayName || me.user.email}</span>
+                <span className="truncate text-footnote text-muted-foreground">
+                  {me.user.displayName ? me.user.email : 'Account, password, and signed-in browsers'}
+                </span>
               </span>
               <ChevronRight className="size-[18px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
             </button>
@@ -514,7 +542,7 @@ function Row({ row, onOpen }: { row: RootRow; onOpen: (page: SettingsSheetPage) 
 /** A choice page: the options on one card, a check on the chosen one; a tap chooses and goes back. */
 function OptionList({ option, onChoose }: { option: OptionPage; onChoose: (value: string) => void }) {
   return (
-    <div className="px-4 pt-1 pb-8">
+    <div className="px-sheet pt-1 pb-8">
       <Card label={option.title}>
         {option.options.map((item) => {
           const selected = item.value === option.value

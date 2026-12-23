@@ -207,6 +207,8 @@ export type UserRole = 'owner'
 export type UserDTO = {
   id: string
   email: string
+  /** What the app calls this person (a new chat's greeting); null until they set one. */
+  displayName: string | null
   role: UserRole
   createdAt: number
 }

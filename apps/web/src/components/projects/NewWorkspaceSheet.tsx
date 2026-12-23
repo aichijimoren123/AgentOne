@@ -11,7 +11,7 @@ import {
   PhoneNavRow,
   PhonePage,
 } from '@/components/mobile/phone-form'
-import { PhoneSheet } from '@/components/mobile/PhoneSheet'
+import { Sheet } from '@/components/common/Sheet'
 import { useSheetHistory } from '@/hooks/use-sheet-history'
 import { folderName, joinPath, tildePath } from '@/lib/folder-path'
 import { useChat } from '@/state/chat-context'
@@ -96,7 +96,7 @@ export function NewWorkspaceSheet({ open, onOpenChange, onAdded }: NewWorkspaceS
   const already = here ? projects.some((project) => project.workspacePath === here) : false
 
   return (
-    <PhoneSheet
+    <Sheet
       open={open}
       onOpenChange={setOpen}
       title={page === 'type' ? 'Type a Path' : 'Add Workspace'}
@@ -180,7 +180,7 @@ export function NewWorkspaceSheet({ open, onOpenChange, onAdded }: NewWorkspaceS
           </PhoneGroup>
         </PhonePage>
       )}
-    </PhoneSheet>
+    </Sheet>
   )
 }
 

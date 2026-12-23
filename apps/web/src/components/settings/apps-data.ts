@@ -189,10 +189,15 @@ export function appsPageTitle(subpath: string, items: Connector[]): string | und
  * plugin brings, is not in Apps, so it opens Plugins → MCPs as before.
  */
 export function appsPathForServer(server: Pick<McpServer, 'name' | 'scope' | 'pluginName' | 'oauth' | 'state'>) {
-  if (server.scope !== 'user' || server.pluginName) return '/plugins/mcps'
+  const subpath = appsSubpathForServer(server)
+  return subpath === null ? '/plugins/mcps' : `/settings/apps/${subpath}`
+}
+
+/** The server's page inside Apps (`sign-in/notion`, `notion`), or null when it is not in Apps (a project's, a plugin's). */
+export function appsSubpathForServer(server: Pick<McpServer, 'name' | 'scope' | 'pluginName' | 'oauth' | 'state'>) {
+  if (server.scope !== 'user' || server.pluginName) return null
   const key = encodeURIComponent(server.name)
-  if (server.oauth && server.state === 'needs-auth') return `/settings/apps/sign-in/${key}`
-  return `/settings/apps/${key}`
+  return server.oauth && server.state === 'needs-auth' ? `sign-in/${key}` : key
 }
 
 /** The name written into `mcp.json`. A second copy of one already there gets a number. */
