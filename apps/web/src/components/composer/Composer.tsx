@@ -721,6 +721,7 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
     [cancelSettle],
   )
 
+  const pageOwnsClosing = newChatPage !== undefined
   /**
    * React 19 ref callback for the phone form: subscribes to outside taps only while the card is open,
    * with automatic cleanup and zero `useEffect` state chains. On `newChatPage` the whole page owns closing
@@ -729,7 +730,7 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
   const attachPhoneForm = useCallback(
     (node: HTMLFormElement | null) => {
       formRef.current = node
-      if (!node || !isPhone || !phoneOpen || newChatPage) return
+      if (!node || !isPhone || !phoneOpen || pageOwnsClosing) return
       const onOutsidePointerDown = (event: PointerEvent) => {
         if (node.contains(event.target as Node)) return
         if (document.querySelector('[role="dialog"]')) return
@@ -742,7 +743,7 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
         cancelSettle()
       }
     },
-    [cancelSettle, isPhone, newChatPage, phoneOpen, settlePhone],
+    [cancelSettle, isPhone, pageOwnsClosing, phoneOpen, settlePhone],
   )
 
   // iOS puts the keyboard away without blurring the field (its own dismiss key, or dragging it down), so the
