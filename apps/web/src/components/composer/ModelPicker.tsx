@@ -1,12 +1,14 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover'
-import { Check, ChevronDown, ChevronRight, Search, ShieldAlert } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Search, ShieldAlert } from 'lucide-react'
 import { Sheet } from '@/components/common/Sheet'
+import { PhoneCircleButton } from '@/components/mobile/phone-controls'
+import { PhoneCheckRow, PhoneGroup, PhoneNavRow, PhonePage, PhoneSearchField } from '@/components/mobile/phone-form'
 import { Button } from '@/components/ui/button'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
-import { thinkingLabel, thinkingLevelsOf } from '@/lib/thinking'
+import { useSheetHistory } from '@/hooks/use-sheet-history'
+import { thinkingDescription, thinkingLabel, thinkingLevelsOf } from '@/lib/thinking'
 import { formatTokens } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { pickerClass } from './toolbar-styles'
@@ -132,7 +134,7 @@ const popupSurface =
  * Models come from pi on the server: whatever its credentials can reach.
  * Desktop: a small menu with Effort and Model rows; each opens a side panel (effort levels, or a
  * searchable model list). Models that do not reason skip the menu and show the list directly.
- * Phones use a bottom sheet with effort chips and search.
+ * Phones use a bottom sheet: the models, then an Effort row that opens the levels on a second page.
  */
 export function ModelPicker({
   models,
@@ -591,6 +593,14 @@ function ModelListPanel({
   )
 }
 
+/** The history entries the phone sheet pushes: 1 for the models, 2 for Effort. */
+const SHEET_STATE = 'modelSheet'
+
+/**
+ * The picker on a phone (DESIGN.md → Phone → Model): the models in cards, then Effort as a row of its own with its
+ * value. The row opens the levels the model takes on a second page; choosing one goes back to the models, choosing
+ * a model closes the sheet. The system Back walks the same way: Effort, models, closed.
+ */
 function ModelSheet({
   models,
   current,
@@ -602,11 +612,22 @@ function ModelSheet({
   fullAccess,
 }: PickerInnerProps & { fullAccess?: boolean }) {
   const [query, setQuery] = useState('')
+  const [page, setPage] = useState<'models' | 'effort'>('models')
+  const [wasOpen, setWasOpen] = useState(open)
 
-  function setOpen(next: boolean) {
-    if (!next) setQuery('')
-    onOpenChange(next)
+  // Reset when it opens, not when it closes, so the closing animation keeps the page it was on.
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setQuery('')
+      setPage('models')
+    }
   }
+
+  const sheetHistory = useSheetHistory(SHEET_STATE, open, (depth) => {
+    if (depth === 0) onOpenChange(false)
+    else setPage(depth > 1 ? 'effort' : 'models')
+  })
 
   const multipleProviders = useMemo(() => new Set(models.map((m) => m.provider)).size > 1, [models])
   const visible = useMemo(() => filterModels(models, query), [models, query])
@@ -615,9 +636,27 @@ function ModelSheet({
   const levels = onThinkingLevelChange ? thinkingLevelsOf(current) : []
   const effort = levels.length > 0 && thinkingLevel ? thinkingLevel : null
 
-  function choose(id: string) {
+  const onEffortPage = page === 'effort' && effort !== null
+  const searching = query.trim() !== ''
+
+  function chooseModel(id: string) {
     onChange(id)
-    setOpen(false)
+    onOpenChange(false)
+  }
+
+  function openEffort() {
+    sheetHistory.pushPage()
+    setPage('effort')
+  }
+
+  function backToModels() {
+    setPage('models')
+    sheetHistory.back()
+  }
+
+  function chooseEffort(level: ThinkingLevel) {
+    onThinkingLevelChange?.(level)
+    backToModels()
   }
 
   return (
@@ -630,7 +669,7 @@ function ModelSheet({
         aria-haspopup="dialog"
         aria-expanded={open}
         className={triggerClass}
-        onClick={() => setOpen(true)}
+        onClick={() => onOpenChange(true)}
       >
         {fullAccess ? <ShieldAlert className="size-3.5 shrink-0 text-destructive" aria-hidden="true" /> : null}
         <span className="truncate">
@@ -642,94 +681,82 @@ function ModelSheet({
 
       <Sheet
         open={open}
-        onOpenChange={setOpen}
-        title="Model"
+        onOpenChange={onOpenChange}
+        title={onEffortPage ? 'Effort' : 'Model'}
+        surface="grouped"
+        pageKey={onEffortPage ? 'effort' : 'models'}
+        pageDirection={onEffortPage ? 'forward' : 'back'}
+        leading={
+          onEffortPage ? (
+            <PhoneCircleButton label="Back" onClick={backToModels}>
+              <ChevronLeft className="size-5" aria-hidden="true" />
+            </PhoneCircleButton>
+          ) : undefined
+        }
         header={
-          effort || models.length > 5 ? (
-            <div className="flex flex-col gap-3">
-              {effort ? (
-                <div role="radiogroup" aria-label="Effort" className="flex scrollbar-none gap-1.5 overflow-x-auto">
-                  {levels.map((level) => (
-                    <button
-                      key={level}
-                      type="button"
-                      role="radio"
-                      aria-checked={level === effort}
-                      onClick={() => onThinkingLevelChange?.(level)}
-                      className={cn(
-                        'h-8 shrink-0 rounded-full px-3 text-footnote transition-colors',
-                        level === effort
-                          ? 'bg-foreground text-background'
-                          : 'bg-surface-subtle text-foreground/80 transition-colors active:duration-0 active:bg-foreground/12',
-                      )}
-                    >
-                      {thinkingLabel(level)}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {models.length > 5 ? (
-                <InputGroup className="h-10 border-transparent bg-surface-subtle">
-                  <InputGroupAddon className="pl-3">
-                    <Search />
-                  </InputGroupAddon>
-                  <InputGroupInput
-                    type="search"
-                    value={query}
-                    placeholder="Search models"
-                    aria-label="Search models"
-                    className="[&::-webkit-search-cancel-button]:hidden"
-                    onChange={(event) => setQuery(event.target.value)}
-                  />
-                </InputGroup>
-              ) : null}
-            </div>
-          ) : null
+          !onEffortPage && models.length > 5 ? (
+            <PhoneSearchField value={query} onChange={setQuery} placeholder="Search models" />
+          ) : undefined
         }
       >
-        {groups.map((group) => (
-          <section key={group.label} aria-label={group.label}>
-            <h3 className="sticky top-0 z-1 bg-popover px-sheet pt-3 pb-1.5 text-subhead text-muted-foreground">
-              {group.label}
-            </h3>
-            <ul className="px-sheet-list">
-              {group.items.map((model) => {
-                const selected = model.id === current.id
-                const display = parseModelDisplay(model, multipleProviders)
-                const ctx = formatTokens(model.contextWindow)
-
-                return (
-                  <li key={model.id}>
-                    <button
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => choose(model.id)}
-                      className={cn(
-                        'flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-body transition-colors active:duration-0 active:bg-foreground/12',
-                        selected ? 'bg-surface-subtle' : undefined,
-                      )}
-                    >
-                      <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                        <span className="truncate">{display.base}</span>
-                        {display.descriptor ? (
-                          <span className="shrink-0 text-footnote text-muted-foreground">{display.descriptor}</span>
-                        ) : ctx ? (
-                          <span className="shrink-0 text-footnote text-muted-foreground tabular-nums">{ctx}</span>
-                        ) : null}
-                      </span>
-                      {selected ? <Check className="size-4 shrink-0 text-foreground" aria-hidden="true" /> : null}
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        ))}
-        {groups.length === 0 ? (
-          <p className="px-sheet py-8 text-center text-subhead text-muted-foreground">
-            No models match “{query.trim()}”.
-          </p>
-        ) : null}
+        {onEffortPage ? (
+          <PhonePage>
+            <PhoneGroup
+              label="Effort"
+              footer={`The levels ${currentDisplay.base} offers. Higher effort thinks longer before answering.`}
+            >
+              {levels.map((level) => (
+                <PhoneCheckRow
+                  key={level}
+                  title={thinkingLabel(level)}
+                  subtitle={thinkingDescription(level)}
+                  selected={level === effort}
+                  onClick={() => chooseEffort(level)}
+                />
+              ))}
+            </PhoneGroup>
+          </PhonePage>
+        ) : (
+          <PhonePage>
+            {groups.map((group) => (
+              <PhoneGroup
+                key={group.label}
+                // One group needs no name above it; with several, the names tell them apart.
+                title={groups.length > 1 || searching ? group.label : undefined}
+                label={group.label}
+              >
+                {group.items.map((model) => {
+                  const display = parseModelDisplay(model, multipleProviders)
+                  const detail = display.descriptor ?? formatTokens(model.contextWindow)
+                  return (
+                    <PhoneCheckRow
+                      key={model.id}
+                      title={
+                        <span className="flex min-w-0 items-baseline gap-1.5">
+                          <span className="truncate">{display.base}</span>
+                          {detail ? (
+                            <span className="shrink-0 text-footnote text-muted-foreground tabular-nums">{detail}</span>
+                          ) : null}
+                        </span>
+                      }
+                      selected={model.id === current.id}
+                      onClick={() => chooseModel(model.id)}
+                    />
+                  )
+                })}
+              </PhoneGroup>
+            ))}
+            {groups.length === 0 ? (
+              <p className="py-8 text-center text-subhead text-muted-foreground">No models match “{query.trim()}”.</p>
+            ) : null}
+            {/* A search is for a model, so Effort steps aside while there is one. */}
+            {effort && !searching ? (
+              <PhoneGroup label="Effort" footer="Higher effort thinks longer before answering.">
+                <PhoneNavRow title="Effort" value={thinkingLabel(effort)} onClick={openEffort} />
+              </PhoneGroup>
+            ) : null}
+          </PhonePage>
+        )}
       </Sheet>
     </>
   )
