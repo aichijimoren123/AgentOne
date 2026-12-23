@@ -72,12 +72,12 @@ export function AssistantMessage({ content, streaming }: AssistantMessageProps) 
 
   const parsedError = streaming ? null : parseErrorReply(trimmed)
   if (!parsedError) {
-    return <Markdown text={content} streaming={streaming} />
+    return <Markdown text={content} streaming={streaming} richUi />
   }
 
   return (
     <div className="flex flex-col gap-2">
-      {parsedError.prose ? <Markdown text={parsedError.prose} streaming={false} /> : null}
+      {parsedError.prose ? <Markdown text={parsedError.prose} streaming={false} richUi /> : null}
       <ErrorCallout title={parsedError.errorTitle} summary={parsedError.summary} rawDetails={parsedError.rawDetails} />
     </div>
   )

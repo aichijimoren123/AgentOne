@@ -8,7 +8,11 @@
  * It is built for streaming. With `partial: true` the end of the input is not an error: open elements are
  * closed for it, and a start tag, attribute, or `{…}` that is still being written is left out until it is
  * complete. Every node gets a key that does not change as more of the source arrives, so React keeps the
- * components (and their local state) that are already on screen.
+ * components (and their local state) that are already on screen. An error never goes away as more source
+ * arrives, so the caller can fall back at the first one.
+ *
+ * Two things are looser than JSX, because replies are prose: a `<` that does not start a tag (`a < b`) is
+ * text, and so is everything inside an inline code span (`<Row>` or `{ a: 1 }` in backticks).
  */
 
 export type UiValue = string | number | boolean | null | UiValue[] | { [key: string]: UiValue }
@@ -22,9 +26,11 @@ export type UiElement = {
   key: string
   /** False when the source ended before the closing tag (filled in for streaming). */
   closed: boolean
+  /** Where the source first had this node: the end of its start tag, or of a text's first visible character. */
+  offset: number
 }
 
-export type UiText = { type: 'text'; value: string; key: string }
+export type UiText = { type: 'text'; value: string; key: string; offset: number }
 
 export type UiNode = UiElement | UiText
 
@@ -136,10 +142,12 @@ class Parser {
   private readonly open: UiElement[] = []
   private readonly src: string
   private readonly limits: UiLimits
+  private readonly partial: boolean
 
-  constructor(src: string, limits: UiLimits) {
+  constructor(src: string, limits: UiLimits, partial: boolean) {
     this.src = src
     this.limits = limits
+    this.partial = partial
   }
 
   /** Parses everything; nodes attached before a stop stay in `root`. */
@@ -215,13 +223,22 @@ class Parser {
   private parseChildren(into: UiNode[], parent: UiElement | null, keyFor: KeyFor = siblingKeys()): void {
     let text = ''
     let textStart = this.pos
+    /** The end of the first visible character of `text`. */
+    let shownAt = -1
+    const append = (part: string, end: number) => {
+      if (shownAt < 0 && /\S/.test(part)) shownAt = end
+      text += part
+    }
     const flushText = () => {
-      const value = decodeEntities(cleanJsxText(text))
+      // An entity still being written (`&am`) would flash as itself.
+      const raw = this.partial && this.atEnd() ? text.replace(/&#?\w{0,8}$/, '') : text
+      const value = decodeEntities(cleanJsxText(raw))
+      const offset = shownAt
       text = ''
+      shownAt = -1
       if (!value.trim()) return
-      // Text right before a child that is still being written may still grow: keep what is there.
       this.count(textStart)
-      into.push({ type: 'text', value, key: keyFor('#text') })
+      into.push({ type: 'text', value, key: keyFor('#text'), offset })
     }
 
     while (true) {
@@ -231,19 +248,28 @@ class Parser {
         return
       }
       const char = this.src[this.pos]!
-      if (char === '<') {
-        if (this.peek(1) === '/') {
+      if (char === '<' && this.startsComment()) {
+        // `<!-- … -->` is not JSX, but nobody means it as text.
+        const end = this.src.indexOf('-->', this.pos)
+        if (end < 0) {
           flushText()
+          throw new EndOfInput()
+        }
+        this.pos = end + 3
+        continue
+      }
+      if (char === '<' && /^$|[A-Za-z_/>]/.test(this.peek(1))) {
+        flushText()
+        if (this.peek(1) === '/') {
           this.parseClosingTag(parent)
           return
         }
-        flushText()
         this.parseElement(into, keyFor)
         textStart = this.pos
         continue
       }
+      if (!text) textStart = this.pos
       if (char === '{') {
-        if (!text) textStart = this.pos
         let value: string | undefined
         try {
           value = this.parseExpressionChild()
@@ -253,13 +279,64 @@ class Parser {
           throw problem
         }
         // `{"text"}` and `{42}` read as text; `{/* … */}` reads as nothing.
-        if (value !== undefined) text += value
+        if (value !== undefined) append(value, this.pos)
         continue
       }
-      if (!text) textStart = this.pos
-      text += char
+      if (char === '`') {
+        let span: string
+        try {
+          span = this.readCodeSpan(parent)
+        } catch (problem) {
+          if (problem instanceof EndOfInput) flushText()
+          throw problem
+        }
+        append(span, this.pos)
+        continue
+      }
       this.pos += 1
+      append(char, this.pos)
     }
+  }
+
+  /** At `<!--`, or at the end of the source with only part of it written. */
+  private startsComment(): boolean {
+    const ahead = this.src.slice(this.pos, this.pos + 4)
+    return (
+      ahead === '<!--' || (ahead.length > 1 && this.pos + ahead.length === this.src.length && '<!--'.startsWith(ahead))
+    )
+  }
+
+  /**
+   * An inline code span, backticks included, taken as written. It has to close on its line and before the
+   * parent's closing tag; otherwise the backticks are ordinary characters.
+   */
+  private readCodeSpan(parent: UiElement | null): string {
+    const start = this.pos
+    const run = (from: number) => {
+      let end = from
+      while (this.src[end] === '`') end += 1
+      return end - from
+    }
+    const ticks = run(start)
+    const lineEnd = this.src.indexOf('\n', start)
+    const tagEnd = parent ? this.src.indexOf(`</${parent.name}`, start) : -1
+    const limits = [lineEnd, tagEnd].filter((index) => index >= 0)
+    const limit = limits.length ? Math.min(...limits) : this.src.length
+    let at = start + ticks
+    while (at < limit) {
+      const next = this.src.indexOf('`', at)
+      if (next < 0 || next >= limit) break
+      const count = run(next)
+      if (count === ticks && next + count < this.src.length) {
+        this.pos = next + count
+        return this.src.slice(start, this.pos)
+      }
+      at = next + count
+    }
+    // Nothing closed it yet, but more of the line may still come.
+    if (limits.length === 0) throw new EndOfInput()
+    this.pos = start + ticks
+    return this.src.slice(start, this.pos)
   }
 
   private parseClosingTag(parent: UiElement | null): void {
@@ -328,7 +405,15 @@ class Parser {
     if (name === '') {
       // A fragment adds its children to the parent.
       if (selfClosing) return
-      const fragment: UiElement = { type: 'element', name: '', props, children: into, key: '', closed: false }
+      const fragment: UiElement = {
+        type: 'element',
+        name: '',
+        props,
+        children: into,
+        key: '',
+        closed: false,
+        offset: this.pos,
+      }
       this.open.push(fragment)
       // Its children are the parent's siblings, so they share the parent's keys.
       this.parseChildren(into, fragment, keyFor)
@@ -338,7 +423,15 @@ class Parser {
 
     // The element goes into the tree as soon as its start tag is complete, so it can show while its
     // children are still streaming.
-    const element: UiElement = { type: 'element', name, props, children: [], key: keyFor(name), closed: selfClosing }
+    const element: UiElement = {
+      type: 'element',
+      name,
+      props,
+      children: [],
+      key: keyFor(name),
+      closed: selfClosing,
+      offset: this.pos,
+    }
     into.push(element)
     if (selfClosing) return
     this.open.push(element)
@@ -574,7 +667,7 @@ export function parseUi(source: string, options: UiParseOptions = {}): UiParseRe
   }
 
   const nodes: UiNode[] = []
-  const parser = new Parser(source, limits)
+  const parser = new Parser(source, limits, partial)
   try {
     parser.run(nodes)
     return { nodes, complete: true, error: null }

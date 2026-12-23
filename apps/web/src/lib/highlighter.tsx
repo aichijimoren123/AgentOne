@@ -45,6 +45,7 @@ const aliases: Record<string, keyof typeof languages> = {
   shell: 'bash',
   shellscript: 'bash',
   ts: 'typescript',
+  ui: 'jsx',
   yml: 'yaml',
   zsh: 'bash',
 }

@@ -6,6 +6,11 @@ export const RECENT_PAGE_LIMIT = 40
 export const MAX_PAGE_LIMIT = 200
 export const SUMMARY_TEXT_LIMIT = 480
 export const SUMMARY_TOOL_LIMIT = 240
+/**
+ * A reply with a rich block (docs/plan/intelligent-ui.md) is sent whole in a summary: cut in the middle, a table
+ * or a card would show broken. The query and `presentMessage` must agree on this, so both look for the same text.
+ */
+const UI_FENCE = '```ui'
 const SUMMARY_INPUT_LIMIT = 400
 const SUMMARY_INPUT_STRING = 120
 const SUMMARY_INPUT_MAX_KEYS = 16
@@ -49,6 +54,7 @@ function selectCols(view: MessageBody, toolView: MessageBody): string {
       WHEN role != 'tool' AND '${textDepth}' = 'notLoaded' THEN ''
       WHEN role != 'tool' AND '${textDepth}' = 'full' THEN content
       WHEN role = 'tool' THEN substr(content, 1, ${SUMMARY_TOOL_LIMIT + 1})
+      WHEN role = 'assistant' AND instr(content, '${UI_FENCE}') > 0 THEN content
       ELSE substr(content, 1, ${SUMMARY_TEXT_LIMIT + 1})
     END AS content`
   const toolInput = `CASE
@@ -136,7 +142,8 @@ export function presentMessage(
     return { ...message, content: '', toolInput: null, body: 'notLoaded', ...(hadBody ? { truncated: true } : {}) }
   }
   const limit = message.role === 'tool' ? SUMMARY_TOOL_LIMIT : SUMMARY_TEXT_LIMIT
-  const cut = message.content.length > limit
+  const whole = message.role === 'assistant' && message.content.includes(UI_FENCE)
+  const cut = !whole && message.content.length > limit
   const input =
     rawInputLen !== undefined && rawInputLen <= SUMMARY_INPUT_LIMIT
       ? { value: message.toolInput, truncated: false }

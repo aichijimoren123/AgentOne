@@ -1,6 +1,6 @@
 # Intelligent UI：让回复自带界面
 
-状态：P1 进行中（PR 1 解析器与注册表已完成）  
+状态：P1 进行中（PR 1、PR 2 已完成）  
 日期：2026-12-19  
 参考：OpenAI《How we built Intelligent UI in ChatGPT》<https://openai.com/index/how-we-built-intelligent-ui/>  
 范围：`apps/web/src/components/chat/`（渲染）、`apps/web/src/lib/ui-block/`（新增解析与组件）、`apps/server/src/agent/`（内置扩展与 skill）
@@ -70,7 +70,8 @@ OpenAI 那篇文章的做法：
 
 - 元素：`<Name prop=... />`、`<Name>children</Name>`，`Name` 必须在组件目录里。
 - 属性值：字符串 `"..."`，或 `{}` 里的 **JSON 字面量**（数字、布尔、`null`、数组、对象、字符串）。不允许标识符、表达式、函数、模板字符串。
-- 文本子节点：当作行内 Markdown（粗体、行内代码、链接），用现有渲染，不支持块级 Markdown。
+- 文本子节点：当作行内 Markdown（粗体、斜体、删除线、行内代码、链接），不支持块级 Markdown。用 `lib/ui-block/inline.ts` 的小解析器，不用 Streamdown：表格可能有两千个单元格，而且 Streamdown 会把 `1. Parse` 当成列表。`__x__` 不算粗体，免得 `__init__.py` 丢下划线；图片语法只显示成链接。
+- 比 JSX 宽松两点：不是标签开头的 `<`（`a < b`）算文字；行内代码里的内容（`` `<Row>` ``、`` `{ a: 1 }` ``）原样保留。
 - 注释 `{/* ... */}` 忽略。
 
 为什么是这个子集：模型写 JSX 和 JSON 都很熟，基本不用教语法；只有字面量，所以 P1 完全不需要执行代码。P2 再把 `{expr}` 放开交给沙箱。
@@ -79,12 +80,15 @@ OpenAI 那篇文章的做法：
 
 - **没写完**：解析器以流式为前提，没闭合的标签自动补齐，写到一半的属性和文本先丢掉，等下一帧再解析。
 - **未知组件**：渲染成一个小的 "Unsupported: `<Foo>`" 占位，子节点照常渲染。
-- **未知属性**：忽略，开发模式下 `console.warn`。
+- **未知属性**：忽略，记进 Source 视图下方的问题列表。
 - **属性类型不对**：按组件 schema 校验，不合格就用默认值。
-- **整段解析失败**（流结束后）：退回成普通 `MarkdownCode` 代码块，右上角一个 "Couldn't render" 小标记。
+- **语法错误**：退回成普通 `MarkdownCode` 代码块，下方写明 "Couldn't render" 和原因。错误一出现就退回，不等流结束：后面的内容再多，错误也不会消失（有测试保证）。
+- **回复被截断**（没有闭合标签）：已经写完的组件照常显示，不算错误。
 - **超限**：节点 > 400、深度 > 12、单个数组 > 500 项、源码 > 20 KB 时，退回代码块。
 
-每块右上角都有 "Source" 开关，可以看原文并复制。
+桌面上鼠标移到块上，右上角出现 "Source" 按钮，可以看原文、问题列表并复制。触屏上没有这个按钮（会一直盖在内容上），用回复下方的 Copy。
+
+只有代理自己的回复会渲染（`Markdown` 的 `richUi`）。PR 描述、skill 文档里的 ` ```ui ` 是别人写的内容，仍然显示成代码。
 
 ## 4. 组件目录（P1）
 
@@ -122,11 +126,11 @@ Markdown.tsx  (Streamdown, components.code)
    │ language === 'ui'
    ▼
 UiBlock.tsx
-   ├─ parseUi(source, { partial: streaming })   lib/ui-block/parse.ts
+   ├─ parseUi(source, { partial: true })        lib/ui-block/parse.ts
    │     → { nodes, complete, error }
-   ├─ validate(nodes, registry)                 lib/ui-block/registry.ts
+   ├─ resolveUi(nodes) + reuseNodes(...)        lib/ui-block/registry.ts
    │     → 不合法属性回落默认值、未知组件占位
-   └─ render(nodes)                             lib/ui-block/components/*.tsx
+   └─ <UiNodes nodes />                         components/chat/ui-block/nodes.tsx
          └─ 失败 → <MarkdownCode language="ui" /> + Couldn't render
 ```
 
@@ -135,17 +139,22 @@ UiBlock.tsx
 - 手写递归下降，单遍扫描，大约 300 行，不依赖 Babel 或 acorn（太大，而且我们只要字面量子集）。
 - `partial: true` 时到结尾就补齐所有打开的标签，丢掉写到一半的属性。
 - 返回的节点带稳定的 `key`：同级同名组件用序号（`Stat#0`、`Stat#1`），流式过程中 key 不变，React 不会重建已经显示的组件。`Tabs` 当前页、`Chart` 悬停点这类局部状态因此不会被下一帧冲掉（对应文章里"滑块不弹回"）。
-- 每个 `ui` 块按源码做 memo：流式时只有最后一块在变，前面的块不会重新解析。
+- 每个 `ui` 块按源码做 memo：流式时只有最后一块在变，前面的块不会重新解析。块内已经闭合的组件由 `reuseNodes` 沿用上一次的节点，React 直接跳过。
 
 ### 5.2 和流式渲染的配合
 
-- `safeSliceIndex`（`lib/markdown-slice.ts`）加一条规则：` ```ui ` 开围栏后至少要有一个完整的开始标签才放出来，避免先冒出一个空卡片。
-- `ui` 块整体按代码块的方式入场（`data-md-tail-block` 的 180ms 淡入）。块内文字 P1 不做逐字渐现，新出现的组件各自淡入 150ms。
-- 流式中的块高度只增不减：新组件追加在后面，已经显示的不会因为重新解析而塌下去。如果某一帧解析结果节点变少，就沿用上一帧的结果（防抖）。
+- `safeSliceIndex`（`lib/markdown-slice.ts`）加一条规则：` ```ui ` 开围栏后要等到**第一个看得见的组件**写完才放出来（`<Row>` 这类空容器不算），避免先冒出一个空卡片。位置由 `heldUiReveal` 一次算出，吐字循环直接跳过去，不逐字符试探。
+- 吐字按源码字符计时，而 UI 源码长、显示内容少，所以 `ui` 块的字符几乎不占时间（`UI_TIME_WEIGHT`），否则一张大表会把后面的正文卡住好几秒。
+- `ui` 块整体按代码块的方式入场（`data-md-tail-block` 的 180ms 淡入）。块内文字 P1 不做逐字渐现，新出现的组件各自淡入 180ms，只变透明度，不做位移（嵌套组件同时位移会叠加）。
+- 流式中的块高度只增不减：新组件追加在后面，已经显示的不会因为重新解析而塌下去。解析器保证节点只增不减（逐字符截断的测试），不需要另外防抖。
 
 ### 5.3 动效与连续性
 
-按 `ui-continuity-animation` skill：组件出现用透明度加 4px 位移，`--ease-continuity`；`Tabs` 和 `Chart` 的切换不做整块替换。遵守 Reduce Motion。
+按 `ui-continuity-animation` skill：`Tabs` 和 `Chart` 的切换不做整块替换。遵守 Reduce Motion。
+
+### 5.4 历史消息
+
+重新打开会话时，服务端默认把每条回复裁到 480 字（`chat/history.ts`）。含 ` ```ui ` 的助手回复不裁，整条返回，否则刷新后表格和卡片会断在中间。
 
 ## 6. 交互（P1 只做三种，不执行模型代码）
 
@@ -233,7 +242,7 @@ P2 引入代码执行后再单独做威胁模型和红队测试（§11）。
 拆成几个小 PR，每个都能独立合并：
 
 1. **解析器和注册表**：`lib/ui-block/parse.ts`、`registry.ts` 及单元测试。不接入页面。✅
-2. **基础组件和接入**：`Card Stack Row Grid Heading Text Stat Badge Callout Divider Table`，`Markdown.tsx` 里接 `language === 'ui'`，回退逻辑，Source 开关，`safeSliceIndex` 规则。
+2. **基础组件和接入**：`Card Stack Row Grid Heading Text Stat Badge Callout Divider Table`，`Markdown.tsx` 里接 `language === 'ui'`，回退逻辑，Source 开关，`safeSliceIndex` 规则，含 `ui` 的历史回复不裁剪。还没有渲染的组件（PR 3、PR 4）先显示成 "Unsupported"。✅
 3. **数据组件**：`Chart Progress Steps Tabs Compare`。
 4. **交互组件**：`Choice FileLink`，接 composer 发送和侧边栏。
 5. **模型侧**：`intelligent-ui` 内置扩展、生成的 skill、Settings 开关，`context-usage` 统计。

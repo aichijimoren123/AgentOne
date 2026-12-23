@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { safeSliceIndex } from './markdown-slice'
+import { heldUiReveal, safeSliceIndex } from './markdown-slice'
 
 describe('safeSliceIndex', () => {
   test('returns 0 for non-positive targets and full length when settled', () => {
@@ -88,5 +88,37 @@ describe('safeSliceIndex', () => {
     expect(safeSliceIndex(text, openBracket + 2, true)).toBe(openBracket + 2)
     const escapedStar = text.indexOf('\\*') + 2
     expect(safeSliceIndex(text, escapedStar, true)).toBe(escapedStar)
+  })
+})
+
+describe('```ui blocks', () => {
+  const text = 'Intro\n\n```ui\n<Card>\n  <Row>\n    <Stat label="Tests" value="12" />\n  </Row>\n</Card>\n```\nAfter'
+  const start = text.indexOf('```ui')
+  const firstShown = text.indexOf('/>') + 2
+
+  test('stay hidden until their first component is complete', () => {
+    for (let i = start + 1; i < firstShown; i += 1) expect(safeSliceIndex(text, i, true)).toBe(start)
+    expect(safeSliceIndex(text, firstShown, true)).toBe(firstShown)
+    expect(safeSliceIndex(text, text.length, true)).toBe(text.length)
+  })
+
+  test('show at the first error, as code', () => {
+    const broken = '```ui\n<Card>\n  <Stat value={fn()} />\n</Card>\n```'
+    const at = safeSliceIndex(broken, broken.indexOf(')}'), true)
+    expect(at).toBeGreaterThan(0)
+  })
+
+  test('heldUiReveal jumps to the first component, only from the start of a real fence', () => {
+    expect(heldUiReveal(text, start)).toBe(firstShown)
+    expect(heldUiReveal(text.slice(0, firstShown - 1), start)).toBe(Infinity)
+    expect(heldUiReveal(text, 0)).toBeNull()
+    expect(heldUiReveal('Use ```ui fences', 4)).toBeNull()
+    expect(heldUiReveal('```ui` is code', 0)).toBeNull()
+    expect(heldUiReveal('```ui-kit\nx', 0)).toBeNull()
+  })
+
+  test('other fences are not affected', () => {
+    const code = '```uikit\n<Card>\n```'
+    expect(safeSliceIndex(code, code.indexOf('<') + 1, true)).toBe(code.indexOf('<') + 1)
   })
 })

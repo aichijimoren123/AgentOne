@@ -1,3 +1,6 @@
+import { parseUi } from '@/lib/ui-block/parse'
+import { firstVisibleOffset, resolveUi } from '@/lib/ui-block/registry'
+
 /**
  * Adjusts a streaming reveal index so the partial Markdown passed to Streamdown never lands on
  * an empty fenced code block header, a bare inline-code backtick, an empty heading/list prefix,
@@ -24,6 +27,10 @@ export function safeSliceIndex(text: string, targetLen: number, streaming: boole
     }
     const body = text.slice(fence.headerNewline + 1, len)
     if (!/\S/.test(body)) {
+      return fence.lineStart
+    }
+    // A ```ui block waits for something to show, so an empty card never appears first.
+    if (fence.isUi && len < uiRevealIndex(text, fence.headerNewline + 1)) {
       return fence.lineStart
     }
     // Avoid flashing a partial closing fence (` or ``) as a stray line of code.
@@ -67,11 +74,41 @@ export function safeSliceIndex(text: string, targetLen: number, streaming: boole
   return trimIncompleteInlineTail(text, lastLineStart, len)
 }
 
+/** The last answer of `uiRevealIndex`: the reveal loop asks about the same text many times a frame. */
+let lastReveal = { text: '', bodyStart: -1, index: 0 }
+
+/**
+ * Where the first visible component (or the first error, which shows the block as code) of the ```ui body at
+ * `bodyStart` is complete, as an index into `text`; Infinity when `text` does not reach it yet.
+ */
+function uiRevealIndex(text: string, bodyStart: number): number {
+  if (lastReveal.text === text && lastReveal.bodyStart === bodyStart) return lastReveal.index
+  const parsed = parseUi(text.slice(bodyStart), { partial: true })
+  const offset = firstVisibleOffset(resolveUi(parsed.nodes)) ?? (parsed.error ? parsed.error.offset + 1 : Infinity)
+  lastReveal = { text, bodyStart, index: bodyStart + offset }
+  return lastReveal.index
+}
+
+/**
+ * The reveal held at `from` by a ```ui block: how far it has to jump to show the block's first component
+ * (Infinity: not streamed yet), or null when no such block starts there. Lets the caller skip trying every
+ * length in between.
+ */
+export function heldUiReveal(text: string, from: number): number | null {
+  if (from > 0 && text[from - 1] !== '\n') return null
+  const newline = text.indexOf('\n', from)
+  const open = matchOpeningFence(text.slice(from, newline < 0 ? text.length : newline))
+  if (!open?.isUi) return null
+  return newline < 0 ? Infinity : uiRevealIndex(text, newline + 1)
+}
+
 type OpenFence = {
   char: '`' | '~'
   count: number
   lineStart: number
   headerNewline: number
+  /** A ```ui block (docs/plan/intelligent-ui.md). */
+  isUi: boolean
 }
 
 function scanFences(
@@ -96,6 +133,7 @@ function scanFences(
           count: open.count,
           lineStart: pos,
           headerNewline: hasNewline ? nl : -1,
+          isUi: open.isUi,
         }
       }
     } else if (isClosingFenceLine(line, fence.char, fence.count)) {
@@ -115,7 +153,7 @@ function scanFences(
   return { fence, lastLineStart: len, closedOnLastLine: false }
 }
 
-function matchOpeningFence(line: string): { char: '`' | '~'; count: number } | null {
+function matchOpeningFence(line: string): { char: '`' | '~'; count: number; isUi: boolean } | null {
   const match = /^ {0,3}(`{3,}|~{3,})([^\n]*)$/.exec(line)
   if (!match) return null
   const marker = match[1]
@@ -123,7 +161,7 @@ function matchOpeningFence(line: string): { char: '`' | '~'; count: number } | n
   const char = marker[0] as '`' | '~'
   // CommonMark: backtick fence info strings cannot contain backticks (that's inline code).
   if (char === '`' && info.includes('`')) return null
-  return { char, count: marker.length }
+  return { char, count: marker.length, isUi: /^[ \t]*ui(?![\w-])/.test(info) }
 }
 
 function isClosingFenceLine(line: string, char: '`' | '~', minCount: number): boolean {

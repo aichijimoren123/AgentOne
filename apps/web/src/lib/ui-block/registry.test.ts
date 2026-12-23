@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import { parseUi } from './parse'
-import { collectIssues, componentSpec, resolveUi, UI_COMPONENTS, type UiResolved } from './registry'
+import {
+  collectIssues,
+  componentSpec,
+  firstVisibleOffset,
+  resolveUi,
+  reuseNodes,
+  UI_COMPONENTS,
+  type UiResolved,
+} from './registry'
 
 function resolve(source: string): UiResolved[] {
   const parsed = parseUi(source)
@@ -152,5 +160,36 @@ describe('resolveUi: children', () => {
 
   test('collectIssues prefixes each issue with its component', () => {
     expect(collectIssues(resolve('<Card><Stat label="a" /></Card>'))).toEqual(['<Stat> value: missing'])
+  })
+})
+
+describe('streaming helpers', () => {
+  const partial = (source: string) => resolveUi(parseUi(source, { partial: true }).nodes)
+
+  test('empty containers are not visible; the first thing in them is', () => {
+    expect(firstVisibleOffset(partial('<Card><Row gap="sm">'))).toBeNull()
+    expect(firstVisibleOffset(partial('{/* note */}'))).toBeNull()
+    const source = '<Row><Stat label="A" value="1" /><Divider /></Row>'
+    expect(firstVisibleOffset(partial(source))).toBe(source.indexOf('/>') + 2)
+  })
+
+  test('a title shows a container by itself, and an unknown name shows its placeholder', () => {
+    expect(firstVisibleOffset(partial('<Card title="Build">'))).toBe('<Card title="Build">'.length)
+    expect(firstVisibleOffset(partial('<Sparkle>'))).toBe('<Sparkle>'.length)
+  })
+
+  test('a component without any of its data is not visible', () => {
+    expect(firstVisibleOffset(partial('<Table columns={[]} rows={[]} />'))).toBeNull()
+  })
+
+  test('reuseNodes keeps closed nodes and rebuilds open ones', () => {
+    const before = partial('<Card><Stat label="A" value="1" /><Text>so')
+    const after = reuseNodes(before, partial('<Card><Stat label="A" value="1" /><Text>so far</Text>'))
+    const [oldCard, newCard] = [before[0], after[0]]
+    if (oldCard?.kind !== 'component' || newCard?.kind !== 'component') throw new Error('expected cards')
+    expect(newCard).not.toBe(oldCard)
+    expect(newCard.children[0]).toBe(oldCard.children[0]!)
+    expect(newCard.children[1]).not.toBe(oldCard.children[1])
+    expect(newCard.children[1]).toMatchObject({ closed: true, children: [{ value: 'so far' }] })
   })
 })

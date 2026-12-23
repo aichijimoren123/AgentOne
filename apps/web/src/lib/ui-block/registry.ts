@@ -405,11 +405,13 @@ export type UiResolved =
       children: UiResolved[]
       /** False while its closing tag has not streamed in yet. */
       closed: boolean
+      /** Where the source first had it (see `UiElement.offset`). */
+      offset: number
       issues: string[]
     }
-  | { kind: 'text'; key: string; value: string }
+  | { kind: 'text'; key: string; value: string; offset: number }
   /** A name the catalog does not have; its children still render. */
-  | { kind: 'unknown'; name: string; key: string; children: UiResolved[]; closed: boolean }
+  | { kind: 'unknown'; name: string; key: string; children: UiResolved[]; closed: boolean; offset: number }
 
 /** Checks a parsed tree against the catalog. Never fails; problems are kept on the nodes as `issues`. */
 export function resolveUi(nodes: readonly UiNode[], parent: string | null = null): UiResolved[] {
@@ -417,7 +419,7 @@ export function resolveUi(nodes: readonly UiNode[], parent: string | null = null
 }
 
 function resolveNode(node: UiNode, parent: string | null): UiResolved | null {
-  if (node.type === 'text') return { kind: 'text', key: node.key, value: node.value }
+  if (node.type === 'text') return { kind: 'text', key: node.key, value: node.value, offset: node.offset }
   const spec = componentSpec(node.name)
   if (!spec) {
     return {
@@ -426,6 +428,7 @@ function resolveNode(node: UiNode, parent: string | null): UiResolved | null {
       key: node.key,
       children: resolveUi(node.children, node.name),
       closed: node.closed,
+      offset: node.offset,
     }
   }
 
@@ -442,7 +445,16 @@ function resolveNode(node: UiNode, parent: string | null): UiResolved | null {
     else issues.push(`${describeChild(child)} is not allowed inside <${spec.name}>; dropped`)
   }
 
-  return { kind: 'component', name: spec.name, key: node.key, props, children, closed: node.closed, issues }
+  return {
+    kind: 'component',
+    name: spec.name,
+    key: node.key,
+    props,
+    children,
+    closed: node.closed,
+    offset: node.offset,
+    issues,
+  }
 }
 
 function childAllowed(rule: ChildrenSpec, child: UiResolved): boolean {
@@ -473,4 +485,43 @@ export function collectIssues(nodes: readonly UiResolved[]): string[] {
   }
   walk(nodes)
   return out
+}
+
+// ── streaming ─────────────────────────────────────────────────
+
+const filled = (value: unknown) => (Array.isArray(value) ? value.length > 0 : value !== undefined && value !== '')
+
+/** Whether a component draws something of its own, before any child: a number, a title, a line. */
+function drawsItself(node: UiResolved & { kind: 'component' }): boolean {
+  const spec = componentSpec(node.name)
+  if (spec?.children === 'none') {
+    const required = Object.entries(spec.props).filter(([, prop]) => 'required' in prop && prop.required)
+    return required.length === 0 || required.some(([name]) => filled(node.props[name]))
+  }
+  return ['title', 'subtitle', 'label', 'path'].some((name) => filled(node.props[name]))
+}
+
+/** Where the first thing a reader can see is complete in the source; null when there is none (`<Row><Card>`). */
+export function firstVisibleOffset(nodes: readonly UiResolved[]): number | null {
+  for (const node of nodes) {
+    if (node.kind !== 'component' || drawsItself(node)) return node.offset
+    const inside = firstVisibleOffset(node.children)
+    if (inside !== null) return inside
+  }
+  return null
+}
+
+/**
+ * Keeps the nodes of the last pass that cannot have changed, so React skips them while the source grows. Only
+ * valid when `next` was read from a longer version of the same source: there, a closed element is final.
+ */
+export function reuseNodes(previous: readonly UiResolved[], next: UiResolved[]): UiResolved[] {
+  return next.map((node, index) => {
+    const before = previous[index]
+    if (!before || before.kind !== node.kind || before.key !== node.key) return node
+    if (node.kind === 'text') return before.kind === 'text' && before.value === node.value ? before : node
+    if (before.kind === 'text') return node
+    if (before.closed) return before
+    return { ...node, children: reuseNodes(before.children, node.children) }
+  })
 }

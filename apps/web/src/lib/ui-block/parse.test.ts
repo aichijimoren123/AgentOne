@@ -269,3 +269,69 @@ describe('parseUi: limits', () => {
     expect(result.error?.limit).toBe(true)
   })
 })
+
+describe('parseUi: prose in text', () => {
+  test('a < that does not start a tag is text', () => {
+    expect(shape(parseUi('<Text>a < b and 3 <5</Text>').nodes)).toEqual([{ Text: {}, children: ['a < b and 3 <5'] }])
+  })
+
+  test('code spans are taken as written, tags and braces included', () => {
+    const result = parseUi('<Text>Use `<Row>` with `{ a: 1 }` or ``a ` b``</Text><Divider />')
+    expect(result.error).toBeNull()
+    expect(shape(result.nodes)).toEqual([
+      { Text: {}, children: ['Use `<Row>` with `{ a: 1 }` or ``a ` b``'] },
+      { Divider: {} },
+    ])
+  })
+
+  test('a stray backtick does not swallow what follows', () => {
+    const result = parseUi('<Text>a ` b</Text><Text>c ` d</Text>')
+    expect(shape(result.nodes)).toEqual([
+      { Text: {}, children: ['a ` b'] },
+      { Text: {}, children: ['c ` d'] },
+    ])
+  })
+
+  test('HTML comments are skipped', () => {
+    expect(shape(parseUi('<!-- note <b> --><Divider />').nodes)).toEqual([{ Divider: {} }])
+    for (const tail of ['<!', '<!-', '<!-- st']) {
+      const result = parseUi(`<Divider />${tail}`, { partial: true })
+      expect(result.error).toBeNull()
+      expect(shape(result.nodes)).toEqual([{ Divider: {} }])
+    }
+  })
+
+  test('while streaming, an unfinished code span or entity waits', () => {
+    expect(shape(parseUi('<Text>run `<Ro', { partial: true }).nodes)).toEqual([{ Text: {}, children: ['run '] }])
+    expect(shape(parseUi('<Text>a &am', { partial: true }).nodes)).toEqual([{ Text: {}, children: ['a '] }])
+    expect(shape(parseUi('R&D').nodes)).toEqual(['R&D'])
+  })
+})
+
+describe('parseUi: streaming guarantees', () => {
+  test('an error, once reported, is reported for every longer version', () => {
+    for (const source of [
+      '<Row><Stat value={fn()} /></Row><Divider />',
+      '<Card><Text>hi</Card><Divider />',
+      '<T a=b /><Divider />',
+      '<T a={`x ${y}`} /> `code` <Divider />',
+    ]) {
+      let failed = false
+      for (let end = 0; end <= source.length; end += 1) {
+        const error = parseUi(source.slice(0, end), { partial: true }).error
+        if (failed) expect(error).not.toBeNull()
+        failed ||= error !== null
+      }
+      expect(failed).toBe(true)
+    }
+  })
+
+  test('offsets say where each node first showed', () => {
+    const source = '<Card title="A">\n  <Text>hi</Text>\n</Card>'
+    const card = parseUi(source).nodes[0] as UiElement
+    const text = card.children[0] as UiElement
+    expect(card.offset).toBe(source.indexOf('>') + 1)
+    expect(text.offset).toBe(source.indexOf('<Text>') + 6)
+    expect(text.children[0]!.offset).toBe(source.indexOf('hi') + 1)
+  })
+})
