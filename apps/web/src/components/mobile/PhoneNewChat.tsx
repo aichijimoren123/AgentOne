@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react'
+import { flushSync } from 'react-dom'
 import { Monitor, X } from 'lucide-react'
 import { Composer } from '@/components/composer/Composer'
 import { browserAnimated, NEW_CHAT_STATE } from '@/hooks/use-hash-route'
@@ -28,23 +29,37 @@ const CLOSE_MS = 440
 const REDUCED_MS = 150
 /** Fallback unmount delay when WAAPI is absent (e.g. happy-dom tests). */
 const CLOSE_FALLBACK_MS = 500
-const FULL_CLIP = 'inset(0px 0px 0px 0px round 0px)'
+const FULL_CLIP = 'inset(0% 0px 0px 0px round 0px)'
 
-function measureShutPillHeight(root: HTMLElement | null): number {
-  const pill = root?.querySelector<HTMLElement>('[data-phone-composer]')?.getBoundingClientRect()
-  return pill && pill.height > 0 ? pill.height : 50
+type PillMetrics = {
+  height: number
+  left: number
+  right: number
+  bottom: number
 }
 
-function clipForPill(root: HTMLElement | null, pillHeight: number): string {
-  const height = root?.getBoundingClientRect().height || window.innerHeight
-  if (!height) return 'inset(calc(100% - 62px) 12px 12px 12px round 25px)'
+const DEFAULT_PILL: PillMetrics = { height: 50, left: 12, right: 12, bottom: 12 }
+
+function measureShutPill(root: HTMLElement | null): PillMetrics {
+  const pill = root?.querySelector<HTMLElement>('[data-phone-composer]')?.getBoundingClientRect()
   const dock = root?.querySelector<HTMLElement>('[data-phone-new-chat-dock]')
   const style = dock ? getComputedStyle(dock) : null
-  const left = Math.max(0, Math.floor(parseFloat(style?.paddingLeft ?? '') || 12))
-  const right = Math.max(0, Math.floor(parseFloat(style?.paddingRight ?? '') || 12))
-  const bottom = Math.max(0, Math.floor(parseFloat(style?.paddingBottom ?? '') || 12))
-  const top = Math.max(0, Math.floor(height - pillHeight - bottom))
-  return `inset(${top}px ${right}px ${bottom}px ${left}px round 25px)`
+  return {
+    height: pill && pill.height > 0 ? pill.height : DEFAULT_PILL.height,
+    left: Math.max(0, Math.floor(parseFloat(style?.paddingLeft ?? '') || DEFAULT_PILL.left)),
+    right: Math.max(0, Math.floor(parseFloat(style?.paddingRight ?? '') || DEFAULT_PILL.right)),
+    bottom: Math.max(0, Math.floor(parseFloat(style?.paddingBottom ?? '') || DEFAULT_PILL.bottom)),
+  }
+}
+
+/**
+ * Percentage-based top inset so the clip-path follows the bottom of the surface even when the iOS software
+ * keyboard resizes the viewport mid-transition, while preserving the resting safe-area bottom inset captured
+ * before the keyboard opened.
+ */
+function clipForPill(metrics: PillMetrics): string {
+  const topOffset = Math.max(0, Math.ceil(metrics.height + metrics.bottom))
+  return `inset(calc(100% - ${topOffset}px) ${metrics.right}px ${metrics.bottom}px ${metrics.left}px round 25px)`
 }
 
 function readRunningOpacity(element: HTMLElement | null, anim: Animation | null, fallback: number): number {
@@ -74,7 +89,6 @@ function cancelAnim(anim: Animation | null) {
 type ActiveAnims = {
   surface: Animation | null
   scrim: Animation | null
-  fill: Animation | null
   closeBtn: Animation | null
   greeting: Animation | null
 }
@@ -82,12 +96,10 @@ type ActiveAnims = {
 function clearAnims(anims: ActiveAnims) {
   cancelAnim(anims.surface)
   cancelAnim(anims.scrim)
-  cancelAnim(anims.fill)
   cancelAnim(anims.closeBtn)
   cancelAnim(anims.greeting)
   anims.surface = null
   anims.scrim = null
-  anims.fill = null
   anims.closeBtn = null
   anims.greeting = null
 }
@@ -101,9 +113,10 @@ type PhoneNewChatProps = {
  * New Chat on the list pages (DESIGN.md → Phone → New Chat). Shut, it is only the composer's row at the bottom of
  * the list. A tap expands an opaque page surface directly out of that pill's rect and 25px corners to fill the
  * screen while the list behind recedes (scale 0.94, 30% scrim) and the same composer grows into its card; the
- * greeting and Close button fade in inside the expanding surface once it sweeps past them, so nothing ever ghosts
- * over the list. It is not a route of its own because iOS opens the keyboard only for a field that is already on
- * the page and focused inside the tap; the message here is one element throughout.
+ * greeting and Close button fade in once the expanding surface sweeps past them, and the composer itself stays
+ * outside the clipped surface so lifting with the iOS keyboard never clips it. It is not a route of its own
+ * because iOS opens the keyboard only for a field that is already on the page and focused inside the tap; the
+ * message here is one element throughout.
  *
  * The page takes a history entry, so the system Back closes it. Sending opens the chat in that entry's place
  * (`useSessionRoute`), so Back from the chat is the list. `#/new` (More → New chat) shows the same page through
@@ -132,13 +145,12 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
   const scrimRef = useRef<HTMLDivElement>(null)
-  const fillRef = useRef<HTMLDivElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
   const greetingRef = useRef<HTMLDivElement>(null)
-  const pillHeightRef = useRef(50)
+  const pillMetricsRef = useRef<PillMetrics>(DEFAULT_PILL)
   const prevOpenRef = useRef(open)
   const wasOpenedRef = useRef(open)
-  const animsRef = useRef<ActiveAnims>({ surface: null, scrim: null, fill: null, closeBtn: null, greeting: null })
+  const animsRef = useRef<ActiveAnims>({ surface: null, scrim: null, closeBtn: null, greeting: null })
   if (open && !shown) setShown(true)
 
   useSheetHistory(NEW_CHAT_STATE, open, (depth, event) => {
@@ -152,8 +164,9 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
     onOpenChange(false)
   })
 
-  // Drive the continuous open/close choreography via WAAPI so the already-mounted composer surface expands from
-  // the exact shut pill bounds, supports mid-flight interruption from the current frame, and respects reduced motion.
+  // Drive the continuous open/close choreography via WAAPI so the opaque page surface expands from the exact
+  // shut pill bounds behind the composer, supports mid-flight interruption from the current frame, and respects
+  // reduced motion.
   useLayoutEffect(() => {
     const wasOpen = prevOpenRef.current
     prevOpenRef.current = open
@@ -163,7 +176,6 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
     const anims = animsRef.current
     const surface = surfaceRef.current
     const scrim = scrimRef.current
-    const fill = fillRef.current
     const closeBtn = barRef.current?.querySelector<HTMLElement>('button') ?? null
     const greeting = greetingRef.current
 
@@ -176,9 +188,9 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
     const reduced = prefersReducedMotion()
 
     if (open) {
-      const fromClip = readRunningClip(surface, anims.surface, clipForPill(rootRef.current, pillHeightRef.current))
+      const fromClip = readRunningClip(surface, anims.surface, clipForPill(pillMetricsRef.current))
+      const fromSurfaceOpacity = readRunningOpacity(surface, anims.surface, 0)
       const fromScrim = readRunningOpacity(scrim, anims.scrim, 0)
-      const fromFill = readRunningOpacity(fill, anims.fill, 0)
       const fromCloseOpacity = readRunningOpacity(closeBtn, anims.closeBtn, 0)
       const fromCloseTransform = readRunningTransform(closeBtn, anims.closeBtn, 'translate3d(0, 12px, 0) scale(0.94)')
       const fromGreetOpacity = readRunningOpacity(greeting, anims.greeting, 0)
@@ -188,11 +200,11 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
 
       if (reduced) {
         const opts: KeyframeAnimationOptions = { duration: REDUCED_MS, easing: 'ease', fill: 'both' }
-        if (fill) {
-          const anim = fill.animate([{ opacity: fromFill }, { opacity: 1 }], opts)
-          anims.fill = anim
+        if (surface) {
+          const anim = surface.animate([{ opacity: fromSurfaceOpacity }, { opacity: 1 }], opts)
+          anims.surface = anim
           anim.onfinish = () => {
-            if (anims.fill === anim) anims.fill = null
+            if (anims.surface === anim) anims.surface = null
             anim.cancel()
           }
         }
@@ -240,15 +252,16 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
         }
       }
       if (greeting) {
-        // Wait until the rising opaque surface has swept past center, unless reversing a close already in view.
+        // Wait until the rising opaque surface has swept past the greeting (even when lifted by the keyboard),
+        // unless reversing a close while the greeting is still visible.
         const anim = greeting.animate(
           [
             { opacity: fromGreetOpacity, transform: fromGreetTransform },
             { opacity: 1, transform: 'translate3d(0, 0, 0)' },
           ],
           {
-            delay: fromGreetOpacity > 0.02 ? 0 : 120,
-            duration: 340,
+            delay: fromGreetOpacity > 0.02 ? 0 : 140,
+            duration: 320,
             easing: EASE,
             fill: 'both',
           },
@@ -260,15 +273,14 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
         }
       }
       if (closeBtn) {
-        // Wait until the opaque surface reaches the top bar so Close is neither clipped by the top edge nor
-        // overlapped with the list's Back button underneath.
+        // Wait until the opaque surface covers the top bar so Close never overlaps the list's Back button.
         const anim = closeBtn.animate(
           [
             { opacity: fromCloseOpacity, transform: fromCloseTransform },
             { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
           ],
           {
-            delay: fromCloseOpacity > 0.02 ? 0 : 250,
+            delay: fromCloseOpacity > 0.02 ? 0 : 240,
             duration: 220,
             easing: 'ease-out',
             fill: 'both',
@@ -283,11 +295,16 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
       return
     }
 
+    // Closed by Close/Back: drop textarea focus immediately inside the tap/popstate rather than waiting for
+    // a post-paint effect, so iOS starts dismissing the keyboard on the same frame as the close animation.
+    const active = document.activeElement
+    if (active instanceof HTMLTextAreaElement && rootRef.current?.contains(active)) active.blur()
+
     // Closing: capture any in-flight frame first so reversing mid-open never jumps.
-    const shutClip = clipForPill(rootRef.current, pillHeightRef.current)
+    const shutClip = clipForPill(pillMetricsRef.current)
     const fromClip = readRunningClip(surface, anims.surface, FULL_CLIP)
+    const fromSurfaceOpacity = readRunningOpacity(surface, anims.surface, 1)
     const fromScrim = readRunningOpacity(scrim, anims.scrim, 1)
-    const fromFill = readRunningOpacity(fill, anims.fill, 1)
     const fromCloseOpacity = readRunningOpacity(closeBtn, anims.closeBtn, 1)
     const fromCloseTransform = readRunningTransform(closeBtn, anims.closeBtn, 'translate3d(0, 0, 0) scale(1)')
     const fromGreetOpacity = readRunningOpacity(greeting, anims.greeting, 1)
@@ -295,70 +312,75 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
     clearAnims(anims)
     if (!canAnimate) return
 
-    const finishClose = (owner: Animation, slot: 'surface' | 'fill') => {
-      if (anims[slot] !== owner) return
+    // Unmount `shown` synchronously BEFORE cancelling the forwards-filled close animations. Cancelling first
+    // lets the browser paint one frame of the unclipped full-screen New Chat page before React removes it.
+    const finishClose = (owner: Animation) => {
+      if (anims.surface !== owner) return
+      flushSync(() => setShown(false))
       clearAnims(anims)
-      setShown(false)
     }
 
     if (reduced) {
-      const opts: KeyframeAnimationOptions = { duration: REDUCED_MS, easing: 'ease', fill: 'forwards' }
+      const opts: KeyframeAnimationOptions = { duration: REDUCED_MS, easing: 'ease', fill: 'both' }
       if (closeBtn) anims.closeBtn = closeBtn.animate([{ opacity: fromCloseOpacity }, { opacity: 0 }], opts)
       if (greeting) anims.greeting = greeting.animate([{ opacity: fromGreetOpacity }, { opacity: 0 }], opts)
-      if (fill) {
-        const anim = fill.animate([{ opacity: fromFill }, { opacity: 0 }], opts)
-        anims.fill = anim
-        anim.onfinish = () => finishClose(anim, 'fill')
+      if (surface) {
+        const anim = surface.animate([{ opacity: fromSurfaceOpacity }, { opacity: 0 }], opts)
+        anims.surface = anim
+        anim.onfinish = () => finishClose(anim)
       }
       return
     }
 
-    // End-only controls clear inside the first ~30% of close so nothing lingers as the page shrinks away.
+    // Give Close a brief head-start to fade out before the top edge drops past the list's top bar, so Close
+    // never sits over the list's Back button (0ms when reversing mid-open before Close appeared).
+    const surfaceDelay = fromCloseOpacity > 0.05 ? 45 : 0
     if (closeBtn) {
       anims.closeBtn = closeBtn.animate(
         [
           { opacity: fromCloseOpacity, transform: fromCloseTransform },
           { opacity: 0, transform: 'translate3d(0, 6px, 0) scale(0.92)' },
         ],
-        { duration: 120, easing: 'ease-out', fill: 'forwards' },
+        { duration: 60, easing: 'ease-out', fill: 'both' },
       )
     }
     if (greeting) {
       anims.greeting = greeting.animate(
         [
           { opacity: fromGreetOpacity, transform: fromGreetTransform },
-          { opacity: 0, transform: 'translate3d(0, 12px, 0)' },
+          { opacity: 0, transform: 'translate3d(0, 10px, 0)' },
         ],
-        { duration: 130, easing: 'ease-out', fill: 'forwards' },
+        { duration: 85, easing: 'ease-out', fill: 'both' },
       )
     }
     if (scrim) {
       anims.scrim = scrim.animate([{ opacity: fromScrim }, { opacity: 0 }], {
-        duration: 420,
+        delay: surfaceDelay,
+        duration: 400,
         easing: EASE,
-        fill: 'forwards',
+        fill: 'both',
       })
     }
     if (surface) {
       const anim = surface.animate([{ clipPath: fromClip }, { clipPath: shutClip }], {
+        delay: surfaceDelay,
         duration: CLOSE_MS,
         easing: EASE,
-        fill: 'forwards',
+        fill: 'both',
       })
       anims.surface = anim
-      anim.onfinish = () => finishClose(anim, 'surface')
+      anim.onfinish = () => finishClose(anim)
     }
   }, [open])
 
   // Fallback unmount timer only when WAAPI did not take ownership of the close animation (e.g. happy-dom).
   useEffect(() => {
     if (open || !shown) return
-    const anims = animsRef.current
-    if (anims.surface || anims.fill) return
+    if (animsRef.current.surface) return
     const delay = prefersReducedMotion() ? REDUCED_MS + 50 : CLOSE_FALLBACK_MS
     const timer = window.setTimeout(() => {
+      flushSync(() => setShown(false))
       clearAnims(animsRef.current)
-      setShown(false)
     }, delay)
     return () => window.clearTimeout(timer)
   }, [open, shown])
@@ -369,8 +391,8 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
     return () => clearAnims(anims)
   }, [])
 
-  // Closed by Close, Back, or Escape: drop textarea focus (and the iOS keyboard) and return focus to the shut pill
-  // button so keyboard and screen-reader users land back on the trigger they opened from.
+  // Closed by Close, Back, or Escape: drop textarea focus (and the iOS keyboard), and return focus to the shut
+  // pill trigger so keyboard / screen-reader users land back on the control they opened from.
   useEffect(() => {
     if (open || !wasOpenedRef.current) return
     const root = rootRef.current
@@ -396,8 +418,9 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
   }, [open, onOpenChange])
 
   function openPage() {
-    // Capture the resting shut pill height before expanding; keep it across mid-close reversals.
-    if (!shown) pillHeightRef.current = measureShutPillHeight(rootRef.current)
+    // Capture the resting shut pill rect (including safe-area bottom inset) before the keyboard opens; keep it
+    // across mid-close reversals so closing returns to the same resting spot.
+    if (!shown) pillMetricsRef.current = measureShutPill(rootRef.current)
     instantRef.current = false
     setInstant(false)
     startNewChat()
@@ -409,7 +432,7 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
       ref={rootRef}
       data-phone-new-chat={open ? 'open' : 'shut'}
       data-instant={instant ? '' : undefined}
-      className="pointer-events-none fixed inset-0 z-20"
+      className="pointer-events-none fixed inset-0 z-20 flex flex-col"
     >
       {shown ? (
         <div
@@ -419,41 +442,35 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
           className="pointer-events-none absolute inset-0 bg-black/30 motion-reduce:hidden"
         />
       ) : null}
-      <div
-        ref={surfaceRef}
-        data-phone-new-chat-surface=""
-        data-phone-composer-backdrop={open ? '' : undefined}
-        className={cn('absolute inset-0 flex flex-col', open ? 'pointer-events-auto' : 'pointer-events-none')}
-      >
-        {shown ? (
-          <div
-            ref={fillRef}
-            aria-hidden="true"
-            data-phone-new-chat-fill=""
-            className="pointer-events-none absolute inset-0 bg-background"
-          />
-        ) : null}
-        {shown ? (
-          <div inert={open ? undefined : true} className="relative flex min-h-0 flex-1 flex-col">
-            <div ref={barRef}>
-              <PhoneNewChatBar onClose={() => onOpenChange(false)} />
-            </div>
-            <div ref={greetingRef} className="flex min-h-0 flex-1 flex-col">
-              <PhoneNewChatGreeting />
-            </div>
-          </div>
-        ) : (
-          <div className="flex-1" />
-        )}
+      {shown ? (
         <div
-          data-phone-new-chat-dock=""
-          style={{ '--composer-expand-ms': open ? '420ms' : '360ms' } as CSSProperties}
-          className="pointer-events-auto relative shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] has-data-keyboard-open:pb-2"
-        >
-          <ChatContext.Provider value={newChat}>
-            <Composer newChatPage={{ open, shown, onOpen: openPage }} />
-          </ChatContext.Provider>
+          ref={surfaceRef}
+          aria-hidden="true"
+          data-phone-new-chat-surface=""
+          data-phone-composer-backdrop={open ? '' : undefined}
+          className={cn('absolute inset-0 bg-background', open ? 'pointer-events-auto' : 'pointer-events-none')}
+        />
+      ) : null}
+      {shown ? (
+        <div inert={open ? undefined : true} className="pointer-events-none relative flex min-h-0 flex-1 flex-col">
+          <div ref={barRef}>
+            <PhoneNewChatBar onClose={() => onOpenChange(false)} />
+          </div>
+          <div ref={greetingRef} className="flex min-h-0 flex-1 flex-col">
+            <PhoneNewChatGreeting />
+          </div>
         </div>
+      ) : (
+        <div className="flex-1" />
+      )}
+      <div
+        data-phone-new-chat-dock=""
+        style={{ '--composer-expand-ms': open ? '420ms' : '360ms' } as CSSProperties}
+        className="pointer-events-auto relative shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] has-data-keyboard-open:pb-2"
+      >
+        <ChatContext.Provider value={newChat}>
+          <Composer newChatPage={{ open, shown, onOpen: openPage }} />
+        </ChatContext.Provider>
       </div>
     </div>
   )
