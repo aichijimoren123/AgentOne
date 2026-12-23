@@ -14,7 +14,7 @@ import { UI_COMPONENTS, type ComponentSpec, type PropSpec } from '../apps/web/sr
 export const SKILL_FILE = join(dirname(fileURLToPath(import.meta.url)), '../apps/server/skills/intelligent-ui/SKILL.md')
 
 const DESCRIPTION =
-  'Draw charts, tables, metrics, and comparisons inside a reply with a ```ui block. Read before answering with several numbers (tests, builds, benchmarks), a trend, a comparison of options or versions, or the status of several items or steps.'
+  'Draw charts, tables, metrics, and comparisons inside a reply with a ```ui block. Read before answering with several numbers (tests, builds, benchmarks), a trend, a comparison of options or versions, the status of several items or steps, or before asking the user to pick between options.'
 
 function typeOf(spec: PropSpec): string {
   switch (spec.kind) {
@@ -78,6 +78,7 @@ Use a block when the layout carries meaning that prose loses:
 - the status of several items, or rows with numbers to scan
 - a trend over three or more points, or amounts whose sizes are worth seeing
 - where a job of several steps stands
+- a decision only the user can make, with two to four clear answers (\`Choice\`)
 
 Stay with plain Markdown for everything else: a short answer, one number, an explanation, instructions to follow, code, or a two-column list. Most replies need no block. When unsure, leave it out.
 
@@ -89,6 +90,13 @@ Stay with plain Markdown for everything else: a short answer, one number, an exp
 4. Write labels in the user's language.
 5. The user may be on a phone, where about three table columns fit before it scrolls: put the ones that matter first.
 6. Put values in the attributes. There is no styling: no \`className\`, \`style\`, colors, or HTML tags.
+
+\`Choice\` and \`FileLink\` act for the user:
+
+- End the reply with one \`Choice\` at most, and only when you would otherwise stop and ask. Do not ask permission for what you were told to do, and do not offer generic follow-ups.
+- Each option is sent as the user's message, word for word. Write it as they would say it, so it makes sense on its own: "Delete the old table", not "Yes" or "Option 2".
+- The user can always type something else. The buttons stop working once they reply.
+- Use \`FileLink\` for a file worth opening, with a path you have seen in this chat. In plain text and tables, keep writing paths as code.
 
 The syntax is JSX with literal values only:
 
@@ -147,6 +155,15 @@ The first two steps are done, and 34 of 50 files are moved.
   { title: "Move old rows", status: "active", note: "34 of 50 files" },
   { title: "Drop the old table", status: "todo" }
 ]} />
+\`\`\`
+
+A decision for the user:
+
+Both copies match, so the old table can go. That cannot be undone. The script is ready to review.
+
+\`\`\`ui
+<Text>It drops one table and its index: <FileLink path="scripts/drop-old.sql" line={12} /></Text>
+<Choice options={["Drop the old table", "Keep it for another week"]} />
 \`\`\`
 
 A build with something to watch:

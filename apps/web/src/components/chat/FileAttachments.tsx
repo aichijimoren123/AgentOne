@@ -5,9 +5,9 @@ import { Spinner } from '@/components/ui/spinner'
 import { fileDraftDetail } from '@/components/composer/file-drafts'
 import { fileKindLabel, formatFileSize } from '@/lib/attachments'
 import { FileIcon } from '@/lib/file-icons'
+import { openFileInPanel } from '@/lib/open-file'
 import { cn } from '@/lib/utils'
 import { ChatContext } from '@/state/chat-context'
-import { panelKey, useSidePanel } from '@/state/side-panel-store'
 import { TerminalContext } from '@/state/terminal-context'
 import type { Attachment, FileDraft } from '@/types'
 
@@ -85,9 +85,8 @@ export function SentFiles({ files, className }: { files: Attachment[]; className
 
   function openInFiles(path: string) {
     if (!session) return
-    const key = panelKey(terminals?.current?.id ?? null, session.projectId, session.worktree ? session.id : null)
-    useSidePanel.getState().openFile(key, path)
-    window.dispatchEvent(new Event('agent-desk:open-side-panel'))
+    const chatId = session.worktree ? session.id : null
+    openFileInPanel(terminals?.current?.id ?? null, { projectId: session.projectId, chatId }, path)
   }
 
   return (

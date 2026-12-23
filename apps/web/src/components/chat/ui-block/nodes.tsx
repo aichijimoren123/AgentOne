@@ -5,7 +5,11 @@ import { parseInline, type InlineNode } from '@/lib/ui-block/inline'
 import type { UiResolved } from '@/lib/ui-block/registry'
 import { textWidth } from '@/lib/ui-block/text-width'
 import { cn } from '@/lib/utils'
+import { workspaceFile } from '@/lib/ui-block/file-path'
+import { FileIcon } from '@/lib/file-icons'
 import { Chart } from './Chart'
+import { Choice } from './Choice'
+import { ReplyFilesContext } from './reply-context'
 import { UiStreamingContext } from './streaming-context'
 import { Tabs } from './Tabs'
 
@@ -38,8 +42,32 @@ export function UiNodes({ nodes }: { nodes: UiResolved[] }) {
 
 const FRAME = 'rounded-(--radius-card) border border-border bg-card p-4 shadow-(--shadow-card)'
 
+/** Text and the file links that follow it are one paragraph: `Fixed in <FileLink … />, see the test.` */
 function Children({ nodes, outer = false }: { nodes: readonly UiResolved[]; outer?: boolean }) {
-  return nodes.map((node) => <NodeView key={node.key} node={node} outer={outer} />)
+  const out: ReactNode[] = []
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index]!
+    if (node.kind !== 'text') {
+      out.push(<NodeView key={node.key} node={node} outer={outer} />)
+      continue
+    }
+    const run: UiResolved[] = [node]
+    while (nodes[index + 1] && isInline(nodes[index + 1]!)) run.push(nodes[++index]!)
+    out.push(<Paragraph key={node.key} nodes={run} />)
+  }
+  return out
+}
+
+const isInline = (node: UiResolved) => node.kind === 'text' || (node.kind === 'component' && node.name === 'FileLink')
+
+function Paragraph({ nodes }: { nodes: UiResolved[] }) {
+  const streaming = useContext(UiStreamingContext)
+  const [enter] = useState(streaming)
+  return (
+    <div data-ui="Text" data-ui-enter={enter || undefined}>
+      <InlineNodes nodes={nodes} open={streaming} />
+    </div>
+  )
 }
 
 /** Memoized on the node: `reuseNodes` hands finished ones over unchanged while the block grows. */
@@ -49,13 +77,8 @@ const NodeView = memo(function NodeView({ node, outer }: { node: UiResolved; out
   const [enter] = useState(streaming)
   const root = (name: string): RootProps => ({ 'data-ui': name, ...(enter ? { 'data-ui-enter': true } : {}) })
 
-  if (node.kind === 'text') {
-    return (
-      <div {...root('Text')}>
-        <Inline text={node.value} open={streaming} />
-      </div>
-    )
-  }
+  // Text goes through `Paragraph`.
+  if (node.kind === 'text') return null
   const View = node.kind === 'component' ? VIEWS[node.name] : undefined
   if (node.kind === 'component' && View) return <View node={node} root={root(node.name)} outer={outer} />
   return (
@@ -96,10 +119,19 @@ function renderInline(nodes: InlineNode[]): ReactNode {
   })
 }
 
-/** The text of a component that holds only text. */
+/** Text with file links in it. */
+function InlineNodes({ nodes, open }: { nodes: readonly UiResolved[]; open: boolean }) {
+  return nodes.map((child, index) =>
+    child.kind === 'text' ? (
+      <Inline key={child.key} text={child.value} open={open && index === nodes.length - 1} />
+    ) : (
+      <NodeView key={child.key} node={child} outer={false} />
+    ),
+  )
+}
+
 function InlineChildren({ node }: { node: UiComponent }) {
-  const text = node.children.map((child) => (child.kind === 'text' ? child.value : '')).join('')
-  return <Inline text={text} open={!node.closed} />
+  return <InlineNodes nodes={node.children} open={!node.closed} />
 }
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
@@ -504,7 +536,68 @@ function Option({ node, root }: ViewProps) {
   )
 }
 
-/** The catalog's components that can be drawn so far; the rest show as unsupported (docs/plan §11). */
+// ── actions ───────────────────────────────────────────────────
+
+function ChoiceView({ node, root }: ViewProps) {
+  const options = Array.isArray(node.props.options) ? (node.props.options as string[]) : []
+  const prompt = str(node.props.prompt)
+  return (
+    <div {...root} className="flex flex-col gap-2">
+      {prompt ? (
+        <div className="font-medium">
+          <Inline text={prompt} />
+        </div>
+      ) : null}
+      <Choice options={options} prompt={prompt} />
+    </div>
+  )
+}
+
+/** A file in the chat's folder. One outside it, or shown outside a chat, is its name and nothing to press. */
+function FileLink({ node, root }: ViewProps) {
+  const files = useContext(ReplyFilesContext)
+  const given = str(node.props.path)
+  const line = typeof node.props.line === 'number' ? Math.round(node.props.line) : undefined
+  const path = files ? workspaceFile(given, files.workspace) : null
+  const name = given.split('/').filter(Boolean).at(-1) ?? given
+  const label = (
+    <>
+      <span className="mr-1 inline-flex align-middle whitespace-nowrap">
+        <FileIcon name={name} />
+      </span>
+      <span className="wrap-anywhere">
+        {node.children.length > 0 ? <InlineChildren node={node} /> : `${name}${line ? `:${line}` : ''}`}
+      </span>
+    </>
+  )
+  // Inline boxes, so its words sit on the line of text around it whatever the icon is.
+  const chip =
+    'relative inline-block w-fit max-w-full rounded-md bg-muted px-1.5 align-baseline text-[0.94em] leading-[1.45]'
+  const title = `${given}${line ? `:${line}` : ''}`
+  if (!files || !path) {
+    return (
+      <span {...root} title={title} className={chip}>
+        {label}
+      </span>
+    )
+  }
+  return (
+    <button
+      {...root}
+      type="button"
+      title={`Open ${title}`}
+      onClick={() => files.open(path, line)}
+      className={cn(
+        chip,
+        'text-left text-accent-blue transition-colors outline-none hoverable:hover:bg-surface-active focus-visible:ring-2 focus-visible:ring-ring/50 active:bg-foreground/12 active:duration-0 touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-2.5',
+      )}
+    >
+      {label}
+    </button>
+  )
+}
+
+/** One view per component in the catalog; a name without one shows as unsupported. */
 const VIEWS: Record<string, ComponentType<ViewProps> | undefined> = {
   Card,
   Stack,
@@ -524,4 +617,6 @@ const VIEWS: Record<string, ComponentType<ViewProps> | undefined> = {
   Tab,
   Compare,
   Option,
+  Choice: ChoiceView,
+  FileLink,
 }

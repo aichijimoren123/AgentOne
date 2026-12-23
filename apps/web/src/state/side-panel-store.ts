@@ -24,7 +24,10 @@ function isOffered(tool: unknown): tool is PanelTool {
 }
 
 /** What a tab shows: the Files home or one file. Other tools have a single page. */
-export type PanelPage = { kind: 'home' } | { kind: 'file'; path: string }
+export type PanelPage = { kind: 'home' } | { kind: 'file'; path: string; focus?: LineFocus }
+
+/** A line to bring into view and mark; `nonce` makes the same line count again. */
+export type LineFocus = { line: number; nonce: number }
 
 export type PanelTab = {
   id: string
@@ -82,6 +85,8 @@ export function ancestors(path: string) {
 type OpenOptions = {
   /** Always in a new tab (⌘-click). */
   newTab?: boolean
+  /** Scroll to this line, counted from 1. */
+  line?: number
 }
 
 type SidePanelState = {
@@ -272,7 +277,11 @@ export const useSidePanel = create<SidePanelState>()(
               recents: withRecent(panel.recents, path),
               expanded: withExpanded(panel.expanded, ancestors(path)),
             }
-            const page: PanelPage = { kind: 'file', path }
+            const page: PanelPage = {
+              kind: 'file',
+              path,
+              ...(options.line ? { focus: { line: options.line, nonce: Date.now() } } : {}),
+            }
             const active = panel.tabs.find((tab) => tab.id === panel.activeTabId)
             if (options.newTab) return insertAfterActive(opened, newTabOf('files', page))
 
@@ -283,7 +292,17 @@ export const useSidePanel = create<SidePanelState>()(
               const current = currentPage(tab)
               return tab.tool === 'files' && current.kind === 'file' && current.path === path
             })
-            if (showing) return { ...opened, activeTabId: showing.id }
+            if (showing) {
+              // The tab keeps its history; only the line on the page it shows changes.
+              const onLine = (tab: PanelTab) => ({
+                ...tab,
+                history: tab.history.map((item, index) => (index === tab.index ? page : item)),
+              })
+              const tabs = options.line
+                ? panel.tabs.map((tab) => (tab.id === showing.id ? onLine(tab) : tab))
+                : panel.tabs
+              return { ...opened, tabs, activeTabId: showing.id }
+            }
             return insertAfterActive(opened, newTabOf('files', page))
           })
         },

@@ -26,7 +26,7 @@ export type PropSpec =
 /**
  * What a component may hold:
  * - `none`: nothing (children are dropped).
- * - `inline`: text only, read as inline Markdown.
+ * - `inline`: text, read as inline Markdown, and file links in it.
  * - `block`: any components, and text as a paragraph.
  * - `{ only }`: just these components (`Tabs` holds `Tab`).
  */
@@ -250,8 +250,8 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'FileLink',
-    planned: true,
-    summary: 'A file in the workspace; opens it beside the chat.',
+    summary:
+      'A file in the workspace; opens it beside the chat. May sit in a line of text. The text inside is its label; without one it shows the file name.',
     props: {
       path: text('Relative to the workspace.', { required: true }),
       line: { kind: 'number', min: 1, doc: 'Line to show.' },
@@ -261,10 +261,15 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Choice',
-    planned: true,
-    summary: 'Buttons for the user’s next step; a tap sends that option’s text as their message.',
+    summary: 'Buttons for a decision the user has to make; a tap sends that option’s text as their next message.',
     props: {
-      options: { kind: 'list', of: { kind: 'text' }, required: true, max: 6, doc: 'Up to 6 short replies.' },
+      options: {
+        kind: 'list',
+        of: { kind: 'text' },
+        required: true,
+        max: 6,
+        doc: 'Two to 6 short replies, plain text.',
+      },
       prompt: text('A question above the buttons.'),
     },
     children: 'none',
@@ -466,7 +471,7 @@ function resolveNode(node: UiNode, parent: string | null): UiResolved | null {
 
 function childAllowed(rule: ChildrenSpec, child: UiResolved): boolean {
   if (rule === 'none') return false
-  if (rule === 'inline') return child.kind === 'text'
+  if (rule === 'inline') return child.kind === 'text' || child.name === 'FileLink'
   if (rule === 'block') return true
   // Whitespace was already dropped by the parser, so text here is real text in the wrong place.
   return child.kind !== 'text' && rule.only.includes(child.name)

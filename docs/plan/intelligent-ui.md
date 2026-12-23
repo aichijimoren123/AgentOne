@@ -1,6 +1,6 @@
 # Intelligent UI：让回复自带界面
 
-状态：P1 进行中（PR 1、2、3、5 已完成；PR 5 提前到 PR 3 之前做，好先用真实模型试）  
+状态：P1 的功能都已完成（PR 1–5；PR 5 提前到 PR 3 之前做，好先用真实模型试），剩 PR 6 的收尾检查  
 日期：2026-12-19  
 参考：OpenAI《How we built Intelligent UI in ChatGPT》<https://openai.com/index/how-we-built-intelligent-ui/>  
 范围：`apps/web/src/components/chat/`（渲染）、`apps/web/src/lib/ui-block/`（新增解析与组件）、`apps/server/src/agent/`（内置扩展与 skill）
@@ -174,7 +174,8 @@ UiBlock.tsx
 
 ### 6.3 `Choice`
 
-- 只有**最后一条**助手回复、并且会话空闲时可以点。代理还在工作时点击，按 Mid-turn 设置排队或 steer（复用 composer 的发送逻辑，不另开一条路径）。
+- 只有**最后一条**助手回复、并且会话空闲时可以点；代理还在工作时按钮不可用，不排队也不 steer。写在工具调用之间的 `Choice`（折叠在步骤里）永远不能点。
+- 发出去的文字和按钮上显示的完全一样：看不见的字符（零宽、方向控制、Unicode tag 等）在显示和发送前都会去掉，换行变成空格；不解析 Markdown。
 - 点过的选项高亮，其余变灰，从会话记录里能推出来：下一条用户消息的文字等于某个选项，就算选中。不需要额外存状态，刷新页面也一致。
 - 手机上按钮高 44px，选项多时纵向排列。
 
@@ -188,7 +189,7 @@ UiBlock.tsx
 { name: 'intelligent-ui', factory: intelligentUiExtension(), builtin: true }
 ```
 
-- 用 `resources_discover` 返回内置 skill 的路径 `apps/server/skills/intelligent-ui/SKILL.md`。系统提示里只多一条 skill 的名字、描述和路径（约 100 token），模型要画 UI 时才去读组件文档（约 1.9k token）。
+- 用 `resources_discover` 返回内置 skill 的路径 `apps/server/skills/intelligent-ui/SKILL.md`。系统提示里只多一条 skill 的名字、描述和路径（约 100 token），模型要画 UI 时才去读组件文档（约 2.3k token）。
 - 关掉：和 codemode 一样，`settings.json` 里写 `-builtin:intelligent-ui`。"Rich replies" 开关写的就是这一项：手机在 Settings → Agent，桌面在 General → Replies（桌面没有 Agent 分组），接口是 `GET/PUT /api/rich-replies`。已打开的会话在下一轮生效：pi 在后面追加一段不含这条 skill 的新列表。关掉后已有回复照常渲染，只是模型不再被告知这个能力。
 - `SKILL.md` 由脚本从组件注册表生成（`bun run ui-skill`，即 `scripts/ui-skill.ts`）。注册表里标了 `planned` 的组件还没做渲染，不写进 skill，测试里校验生成结果和仓库里的文件一致，组件改了文档就必须跟着改。
 
@@ -221,6 +222,7 @@ P1 不执行代码，风险面基本就是"模型能让页面显示什么"：
 - 不加载任何远程资源（没有图片、字体、iframe），防止通过 URL 外传数据。
 - 链接只允许 `http(s)`；`FileLink` 的路径限制在工作区内，交给现有的文件读取接口校验。
 - `Choice` 只能发**用户能看到的文字**，点之前就显示在按钮上，不能隐藏 payload。
+- `FileLink` 只接受聊天所在文件夹里的路径（相对，或以该文件夹开头的绝对路径），其它的只显示名字；真正读取时服务端再校验一次。
 - 体积和节点数有上限（§3.3），防止一段超大 UI 拖死页面。
 
 P2 引入代码执行后再单独做威胁模型和红队测试（§11）。
@@ -244,7 +246,7 @@ P2 引入代码执行后再单独做威胁模型和红队测试（§11）。
 1. **解析器和注册表**：`lib/ui-block/parse.ts`、`registry.ts` 及单元测试。不接入页面。✅
 2. **基础组件和接入**：`Card Stack Row Grid Heading Text Stat Badge Callout Divider Table`，`Markdown.tsx` 里接 `language === 'ui'`，回退逻辑，Source 开关，`safeSliceIndex` 规则，含 `ui` 的历史回复不裁剪。还没有渲染的组件（PR 3、PR 4）先显示成 "Unsupported"。✅
 3. **数据组件**：`Chart Progress Steps Tabs Compare`。✅
-4. **交互组件**：`Choice FileLink`，接 composer 发送和侧边栏。
+4. **交互组件**：`Choice FileLink`，接 composer 发送和侧边栏。✅
 5. **模型侧**：`intelligent-ui` 内置扩展、生成的 skill、Settings 开关，`context-usage` 统计。✅
 6. **设计和手机**：`DESIGN.md` 更新，手机适配检查。
 
@@ -296,6 +298,12 @@ P2 引入代码执行后再单独做威胁模型和红队测试（§11）。
 换了一组题（趋势、任务进度、对比、测试结果，加 4 个不适合的）：claude-opus-5-5 10/10，claude-sonnet-5-5 9/10，gpt-5.5 6/10（4 题该用时用了 Markdown）。写出的 `ui` 块全部能解析、没有属性问题，不该用的地方都没有用。
 
 做的时候发现并修掉两个解析问题：中文等非 ASCII 的键（`{ x: "周一", 请求量: 12 }`）会报错；图表里的版本号 `"1.10"` 会被当成数字 1.1。
+
+### 实测（2026-12-23，PR 4）
+
+2 题要用户做决定，1 题趋势，1 题指出 bug 位置，4 题不适合。claude-opus-5-5 和 claude-sonnet-5-5 都在该给选项时给了 `Choice`，其它时候没有；选项都是能单独看懂的整句。gpt-5.5 两道决定题都用了 Markdown。三个模型都没有在不该用时用 `ui` 块。
+
+Sonnet 有一块末尾多了一个 `</parameter>`，整块退回成了代码。现在顶层多出来的小写闭合标签会跳过。
 
 ## 13. 开放问题
 

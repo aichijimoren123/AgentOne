@@ -344,3 +344,10 @@ test('parseUi: keys may be in any script, and stay unfinished while they stream'
   }
   expect(parseUi('<T a={变量} />').error?.message).toContain('"变量" is not a value')
 })
+
+test('parseUi: a stray closing tag that names no component is skipped at the top level only', () => {
+  const result = parseUi('<Divider />\n</parameter>\n<Badge>ok</Badge></div>')
+  expect(result.error).toBeNull()
+  expect(shape(result.nodes)).toEqual([{ Divider: {} }, { Badge: {}, children: ['ok'] }])
+  expect(parseUi('<Card><Text>hi</parameter></Card>').error?.message).toBe('Expected </Text> but found </parameter>.')
+})

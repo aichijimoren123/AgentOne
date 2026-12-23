@@ -263,8 +263,9 @@ class Parser {
       if (char === '<' && /^$|[A-Za-z_/>]/.test(this.peek(1))) {
         flushText()
         if (this.peek(1) === '/') {
-          this.parseClosingTag(parent)
-          return
+          if (this.parseClosingTag(parent)) return
+          textStart = this.pos
+          continue
         }
         this.parseElement(into, keyFor)
         textStart = this.pos
@@ -341,7 +342,8 @@ class Parser {
     return this.src.slice(start, this.pos)
   }
 
-  private parseClosingTag(parent: UiElement | null): void {
+  /** True when it closed `parent`; false for a stray tag that was skipped. */
+  private parseClosingTag(parent: UiElement | null): boolean {
     const start = this.pos
     this.pos += 2 // </
     this.skipSpace()
@@ -352,15 +354,19 @@ class Parser {
         throw new SyntaxProblem(`Expected </${parent.name}> but found </>.`, start)
       }
       if (!parent) throw new SyntaxProblem('Found </> with nothing open.', start)
-      return
+      return true
     }
     const name = this.readName('a closing tag name', TAG_PART)
     this.skipSpace()
     this.expect('>')
+    // A model sometimes leaves a tag of its own tool syntax at the end (`</parameter>`). Nothing is open and no
+    // component has such a name, so it closes nothing and costs nothing to skip.
+    if (!parent && /^[a-z]/.test(name)) return false
     if (!parent) throw new SyntaxProblem(`Found </${name}> with nothing open.`, start)
     if (parent.name !== name) {
       throw new SyntaxProblem(`Expected </${parent.name || ''}> but found </${name}>.`, start)
     }
+    return true
   }
 
   private parseElement(into: UiNode[], keyFor: KeyFor): void {

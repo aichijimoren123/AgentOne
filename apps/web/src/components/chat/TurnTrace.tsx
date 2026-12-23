@@ -17,6 +17,7 @@ import type { TurnRef } from './PhoneChangesSheet'
 import { PhoneFilesChangedCard } from './PhoneFilesChangedCard'
 import { ToolTrace } from './ToolTrace'
 import { TurnActions } from './TurnActions'
+import { ReplyChoiceContext, type ReplyChoice } from './ui-block/reply-context'
 import { forkRow, replyText } from './turn-reply'
 
 type Decide = (toolId: string, decision: ToolDecision) => Promise<void>
@@ -55,6 +56,7 @@ export function TurnView({
   phoneTurn,
   onFork,
   pinned = false,
+  choice = null,
 }: {
   turn: TurnGroup
   onDecide: Decide
@@ -71,6 +73,8 @@ export function TurnView({
   onFork?: (messageId: string) => Promise<void>
   /** The latest turn: its actions stay in view. */
   pinned?: boolean
+  /** What a `Choice` in the reply can do. The steps above the reply never get one. */
+  choice?: ReplyChoice | null
 }) {
   const hasWork = turn.work.length > 0
   const hasPendingApproval = turn.work.some(
@@ -88,12 +92,14 @@ export function TurnView({
             workspace={workspace}
           />
         ) : null}
-        {turn.finalMessages.map((message) => (
-          <div key={message.id}>
-            <AssistantMessage content={message.content} streaming={message.status === 'streaming'} />
-            <ExpandBody message={message} />
-          </div>
-        ))}
+        <ReplyChoiceContext.Provider value={choice}>
+          {turn.finalMessages.map((message) => (
+            <div key={message.id}>
+              <AssistantMessage content={message.content} streaming={message.status === 'streaming'} />
+              <ExpandBody message={message} />
+            </div>
+          ))}
+        </ReplyChoiceContext.Provider>
         {changes && !turn.live && changes.files.length > 0 ? (
           phoneTurn ? (
             <PhoneFilesChangedCard changes={changes} turn={phoneTurn} />

@@ -8,6 +8,7 @@ import {
   MessageScrollerViewport,
   useMessageScrollerScrollable,
 } from '@/components/ui/message-scroller'
+import { openFileInPanel } from '@/lib/open-file'
 import { openTurnReview } from '@/lib/open-turn-review'
 import { plainText } from '@/lib/plain-text'
 import { orderMessages } from '@/lib/transcript'
@@ -20,6 +21,7 @@ import { MessageItem } from './MessageItem'
 import { releaseOpeningMotion } from './opening-motion'
 import { TranscriptOutline, type OutlineEntry } from './TranscriptOutline'
 import { TurnView, type TurnGroup, type TurnStep } from './TurnTrace'
+import { ReplyFilesContext, type ReplyChoice, type ReplyFiles } from './ui-block/reply-context'
 import { WakeMarker } from './WakeMarker'
 import { WorkingStatus } from './WorkingStatus'
 
@@ -36,8 +38,17 @@ import { WorkingStatus } from './WorkingStatus'
  * final reply prose below it.
  */
 export function MessageList({ openingSettle = false }: { openingSettle?: boolean }) {
-  const { activeSessionId, activeSession, messages, messagesLoaded, decideToolCall, forkChat, isWorking, isStreaming } =
-    useChat()
+  const {
+    activeSessionId,
+    activeSession,
+    messages,
+    messagesLoaded,
+    decideToolCall,
+    forkChat,
+    sendMessage,
+    isWorking,
+    isStreaming,
+  } = useChat()
   const rows = useMemo(
     () => groupRows(orderMessages(messages.filter((message) => !isQueued(message))), isWorking),
     [messages, isWorking],
@@ -61,6 +72,33 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
       path,
     })
   }
+
+  // File links in replies. Rebuilt only for another chat, so replies do not draw again while one streams.
+  const terminalId = terminal?.id ?? null
+  const ownFolder = activeSession?.worktree ? activeSession.id : null
+  const projectId = activeSession?.projectId
+  const workspace = activeSession?.workspacePath
+  const files = useMemo<ReplyFiles | null>(
+    () =>
+      projectId && workspace
+        ? {
+            workspace,
+            open: (path, line) => openFileInPanel(terminalId, { projectId, chatId: ownFolder }, path, line),
+          }
+        : null,
+    [ownFolder, projectId, workspace, terminalId],
+  )
+
+  /** A choice works in the last reply while the agent is idle; the message under a reply is its answer. */
+  function choiceFor(index: number): ReplyChoice {
+    const next = rows[index + 1]
+    return {
+      open: index === rows.length - 1 && !isWorking,
+      answer: next?.kind === 'user' ? next.message.content : null,
+      send: (text) => sendMessage(text),
+    }
+  }
+
   const lastRow = rows.at(-1)
   // A live turn that is still stepping shows its own "Working for …" header and a trailing "Thinking"
   // line inside the trace, so the bottom WorkingStatus row would only repeat it.
@@ -75,80 +113,83 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
   const showStatus = isWorking && !isStreaming && !turnShowsWorking
 
   return (
-    <MessageScrollerProvider
-      key={activeSessionId ?? 'new'}
-      autoScroll
-      defaultScrollPosition="last-anchor"
-      scrollPreviousItemPeek={64}
-    >
-      <MessageScroller className="min-h-0 flex-1">
-        <MessageScrollerViewport aria-label="Conversation">
-          <MessageScrollerContent
-            aria-busy={isWorking}
-            data-opening-settle={openingSettle ? '' : undefined}
-            className="mx-auto w-full max-w-chat gap-7 px-4 pt-6 pb-6"
-          >
-            <OpeningHandoff />
-            {messagesLoaded ? <EarlierHistory /> : null}
-            {messagesLoaded
-              ? rows.map((row, index) => {
-                  const status =
-                    showStatus && index === rows.length - 1 ? (
-                      <div className="mt-7">
-                        <WorkingStatus />
-                      </div>
-                    ) : null
-                  return row.kind === 'wake' ? (
-                    <MessageScrollerItem
-                      key={`wake:${row.tag.batchId}`}
-                      messageId={`wake:${row.tag.batchId}`}
-                      scrollAnchor
-                    >
-                      <WakeMarker tag={row.tag} />
-                      {status}
-                    </MessageScrollerItem>
-                  ) : row.kind === 'user' ? (
-                    <MessageScrollerItem key={row.message.id} messageId={row.message.id} scrollAnchor>
-                      <MessageItem message={row.message} />
-                      {status}
-                    </MessageScrollerItem>
-                  ) : (
-                    <MessageScrollerItem key={row.turn.id} messageId={row.turn.id}>
-                      <TurnView
-                        turn={row.turn}
-                        onDecide={decideToolCall}
-                        workspace={activeSession?.workspacePath}
-                        changes={row.turn.userMessageId ? changesByTurn.get(row.turn.userMessageId) : undefined}
-                        onReview={(path) => row.turn.userMessageId && review(row.turn.userMessageId, path)}
-                        phoneTurn={
-                          isPhone && activeSession && row.turn.userMessageId
-                            ? {
-                                projectId: activeSession.projectId,
-                                sessionId: activeSession.id,
-                                turnId: row.turn.userMessageId,
-                              }
-                            : null
-                        }
-                        onFork={forkChat}
-                        pinned={index === rows.length - 1}
-                      />
-                      {status}
-                    </MessageScrollerItem>
-                  )
-                })
-              : null}
-          </MessageScrollerContent>
-        </MessageScrollerViewport>
-        {/* Not a scroller item: the rows that replace it must count as the opening transcript, not new turns. */}
-        {messagesLoaded ? null : (
-          <p className="sr-only" role="status">
-            Loading conversation…
-          </p>
-        )}
-        <TranscriptOutline entries={outline.entries} ownerOf={outline.ownerOf} />
-        <MessageScrollerButton className="size-8 rounded-full touch:after:absolute touch:after:-inset-1.5 border border-border-strong bg-card shadow-(--shadow-card) hover:bg-surface-subtle" />
-      </MessageScroller>
-    </MessageScrollerProvider>
+    <ReplyFilesContext.Provider value={files}>
+      <MessageScrollerProvider
+        key={activeSessionId ?? 'new'}
+        autoScroll
+        defaultScrollPosition="last-anchor"
+        scrollPreviousItemPeek={64}
+      >
+        <MessageScroller className="min-h-0 flex-1">
+          <MessageScrollerViewport aria-label="Conversation">
+            <MessageScrollerContent
+              aria-busy={isWorking}
+              data-opening-settle={openingSettle ? '' : undefined}
+              className="mx-auto w-full max-w-chat gap-7 px-4 pt-6 pb-6"
+            >
+              <OpeningHandoff />
+              {messagesLoaded ? <EarlierHistory /> : null}
+              {messagesLoaded
+                ? rows.map((row, index) => {
+                    const status =
+                      showStatus && index === rows.length - 1 ? (
+                        <div className="mt-7">
+                          <WorkingStatus />
+                        </div>
+                      ) : null
+                    return row.kind === 'wake' ? (
+                      <MessageScrollerItem
+                        key={`wake:${row.tag.batchId}`}
+                        messageId={`wake:${row.tag.batchId}`}
+                        scrollAnchor
+                      >
+                        <WakeMarker tag={row.tag} />
+                        {status}
+                      </MessageScrollerItem>
+                    ) : row.kind === 'user' ? (
+                      <MessageScrollerItem key={row.message.id} messageId={row.message.id} scrollAnchor>
+                        <MessageItem message={row.message} />
+                        {status}
+                      </MessageScrollerItem>
+                    ) : (
+                      <MessageScrollerItem key={row.turn.id} messageId={row.turn.id}>
+                        <TurnView
+                          turn={row.turn}
+                          onDecide={decideToolCall}
+                          workspace={activeSession?.workspacePath}
+                          changes={row.turn.userMessageId ? changesByTurn.get(row.turn.userMessageId) : undefined}
+                          onReview={(path) => row.turn.userMessageId && review(row.turn.userMessageId, path)}
+                          phoneTurn={
+                            isPhone && activeSession && row.turn.userMessageId
+                              ? {
+                                  projectId: activeSession.projectId,
+                                  sessionId: activeSession.id,
+                                  turnId: row.turn.userMessageId,
+                                }
+                              : null
+                          }
+                          onFork={forkChat}
+                          pinned={index === rows.length - 1}
+                          choice={choiceFor(index)}
+                        />
+                        {status}
+                      </MessageScrollerItem>
+                    )
+                  })
+                : null}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+          {/* Not a scroller item: the rows that replace it must count as the opening transcript, not new turns. */}
+          {messagesLoaded ? null : (
+            <p className="sr-only" role="status">
+              Loading conversation…
+            </p>
+          )}
+          <TranscriptOutline entries={outline.entries} ownerOf={outline.ownerOf} />
+          <MessageScrollerButton className="size-8 rounded-full touch:after:absolute touch:after:-inset-1.5 border border-border-strong bg-card shadow-(--shadow-card) hover:bg-surface-subtle" />
+        </MessageScroller>
+      </MessageScrollerProvider>
+    </ReplyFilesContext.Provider>
   )
 }
 

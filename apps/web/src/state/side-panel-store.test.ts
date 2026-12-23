@@ -101,3 +101,29 @@ describe('which tabs a chat sees', () => {
     expect(panelScopeOf({ id: 'p2' }, isolated('s2'))).toEqual({ projectId: 'p2', chatId: null })
   })
 })
+
+describe('opening a file at a line', () => {
+  const page = () => {
+    const panel = useSidePanel.getState().projects[KEY]!
+    const active = panel.tabs.find((item) => item.id === panel.activeTabId)!
+    return { tabs: panel.tabs.length, page: active.history[active.index]!, depth: active.history.length }
+  }
+
+  test('a file already showing gets the line in the same tab, and the same line counts again', async () => {
+    useSidePanel.setState({ projects: {} })
+    const { openFile } = useSidePanel.getState()
+    openFile(KEY, 'src/app.ts')
+    expect(page().page).toEqual({ kind: 'file', path: 'src/app.ts' })
+    openFile(KEY, 'src/app.ts', { line: 42 })
+    const first = page()
+    expect(first).toMatchObject({ tabs: 1, depth: 1, page: { path: 'src/app.ts', focus: { line: 42 } } })
+    await new Promise((resolve) => setTimeout(resolve, 3))
+    openFile(KEY, 'src/app.ts', { line: 42 })
+    const again = page()
+    if (first.page.kind !== 'file' || again.page.kind !== 'file') throw new Error('expected files')
+    expect(again.page.focus!.nonce).toBeGreaterThan(first.page.focus!.nonce)
+    // Opening it without a line leaves the reader where they are.
+    openFile(KEY, 'src/app.ts')
+    expect(page().page).toEqual(again.page)
+  })
+})
