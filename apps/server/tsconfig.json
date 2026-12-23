@@ -15,5 +15,5 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "../../scripts/local.ts", "../../scripts/release.ts"]
+  "include": ["src", "../../scripts/local.ts", "../../scripts/release.ts", "../../scripts/ui-skill.ts"]
 }

@@ -35,6 +35,7 @@ import { mountAgentPluginRoutes } from './plugins/agent-plugins-routes.ts'
 import { createMcpService, type McpService } from './plugins/mcp.ts'
 import { createMcpOAuthService, MCP_OAUTH_CALLBACK_PATH, type McpOAuthService } from './plugins/mcp-oauth.ts'
 import { mountPluginRoutes } from './plugins/routes.ts'
+import { mountRichReplyRoutes } from './agent/intelligent-ui.ts'
 import { createSkillService, type SkillService } from './plugins/skills.ts'
 import { expandHome } from './projects/folders.ts'
 import { mountProjectRoutes } from './projects/routes.ts'
@@ -406,6 +407,7 @@ export function buildApp(options: BuildOptions) {
     worktrees: options.worktrees,
   }
   mountModelRoutes(app, services)
+  mountRichReplyRoutes(app, services)
   mountPluginRoutes(app, services)
   mountAgentPluginRoutes(app, services)
   mountProjectRoutes(app, services)

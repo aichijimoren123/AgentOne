@@ -40,6 +40,8 @@ export type ComponentSpec = {
   children: ChildrenSpec
   /** Only valid inside these components (`Tab` inside `Tabs`). */
   parents?: readonly string[]
+  /** In the catalog but not drawn yet: it shows as unsupported, and the skill does not mention it. */
+  planned?: true
   /** A short example for the skill; must parse and validate without issues (tested). */
   example: string
 }
@@ -152,6 +154,7 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Chart',
+    planned: true,
     summary: 'A bar, line, or area chart. Each row of data is one x value with one number per series.',
     props: {
       type: oneOfEnum(['bar', 'line', 'area'], 'bar'),
@@ -172,6 +175,7 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Progress',
+    planned: true,
     summary: 'A progress bar.',
     props: {
       value: { kind: 'number', required: true, min: 0, doc: 'Done so far.' },
@@ -183,6 +187,7 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Steps',
+    planned: true,
     summary: 'A checklist or sequence of steps with their state.',
     props: {
       items: {
@@ -212,6 +217,7 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Tabs',
+    planned: true,
     summary: 'Switches between a few views of the same thing.',
     props: {},
     children: { only: ['Tab'] },
@@ -220,6 +226,7 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Tab',
+    planned: true,
     summary: 'One view inside Tabs.',
     props: { label: text('The tab title.', { required: true }) },
     children: 'block',
@@ -228,6 +235,7 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Compare',
+    planned: true,
     summary: 'Two or three options side by side; stacked on a phone.',
     props: {},
     children: { only: ['Option'] },
@@ -236,6 +244,7 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Option',
+    planned: true,
     summary: 'One option inside Compare.',
     props: {
       title: text(undefined, { required: true }),
@@ -247,6 +256,7 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'FileLink',
+    planned: true,
     summary: 'A file in the workspace; opens it beside the chat.',
     props: {
       path: text('Relative to the workspace.', { required: true }),
@@ -257,6 +267,7 @@ export const UI_COMPONENTS: readonly ComponentSpec[] = [
   },
   {
     name: 'Choice',
+    planned: true,
     summary: 'Buttons for the user’s next step; a tap sends that option’s text as their message.',
     props: {
       options: { kind: 'list', of: { kind: 'text' }, required: true, max: 6, doc: 'Up to 6 short replies.' },

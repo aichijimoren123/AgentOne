@@ -1,6 +1,6 @@
 # Intelligent UI：让回复自带界面
 
-状态：P1 进行中（PR 1、PR 2 已完成）  
+状态：P1 进行中（PR 1、PR 2、PR 5 已完成；PR 5 提前到 PR 3 之前做，好先用真实模型试）  
 日期：2026-12-19  
 参考：OpenAI《How we built Intelligent UI in ChatGPT》<https://openai.com/index/how-we-built-intelligent-ui/>  
 范围：`apps/web/src/components/chat/`（渲染）、`apps/web/src/lib/ui-block/`（新增解析与组件）、`apps/server/src/agent/`（内置扩展与 skill）
@@ -185,12 +185,12 @@ UiBlock.tsx
 在 `builtInExtensions()`（`apps/server/src/agent/agent.ts`）里加一项：
 
 ```ts
-{ name: 'intelligent-ui', factory: intelligentUiExtension(), replaceable: true, builtin: true }
+{ name: 'intelligent-ui', factory: intelligentUiExtension(), builtin: true }
 ```
 
-- 用 `resources_discover` 返回内置 skill 的路径 `apps/server/skills/intelligent-ui/SKILL.md`。系统提示里只多一行 skill 描述（约 50 token），模型要画 UI 时才去读组件文档。
-- 关掉：和 codemode 一样，`settings.json` 里写 `-builtin:intelligent-ui`。Settings → Agent 加一个 "Rich Replies" 开关（手机和桌面都有，位置见 §13），写的就是这一项。关掉后已有回复照常渲染，只是模型不再被告知这个能力。
-- `SKILL.md` 由脚本从组件注册表生成（`bun run scripts/gen-ui-skill.ts`），测试里校验生成结果和仓库里的文件一致，组件改了文档就必须跟着改。
+- 用 `resources_discover` 返回内置 skill 的路径 `apps/server/skills/intelligent-ui/SKILL.md`。系统提示里只多一条 skill 的名字、描述和路径（约 100 token），模型要画 UI 时才去读组件文档（约 1.4k token）。
+- 关掉：和 codemode 一样，`settings.json` 里写 `-builtin:intelligent-ui`。"Rich replies" 开关写的就是这一项：手机在 Settings → Agent，桌面在 General → Replies（桌面没有 Agent 分组），接口是 `GET/PUT /api/rich-replies`。已打开的会话在下一轮生效：pi 在后面追加一段不含这条 skill 的新列表。关掉后已有回复照常渲染，只是模型不再被告知这个能力。
+- `SKILL.md` 由脚本从组件注册表生成（`bun run ui-skill`，即 `scripts/ui-skill.ts`）。注册表里标了 `planned` 的组件还没做渲染，不写进 skill，测试里校验生成结果和仓库里的文件一致，组件改了文档就必须跟着改。
 
 ### 7.2 skill 写什么
 
@@ -210,7 +210,7 @@ UiBlock.tsx
 
 - skill 按需加载，不常驻。
 - 组件默认值强，只写数据。
-- 在 `context-usage` 里单独统计 `ui` 块占的字符或 token，打点到会话详情，用数据决定要不要做历史压缩。
+- `context-usage` 单独估算还在上下文里的 `ui` 块占多少 token，有的话显示在 composer 的上下文详情里（Rich replies），用数据决定要不要做历史压缩。
 - **历史压缩（暂不做，留接口）**：pi 的 `context` 事件可以在送给模型前改消息，把旧回复里的 `ui` 块换成一行摘要，比如 `[ui: Stat×2, Choice]`，JSONL 不变。代价是改历史会让 prompt cache 失效一次，而且模型看不到自己之前画过什么。等统计显示 `ui` 块占上下文超过 5% 再做。
 
 ## 9. 安全
@@ -245,7 +245,7 @@ P2 引入代码执行后再单独做威胁模型和红队测试（§11）。
 2. **基础组件和接入**：`Card Stack Row Grid Heading Text Stat Badge Callout Divider Table`，`Markdown.tsx` 里接 `language === 'ui'`，回退逻辑，Source 开关，`safeSliceIndex` 规则，含 `ui` 的历史回复不裁剪。还没有渲染的组件（PR 3、PR 4）先显示成 "Unsupported"。✅
 3. **数据组件**：`Chart Progress Steps Tabs Compare`。
 4. **交互组件**：`Choice FileLink`，接 composer 发送和侧边栏。
-5. **模型侧**：`intelligent-ui` 内置扩展、生成的 skill、Settings 开关，`context-usage` 统计。
+5. **模型侧**：`intelligent-ui` 内置扩展、生成的 skill、Settings 开关，`context-usage` 统计。✅
 6. **设计和手机**：`DESIGN.md` 更新，手机适配检查。
 
 验收：
@@ -278,10 +278,23 @@ P2 引入代码执行后再单独做威胁模型和红队测试（§11）。
 - `Choice`：只有最后一条可点、选中状态从下一条用户消息推出。
 - server：`intelligent-ui` 扩展能发现 skill，`-builtin:intelligent-ui` 能关掉；生成的 `SKILL.md` 和注册表一致。
 
+### 实测（2026-12-23，PR 5）
+
+10 个问题，6 个适合用 UI、4 个不适合，只读工具、内存会话：
+
+| 模型 | 判断正确 | 说明 |
+|---|---|---|
+| claude-opus-5-5 | 10/10 | |
+| claude-sonnet-5-5 | 9/10 | 有一个对比题用了 Markdown |
+| gpt-5.5 | 7/8 | 一题用了 Markdown；另有两题模型代理报错，不计 |
+| gpt-5.4-mini | 4/8（较早的 8 题版） | 从不读 skill，一直用 Markdown |
+
+三个大模型写出的 `ui` 块全部能解析，没有属性问题，也没有用到未支持的组件。没有一个模型在不该用的时候用了 UI。测完之后 skill 又加了一条“重要的列放前面”（手机上大约只放得下三列），没有重测。
+
 ## 13. 开放问题
 
-1. 开关放在 Appearance 还是 Agent？它同时影响模型行为和显示，倾向放 **Agent → Rich Replies**，Appearance 里不重复。
-2. Hub 模式下开关是按宿主（写宿主的 `settings.json`）还是按账号？P1 先按宿主，和其它 builtin 开关一致。
+1. ~~开关放在哪~~：手机在 Agent，桌面在 General → Replies。
+2. ~~按宿主还是按账号~~：按宿主，和其它 builtin 开关一致。
 3. `send_message` 工具发出的消息里出现 `ui` 块要不要渲染？倾向渲染，和最终回复同一套。
 4. `Chart` 自绘还是引一个小库？P1 自绘 bar/line/area 三种，够用；以后要散点、饼图再评估。
 5. 需不需要导出：把一块 UI 复制成 Markdown 表格或图片，方便贴到 PR 和 IM。可以放到 P1 之后。

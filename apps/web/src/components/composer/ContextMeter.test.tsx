@@ -76,3 +76,11 @@ describe('the context details', () => {
     expect(document.body.textContent).toContain('Wait for the agent to finish')
   })
 })
+
+test('the details say what rich replies take, once there are any', () => {
+  const { rerender } = render(<ContextDetails usage={usage} compactDisabledReason={null} onCompact={() => {}} />)
+  expect(document.body.textContent).not.toContain('Rich replies')
+  const withBlocks = { ...usage, richReplies: { blocks: 3, tokens: 640 } }
+  rerender(<ContextDetails usage={withBlocks} compactDisabledReason={null} onCompact={() => {}} />)
+  expect(document.body.textContent).toContain('Rich replies~640 in context')
+})

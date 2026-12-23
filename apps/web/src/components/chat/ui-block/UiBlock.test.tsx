@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { UI_COMPONENTS } from '@/lib/ui-block/registry'
 import { UiBlock } from './UiBlock'
 
 afterEach(cleanup)
@@ -149,4 +150,14 @@ describe('UiBlock: growing source', () => {
     }
     expect([...seen.keys()].sort()).toEqual(['Badge', 'Card', 'Row', 'Stat', 'Table', 'Text'])
   })
+})
+
+describe('UiBlock: catalog', () => {
+  test.each(UI_COMPONENTS.map((spec) => [spec.name, spec] as const))(
+    '%s is drawn unless it is planned',
+    (_name, spec) => {
+      render(<UiBlock source={spec.example} />)
+      expect(document.body.textContent!.includes('Unsupported')).toBe(spec.planned === true)
+    },
+  )
 })

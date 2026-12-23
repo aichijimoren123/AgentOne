@@ -22,6 +22,7 @@ import { BackgroundSection } from './BackgroundSection'
 import { GeneralSection } from './GeneralSection'
 import { GitHubSection } from './GitHubSection'
 import { ModelsSection } from './ModelsSection'
+import { RichRepliesGroup } from './RichRepliesGroup'
 import { TerminalsGroup } from './TerminalsGroup'
 import { WorktreesSection } from './WorktreesSection'
 import { AppsSection } from './AppsSection'
@@ -49,11 +50,16 @@ export const ALL_SECTIONS: Section[] = [
   {
     id: 'general',
     label: 'General',
-    description: 'Permissions for new chats, and how the composer sends.',
+    description: 'Permissions for new chats, how the composer sends, and how the agent replies.',
     icon: Settings,
     keywords:
-      'global permissions preset approval ask auto full access input box queued messages queue send immediately steer send message enter command control return keyboard',
-    render: () => <GeneralSection />,
+      'global permissions preset approval ask auto full access input box queued messages queue send immediately steer send message enter command control return keyboard rich replies cards tables ui',
+    render: () => (
+      <>
+        <GeneralSection />
+        <RichRepliesGroup />
+      </>
+    ),
   },
   {
     id: 'application',
