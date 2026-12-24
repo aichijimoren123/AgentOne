@@ -66,6 +66,8 @@ import { scheduleToolNames, scheduleToolsExtension } from '../schedule/schedule-
 import type { TurnSignal } from '../push/turn-notify.ts'
 import type { TaskInput } from '../tasks/task-store.ts'
 import { taskToolNames, taskToolsExtension } from '../tasks/task-tools.ts'
+import { nameOf } from '../video/video-models.ts'
+import { videoToolNames, videoToolsExtension } from '../video/video-tools.ts'
 import { sourceSnapshot, type DisplaySource } from '../chat/message-projection.ts'
 import { estimateContextTokens, summarizeBranch } from '../chat/context-usage.ts'
 import { forkPoint, forkTitle, latestForkPoint } from '../chat/fork.ts'
@@ -115,6 +117,7 @@ const TOOLS = [
   ...messageToolNames,
   ...scheduleToolNames,
   ...taskToolNames,
+  ...videoToolNames,
 ].map((name) => `+${name}`)
 const TOOL_UPDATE_INTERVAL_MS = 200
 /** Unload idle in-memory Pi sessions after the last subscriber leaves (matches Codex app-server's 60s default). */
@@ -231,6 +234,8 @@ type AgentOptions = {
   onSchedulesChanged?: () => void
   /** Queues an approved background command for a chat. */
   startTask?: (input: TaskInput) => TaskDTO | string
+  /** The model that watches videos for `watch_video`; null when none here can. */
+  videoModel?: () => Promise<PiModel | null>
   /** Called when something happened the user might want to know about away from the screen. */
   onTurnSignal?: (signal: TurnSignal) => void
   /** Grace period before unloading an idle in-memory Pi session with zero subscribers. Default 60s; 0 disables. */
@@ -354,6 +359,7 @@ export function createAgent({
   extraModels = [],
   onSchedulesChanged = () => {},
   startTask = () => 'Background tasks are not available.',
+  videoModel = async () => null,
   /** A turn ended, failed, or a tool is waiting: whether that is worth a notification is up to L2. */
   onTurnSignal = () => {},
   idleUnloadMs = DEFAULT_IDLE_UNLOAD_MS,
@@ -568,6 +574,11 @@ export function createAgent({
     promptGates.set(sessionId, settled)
     return next
   }
+  async function videoModelName() {
+    const model = await videoModel().catch(() => null)
+    return model ? `${nameOf(model)} (${model.provider})` : null
+  }
+
   function approvalGate(sessionId: string, getLive: () => Live | undefined) {
     return (pi: ExtensionAPI) => {
       pi.on('tool_call', async (event, ctx) => {
@@ -600,24 +611,18 @@ export function createAgent({
 
         if (mode === 'auto' && allowedBy && allowedBy.length > 0) return undefined
 
+        // What the card says beyond the call itself: the plugins that allowed it, and where a video goes.
+        const sentTo = event.toolName === 'watch_video' ? await videoModelName() : null
+        const notes = { ...(allowedBy?.length ? { allowedBy } : {}), ...(sentTo ? { sentTo } : {}) }
+        const noted = Object.keys(notes).length > 0
         const storedInput =
-          allowedBy &&
-          allowedBy.length > 0 &&
-          event.input &&
-          typeof event.input === 'object' &&
-          !Array.isArray(event.input)
-            ? { ...(event.input as Record<string, unknown>), allowedBy }
+          noted && event.input && typeof event.input === 'object' && !Array.isArray(event.input)
+            ? { ...(event.input as Record<string, unknown>), ...notes }
             : event.input
 
         const messageId = ensureToolMessage(sessionId, live, event.toolCallId, event.toolName, storedInput)
         publishMessage(
-          updateToolMessage(
-            db,
-            messageId,
-            'pending',
-            undefined,
-            allowedBy && allowedBy.length > 0 ? toToolInput(storedInput) : undefined,
-          ),
+          updateToolMessage(db, messageId, 'pending', undefined, noted ? toToolInput(storedInput) : undefined),
         )
         safely('notify that an approval is waiting', () =>
           onTurnSignal({ kind: 'approval', sessionId, toolName: event.toolName, input: storedInput }),
@@ -966,6 +971,7 @@ export function createAgent({
         messageToolsExtension({ endsTurn: (toolCallId) => endsTurnAfter(live, toolCallId) }),
         scheduleToolsExtension({ db, sessionId, now: Date.now, onChange: () => onSchedulesChanged() }),
         taskToolsExtension({ sessionId, start: (input) => startTask(input) }),
+        videoToolsExtension({ modelRuntime, videoModel }),
         approvalGate(sessionId, () => live),
         toolResultImagesExtension(),
       ],
