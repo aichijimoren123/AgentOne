@@ -171,7 +171,7 @@ function Group({
   return (
     <section className="mt-6">
       <h2 className="px-2 pb-1.5 text-sm font-semibold">{title}</h2>
-      <div className="rounded-(--radius-card) border border-border bg-card px-2">
+      <div className="smooth-surface rounded-(--radius-card) px-[9px] py-px">
         <ul className="divide-y divide-border-subtle">
           {items.map((item) => (
             <li key={item.id} className="flex items-center gap-3 py-2.5">

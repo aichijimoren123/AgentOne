@@ -25,7 +25,7 @@ export function SettingsGroup({
           {title}
         </h2>
       ) : null}
-      <div className="rounded-(--radius-card) border border-border bg-card px-4">
+      <div className="smooth-surface rounded-(--radius-card) px-[17px] py-px">
         <div className="divide-y divide-border-subtle">{children}</div>
       </div>
       {footer ? (

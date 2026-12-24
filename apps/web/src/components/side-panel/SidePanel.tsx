@@ -209,7 +209,7 @@ export function SidePanel({
                       key={item.id}
                       type="button"
                       onClick={() => openFromMenu(item.id)}
-                      className="flex aspect-[4/3] flex-col items-center justify-center gap-2.5 rounded-(--radius-card) border border-border bg-card text-sm text-foreground transition-colors hover:bg-surface-subtle focus-visible:outline-2 [&_svg]:size-[18px] [&_svg]:text-foreground/70"
+                      className="flex aspect-[4/3] flex-col items-center justify-center gap-2.5 smooth-surface rounded-(--radius-card) text-sm text-foreground before:transition-colors hover:[--smooth-fill:var(--surface-subtle)] focus-visible:outline-2 [&_svg]:size-[18px] [&_svg]:text-foreground/70"
                     >
                       {item.icon}
                       <span>{item.label}</span>

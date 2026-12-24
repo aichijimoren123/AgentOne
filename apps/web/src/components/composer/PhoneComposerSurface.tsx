@@ -24,8 +24,9 @@ type PhoneComposerSurfaceProps = Omit<ComponentProps<'form'>, 'children'> & {
  * Every phone composer's one surface (DESIGN.md → Phone → Composer). Shut, it is a single 48px row: the leading
  * circle, a stand-in for the message, and send. Open, the card grows upward: the message area opens above
  * the row (grid row 0fr → 1fr), the stand-in fades out, and the picker slides in beside send. The circles
- * never move. The radius steps from 25px (half the pill) to 24px (concentric with the circles), using standard
- * rounded corners and native border/shadow so resizing and IME input can never clip the card.
+ * never move. The radius steps from 25px (half the pill) to 24px (concentric with the circles), with continuous
+ * corners once open (a capsule keeps round ends). They are pure CSS, resolved in layout (smooth-corners.css), so a
+ * new line or the keyboard can never leave the card's bottom edge a frame behind.
  */
 export function PhoneComposerSurface({
   formRef,
@@ -47,8 +48,10 @@ export function PhoneComposerSurface({
       {...form}
       className={cn(
         // Shut, the radius is half the 50px pill; open, 24px, concentric with the 32px circles 8px in (16 + 8).
-        'relative overflow-hidden border border-border bg-card transition-[border-radius,box-shadow] duration-(--composer-expand-ms,300ms) ease-(--ease-continuity) motion-reduce:transition-none',
-        expanded ? 'rounded-[24px] shadow-(--shadow-composer)' : 'rounded-[25px]',
+        'relative overflow-hidden transition-[border-radius,box-shadow] duration-(--composer-expand-ms,300ms) ease-(--ease-continuity) motion-reduce:transition-none',
+        expanded
+          ? 'smooth-surface p-px rounded-[24px] shadow-(--shadow-composer) [--smooth-r:24px]'
+          : 'rounded-[25px] border border-border bg-card',
         className,
       )}
     >

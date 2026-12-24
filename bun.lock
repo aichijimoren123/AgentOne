@@ -14,7 +14,7 @@
     },
     "apps/server": {
       "name": "@agent-desk/server",
-      "version": "0.9.1",
+      "version": "0.11.6",
       "dependencies": {
         "@earendil-works/pi-ai": "1.5.1",
         "@earendil-works/pi-coding-agent": "^1.5.1",
@@ -28,7 +28,7 @@
     },
     "apps/web": {
       "name": "@agent-desk/web",
-      "version": "0.9.1",
+      "version": "0.11.6",
       "dependencies": {
         "@base-ui/react": "^1.9.0",
         "@fontsource-variable/google-sans-code": "^5.3.2",
@@ -52,6 +52,7 @@
       },
       "devDependencies": {
         "@happy-dom/global-registrator": "^17.0.0",
+        "@lisse/core": "0.7.4",
         "@tailwindcss/node": "4.3.5",
         "@tailwindcss/vite": "^4.1.16",
         "@testing-library/dom": "^10.0.0",
@@ -336,6 +337,8 @@
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.6.0", "https://mirrors.tencent.com/npm/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz", {}, "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="],
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "https://mirrors.tencent.com/npm/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
+
+    "@lisse/core": ["@lisse/core@0.7.4", "https://mirrors.tencent.com/npm/@lisse/core/-/core-0.7.4.tgz", {}, "sha512-1b4aCixgDm3kTmw9dhEo38q5ENoIa6R+aM6vgWCigy+yyq7cHy5dXO0SXi9GgyXkgst6Z0gIr9vyqpwmhgG5hA=="],
 
     "@modelcontextprotocol/core": ["@modelcontextprotocol/core@2.4.0", "https://mirrors.tencent.com/npm/@modelcontextprotocol/core/-/core-2.4.0.tgz", { "dependencies": { "zod": "^4.2.0" } }, "sha512-z8QBKqdfXLPzkLQuG4xp8hrVEMm1PZ1IgxMN2sMbJiFiAKOWXnAzogXn2W4aqIBlP1ea6U5yiqVquvUNM1Cj6Q=="],
 
