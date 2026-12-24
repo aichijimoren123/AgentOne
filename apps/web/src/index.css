@@ -44,7 +44,18 @@
   }
 }
 
-/* Hover only where a fine pointer can actually hover, so a tap does not leave a sticky :hover. */
+/* Hover only where a fine pointer can actually hover, so a tap does not leave a sticky :hover.
+   Custom variants are emitted after built-in ones (`active:`, `aria-expanded:`, `data-[...]:`), so `:hover`
+   uses `:where(:hover)` to keep specificity at one class: hover still overrides base fills, while press and
+   open states win on every control that combines them with `hoverable:hover:`. */
+@custom-variant hover {
+  @media (hover: hover) {
+    &:where(:hover) {
+      @slot;
+    }
+  }
+}
+
 @custom-variant hoverable {
   @media (hover: hover) and (pointer: fine) {
     @slot;
