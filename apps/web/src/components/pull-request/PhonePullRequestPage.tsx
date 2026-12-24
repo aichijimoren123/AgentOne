@@ -305,7 +305,7 @@ function NotInstalled({
         Pull request <span className="font-normal text-muted-foreground">#{number}</span>
       </h2>
       <p className="mt-2 text-footnote text-muted-foreground">{repo}</p>
-      <section className="mt-6 rounded-(--radius-card) border border-border bg-card px-4 py-4 shadow-(--shadow-card)">
+      <section className="mt-6 smooth-surface rounded-(--radius-card) p-[17px] shadow-(--shadow-card)">
         <p className="text-body text-foreground">Agent Desk can’t see {repo} yet.</p>
         <p className="mt-1 text-subhead text-muted-foreground">
           Install the GitHub App on this repository to see the pull request here. Choose only the repositories you want;
@@ -350,7 +350,7 @@ function NotConnected({ number, repo, url, reason }: { number: number; repo: str
         Pull request <span className="font-normal text-muted-foreground">#{number}</span>
       </h2>
       <p className="mt-2 text-footnote text-muted-foreground">{repo}</p>
-      <section className="mt-6 rounded-(--radius-card) border border-border bg-card px-4 py-4 shadow-(--shadow-card)">
+      <section className="mt-6 smooth-surface rounded-(--radius-card) p-[17px] shadow-(--shadow-card)">
         <p className="text-body text-foreground">{reason}</p>
         <p className="mt-1 text-subhead text-muted-foreground">
           With GitHub connected, its state, description, files, discussion and commits show here.
@@ -490,7 +490,7 @@ function StateCard({ detail }: { detail: PullRequestDetail }) {
   return (
     <section
       aria-label="Status"
-      className="rounded-(--radius-card) border border-border bg-card px-4 py-3.5 shadow-(--shadow-card)"
+      className="smooth-surface rounded-(--radius-card) px-[17px] py-[15px] shadow-(--shadow-card)"
     >
       <h3 className="text-body font-medium text-foreground">{title}</h3>
       <div className="mt-2.5 flex items-center gap-3">
@@ -627,7 +627,7 @@ function Commits({ detail }: { detail: PullRequestDetail }) {
   }
   return (
     <div role="tabpanel" aria-label="Commits" className="px-4 pb-8">
-      <ul className="overflow-hidden rounded-(--radius-card) border border-border bg-card">
+      <ul className="smooth-surface overflow-hidden rounded-(--radius-card) p-px">
         {detail.commits.map((commit) => (
           <li key={commit.oid} className="group">
             <a

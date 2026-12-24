@@ -4,6 +4,7 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
+@import './smooth-corners.css';
 
 /* Scrollbar utilities the shadcn components reference but this shadcn version does not ship. */
 @utility scrollbar-thin {
@@ -162,7 +163,7 @@
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.6); /* 16px, the card step */
-  --radius-2xl: calc(var(--radius) * 2); /* 20px, the composer/dialog step */
+  --radius-2xl: calc(var(--radius) * 2); /* 20px, the dialog step */
 }
 
 :root {
@@ -202,9 +203,9 @@
   --radius-popover-item: calc(
     var(--radius-popover) - 6px
   ); /* 10px: rows inside a popover; concentric with its p-1.5. */
-  --radius-composer: 20px; /* The chat Composer box only. */
+  --radius-composer: 24px; /* The Composer box and its slash menu; concentric with the 24px circles 12px in. */
   --radius-dialog: 20px; /* Modal dialogs. */
-  --radius-sheet: 28px; /* Bottom sheets (`Sheet`). */
+  --radius-sheet: 28px; /* Top corners of a bottom sheet (`Sheet`); larger on phones, below. */
 
   /* iOS's layout margin: 16px on a phone, 20px from the large phones (414px wide) up. */
   --sheet-inset: 16px;
@@ -380,6 +381,9 @@
    the same; PingFang SC lands on Regular, Medium and Semibold. */
 @media (max-width: 767px) {
   :root {
+    /* Phones round more: a sheet spans the whole screen, and cards sit on it (DESIGN.md → Shapes). */
+    --radius-card: 20px;
+    --radius-sheet: 36px;
     --weight-light: 300;
     --weight-normal: 400;
     --weight-medium: 500;

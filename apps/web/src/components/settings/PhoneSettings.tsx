@@ -489,7 +489,7 @@ function SettingsRoot({
 /** iOS inset grouped: rows on a white card over the grouped background. */
 function Card({ label, children }: { label?: string; children: ReactNode }) {
   return (
-    <ul aria-label={label} className="overflow-hidden rounded-(--radius-card) bg-card">
+    <ul aria-label={label} className="smooth-clip overflow-hidden rounded-(--radius-card) bg-card">
       {children}
     </ul>
   )

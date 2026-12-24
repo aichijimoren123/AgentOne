@@ -43,7 +43,7 @@ export function PhoneGroup({
       <ul
         aria-labelledby={title ? titleId : undefined}
         aria-label={title ? undefined : label}
-        className="overflow-hidden rounded-(--radius-card) bg-card"
+        className="smooth-clip overflow-hidden rounded-(--radius-card) bg-card"
       >
         {children}
       </ul>

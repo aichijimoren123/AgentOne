@@ -9,7 +9,8 @@
     "typecheck": "tsc -b --pretty false",
     "test": "bun test src",
     "lint": "oxlint -c ../../.oxlintrc.json",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "gen:corners": "bun run scripts/smooth-corners.ts && prettier --write src/smooth-corners.css"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -34,6 +35,7 @@
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^17.0.0",
+    "@lisse/core": "0.7.4",
     "@tailwindcss/node": "4.3.5",
     "@tailwindcss/vite": "^4.1.16",
     "@testing-library/dom": "^10.0.0",

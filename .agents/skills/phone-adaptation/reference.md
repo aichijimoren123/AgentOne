@@ -18,7 +18,7 @@ Paths are under `apps/web/src/`. Read the file before using a piece; the comment
 | Press | `active:bg-foreground/12 active:duration-0` on the whole row |
 | Fills | `bg-grouped` behind cards, `bg-card` cards, `bg-control-fill` search fields and off switches |
 | Accents | `text-accent-blue` actions and checks; `text-destructive` destructive and Full access; `text-success` / `text-destructive` for `+` / `−` |
-| Corners | cards `rounded-(--radius-card)`; continuous corners through `useSquircle` (`lib/squircle.ts`, `CARD_RADIUS`) |
+| Corners | cards `rounded-(--radius-card)`; continuous corners through `smooth-surface` (hairline) or `smooth-clip` (none), beside the `rounded-*` class (DESIGN.md → Continuous corners) |
 
 ## Sheets
 

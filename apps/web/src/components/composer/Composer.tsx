@@ -1068,7 +1068,7 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
               void submit(pointerDelivery())
             }}
             // The card is only an edge: two blocks inside it own their own padding.
-            className="relative z-1 rounded-(--radius-composer) bg-composer ring-1 ring-hairline-composer shadow-(--shadow-composer) focus-within:ring-border-strong"
+            className="smooth-surface z-1 rounded-(--radius-composer) shadow-(--shadow-composer) [--smooth-r:var(--radius-composer)] [--smooth-fill:var(--composer)] [--smooth-edge:var(--hairline-composer)] [--smooth-outset:1px] focus-within:[--smooth-edge:var(--border-strong)]"
           >
             {/* Block one, the text: 12px above and on the sides, 8px down to the controls. */}
             <div data-slot="composer-input-block" data-focus-text className="px-3 pt-3 mb-2">
