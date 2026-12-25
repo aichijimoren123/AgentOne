@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Server } from 'bun'
@@ -219,10 +220,11 @@ async function joinHub(cookie: string, label = 'Mac') {
   return config
 }
 
-async function joinAndConnect(cookie: string) {
+async function joinAndConnect(cookie: string, options: { through?: string; bodyTimeoutMs?: number } = {}) {
   const config = await joinHub(cookie)
   link = connectToHub({
-    hub: config.hub,
+    hub: options.through ?? config.hub,
+    bodyTimeoutMs: options.bodyTimeoutMs,
     token: config.token,
     fetch: (request) => terminal.app.fetch(request),
     label: 'Mac',
@@ -235,6 +237,44 @@ async function joinAndConnect(cookie: string) {
   })
   await until(() => gateway.online(config.terminalId), Boolean, 'the terminal to come online')
   return config.terminalId
+}
+
+function upload(base: string, cookie: string, bytes: Uint8Array<ArrayBuffer>) {
+  return fetch(`${hubUrl}${base}/uploads`, {
+    method: 'POST',
+    headers: { cookie, 'content-type': 'video/mp4', 'x-file-name': 'demo.mp4' },
+    body: bytes,
+  })
+}
+
+/** A way to the hub whose hub → terminal direction carries about this many bytes a second. */
+async function slowLine(bytesPerSecond: number) {
+  const sockets = new Set<Socket>()
+  const proxy = createServer((near) => {
+    const far = connect(server.port!, '127.0.0.1')
+    near.pipe(far)
+    far.on('data', (data: Buffer) => {
+      far.pause()
+      near.write(data)
+      setTimeout(() => far.resume(), (data.length / bytesPerSecond) * 1000)
+    })
+    for (const socket of [near, far]) {
+      sockets.add(socket)
+      socket.on('error', () => {})
+      socket.on('close', () => {
+        near.destroy()
+        far.destroy()
+      })
+    }
+  })
+  await new Promise<void>((ready) => proxy.listen(0, '127.0.0.1', ready))
+  return {
+    url: `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`,
+    close: () => {
+      for (const socket of sockets) socket.destroy()
+      proxy.close()
+    },
+  }
 }
 
 /** Waits until the chat's turn is over, so nothing writes to a closed database after the test. */
@@ -509,6 +549,53 @@ test('large bodies cross the link in chunks both ways', async () => {
   expect(download.headers.get('content-type')).toBe('image/png')
   expect(Buffer.from(await download.arrayBuffer()).equals(bytes)).toBe(true)
 })
+
+test('a file far bigger than the socket buffers arrives whole through the hub', async () => {
+  const cookie = await pair()
+  const base = `/api/terminals/${await joinAndConnect(cookie)}`
+  // Bun drops what goes over 16 MB waiting in a socket: this was cut short, and the upload always failed.
+  const bytes = randomBytes(40 * 1024 * 1024)
+  const sent = await upload(base, cookie, bytes)
+  expect(sent.status).toBe(201)
+  const { upload: saved } = await json(sent)
+  expect(saved).toMatchObject({ name: 'demo.mp4', size: bytes.length })
+  const download = await call(`${base}/attachments/${saved.id}`, cookie)
+  expect(Buffer.from(await download.arrayBuffer()).equals(bytes)).toBe(true)
+  expect(statuses.filter((status) => status === 'online')).toHaveLength(1)
+}, 20_000)
+
+test('on a slow line a big upload goes on past the timeout, and other requests are answered meanwhile', async () => {
+  const slow = await slowLine(6 * 1024 * 1024)
+  try {
+    const cookie = await pair()
+    const base = `/api/terminals/${await joinAndConnect(cookie, { through: slow.url, bodyTimeoutMs: 1_000 })}`
+    let uploaded = false
+    // About 2 s at this speed, twice the timeout for a body that stands still.
+    const sending = upload(base, cookie, randomBytes(12 * 1024 * 1024)).finally(() => (uploaded = true))
+    await Bun.sleep(300)
+    expect((await call(`${base}/projects`, cookie)).status).toBe(200)
+    expect(uploaded).toBe(false)
+    expect((await sending).status).toBe(201)
+  } finally {
+    slow.close()
+  }
+}, 20_000)
+
+test('a link lost in the middle of an upload fails it at once', async () => {
+  const slow = await slowLine(1024 * 1024)
+  try {
+    const cookie = await pair()
+    const base = `/api/terminals/${await joinAndConnect(cookie, { through: slow.url })}`
+    const sending = upload(base, cookie, randomBytes(12 * 1024 * 1024))
+    await Bun.sleep(300)
+    link?.close()
+    const failed = await sending
+    expect(failed.status).toBe(502)
+    expect((await json(failed)).error).toContain('went offline')
+  } finally {
+    slow.close()
+  }
+}, 20_000)
 
 test('an offline terminal answers 503, and the link comes back on its own when the hub returns', async () => {
   const cookie = await pair()

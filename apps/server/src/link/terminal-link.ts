@@ -168,6 +168,8 @@ export type ConnectOptions = {
   pingMs?: number
   minDelayMs?: number
   maxDelayMs?: number
+  /** How long a request body may stand still. */
+  bodyTimeoutMs?: number
 }
 
 type Inflight = {
@@ -185,13 +187,14 @@ export function connectToHub(options: ConnectOptions) {
   const pingMs = options.pingMs ?? 20_000
   const minDelay = options.minDelayMs ?? 1_000
   const maxDelay = options.maxDelayMs ?? 30_000
+  const bodyTimeoutMs = options.bodyTimeoutMs ?? BODY_TIMEOUT_MS
   let ws: WebSocket | null = null
   let peerCaps = new Set<LinkCap>()
   let stopped = false
   let attempt = 0
   let pingTimer: ReturnType<typeof setInterval> | null = null
   let retryTimer: ReturnType<typeof setTimeout> | null = null
-  let lastPong = 0
+  let lastHeard = 0
   const inflight = new Map<string, Inflight>()
   let status: LinkStatus = 'connecting'
 
@@ -239,6 +242,17 @@ export function connectToHub(options: ConnectOptions) {
       return
     }
     item.body.push(chunk)
+    awaitBody(id, item)
+  }
+
+  /** Gives up on a body when nothing more of it comes for a while. A big one on a slow line keeps going. */
+  function awaitBody(id: string, item: Inflight) {
+    if (item.bodyTimer) clearTimeout(item.bodyTimer)
+    item.bodyTimer = setTimeout(() => {
+      if (!inflight.delete(id)) return
+      stop(item)
+      send({ t: 'end', id, error: 'Request body timed out.' })
+    }, bodyTimeoutMs)
   }
 
   function open() {
@@ -255,7 +269,7 @@ export function connectToHub(options: ConnectOptions) {
       }
       attempt = 0
       peerCaps = new Set()
-      lastPong = Date.now()
+      lastHeard = Date.now()
       send({
         t: 'hello',
         label: options.label,
@@ -266,7 +280,7 @@ export function connectToHub(options: ConnectOptions) {
       setStatus('online')
       clearPing()
       pingTimer = setInterval(() => {
-        if (Date.now() - lastPong > pingMs * 2 + 5_000) {
+        if (Date.now() - lastHeard > pingMs * 2 + 5_000) {
           socket.close()
           return
         }
@@ -275,6 +289,8 @@ export function connectToHub(options: ConnectOptions) {
     }
     socket.onmessage = (event) => {
       if (ws !== socket) return
+      // Anything from the hub shows the link is alive; a pong can sit behind a big body.
+      lastHeard = Date.now()
       if (typeof event.data !== 'string') {
         const bin = decodeBinaryFrame(event.data as ArrayBuffer | Uint8Array)
         if (bin?.kind === BIN_BODY) appendBody(bin.id, bin.payload)
@@ -312,7 +328,6 @@ export function connectToHub(options: ConnectOptions) {
         peerCaps = new Set(frame.caps ?? [])
         return
       case 'pong':
-        lastPong = Date.now()
         return
       case 'req': {
         if (inflight.size >= MAX_INFLIGHT) {
@@ -325,18 +340,13 @@ export function connectToHub(options: ConnectOptions) {
           abort: new AbortController(),
           body: frame.hasBody ? [] : null,
           bodyBytes: 0,
-          bodyTimer: frame.hasBody
-            ? setTimeout(() => {
-                if (!inflight.delete(frame.id)) return
-                stop(item)
-                send({ t: 'end', id: frame.id, error: 'Request body timed out.' })
-              }, BODY_TIMEOUT_MS)
-            : null,
+          bodyTimer: null,
           head: frame,
           reader: null,
         }
         inflight.set(frame.id, item)
-        if (!frame.hasBody) void dispatch(frame.id, item)
+        if (frame.hasBody) awaitBody(frame.id, item)
+        else void dispatch(frame.id, item)
         return
       }
       case 'body':
