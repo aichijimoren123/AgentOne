@@ -65,7 +65,7 @@ export function Mono({ children, size = 'small' }: { children: ReactNode; size?:
     <code
       className={cn(
         'font-mono break-all text-foreground/75 select-all',
-        size === 'ui' ? 'text-sm leading-5' : 'text-[12.5px]',
+        size === 'ui' ? 'text-sm leading-5' : 'text-[12px]',
       )}
     >
       {children}

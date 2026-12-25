@@ -292,7 +292,7 @@ Phones are read closer and at arm's length in one hand; desktop sizes that feel 
 | Role | Desktop | Phone (`< 768px`) |
 |---|---|---|
 | Input (form fields) | `13px`–`14px` | `16px` |
-| Prose (Markdown, bubbles, composer message) | `15px` / `24px` (Markdown `1.65`) | Body `17px` / `1.5`; tables `15px` |
+| Prose (Markdown, bubbles, composer message) | `15px` / `24px` (Markdown `1.65`); tables `14px` | Body `17px` / `1.5`; tables `15px` |
 | Sidebar primary labels | `14px` | `15px` |
 | UI, Compact, Meta, Label, Mono | unchanged | unchanged, except those sidebar labels |
 
@@ -340,6 +340,8 @@ The ladder lives in `index.css` as Tailwind's own weight tokens, so `font-normal
 - The family name is `'Google Sans Flex Variable'` on purpose: it is fontsource's name for the variable webfont (its internal name is `Google Sans Flex 18pt`), kept apart from a locally installed static `Google Sans Flex`, which has no width axis. The static name follows it in the stack as a fallback.
 
 ### Named Rules
+
+**The Whole Pixel Rule.** A size is one of the steps above, in whole pixels: `12` Meta, `13` Compact, `14` UI, `15` Prose. No `11.5px` or `12.5px` in between: half a pixel does not read as a level, it only makes two labels look slightly off. `11px` is only for badges, an avatar's initial, key hints, and a path in a tooltip. `typography.test.ts` checks it.
 
 **The Filled Control Rule.** A control's label should fill its box. When a control looks empty, raise its text to the `ui` step before adding padding; when a control looks crowded, trim padding before shrinking text.
 
@@ -480,7 +482,7 @@ The desktop composer is one object in two parts: a white card, and behind its to
 - **Page title:** Headline.
 - **Group title:** `14px` / `600` / ink above each card — structure reads first.
 - **Card:** `16px` radius, white, `1px` `--border`, flat, `16px` side padding.
-- **Row:** label `14px` / `550` / ink, hint `12px` / Muted Stone below it, control on the right. A project's name and path are both `14px` (the path stays mono). Other paths stay the small mono size (`12.5px`).
+- **Row:** label `14px` / `550` / ink, hint `12px` / Muted Stone below it, control on the right. A project's name and path are both `14px` (the path stays mono). Other paths stay the small mono size (`12px`).
 - **Page description:** one Muted Stone `14px` line under the title saying what the section is for.
 - **Segmented control** (`components/ui/segmented.tsx`): the choice for two or three options — a Muted Fill pill track, `2px` in, with the chosen option a white pill (Floating Control shadow, `--border-subtle` ring); `28px` high with `13px` labels on desktop, `36px` with Subhead on phones. An option that needs care (Full access) is red when chosen. A radio group: arrow keys move the choice, and only the chosen option is in the tab order. Icon-only options (Theme) carry a spoken name.
 - **Video model** (Models): one row whose button shows the model in use (`Automatic · <model>`, or the pick) and opens a menu of the models that take video. On a phone it is a row under Default Model and Models that opens a page of check rows; choosing goes back.

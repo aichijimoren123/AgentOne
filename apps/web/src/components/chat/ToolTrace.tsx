@@ -476,7 +476,7 @@ function buildToolDetails(tool: Message): ReactNode {
 
   if (denied && output) {
     parts.push(
-      <p key="denied" className="rounded-lg bg-destructive/5 px-3 py-2 text-[12.5px] text-destructive">
+      <p key="denied" className="rounded-lg bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
         {output}
       </p>,
     )
@@ -585,10 +585,10 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
         <ItemTitle className="w-full min-w-0" title={subject || undefined}>
           <span className="min-w-0 truncate">
             {copy.ask}{' '}
-            {subject ? <span className={commandLike ? 'font-mono text-[12.5px]' : undefined}>{subject}</span> : name}?
+            {subject ? <span className={commandLike ? 'font-mono text-[13px]' : undefined}>{subject}</span> : name}?
           </span>
         </ItemTitle>
-        <ItemDescription className="flex flex-wrap items-center gap-x-1.5 text-[12.5px] md:flex-nowrap">
+        <ItemDescription className="flex flex-wrap items-center gap-x-1.5 text-[13px] md:flex-nowrap">
           <span className="md:truncate">
             {copy.effect}
             {allowedBy.length > 0 ? ` · Allowed by ${allowedBy.join(', ')}` : ''}
@@ -650,7 +650,7 @@ function Command({ command }: { command: string }) {
 function VideoQuestion({ question }: { question: string }) {
   if (!question) return null
   return (
-    <p className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-[12.5px] whitespace-pre-wrap text-foreground/85">
+    <p className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-[13px] whitespace-pre-wrap text-foreground/85">
       {question}
     </p>
   )

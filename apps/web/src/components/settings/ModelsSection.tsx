@@ -31,7 +31,7 @@ import {
 } from './models-data'
 import { Mono, RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
 
-const code = 'rounded bg-muted px-1 py-px font-mono text-[11.5px]'
+const code = 'rounded bg-muted px-1 py-px font-mono text-[12px]'
 
 /**
  * Where models come from (providers and their keys) and which ones the composer offers.
@@ -231,7 +231,7 @@ function KeyForm({
           spellCheck={false}
           placeholder={`${provider.name} API key`}
           aria-label={`${provider.name} API key`}
-          className="h-8 min-w-0 flex-1 bg-card font-mono placeholder:font-sans md:text-[12.5px]"
+          className="h-8 min-w-0 flex-1 bg-card font-mono placeholder:font-sans md:text-[13px]"
           onChange={(event) => setKey(event.target.value)}
         />
         <div className="flex gap-2">

@@ -106,7 +106,7 @@ export function AddTerminalForm({
     <div className="flex flex-col gap-4">
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1 grid gap-1.5">
-          <Label htmlFor="host-bind-label" className="text-[12.5px] text-muted-foreground">
+          <Label htmlFor="host-bind-label" className="text-[12px] text-muted-foreground">
             Host name (optional)
           </Label>
           <Input
@@ -153,12 +153,12 @@ export function AddTerminalForm({
 
           <div className="mt-3 rounded-lg border bg-card p-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11.5px] font-medium text-muted-foreground">1. Run on the host machine</span>
+              <span className="text-[12px] font-medium text-muted-foreground">1. Run on the host machine</span>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-6 gap-1 px-2 text-[11.5px] touch:h-11 touch:px-3 touch:text-[13px]"
+                className="h-6 gap-1 px-2 text-[12px] touch:h-11 touch:px-3 touch:text-[13px]"
                 onClick={() => void copyCommand()}
               >
                 {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
@@ -171,7 +171,7 @@ export function AddTerminalForm({
           </div>
 
           <div className="mt-2.5 rounded-lg border bg-card p-2.5">
-            <span className="block text-[11.5px] font-medium text-muted-foreground">
+            <span className="block text-[12px] font-medium text-muted-foreground">
               2. Start the host agent (reconnects automatically)
             </span>
             <code className="mt-1 block font-mono text-[12px] text-foreground select-all">

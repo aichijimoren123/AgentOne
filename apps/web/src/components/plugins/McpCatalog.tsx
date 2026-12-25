@@ -96,7 +96,7 @@ export function McpCatalog({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 shrink-0 px-2 text-[12.5px]"
+                className="h-7 shrink-0 px-2 text-[13px]"
                 disabled={busy !== null}
                 onClick={() => void add(entry)}
               >

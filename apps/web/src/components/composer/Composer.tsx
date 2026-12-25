@@ -1162,7 +1162,7 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
                       <span className="flex min-w-0 flex-col">
                         <span>Attach images</span>
                         {attachDisabledReason ? (
-                          <span className="truncate text-[11.5px] text-muted-foreground">{attachDisabledReason}</span>
+                          <span className="truncate text-[12px] text-muted-foreground">{attachDisabledReason}</span>
                         ) : null}
                       </span>
                     </DropdownMenuItem>
@@ -1175,7 +1175,7 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
                       <span className="flex min-w-0 flex-col">
                         <span>Attach files</span>
                         {filesDisabledReason ? (
-                          <span className="truncate text-[11.5px] text-muted-foreground">{filesDisabledReason}</span>
+                          <span className="truncate text-[12px] text-muted-foreground">{filesDisabledReason}</span>
                         ) : null}
                       </span>
                     </DropdownMenuItem>
