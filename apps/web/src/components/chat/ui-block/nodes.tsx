@@ -40,7 +40,8 @@ export function UiNodes({ nodes }: { nodes: UiResolved[] }) {
   )
 }
 
-const FRAME = 'rounded-(--radius-card) border border-border bg-card p-4 shadow-(--shadow-card)'
+/** The other cards' continuous corners (smooth-corners.css); the 17px is their 16px and the edge's 1px. */
+const FRAME = 'smooth-surface rounded-(--radius-card) p-[17px] shadow-(--shadow-card)'
 
 /** Text and the file links that follow it are one paragraph: `Fixed in <FileLink … />, see the test.` */
 function Children({ nodes, outer = false }: { nodes: readonly UiResolved[]; outer?: boolean }) {
@@ -207,7 +208,7 @@ function Divider({ root }: ViewProps) {
 // ── content ───────────────────────────────────────────────────
 
 const HEADING: Record<number, string> = {
-  1: 'text-[1.15em]',
+  1: 'text-[calc(var(--ui-text)+2px)]',
   2: '',
   3: 'text-(length:--ui-text-sm) text-muted-foreground',
 }
@@ -572,7 +573,7 @@ function FileLink({ node, root }: ViewProps) {
   )
   // Inline boxes, so its words sit on the line of text around it whatever the icon is.
   const chip =
-    'relative inline-block w-fit max-w-full rounded-md bg-muted px-1.5 align-baseline text-[0.94em] leading-[1.45]'
+    'relative inline-block w-fit max-w-full rounded-md bg-muted px-1.5 align-baseline text-(length:--ui-text-sm) leading-[1.45]'
   const title = `${given}${line ? `:${line}` : ''}`
   if (!files || !path) {
     return (

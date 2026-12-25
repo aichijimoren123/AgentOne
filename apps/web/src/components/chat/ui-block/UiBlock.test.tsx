@@ -28,7 +28,7 @@ describe('UiBlock', () => {
 
   test('sits in one frame, unless it starts with cards of its own', () => {
     const { rerender } = render(<UiBlock source={'<Row><Card title="A" /><Card title="B" /></Row>'} />)
-    const framed = () => block()!.querySelectorAll('.border-border.bg-card').length
+    const framed = () => block()!.querySelectorAll('.smooth-surface').length
     expect(framed()).toBe(1)
     rerender(<UiBlock source={'<Card title="A" /><Card title="B" />'} />)
     expect(framed()).toBe(2)
