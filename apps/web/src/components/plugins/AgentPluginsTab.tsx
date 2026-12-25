@@ -91,7 +91,7 @@ export function AgentPluginsTab({ query, initialPlugin }: { query: string; initi
       <div className="mb-3 flex items-center justify-between gap-2 px-2">
         <p className="text-[12px] text-muted-foreground">
           Portable Agent Plugins installed on this machine (
-          <code className="font-mono text-[11.5px]">~/.agents/plugins</code>
+          <code className="font-mono text-[12px]">~/.agents/plugins</code>
           ).
         </p>
         {!isPhone ? (
@@ -190,7 +190,7 @@ export function AgentPluginsTab({ query, initialPlugin }: { query: string; initi
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="truncate text-[13px] font-medium">{plugin.displayName ?? plugin.name}</span>
                       {plugin.version ? (
-                        <span className="text-[11.5px] text-muted-foreground">v{plugin.version}</span>
+                        <span className="text-[12px] text-muted-foreground">v{plugin.version}</span>
                       ) : null}
                       {plugin.pendingApproval ? (
                         <Badge variant="outline" className="border-warning/50 text-warning">

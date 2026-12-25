@@ -63,7 +63,7 @@ export function ConnectMachinePage() {
         </p>
 
         <section className="mt-6" aria-label="Hosts">
-          <ul className="overflow-hidden rounded-(--radius-card) border bg-card shadow-(--shadow-float)">
+          <ul className="smooth-surface overflow-hidden rounded-(--radius-card) p-px shadow-(--shadow-float)">
             <li>
               <button
                 type="button"
@@ -88,7 +88,7 @@ export function ConnectMachinePage() {
 
         <section id="pair-command" className="mt-8 scroll-mt-4">
           <h2 className="px-1 text-[13px] font-medium text-muted-foreground">One command — macOS / Linux</h2>
-          <div className="mt-2 rounded-(--radius-card) border bg-card p-4 shadow-(--shadow-float)">
+          <div className="mt-2 smooth-surface rounded-(--radius-card) p-[17px] shadow-(--shadow-float)">
             <p className="text-[13px] leading-relaxed text-muted-foreground">
               Run this on the computer, a server, or a VM. Signed in as {email}. When it connects, its chats open here.
             </p>
@@ -102,7 +102,7 @@ export function ConnectMachinePage() {
           <h2 id="after-online" className="px-1 text-[13px] font-medium text-muted-foreground">
             After the machine is online
           </h2>
-          <ol className="mt-2 divide-y divide-border overflow-hidden rounded-(--radius-card) border bg-card shadow-(--shadow-float)">
+          <ol className="mt-2 divide-y divide-border smooth-surface overflow-hidden rounded-(--radius-card) p-px shadow-(--shadow-float)">
             <Step n={1}>It shows up in Hosts. Open it and you land in that machine's chats.</Step>
             <Step n={2}>Add a folder in the project picker on a new chat, or under Settings → General → Projects.</Step>
             <Step n={3}>In Settings → Models, add a provider. Then start a chat and send the first task.</Step>

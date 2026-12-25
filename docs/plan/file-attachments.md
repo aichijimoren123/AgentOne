@@ -47,7 +47,7 @@ L10 之后：输入框可以附任意文件（点选、拖入、粘贴，桌面�
 **接口** `POST /api/uploads`
 
 - 请求体是原始字节；`Content-Type` 为文件 MIME（浏览器给不出时用 `application/octet-stream`）；文件名放在 `X-File-Name` 头里，`encodeURIComponent` 编码（和 Lody 一样，避免 multipart 解析，也方便以后流式写盘）。
-- 单个文件不超过 **50 MB**（经中心转发时请求体上限 64 MB，一次一个文件不会超），超出返回 413“每个文件不能超过 50 MB”。空文件返回 400。
+- 单个文件不超过 **50 MB**（经中心转发时请求体上限 64 MB，一次一个文件不会超；中心按终端收取的速度发送，缓冲不超过 1 MB，见 `BODY_WINDOW_BYTES`），超出返回 413“每个文件不能超过 50 MB”。空文件返回 400。
 - 返回 `UploadDTO = { id, name, size, mimeType }`。`id` 用 `createId('att')`，和现有附件同一命名空间，`/api/attachments/:id` 直接能取。
 - 文件名清洗（照 Lody `sanitizeAttachmentFileName`）：只取最后一段路径（`/`、`\` 都算分隔符），控制字符、`:`、`\0` 换成 `_`，去掉开头的点和空白，最长 200 字符，清完为空则叫 `file`。
 - 不绑定会话：新对话在点发送之前还没有 session id。绑定发生在发消息时。

@@ -220,14 +220,14 @@ function ProjectPanel({ onDone, onNewProject }: ProjectPanelProps) {
           ) : null}
 
           {folder?.loading ? (
-            <p className="flex items-center gap-2 px-2 py-3 text-[12.5px] text-muted-foreground">
+            <p className="flex items-center gap-2 px-2 py-3 text-[13px] text-muted-foreground">
               <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
               Reading folders…
             </p>
           ) : null}
 
           {folder?.error ? (
-            <p role="alert" className="px-2 py-3 text-[12.5px] text-destructive">
+            <p role="alert" className="px-2 py-3 text-[13px] text-destructive">
               {folder.error}
             </p>
           ) : null}
@@ -248,7 +248,7 @@ function ProjectPanel({ onDone, onNewProject }: ProjectPanelProps) {
             : null}
 
           {!folder?.loading && !folder?.error && folder?.folders.length === 0 ? (
-            <p className="px-2 py-3 text-[12.5px] text-muted-foreground">No folders inside.</p>
+            <p className="px-2 py-3 text-[13px] text-muted-foreground">No folders inside.</p>
           ) : null}
 
           {folder?.truncated ? (
@@ -257,7 +257,7 @@ function ProjectPanel({ onDone, onNewProject }: ProjectPanelProps) {
         </div>
 
         {error ? (
-          <p role="alert" className="border-t border-border-subtle px-3 py-2 text-[12.5px] text-destructive">
+          <p role="alert" className="border-t border-border-subtle px-3 py-2 text-[13px] text-destructive">
             {error}
           </p>
         ) : null}
@@ -331,7 +331,7 @@ function ProjectPanel({ onDone, onNewProject }: ProjectPanelProps) {
             )
           })}
           {visible.length === 0 ? (
-            <p className="px-2 py-2 text-[12.5px] text-muted-foreground">
+            <p className="px-2 py-2 text-[13px] text-muted-foreground">
               {projects.length === 0 ? 'No projects yet.' : `No projects match “${query.trim()}”.`}
             </p>
           ) : null}
@@ -349,7 +349,7 @@ function ProjectPanel({ onDone, onNewProject }: ProjectPanelProps) {
         </Section>
       </div>
 
-      <p className="border-t border-border-subtle px-3 py-2 text-[11.5px] text-muted-foreground">
+      <p className="border-t border-border-subtle px-3 py-2 text-[12px] text-muted-foreground">
         Opening a folder adds it as a project, named after the folder.
       </p>
     </div>
@@ -359,7 +359,7 @@ function ProjectPanel({ onDone, onNewProject }: ProjectPanelProps) {
 function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="py-1.5 first:pt-0.5 last:pb-0.5">
-      <div className="px-2 py-1 text-[11.5px] font-medium text-muted-foreground select-none">{label}</div>
+      <div className="px-2 py-1 text-[12px] font-medium text-muted-foreground select-none">{label}</div>
       <div className="flex flex-col gap-px">{children}</div>
     </div>
   )

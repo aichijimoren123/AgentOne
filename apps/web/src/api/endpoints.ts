@@ -45,6 +45,7 @@ import type {
   ReturnedMessage,
   Upload,
   User,
+  VideoModels,
   WorktreeOverview,
   GitHubAccountStatus,
   GitHubHostRepo,
@@ -696,6 +697,15 @@ export function setEnabledModels(ids: string[] | null) {
 
 export function setDefaultModel(id: string) {
   return request<ModelList>(node('/api/models/default'), { method: 'PUT', body: json({ id }) })
+}
+
+export function getVideoModels() {
+  return request<VideoModels>(node('/api/models/video'))
+}
+
+/** `null` lets the desk choose. */
+export function setVideoModel(id: string | null) {
+  return request<VideoModels>(node('/api/models/video'), { method: 'PUT', body: json({ id }) })
 }
 
 export async function listProviders() {

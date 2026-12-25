@@ -3,7 +3,7 @@ import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { useChat } from '@/state/chat-context'
 import { useServerEvents } from '@/state/events-context'
-import type { ModelOption, Provider } from '@/types'
+import type { ModelOption, Provider, VideoModels } from '@/types'
 
 /*
  * What Models works with, shared by the desktop section and the phone pages: the providers pi knows and their
@@ -135,6 +135,53 @@ export function useEnabledModels() {
 
   return { allModels, defaultModel, modelsLoaded, enabledOf, enabledCount, save, enableAll, makeDefault, error }
 }
+
+let lastVideoModels: VideoModels | null = null
+
+/**
+ * The model that watches videos the agent asks about (`watch_video`). `videoModels` is null until it loads.
+ * Automatic is `null`; the name shown beside it is the model in use now.
+ */
+export function useVideoModels() {
+  const [videoModels, setVideoModels] = useState<VideoModels | null>(lastVideoModels)
+  const [error, setError] = useState<string | null>(null)
+
+  const keep = useCallback((next: VideoModels) => {
+    lastVideoModels = next
+    setVideoModels(next)
+    setError(null)
+  }, [])
+
+  const load = useCallback(() => {
+    api
+      .getVideoModels()
+      .then(keep)
+      .catch((reason: unknown) => setError(errorMessage(reason, 'Could not load the video models.')))
+  }, [keep])
+
+  useEffect(load, [load])
+  useServerEvents((event) => {
+    if (event.type === 'models' || event.type === 'hello') load()
+  })
+
+  async function choose(id: string | null) {
+    setError(null)
+    try {
+      keep(await api.setVideoModel(id))
+      return true
+    } catch (reason) {
+      setError(errorMessage(reason, 'Could not set the video model.'))
+      return false
+    }
+  }
+
+  const activeName = videoModels?.models.find((model) => model.id === videoModels.active)?.name ?? null
+  return { videoModels, activeName, choose, error }
+}
+
+export const VIDEO_MODEL_HINT =
+  'Watches a video, with its sound, when the agent asks about one. The video is sent to this model’s provider.'
+export const NO_VIDEO_MODEL_HINT = 'No model here takes video. Add a provider with a Gemini model.'
 
 /** Saves a provider's key. */
 export function useSaveKey(provider: Provider | undefined, onSaved: () => Promise<void>) {

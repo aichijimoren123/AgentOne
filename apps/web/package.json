@@ -9,12 +9,14 @@
     "typecheck": "tsc -b --pretty false",
     "test": "bun test src",
     "lint": "oxlint -c ../../.oxlintrc.json",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "gen:corners": "bun run scripts/smooth-corners.ts && prettier --write src/smooth-corners.css"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@fontsource-variable/google-sans-code": "^5.3.2",
     "@fontsource-variable/google-sans-flex": "^5.3.2",
+    "@fontsource-variable/inter": "^5.3.2",
     "@pierre/diffs": "^1.7.2",
     "@shadcn/react": "0.3.1",
     "@xterm/addon-fit": "^0.11.0",
@@ -34,6 +36,7 @@
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^17.0.0",
+    "@lisse/core": "0.7.4",
     "@tailwindcss/node": "4.3.5",
     "@tailwindcss/vite": "^4.1.16",
     "@testing-library/dom": "^10.0.0",

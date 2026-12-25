@@ -93,8 +93,8 @@ export function McpSignIn({
             />
             <p className="text-[12px] text-muted-foreground">
               Usually a page that did not load, starting with{' '}
-              <code className="font-mono text-[11.5px]">{phase.redirectUrl.split('?')[0]}</code>. Copy it from the
-              address bar.
+              <code className="font-mono text-[12px]">{phase.redirectUrl.split('?')[0]}</code>. Copy it from the address
+              bar.
             </p>
           </div>
           {signIn.error ? (

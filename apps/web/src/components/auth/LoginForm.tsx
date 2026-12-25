@@ -152,11 +152,11 @@ export function LoginForm() {
       >
         <div className="mt-4 rounded-xl border bg-shell p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11.5px] font-medium text-muted-foreground">Server command</span>
+            <span className="text-[12px] font-medium text-muted-foreground">Server command</span>
             <button
               type="button"
               onClick={() => void copyCommand()}
-              className="inline-flex items-center gap-1 text-[11.5px] text-muted-foreground hover:text-foreground"
+              className="inline-flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground"
             >
               {copiedCommand ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
               {copiedCommand ? 'Copied' : 'Copy'}
@@ -166,7 +166,7 @@ export function LoginForm() {
             {resetCommand}
           </code>
           <div className="mt-2.5 flex items-center justify-between gap-2 border-t pt-2">
-            <span className="text-[11.5px] text-muted-foreground">Or write the code to the server log:</span>
+            <span className="text-[12px] text-muted-foreground">Or write the code to the server log:</span>
             <Button
               type="button"
               variant="outline"
@@ -231,12 +231,12 @@ export function LoginForm() {
           </div>
 
           {notice ? (
-            <p role="status" className="text-[12.5px] text-success">
+            <p role="status" className="text-[13px] text-success">
               {notice}
             </p>
           ) : null}
           {error ? (
-            <p role="alert" className="text-[12.5px] text-destructive">
+            <p role="alert" className="text-[13px] text-destructive">
               {error}
             </p>
           ) : null}
@@ -344,12 +344,12 @@ export function LoginForm() {
         ) : null}
 
         {notice ? (
-          <p role="status" className="text-[12.5px] text-success">
+          <p role="status" className="text-[13px] text-success">
             {notice}
           </p>
         ) : null}
         {error ? (
-          <p role="alert" className="text-[12.5px] text-destructive">
+          <p role="alert" className="text-[13px] text-destructive">
             {error}
           </p>
         ) : null}

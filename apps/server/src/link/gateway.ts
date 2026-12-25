@@ -32,6 +32,7 @@ import {
   FORWARDED_RESPONSE_HEADERS,
   LINK_CAPS,
   MAX_INFLIGHT,
+  BODY_WINDOW_BYTES,
   MAX_REQUEST_BODY,
   pickHeaders,
   type HubFrame,
@@ -130,6 +131,8 @@ type Link = {
   ws: ServerWebSocket<LinkData>
   pending: Map<string, Pending>
   caps: Set<LinkCap>
+  /** Bodies held back until the socket has room again, or is gone. */
+  waiting: Set<() => void>
 }
 
 type JoinRequest = {
@@ -195,26 +198,37 @@ export function createGateway(options: GatewayOptions) {
 
   function send(link: Link, frame: HubFrame): boolean {
     try {
-      link.ws.send(encodeFrame(frame))
-      return true
+      // 0 is a frame Bun dropped.
+      return link.ws.send(encodeFrame(frame)) !== 0
     } catch {
       return false
     }
   }
 
-  function sendBodyChunk(link: Link, id: string, bytes: Uint8Array): boolean {
-    try {
-      if (link.caps.has('bin')) {
-        for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
-          link.ws.send(encodeBinaryFrame(BIN_BODY, id, bytes.subarray(offset, offset + CHUNK_BYTES)))
-        }
-      } else {
-        for (const data of base64Chunks(bytes)) link.ws.send(encodeFrame({ t: 'body', id, data }))
+  /**
+   * Sends a request body no faster than the terminal takes it. False when it could not all be sent. Stops when the
+   * request is over early (cancelled, or refused by the terminal).
+   */
+  async function sendBody(link: Link, id: string, bytes: Uint8Array): Promise<boolean> {
+    const frames = link.caps.has('bin') ? binaryBody(id, bytes) : legacyBody(id, bytes)
+    for (const frame of frames) {
+      while (link.ws.readyState === WebSocket.OPEN && link.ws.getBufferedAmount() > BODY_WINDOW_BYTES) {
+        await new Promise<void>((resume) => link.waiting.add(resume))
       }
-      return true
-    } catch {
-      return false
+      if (!link.pending.has(id)) return true
+      try {
+        if (link.ws.send(frame) === 0) return false
+      } catch {
+        return false
+      }
     }
+    return send(link, { t: 'body-end', id })
+  }
+
+  function resumeBodies(link: Link) {
+    const waiting = [...link.waiting]
+    link.waiting.clear()
+    for (const resume of waiting) resume()
   }
 
   /** Ends a forwarded request: closes its body, or answers with `error` if no head came yet. */
@@ -283,10 +297,15 @@ export function createGateway(options: GatewayOptions) {
     return new Promise<Response>((resolveResponse) => {
       let answered = false
       let untrack = () => {}
-      const timer = setTimeout(() => {
-        if (links.get(terminalId) === link) send(link, { t: 'cancel', id })
-        finish(pending, { message: `${terminal.label} did not answer in time.`, status: 504 })
-      }, HEAD_TIMEOUT_MS)
+      let timer: ReturnType<typeof setTimeout> | undefined
+      /** Started once the whole request is out: a big body may take longer than an answer should. */
+      const awaitHead = () => {
+        if (answered || !link.pending.has(id)) return
+        timer = setTimeout(() => {
+          if (links.get(terminalId) === link) send(link, { t: 'cancel', id })
+          finish(pending, { message: `${terminal.label} did not answer in time.`, status: 504 })
+        }, HEAD_TIMEOUT_MS)
+      }
       const onAbort = () => pending.cancel()
       const pending: Pending = {
         controller: null,
@@ -313,10 +332,10 @@ export function createGateway(options: GatewayOptions) {
       untrack = trackStream(device?.id ?? null, () => pending.cancel())
       request.signal.addEventListener('abort', onAbort, { once: true })
 
-      const ok =
-        send(link, { t: 'req', id, method: request.method, path, headers, hasBody: body !== null }) &&
-        (!body || (sendBodyChunk(link, id, body) && send(link, { t: 'body-end', id })))
-      if (!ok) finish(pending, { message: `${terminal.label} went offline.`, status: 502 })
+      const offline = () => finish(pending, { message: `${terminal.label} went offline.`, status: 502 })
+      if (!send(link, { t: 'req', id, method: request.method, path, headers, hasBody: body !== null })) offline()
+      else if (!body) awaitHead()
+      else void sendBody(link, id, body).then((sent) => (sent ? awaitHead() : offline()))
     })
   }
 
@@ -403,11 +422,16 @@ export function createGateway(options: GatewayOptions) {
       const previous = links.get(terminalId)
       if (previous) {
         failPending(previous, 'The terminal reconnected.')
+        resumeBodies(previous)
         previous.ws.close(CLOSE_REPLACED, 'replaced by a newer connection')
       }
-      links.set(terminalId, { terminalId, ws, pending: new Map(), caps: new Set() })
+      links.set(terminalId, { terminalId, ws, pending: new Map(), caps: new Set(), waiting: new Set() })
       touchTerminal(db, terminalId)
       terminalsChanged()
+    },
+    drain(ws: ServerWebSocket<LinkData>) {
+      const link = links.get(ws.data.terminalId)
+      if (link?.ws === ws) resumeBodies(link)
     },
     message(ws: ServerWebSocket<LinkData>, raw: string | Buffer) {
       const link = links.get(ws.data.terminalId)
@@ -425,6 +449,7 @@ export function createGateway(options: GatewayOptions) {
       if (!link || link.ws !== ws) return
       links.delete(ws.data.terminalId)
       failPending(link, 'The terminal went offline.')
+      resumeBodies(link)
       terminalsChanged()
     },
   }
@@ -812,4 +837,15 @@ function cleanText(value: unknown, max: number) {
   if (typeof value !== 'string') return null
   const text = value.trim().slice(0, max)
   return text || null
+}
+
+function* binaryBody(id: string, bytes: Uint8Array) {
+  for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
+    yield encodeBinaryFrame(BIN_BODY, id, bytes.subarray(offset, offset + CHUNK_BYTES))
+  }
+}
+
+/** For a terminal too old to take binary frames. */
+function* legacyBody(id: string, bytes: Uint8Array) {
+  for (const data of base64Chunks(bytes)) yield encodeFrame({ t: 'body', id, data })
 }

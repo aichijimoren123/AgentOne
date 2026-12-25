@@ -82,6 +82,7 @@ export function AppearanceSection() {
             options={[
               { value: 'default', label: 'Default' },
               { value: 'google', label: 'Google Sans' },
+              { value: 'inter', label: 'Inter' },
               { value: 'system', label: 'System' },
             ]}
           />

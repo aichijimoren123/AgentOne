@@ -9,6 +9,7 @@ import {
   TraceTitle,
 } from '@/components/ui/trace'
 import { useNow } from '@/hooks/use-now'
+import { cn } from '@/lib/utils'
 import type { Message, ToolDecision, TurnChanges } from '@/types'
 import { AssistantMessage } from './AssistantMessage'
 import { ExpandBody } from './ExpandBody'
@@ -17,6 +18,7 @@ import type { TurnRef } from './PhoneChangesSheet'
 import { PhoneFilesChangedCard } from './PhoneFilesChangedCard'
 import { ToolTrace } from './ToolTrace'
 import { TurnActions } from './TurnActions'
+import { transcriptPill } from './transcript-pill'
 import { ReplyChoiceContext, type ReplyChoice } from './ui-block/reply-context'
 import { forkRow, replyText } from './turn-reply'
 
@@ -96,7 +98,11 @@ export function TurnView({
           {turn.finalMessages.map((message) => (
             <div key={message.id}>
               <AssistantMessage content={message.content} streaming={message.status === 'streaming'} />
-              <ExpandBody message={message} />
+              {/* Markdown ends with a 1em margin: pull the pill up into it, except on touch, where a 44px target needs it. */}
+              <ExpandBody
+                message={message}
+                className="mt-1 [:has(>.markdown)+&]:-mt-2 touch:[:has(>.markdown)+&]:mt-0"
+              />
             </div>
           ))}
         </ReplyChoiceContext.Provider>
@@ -162,9 +168,9 @@ function WorkCollapsible({
   }
 
   return (
-    <TraceCollapsible open={open} onOpenChange={setUserOpen}>
-      {/* Stands alone above the reply, so on touch its hit area can reach past the 19px line. */}
-      <TraceCollapsibleTrigger className="relative touch:after:absolute touch:after:-inset-x-2 touch:after:-inset-y-3">
+    // The pill is taller than its text; the margins keep the label where the bare line was and the reply 8px under it.
+    <TraceCollapsible open={open} onOpenChange={setUserOpen} className="-mt-0.5 -mb-1.5">
+      <TraceCollapsibleTrigger className={cn(transcriptPill, 'pr-1 touch:after:-top-3 touch:after:-bottom-2')}>
         <TraceLine status={status}>
           <TraceTitle>{headline}</TraceTitle>
         </TraceLine>
@@ -176,7 +182,7 @@ function WorkCollapsible({
           ) : (
             <div key={step.message.id} className="text-foreground/85 [&_p]:mb-2 [&_p:last-child]:mb-0">
               <AssistantMessage content={step.message.content} streaming={step.message.status === 'streaming'} />
-              <ExpandBody message={step.message} />
+              <ExpandBody message={step.message} className="mt-1" />
             </div>
           ),
         )}

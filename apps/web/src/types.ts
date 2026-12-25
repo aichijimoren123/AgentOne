@@ -431,6 +431,15 @@ export type ModelOption = {
 
 export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
+/** The models that take video, and which one watches for `watch_video`. */
+export type VideoModels = {
+  models: { id: string; name: string; provider: string }[]
+  /** Null is Automatic. */
+  chosen: string | null
+  /** The one in use; null when no model takes video. */
+  active: string | null
+}
+
 export type ModelList = {
   models: ModelOption[]
   defaultModel: string | null

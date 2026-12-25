@@ -168,3 +168,11 @@ test('background wake turns run only tools that read, and messages', () => {
   expect(allowedInWake('mcp__notes__delete_note', { readOnlyHint: false })).toBe(false)
   expect(allowedInWake('deploy_site', { readOnlyHint: true })).toBe(false)
 })
+
+test('a video goes to another model, so it asks unless the chat has full access, and never goes in a wake turn', () => {
+  const input = { path: 'demo.mp4', question: 'What happens?' }
+  expect(shouldAskApproval('ask', workspace, 'watch_video', input)).toBe(true)
+  expect(shouldAskApproval('auto', workspace, 'watch_video', input)).toBe(true)
+  expect(shouldAskApproval('full', workspace, 'watch_video', input)).toBe(false)
+  expect(allowedInWake('watch_video', { readOnlyHint: true })).toBe(false)
+})

@@ -11,6 +11,7 @@ import type { UploadStore } from '../chat/uploads.ts'
 import type { SyncDeps } from '../chat/pi-session-sync.ts'
 import type { Hub } from '../events/hub.ts'
 import type { ModelService } from '../models/models.ts'
+import type { VideoModels } from '../video/video-models.ts'
 import type { McpService } from '../plugins/mcp.ts'
 import type { McpOAuthService } from '../plugins/mcp-oauth.ts'
 import type { SkillService } from '../plugins/skills.ts'
@@ -35,6 +36,7 @@ export type Services = {
   tasks: TaskRunner
   pusher: Pusher
   models: ModelService
+  videoModels: VideoModels
   /** MCP servers this terminal has, and how they connect. */
   mcp: McpService
   /** Skills this terminal loads, and their on/off switches. */

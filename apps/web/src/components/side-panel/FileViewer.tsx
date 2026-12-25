@@ -153,7 +153,7 @@ export function FileViewer({
   return (
     <div
       ref={scrollerRef}
-      className="scrollbar-thin h-full overflow-auto bg-card py-2 font-mono text-[12.5px]"
+      className="scrollbar-thin h-full overflow-auto bg-card py-2 font-mono text-[13px]"
       style={{ lineHeight: `${LINE_HEIGHT}px` }}
     >
       <div className="min-w-max">

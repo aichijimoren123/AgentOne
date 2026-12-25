@@ -31,6 +31,7 @@ import { createStreams } from './http/streams.ts'
 import { DEVICE_HEADER, readLinkedDevice } from './link/protocol.ts'
 import { createModelService, type ModelService } from './models/models.ts'
 import { mountModelRoutes } from './models/routes.ts'
+import { createVideoModels, type VideoModels } from './video/video-models.ts'
 import { mountAgentPluginRoutes } from './plugins/agent-plugins-routes.ts'
 import { createMcpService, type McpService } from './plugins/mcp.ts'
 import { createMcpOAuthService, MCP_OAUTH_CALLBACK_PATH, type McpOAuthService } from './plugins/mcp-oauth.ts'
@@ -73,6 +74,7 @@ type BuildOptions = {
   tasks: TaskRunner
   pusher: Pusher
   models: ModelService
+  videoModels: VideoModels
   mcp: McpService
   mcpOAuth: McpOAuthService
   skills: SkillService
@@ -154,6 +156,11 @@ export function createApp(options: CreateAppOptions) {
   const pluginRegistry = createPluginRegistry({ agentDir: options.agentDir })
   const pluginInstaller = createPluginInstaller({ registry: pluginRegistry })
   const hookMonitor = createHookMonitor(options.agentDir)
+  const videoModels = createVideoModels({
+    db,
+    modelRuntime: options.modelRuntime,
+    extraModels: options.extraModels,
+  })
   const agent = createAgent({
     db,
     hub,
@@ -168,6 +175,7 @@ export function createApp(options: CreateAppOptions) {
     // Late-bound: the scheduler and the task runner are made after the agent they serve.
     onSchedulesChanged: () => scheduler.changed(),
     startTask: (input) => tasks.start(input),
+    videoModel: () => videoModels.active(),
     onTurnSignal: (signal) => turnNotifier.signal(signal),
   })
 
@@ -234,6 +242,7 @@ export function createApp(options: CreateAppOptions) {
     tasks,
     pusher,
     models,
+    videoModels,
     mcp,
     mcpOAuth,
     skills,
@@ -288,6 +297,7 @@ export function buildApp(options: BuildOptions) {
     tasks,
     pusher,
     models,
+    videoModels,
     mcp,
     mcpOAuth,
     skills,
@@ -382,6 +392,7 @@ export function buildApp(options: BuildOptions) {
     tasks,
     pusher,
     models,
+    videoModels,
     mcp,
     mcpOAuth,
     skills,

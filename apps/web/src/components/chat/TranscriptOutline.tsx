@@ -146,7 +146,7 @@ export const TranscriptOutline = memo(function TranscriptOutline({
             >
               {payload ? (
                 <div className="flex flex-col gap-1.5">
-                  <p className="line-clamp-3 text-[12.5px] leading-snug font-medium text-foreground">{payload.title}</p>
+                  <p className="line-clamp-3 text-[13px] leading-snug font-medium text-foreground">{payload.title}</p>
                   {payload.excerpt ? (
                     <p className="line-clamp-3 text-[12px] leading-snug text-muted-foreground">{payload.excerpt}</p>
                   ) : null}

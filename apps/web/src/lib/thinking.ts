@@ -13,12 +13,27 @@ const LABELS: Record<ThinkingLevel, string> = {
   max: 'Max',
 }
 
+const DESCRIPTIONS: Record<ThinkingLevel, string> = {
+  off: 'Answers right away, without thinking',
+  minimal: 'A brief thought before answering',
+  low: 'Quick replies, light thinking',
+  medium: 'Balanced for most tasks',
+  high: 'Thinks longer on hard problems',
+  xhigh: 'Thinks even longer on tough problems',
+  max: 'The most thinking, and the longest wait',
+}
+
 export function isThinkingLevel(value: unknown): value is ThinkingLevel {
   return typeof value === 'string' && (THINKING_LEVELS as readonly string[]).includes(value)
 }
 
 export function thinkingLabel(level: ThinkingLevel) {
   return LABELS[level]
+}
+
+/** What a level is for, in a line under its name. */
+export function thinkingDescription(level: ThinkingLevel) {
+  return DESCRIPTIONS[level]
 }
 
 /** Levels the model offers; empty when it does not reason (nothing to choose). */

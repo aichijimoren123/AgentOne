@@ -11,8 +11,8 @@ import type { ApprovalMode } from '@/types'
 export type ThemePref = 'system' | 'light' | 'dark'
 /** Default follows the OS's Increase Contrast; Strong always uses the stronger text and lines. */
 export type ContrastPref = 'default' | 'strong'
-/** Default is Google Sans on desktop and the system font on phones; the other two pin one everywhere. */
-export type FontPref = 'default' | 'google' | 'system'
+/** Default is Google Sans on desktop and the system font on phones; the others pin one everywhere. */
+export type FontPref = 'default' | 'google' | 'inter' | 'system'
 /** The conversation's size: Markdown, bubbles, and the message being written. */
 export type TextSizePref = 'small' | 'default' | 'large'
 /** Default folds a finished turn's steps into "Worked for …"; Verbose keeps them open. */
@@ -55,7 +55,7 @@ export function readPrefs(): Prefs {
   return {
     theme: pick(PREF_KEYS.theme, ['system', 'light', 'dark'], 'system'),
     contrast: pick(PREF_KEYS.contrast, ['default', 'strong'], 'default'),
-    font: pick(PREF_KEYS.font, ['default', 'google', 'system'], 'default'),
+    font: pick(PREF_KEYS.font, ['default', 'google', 'inter', 'system'], 'default'),
     textSize: pick(PREF_KEYS.textSize, ['small', 'default', 'large'], 'default'),
     steps: pick(PREF_KEYS.steps, ['default', 'verbose'], 'default'),
     midTurn: pick(PREF_KEYS.midTurn, ['queue', 'steer'], 'queue'),
