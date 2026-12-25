@@ -220,6 +220,7 @@ export function PhoneSettingsSheet() {
       options: [
         { value: 'default', title: 'Default', description: 'The system font on a phone, Google Sans on a computer.' },
         { value: 'google', title: 'Google Sans' },
+        { value: 'inter', title: 'Inter' },
         { value: 'system', title: 'System' },
       ],
       onChoose: (value) => prefs.set('font', value as typeof prefs.font),
@@ -400,7 +401,7 @@ function SettingsRoot({
         {
           id: 'font',
           label: 'Font',
-          words: 'google sans system typeface',
+          words: 'google sans inter system typeface',
           value: valueOf('font')?.title,
           page: 'option:font',
         },

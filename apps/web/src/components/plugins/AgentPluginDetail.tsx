@@ -259,21 +259,21 @@ export function AgentPluginDetail({
           </p>
           <ul className="divide-y divide-border-subtle rounded-xl border border-border bg-card">
             {plugin.mcpServers.map((server) => (
-              <li key={server.name} className="px-3.5 py-2.5 text-[12.5px]">
+              <li key={server.name} className="px-3.5 py-2.5 text-[13px]">
                 <div className="flex items-center gap-2">
                   <span className="font-medium">{server.name}</span>
                   <SourceTag>{server.transport}</SourceTag>
                 </div>
-                <p className="mt-1 font-mono text-[11.5px] break-all text-muted-foreground">
+                <p className="mt-1 font-mono text-[12px] break-all text-muted-foreground">
                   {server.transport === 'http'
                     ? server.url
                     : `${server.command ?? ''}${server.args?.length ? ` ${server.args.join(' ')}` : ''}`}
                 </p>
                 {server.envKeys.length ? (
-                  <p className="mt-1 text-[11.5px] text-muted-foreground">Env: {server.envKeys.join(', ')}</p>
+                  <p className="mt-1 text-[12px] text-muted-foreground">Env: {server.envKeys.join(', ')}</p>
                 ) : null}
                 {server.headerKeys.length ? (
-                  <p className="mt-1 text-[11.5px] text-muted-foreground">Headers: {server.headerKeys.join(', ')}</p>
+                  <p className="mt-1 text-[12px] text-muted-foreground">Headers: {server.headerKeys.join(', ')}</p>
                 ) : null}
                 <ProbedTools probed={servers?.find((item) => item.name === piServerName(plugin.name, server.name))} />
               </li>
@@ -287,12 +287,12 @@ export function AgentPluginDetail({
           <p className="mb-1.5 text-[12px] font-medium text-muted-foreground">Hooks ({plugin.hooks.length})</p>
           <ul className="divide-y divide-border-subtle rounded-xl border border-border bg-card">
             {plugin.hooks.map((hook, idx) => (
-              <li key={idx} className="px-3.5 py-2.5 text-[12.5px]">
+              <li key={idx} className="px-3.5 py-2.5 text-[13px]">
                 <div className="flex items-center gap-2">
                   <span className="font-medium">{hook.event}</span>
                   {hook.failClosed ? <SourceTag>Fail-closed</SourceTag> : null}
                 </div>
-                <p className="mt-1 font-mono text-[11.5px] break-all text-muted-foreground">
+                <p className="mt-1 font-mono text-[12px] break-all text-muted-foreground">
                   {hook.command}
                   {hook.args.length ? ` ${hook.args.join(' ')}` : ''}
                 </p>
@@ -314,7 +314,7 @@ export function AgentPluginDetail({
                   {fail.event} ({fail.reason})
                 </span>{' '}
                 <span className="text-muted-foreground">{new Date(fail.at).toLocaleTimeString()}</span>
-                <p className="font-mono text-[11.5px] break-all text-muted-foreground">{fail.detail}</p>
+                <p className="font-mono text-[12px] break-all text-muted-foreground">{fail.detail}</p>
               </li>
             ))}
           </ul>
@@ -356,7 +356,7 @@ export function AgentPluginDetail({
             {plugin.repository ? (
               <>
                 <dt className="text-muted-foreground">Repository</dt>
-                <dd className="font-mono text-[11.5px] break-all">{plugin.repository}</dd>
+                <dd className="font-mono text-[12px] break-all">{plugin.repository}</dd>
               </>
             ) : null}
             {plugin.privacyPolicyUrl ? (
@@ -543,7 +543,7 @@ export function AgentPluginDetail({
       <DialogFooter className="flex-wrap items-center justify-between gap-2 sm:justify-between">
         {confirmUninstall ? (
           <div className="flex w-full flex-wrap items-center justify-between gap-3">
-            <label className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+            <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
               <input
                 type="checkbox"
                 className="size-3.5 rounded border-input accent-primary"
@@ -584,7 +584,7 @@ export function AgentPluginDetail({
 function ProbedTools({ probed }: { probed: ConnectorPluginServer | undefined }) {
   if (!probed) return null
   return (
-    <p className="mt-1 text-[11.5px]">
+    <p className="mt-1 text-[12px]">
       <span className={probed.state === 'connected' ? 'text-success' : 'text-destructive'}>
         {stateLabel(probed.state)}
       </span>

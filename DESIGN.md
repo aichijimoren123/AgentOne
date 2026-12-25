@@ -242,10 +242,11 @@ Every color above has a dark value in the `.dark` block of `index.css`, so dark 
 
 ## Typography
 
-**UI / Body Font** (Settings → Appearance → Font can pin either family on every screen): Google Sans Flex (self-hosted variable, `@fontsource-variable/google-sans-flex/wdth.css`: width + weight axes), falling back to `PingFang SC` / `Hiragino Sans GB` / `Microsoft YaHei` for Chinese. Below `768px` the app uses the system font instead — SF Pro and SF Mono on Apple devices (Roboto on Android), PingFang SC for Chinese — because the iOS text styles are drawn for it; the webfonts are then never requested. The stacks are `--family-ui` / `--family-code` in `:root`, switched by a media query.
-**Code Font:** Google Sans Code (self-hosted variable, `@fontsource-variable/google-sans-code/wght.css`).
+**UI / Body Font** (Settings → Appearance → Font can pin Google Sans, Inter, or the system font on every screen): Google Sans Flex (self-hosted variable, `@fontsource-variable/google-sans-flex/wdth.css`: width + weight axes), falling back to `PingFang SC` / `Hiragino Sans GB` / `Microsoft YaHei` for Chinese. Below `768px` the app uses the system font instead — SF Pro and SF Mono on Apple devices (Roboto on Android), PingFang SC for Chinese — because the iOS text styles are drawn for it; the webfonts are then never requested. The stacks are `--family-ui` / `--family-code` in `:root`, switched by a media query.
+**Code Font:** Google Sans Code (self-hosted variable, `@fontsource-variable/google-sans-code/wght.css`); SF Mono on phones and with the System font. The terminal is apart: xterm measures its own cell, so it names Menlo first (`TERMINAL_FONT`).
+**Inter (a choice, never the default):** `html[data-font='inter']` sets the UI in Inter and keeps Google Sans Code for code. Its `@font-face` rules are ours (`src/inter.css`, files from `@fontsource-variable/inter`) for one line, `size-adjust: 93%`: Inter has no width axis and a taller x-height (`0.546em` against `0.510em`), so at the same size it ran about 9% wider than Google Sans at `94%`. At `93%` x-height and width both land within about 1%, so the type scale and every row stay as they are. `calt` is off, because Inter draws `->` as an arrow and `1920x1080` with a multiplication sign, and text here is often code.
 
-Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight never renders as smeared fake bold.
+All are OFL. The browser fetches a family only when the page is set in it. `body` sets `font-synthesis-weight: none`, so a missing weight never renders as smeared fake bold.
 
 **Character:** Stable, ordered, and a little condensed. On desktop the whole UI runs at `font-stretch: 94%` (`--stretch-ui`, set on `html`; phones use `100%`, see Mobile), which lets controls use `14px` without getting wider than the old `13px` system type; headings return to `100%` width (`font-stretch-normal`) so they read as a different voice, not just a bigger size. Weight is a steady `450` for running text on desktop — never thinner — so long reading feels grounded. Phones step the whole ladder down to `400` (see Weight & CJK).
 
@@ -262,6 +263,12 @@ Both are OFL. `body` sets `font-synthesis-weight: none`, so a missing weight nev
 - **Mono** (`450`, `13px` / `12px` in small blocks, `1.55`): Code, shell commands, branches, paths, pairing codes. The composer context branch is mono at this size (`13px`), with the project name, on every screen. A project's path in Settings is `14px` mono, with the row label; other paths stay the small mono size.
 
 Form controls (`button`, `input`, `select`, `optgroup`, `textarea`, and the file picker button) set the family, `--font-weight-normal`, the UI size (`14px`), and `--stretch-ui` themselves in `index.css`. Preflight's `font: inherit` does not reliably apply the variable font's width axis or the 450 weight, so a control that only inherited body type looked lighter than neighboring UI text. A `text-*` or `font-*` utility still overrides. The composer textarea is Prose (`15px`), not this UI size.
+
+### Line breaks
+
+- **Titles are balanced.** Every `h1`–`h4`, dialog titles and Markdown headings included, has `text-wrap: balance`, so a title on two lines breaks into even ones. The heading a reply is still writing is the exception: it fills its lines as it goes and is balanced once the next block starts.
+- **Hints and descriptions** (settings hints and footers, dialog descriptions) are `text-pretty`, so the last word is not left on a line of its own.
+- **Reply paragraphs keep plain wrapping.** `pretty` cannot run while a reply streams without moving words already read, and switching it on at the end would move them once more.
 
 ### Tailwind classes
 
@@ -285,7 +292,7 @@ Phones are read closer and at arm's length in one hand; desktop sizes that feel 
 | Role | Desktop | Phone (`< 768px`) |
 |---|---|---|
 | Input (form fields) | `13px`–`14px` | `16px` |
-| Prose (Markdown, bubbles, composer message) | `15px` / `24px` (Markdown `1.65`) | Body `17px` / `1.5`; tables `15px` |
+| Prose (Markdown, bubbles, composer message) | `15px` / `24px` (Markdown `1.65`); tables `14px` | Body `17px` / `1.5`; tables `15px` |
 | Sidebar primary labels | `14px` | `15px` |
 | UI, Compact, Meta, Label, Mono | unchanged | unchanged, except those sidebar labels |
 
@@ -333,6 +340,8 @@ The ladder lives in `index.css` as Tailwind's own weight tokens, so `font-normal
 - The family name is `'Google Sans Flex Variable'` on purpose: it is fontsource's name for the variable webfont (its internal name is `Google Sans Flex 18pt`), kept apart from a locally installed static `Google Sans Flex`, which has no width axis. The static name follows it in the stack as a fallback.
 
 ### Named Rules
+
+**The Whole Pixel Rule.** A size is one of the steps above, in whole pixels: `12` Meta, `13` Compact, `14` UI, `15` Prose. No `11.5px` or `12.5px` in between: half a pixel does not read as a level, it only makes two labels look slightly off. `11px` is only for badges, an avatar's initial, key hints, and a path in a tooltip. `typography.test.ts` checks it.
 
 **The Filled Control Rule.** A control's label should fill its box. When a control looks empty, raise its text to the `ui` step before adding padding; when a control looks crowded, trim padding before shrinking text.
 
@@ -473,7 +482,7 @@ The desktop composer is one object in two parts: a white card, and behind its to
 - **Page title:** Headline.
 - **Group title:** `14px` / `600` / ink above each card — structure reads first.
 - **Card:** `16px` radius, white, `1px` `--border`, flat, `16px` side padding.
-- **Row:** label `14px` / `550` / ink, hint `12px` / Muted Stone below it, control on the right. A project's name and path are both `14px` (the path stays mono). Other paths stay the small mono size (`12.5px`).
+- **Row:** label `14px` / `550` / ink, hint `12px` / Muted Stone below it, control on the right. Space alone sets rows apart on desktop, with no hairline between them: `24px` from one row to the next against `4px` from a label to its hint, so each pair reads as one setting. Long lists with an action on every row (providers, models, apps) keep their hairlines, which carry the eye across to the button; so do phones, as in iOS Settings. A project's name and path are both `14px` (the path stays mono). Other paths stay the small mono size (`12px`).
 - **Page description:** one Muted Stone `14px` line under the title saying what the section is for.
 - **Segmented control** (`components/ui/segmented.tsx`): the choice for two or three options — a Muted Fill pill track, `2px` in, with the chosen option a white pill (Floating Control shadow, `--border-subtle` ring); `28px` high with `13px` labels on desktop, `36px` with Subhead on phones. An option that needs care (Full access) is red when chosen. A radio group: arrow keys move the choice, and only the chosen option is in the tab order. Icon-only options (Theme) carry a spoken name.
 - **Video model** (Models): one row whose button shows the model in use (`Automatic · <model>`, or the pick) and opens a menu of the models that take video. On a phone it is a row under Default Model and Models that opens a page of check rows; choosing goes back.
@@ -481,7 +490,7 @@ The desktop composer is one object in two parts: a white card, and behind its to
   - **General** — how the agent runs for this browser. *Global Permissions*: Permission preset (Ask / Auto / Full access), the permissions a new chat starts with; a chat changes its own from its menu or `/permissions`, and that no longer moves the preset. *Input Box*: Queued messages (Queue / Send Immediately) — what Enter and the send button do while the agent works, ⌘/Ctrl+Enter doing the other; Send message (Enter / ⌘ Enter) — the key that sends, the other adds a line (a soft keyboard's Return always adds a line).
   - **Application** — this browser, the version, storage, and projects (what General held before).
   - **Worktrees** — the disk chats' worktrees take on the host, and freeing it by hand (docs/plan/lody-m2.md §10). Nothing scans or releases on its own. One group, *Worktrees · total size*: one row per folder, biggest first — the chat's title (`+ N more` when a pi CLI chat shares it) over the branch in small mono, the hint `size · project · Active … ago · In use`; Open chat and Release on the right. Release confirms in place like removing a host (Cancel, then a red "Release 300.0 MB"); a worktree in use (a turn, a background task, or a terminal open in a browser) has Release disabled. A folder no chat knows is "No chat" ("Left behind by a deleted chat"); one git no longer knows is "Unknown folder" with its path, and its button is Delete, confirmed as a red "Delete, unsaved". The result is a plain line under the rows ("Freed 300.0 MB. Work left in it was committed to desk/…"), errors in red. On a phone it is a row under *Agent* and shows this layout reflowed.
-  - **Appearance** — *Chat*: Conversation steps (Default folds a finished turn into "Worked for …"; Verbose keeps the steps open) and Text size (Small / Default / Large: `--prose-size` moves `2px` either way, for Markdown, bubbles, and the message being written, on every screen). *Appearance*: Theme (System / Light / Dark), Contrast (Default follows the OS's Increase Contrast; Strong always), Font (Default is Google Sans on desktop and the system font on phones; Google Sans or System pins one).
+  - **Appearance** — *Chat*: Conversation steps (Default folds a finished turn into "Worked for …"; Verbose keeps the steps open) and Text size (Small / Default / Large: `--prose-size` moves `2px` either way, for Markdown, bubbles, and the message being written, on every screen). *Appearance*: Theme (System / Light / Dark), Contrast (Default follows the OS's Increase Contrast; Strong always), Font (Default is Google Sans on desktop and the system font on phones; Google Sans, Inter, or System pins one).
 - **Where they live:** `state/prefs.ts`, one localStorage key each, per browser. The display ones are attributes on `<html>` — `.dark`, `data-contrast="more"` (darker Muted Stone, a stronger Faint, and every hairline a step up, in both themes), `data-font`, `data-text-size` — so they apply at once and swap tokens rather than restyle components.
 
 ### Menus, Pickers & Dialogs

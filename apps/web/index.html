@@ -39,7 +39,7 @@
         if (read('agent-desk.contrast') === 'strong' || media('(prefers-contrast: more)'))
           root.dataset.contrast = 'more'
         var font = read('agent-desk.font')
-        if (font === 'google' || font === 'system') root.dataset.font = font
+        if (font === 'google' || font === 'inter' || font === 'system') root.dataset.font = font
         var size = read('agent-desk.text-size')
         if (size === 'small' || size === 'large') root.dataset.textSize = size
       })()

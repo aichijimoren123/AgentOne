@@ -254,7 +254,7 @@ function HostTokenGroup() {
               spellCheck={false}
               placeholder="github_pat_… or ghp_…"
               aria-label="GitHub token"
-              className="h-8 min-w-0 flex-1 bg-card font-mono placeholder:font-sans md:text-[12.5px]"
+              className="h-8 min-w-0 flex-1 bg-card font-mono placeholder:font-sans md:text-[13px]"
               onChange={(event) => form.setToken(event.target.value)}
             />
             <div className="flex gap-2">

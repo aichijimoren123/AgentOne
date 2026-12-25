@@ -1,10 +1,11 @@
-/* Self-hosted Google Sans Flex (wdth + wght axes) and Google Sans Code (wght), both OFL. */
+/* Self-hosted Google Sans Flex (wdth + wght axes), Google Sans Code (wght), and Inter (wght), all OFL. */
 @import '@fontsource-variable/google-sans-flex/wdth.css';
 @import '@fontsource-variable/google-sans-code/wght.css';
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 @import './smooth-corners.css';
+@import './inter.css';
 
 /* Scrollbar utilities the shadcn components reference but this shadcn version does not ship. */
 @utility scrollbar-thin {
@@ -429,6 +430,20 @@ html[data-font='google'] {
     'Google Sans Code Variable', 'Google Sans Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     'Liberation Mono', 'PingFang SC', monospace;
 }
+/* Inter for the UI; code stays Google Sans Code. `size-adjust` in inter.css fits it to this type scale. */
+html[data-font='inter'] {
+  --family-ui:
+    'Inter Variable', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, -apple-system,
+    BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --family-code:
+    'Google Sans Code Variable', 'Google Sans Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    'Liberation Mono', 'PingFang SC', monospace;
+  /* No width axis, so nothing to condense. */
+  --stretch-ui: 100%;
+  /* Inter's contextual alternates draw `->` as an arrow and `1920x1080` with a multiplication sign. Here text is
+     often code or a command, so show the characters that are there. */
+  font-feature-settings: 'calt' 0;
+}
 html[data-font='system'] {
   --family-ui:
     -apple-system, BlinkMacSystemFont, system-ui, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI',
@@ -498,6 +513,14 @@ html.dark[data-contrast='more'] {
     font-weight: var(--font-weight-normal);
     line-height: 20px;
     font-synthesis-weight: none;
+  }
+  /* A title that wraps breaks into even lines instead of leaving one word on the last (DESIGN.md → Line breaks).
+     `truncate` still keeps a title on one line. */
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
   }
   /* Form controls. Tailwind Preflight sets `font: inherit`, and on Google Sans Flex that shorthand
      often misses the width axis and the 450 weight, so a control looks lighter than UI text that
@@ -682,6 +705,10 @@ html.dark[data-contrast='more'] {
     font-stretch: 100%;
     line-height: 1.35;
   }
+  /* The heading being written fills its lines as it goes: balancing it would move its words at every new one. */
+  .markdown[data-streaming] > :is(h1, h2, h3, h4):last-child {
+    text-wrap: wrap;
+  }
   .markdown h1 {
     font-size: 1.35em;
   }
@@ -751,7 +778,7 @@ html.dark[data-contrast='more'] {
     width: max-content;
     border-collapse: separate;
     border-spacing: 0;
-    font-size: 13.5px;
+    font-size: 14px;
     @media (max-width: 767px) {
       font-size: var(--text-subhead);
     }

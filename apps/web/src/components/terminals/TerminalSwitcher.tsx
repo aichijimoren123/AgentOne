@@ -64,7 +64,7 @@ export function TerminalSwitcher() {
                 <OnlineDot online={terminal.online} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate">{terminal.label}</span>
-                  <span className="truncate text-[11px] text-muted-foreground">
+                  <span className="truncate text-[12px] text-muted-foreground">
                     {terminal.online ? 'Online' : 'Offline'}
                     {terminal.platform ? ` · ${terminal.platform}` : ''}
                   </span>

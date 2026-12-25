@@ -44,15 +44,15 @@ export function HostOfflineNotice({ compact = false }: { compact?: boolean }) {
           <ServerOff className="size-5" aria-hidden="true" />
         </div>
         <h2 className="mt-4 text-base font-semibold tracking-tight">{current.label} is offline</h2>
-        <p className="mt-1 text-[12.5px] text-muted-foreground tabular-nums">
+        <p className="mt-1 text-[12px] text-muted-foreground tabular-nums">
           {[lastSeen, current.platform, current.version ? `v${current.version}` : ''].filter(Boolean).join(' · ')}
         </p>
-        <p className="mt-3 text-[13.5px] leading-relaxed text-muted-foreground">
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
           Chats, files, and models live on that host machine. It cannot be reached right now, so history cannot be read
           and messages cannot be sent until it reconnects.
         </p>
         <div className="mt-4 rounded-xl border bg-shell p-3">
-          <span className="block text-[11.5px] font-medium text-muted-foreground">
+          <span className="block text-[12px] font-medium text-muted-foreground">
             On {current.label}, make sure the agent is running
           </span>
           <code className="mt-1 block font-mono text-[12px] text-foreground select-all">

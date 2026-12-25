@@ -98,14 +98,14 @@ export function SkillsTab({ project, query }: { project: Project; query: string 
       {issues.length ? (
         <section className="mb-7">
           <GroupTitle title="Needs attention" count={issues.length} />
-          <ul className="flex flex-col gap-1 rounded-xl border border-warning/30 bg-warning-subtle px-3.5 py-2.5 text-[12.5px]">
+          <ul className="flex flex-col gap-1 rounded-xl border border-warning/30 bg-warning-subtle px-3.5 py-2.5 text-[13px]">
             {issues.map((issue, index) => (
               <li key={`${issue.path}:${index}`} className="flex gap-2">
                 <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
                 <span className="min-w-0">
                   {issue.message}
                   {issue.path ? (
-                    <span className="block truncate font-mono text-[11.5px] text-muted-foreground">
+                    <span className="block truncate font-mono text-[12px] text-muted-foreground">
                       {shortPath(issue.path)}
                     </span>
                   ) : null}
@@ -210,7 +210,7 @@ function SkillDetail({ project, skill, onClose }: { project: Project; skill: Ski
                 {skill.name}
                 <SourceTag>{sourceLabel(skill)}</SourceTag>
               </DialogTitle>
-              <DialogDescription className="font-mono text-[11.5px] break-all">
+              <DialogDescription className="font-mono text-[12px] break-all">
                 {skill.origin === 'package' || skill.origin === 'plugin' ? `${skill.source} · ` : ''}
                 {shortPath(skill.path)}
               </DialogDescription>

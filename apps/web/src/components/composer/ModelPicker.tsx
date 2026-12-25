@@ -386,7 +386,7 @@ function MenuRow({
       )}
     >
       <span className="shrink-0">{label}</span>
-      <span className="ml-auto min-w-0 truncate text-[12.5px] text-muted-foreground">{value}</span>
+      <span className="ml-auto min-w-0 truncate text-[13px] text-muted-foreground">{value}</span>
       <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
     </button>
   )
@@ -540,7 +540,7 @@ function ModelListPanel({
       >
         {groups.map((group) => (
           <div key={group.label} className="py-1.5 first:pt-0.5 last:pb-0.5">
-            <div className="px-2 py-1 text-[11.5px] font-medium text-muted-foreground select-none">{group.label}</div>
+            <div className="px-2 py-1 text-[12px] font-medium text-muted-foreground select-none">{group.label}</div>
             <div className="flex flex-col gap-px">
               {group.items.map((model) => {
                 const selected = model.id === current.id
@@ -586,7 +586,7 @@ function ModelListPanel({
           </div>
         ))}
         {flatVisible.length === 0 ? (
-          <p className="px-3 py-6 text-center text-[12.5px] text-muted-foreground">No models match “{query.trim()}”.</p>
+          <p className="px-3 py-6 text-center text-[13px] text-muted-foreground">No models match “{query.trim()}”.</p>
         ) : null}
       </div>
     </>

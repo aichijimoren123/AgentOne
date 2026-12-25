@@ -17,7 +17,7 @@ export function WakeMarker({ tag }: { tag: WakeTag }) {
   const { icon: Icon, label } = SOURCES[tag.source] ?? SOURCES.manual
   const more = tag.count > 1 ? ` and ${tag.count - 1} more` : ''
   return (
-    <Marker role="note" className="text-[12.5px] text-muted-foreground">
+    <Marker role="note" className="text-[13px] text-muted-foreground">
       <MarkerIcon className="flex items-center justify-center">
         <Icon className="size-3.5" />
       </MarkerIcon>
