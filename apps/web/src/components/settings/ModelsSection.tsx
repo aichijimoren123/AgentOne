@@ -1,9 +1,16 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { ChevronRight, Search } from 'lucide-react'
+import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { Badge } from '@/components/ui/badge'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Switch } from '@/components/ui/switch'
@@ -11,7 +18,17 @@ import { cn } from '@/lib/utils'
 import { useAuth } from '@/state/auth-context'
 import { useTerminals } from '@/state/terminal-context'
 import type { ModelOption, Provider } from '@/types'
-import { plural, setupHint, sourceHint, useEnabledModels, useProviders, useSaveKey } from './models-data'
+import {
+  NO_VIDEO_MODEL_HINT,
+  plural,
+  setupHint,
+  sourceHint,
+  useEnabledModels,
+  useProviders,
+  useSaveKey,
+  useVideoModels,
+  VIDEO_MODEL_HINT,
+} from './models-data'
 import { Mono, RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
 
 const code = 'rounded bg-muted px-1 py-px font-mono text-[11.5px]'
@@ -52,6 +69,8 @@ export function ModelsSection() {
       </SettingsGroup>
 
       {providers ? <AddProvider providers={unconfigured} onChanged={changed} /> : null}
+
+      <VideoModel />
 
       <EnabledModels />
     </>
@@ -234,6 +253,51 @@ function KeyForm({
         </p>
       ) : null}
     </form>
+  )
+}
+
+const AUTOMATIC = 'automatic'
+
+/** Which model watches videos for the agent. */
+export function VideoModel() {
+  const { videoModels, activeName, choose, error } = useVideoModels()
+  if (!videoModels) return null
+  const none = videoModels.models.length === 0
+  const label = videoModels.chosen ? activeName : activeName ? `Automatic · ${activeName}` : 'Automatic'
+
+  return (
+    <SettingsGroup title="Video">
+      <SettingsRow label="Video model" hint={none ? NO_VIDEO_MODEL_HINT : VIDEO_MODEL_HINT}>
+        {none ? null : (
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<RowButton className="max-w-full" aria-label={`Video model: ${label}`} />}>
+              <span className="truncate">{label}</span>
+              <ChevronDown aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72">
+              <DropdownMenuRadioGroup
+                value={videoModels.chosen ?? AUTOMATIC}
+                onValueChange={(value: string) => void choose(value === AUTOMATIC ? null : value)}
+              >
+                <DropdownMenuRadioItem value={AUTOMATIC}>Automatic</DropdownMenuRadioItem>
+                {videoModels.models.map((model) => (
+                  <DropdownMenuRadioItem key={model.id} value={model.id}>
+                    <span className="min-w-0 truncate" title={model.id}>
+                      {model.name}
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </SettingsRow>
+      {error ? (
+        <p role="alert" className="py-2.5 text-[12px] text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </SettingsGroup>
   )
 }
 

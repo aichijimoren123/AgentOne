@@ -109,6 +109,7 @@ bun run check
 - 后台唤醒（Wake）：支持定时提醒与检查（Schedule）、签名 Webhook、经批准的后台任务完成回调；事件先经过免打扰时段与频率预算，再由模型判断是否值得开口，需要时主动发消息并经 Web Push 推送通知
 - 与 `pi` 命令行共享会话：自动发现并增量同步 `~/.pi/agent/sessions/` 下的 CLI 对话记录
 - 输入框的 “+” 可以附图（也能粘贴或拖入），前提是所选模型支持图片；图片存在 `~/.agentone/attachments/`
+- 视频：把视频拖进输入框，代理用 `watch_video` 提问，由一个能看视频、听声音的模型（设置 → Models → Video model，默认自动选）看完后用文字回答，并带上时间点。视频会发给这个模型的提供方，所以默认先等你批准；单次最多 50 MB
 - 斜杠命令：在输入框开头打 `/` 弹出命令列表（方向键选、Enter / Tab 确认、Esc 关闭），也可以从 “+” 打开；手机上 “+” 是一个可搜索的底部抽屉。内置 `/compact`（压缩上下文，显示已用百分比）、`/model`、`/new`、`/images`、代理工作时的 `/stop`；另外列出 pi 在项目 `.pi/` 和 `~/.pi/agent` 里找到的 prompt 模板（`/name`）和技能（`/skill:name`），选中后填入输入框，发送时由 pi 展开
 - 登录后才能访问接口；旧浏览器配对 cookie 升级后自动失效，重新登录即可
 - 设置页（左下角菜单 → Settings）：**Account** 里登出、修改密码与管理已登录浏览器会话；**Hosts** 里查看、重命名、移除和通过 `--code` 添加宿主机；进入具体机器后还有 General、Models、Background 与 Activity
@@ -168,6 +169,7 @@ pi 的配置目录默认是 `~/.pi/agent`，与 `pi` 命令行共用；要单独
 | `wake/` | 后台唤醒：事件队列、规则、webhook |
 | `schedule/` | 提醒和定时检查 |
 | `tasks/` | 后台命令 |
+| `video/` | `watch_video` 工具、挑选能看视频的模型、截取和压缩视频 |
 | `push/` | Web Push |
 | `link/` | 中心与终端：协议、中心网关、一次性绑定码、终端连接 |
 | `events/` | 进程内事件分发（SSE 订阅的来源） |

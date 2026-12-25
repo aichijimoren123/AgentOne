@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import {
   Timer,
+  Video,
   CalendarClock,
   CalendarX,
   ChevronRight,
@@ -34,6 +35,7 @@ import {
 import { useHighlightedCode } from '@/hooks/use-highlighted-code'
 import type { Message, ToolDecision, ToolInput } from '@/types'
 import { ExpandBody } from './ExpandBody'
+import { Markdown } from './Markdown'
 
 type Decide = (toolId: string, decision: ToolDecision) => Promise<void>
 
@@ -262,6 +264,14 @@ const TOOLS: Record<string, ToolCopy> = {
     ask: 'Run in the background',
     effect: 'It runs in this project; the chat wakes up when it ends.',
   },
+  watch_video: {
+    icon: Video,
+    done: 'Watched',
+    running: 'Watching',
+    failed: 'Failed to watch',
+    ask: 'Watch',
+    effect: 'Sends the video and its sound to a model that takes video.',
+  },
   cancel_schedule: {
     icon: CalendarX,
     done: 'Cancelled schedule',
@@ -284,6 +294,9 @@ const SCHEDULED_CHECK: ToolCopy = {
 
 function copyFor(name: string, input: ToolInput = {}): ToolCopy {
   if (name === 'create_schedule' && text(input.command)) return SCHEDULED_CHECK
+  if (name === 'watch_video' && text(input.sentTo)) {
+    return { ...TOOLS.watch_video!, effect: `Sends it, with sound, to ${text(input.sentTo)}.` }
+  }
   return (
     TOOLS[name] ?? {
       icon: Wrench,
@@ -328,9 +341,25 @@ function subjectOf(name: string, input: ToolInput, workspace?: string) {
       return text(input.id)
     case 'list_schedules':
       return ''
+    case 'watch_video':
+      return videoSubject(input)
     default:
       return path
   }
+}
+
+/** `demo.mp4`, or `demo.mp4, 0:10–0:16` when only a part is watched. */
+function videoSubject(input: ToolInput) {
+  const name = text(input.path).split('/').at(-1) ?? ''
+  const start = typeof input.start === 'number' ? input.start : null
+  const end = typeof input.end === 'number' ? input.end : null
+  if (start === null && end === null) return name
+  return `${name}, ${clock(start ?? 0)}–${end === null ? 'end' : clock(end)}`
+}
+
+function clock(seconds: number) {
+  const whole = Math.floor(seconds)
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
 function diffCountsOf(tool: Message): { added: number; removed: number } | null {
@@ -465,8 +494,18 @@ function buildToolDetails(tool: Message): ReactNode {
       </CodeBlock>,
     )
   }
+  if (name === 'watch_video') {
+    parts.push(<VideoQuestion key="question" question={text(input.question)} />)
+    if (output && !error) {
+      parts.push(
+        <div key="answer" className="text-foreground/85">
+          <Markdown text={output} streaming={false} />
+        </div>,
+      )
+    }
+  }
   // A successful edit or write only says "Successfully wrote…"; the diff or content above says more.
-  const quietOutput = !error && (name === 'edit' || name === 'write')
+  const quietOutput = !error && (name === 'edit' || name === 'write' || name === 'watch_video')
   if (output && !quietOutput) {
     parts.push(
       <Output
@@ -529,6 +568,8 @@ function ApprovalCard({ tool, onDecide, workspace }: { tool: Message; onDecide: 
     <EditDiffs input={input} />
   ) : name === 'write' ? (
     <FileContent path={text(input.path)} content={text(input.content)} />
+  ) : name === 'watch_video' ? (
+    <VideoQuestion question={text(input.question)} />
   ) : null
 
   return (
@@ -602,6 +643,16 @@ function Command({ command }: { command: string }) {
         ))}
       </CodeBlockContent>
     </CodeBlock>
+  )
+}
+
+/** What the agent wants to know about a video. */
+function VideoQuestion({ question }: { question: string }) {
+  if (!question) return null
+  return (
+    <p className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-[12.5px] whitespace-pre-wrap text-foreground/85">
+      {question}
+    </p>
   )
 }
 
