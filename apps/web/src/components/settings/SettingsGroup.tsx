@@ -29,7 +29,7 @@ export function SettingsGroup({
         <div className="divide-y divide-border-subtle">{children}</div>
       </div>
       {footer ? (
-        <div className="mt-2 px-2 text-xs leading-relaxed text-muted-foreground max-md:px-1 max-md:text-footnote">
+        <div className="mt-2 px-2 text-xs leading-relaxed text-pretty text-muted-foreground max-md:px-1 max-md:text-footnote">
           {footer}
         </div>
       ) : null}
@@ -43,7 +43,7 @@ export function SettingsGroup({
  * always runs the full width underneath, so it is never squeezed beside a control.
  */
 export function SettingsRow({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children?: ReactNode }) {
-  const hintClass = 'text-xs leading-[18px] text-muted-foreground max-md:text-footnote'
+  const hintClass = 'text-xs leading-[18px] text-pretty text-muted-foreground max-md:text-footnote'
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-3 sm:flex-nowrap sm:gap-6">
       <div className="min-w-0 flex-[1_1_8rem]">

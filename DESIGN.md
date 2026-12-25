@@ -264,6 +264,12 @@ All are OFL. The browser fetches a family only when the page is set in it. `body
 
 Form controls (`button`, `input`, `select`, `optgroup`, `textarea`, and the file picker button) set the family, `--font-weight-normal`, the UI size (`14px`), and `--stretch-ui` themselves in `index.css`. Preflight's `font: inherit` does not reliably apply the variable font's width axis or the 450 weight, so a control that only inherited body type looked lighter than neighboring UI text. A `text-*` or `font-*` utility still overrides. The composer textarea is Prose (`15px`), not this UI size.
 
+### Line breaks
+
+- **Titles are balanced.** Every `h1`–`h4`, dialog titles and Markdown headings included, has `text-wrap: balance`, so a title on two lines breaks into even ones. The heading a reply is still writing is the exception: it fills its lines as it goes and is balanced once the next block starts.
+- **Hints and descriptions** (settings hints and footers, dialog descriptions) are `text-pretty`, so the last word is not left on a line of its own.
+- **Reply paragraphs keep plain wrapping.** `pretty` cannot run while a reply streams without moving words already read, and switching it on at the end would move them once more.
+
 ### Tailwind classes
 
 The roles map onto Tailwind's built-in steps so `cn` can merge them (it does not know custom `text-*` names and would drop them next to a color class):

@@ -514,6 +514,14 @@ html.dark[data-contrast='more'] {
     line-height: 20px;
     font-synthesis-weight: none;
   }
+  /* A title that wraps breaks into even lines instead of leaving one word on the last (DESIGN.md → Line breaks).
+     `truncate` still keeps a title on one line. */
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
   /* Form controls. Tailwind Preflight sets `font: inherit`, and on Google Sans Flex that shorthand
      often misses the width axis and the 450 weight, so a control looks lighter than UI text that
      names the tokens. Set the family, the body weight, the UI size, and the condensed width here.
@@ -696,6 +704,10 @@ html.dark[data-contrast='more'] {
     font-weight: var(--font-weight-semibold);
     font-stretch: 100%;
     line-height: 1.35;
+  }
+  /* The heading being written fills its lines as it goes: balancing it would move its words at every new one. */
+  .markdown[data-streaming] > :is(h1, h2, h3, h4):last-child {
+    text-wrap: wrap;
   }
   .markdown h1 {
     font-size: 1.35em;
