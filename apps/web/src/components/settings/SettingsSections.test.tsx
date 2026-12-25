@@ -49,6 +49,20 @@ test('Appearance applies at once: theme, contrast, font, and text size land on <
   expect(usePrefs.getState().steps).toBe('verbose')
 })
 
+test('Font offers Inter beside Google Sans and System', () => {
+  render(<AppearanceSection />)
+  const font = within(screen.getByRole('radiogroup', { name: 'Font' }))
+  expect(font.getAllByRole('radio').map((option) => option.textContent)).toEqual([
+    'Default',
+    'Google Sans',
+    'Inter',
+    'System',
+  ])
+  fireEvent.click(font.getByRole('radio', { name: 'Inter' }))
+  expect(usePrefs.getState().font).toBe('inter')
+  expect(localStorage.getItem('agent-desk.font')).toBe('inter')
+})
+
 test('the segmented control moves its choice with the arrow keys', () => {
   render(<AppearanceSection />)
   const steps = screen.getByRole('radiogroup', { name: 'Conversation steps' })
