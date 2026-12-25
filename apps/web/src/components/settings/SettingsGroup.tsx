@@ -4,7 +4,8 @@ import { cn } from '@/lib/utils'
 
 /**
  * A soft gray card of rows with an optional small label above it and a note below it.
- * Rows are separated by hairlines inset to the card's padding.
+ * On desktop rows are set apart by space alone: 24px between rows against 4px inside one. Phones keep the inset
+ * hairlines, as in iOS Settings.
  */
 export function SettingsGroup({
   title,
@@ -26,7 +27,7 @@ export function SettingsGroup({
         </h2>
       ) : null}
       <div className="smooth-surface rounded-(--radius-card) px-[17px] py-px">
-        <div className="divide-y divide-border-subtle">{children}</div>
+        <div className="max-md:divide-y max-md:divide-border-subtle">{children}</div>
       </div>
       {footer ? (
         <div className="mt-2 px-2 text-xs leading-relaxed text-pretty text-muted-foreground max-md:px-1 max-md:text-footnote">
@@ -48,7 +49,7 @@ export function SettingsRow({ label, hint, children }: { label: ReactNode; hint?
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-3 sm:flex-nowrap sm:gap-6">
       <div className="min-w-0 flex-[1_1_8rem]">
         <div className="text-sm leading-5 font-medium text-foreground max-md:text-body max-md:font-normal">{label}</div>
-        {hint ? <div className={cn('mt-0.5 hidden sm:block', hintClass)}>{hint}</div> : null}
+        {hint ? <div className={cn('mt-1 hidden sm:block', hintClass)}>{hint}</div> : null}
       </div>
       {children ? <div className="min-w-0 shrink-0 sm:max-w-[55%] sm:text-right">{children}</div> : null}
       {hint ? <div className={cn('order-last basis-full sm:hidden', hintClass)}>{hint}</div> : null}
