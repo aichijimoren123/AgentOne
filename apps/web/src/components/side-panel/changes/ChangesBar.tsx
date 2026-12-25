@@ -93,7 +93,7 @@ export function ChangesBar({
                   className="h-8 gap-2"
                   onClick={() => onView({ mode: 'turn', sessionId: view.sessionId, turnId: turn.id })}
                 >
-                  <span className="w-5 shrink-0 text-[11.5px] text-muted-foreground tabular-nums">
+                  <span className="w-5 shrink-0 text-[12px] text-muted-foreground tabular-nums">
                     {turns.length - index}
                   </span>
                   <span className="min-w-0 flex-1 truncate">{turn.prompt}</span>
@@ -121,7 +121,7 @@ export function ChangesBar({
       </DropdownMenu>
 
       {git ? (
-        <span className="shrink-0 text-[12.5px] tabular-nums">
+        <span className="shrink-0 text-[13px] tabular-nums">
           <span className="text-success">+{formatCount(git.additions)}</span>{' '}
           <span className="text-destructive">−{formatCount(git.deletions)}</span>
         </span>

@@ -177,9 +177,9 @@ export function HostsPage() {
                 <Monitor className="size-5" aria-hidden="true" />
               </div>
               <h2 className="mt-4 text-base font-semibold tracking-tight">No hosts bound yet</h2>
-              <p className="mt-1.5 max-w-[52ch] text-[13.5px] leading-relaxed text-muted-foreground">
+              <p className="mt-1.5 max-w-[52ch] text-sm leading-relaxed text-muted-foreground">
                 Add your Mac, dev box, or Linux server. This hub generates a one-time{' '}
-                <code className="font-mono text-[12.5px] text-foreground">--code</code> command so the machine saves its
+                <code className="font-mono text-[13px] text-foreground">--code</code> command so the machine saves its
                 own credential and reconnects automatically.
               </p>
               <div className="mt-5 flex flex-wrap items-center gap-2.5">
@@ -219,7 +219,7 @@ export function HostsPage() {
                       <OnlineDot online={terminal.online} className="size-2.5" />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate text-[14.5px] font-medium text-foreground">{terminal.label}</span>
+                          <span className="truncate text-sm font-medium text-foreground">{terminal.label}</span>
                           <Badge
                             variant={terminal.online ? 'secondary' : 'outline'}
                             className={cn(
@@ -230,9 +230,9 @@ export function HostsPage() {
                             {terminal.online ? 'Online' : 'Offline'}
                           </Badge>
                         </div>
-                        <p className="mt-0.5 truncate text-[12.5px] text-muted-foreground tabular-nums">{meta}</p>
+                        <p className="mt-0.5 truncate text-[12px] text-muted-foreground tabular-nums">{meta}</p>
                       </div>
-                      <span className="hidden text-[12.5px] text-muted-foreground sm:inline">
+                      <span className="hidden text-[12px] text-muted-foreground sm:inline">
                         {terminal.online ? 'Open' : 'Unavailable'}
                       </span>
                       <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />

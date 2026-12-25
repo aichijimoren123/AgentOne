@@ -46,7 +46,7 @@ export function AgentPluginPreviewBody({ preview }: { preview: AgentPluginPrevie
           </div>
           {preview.alreadyInstalled ? <SourceTag>Installed</SourceTag> : null}
         </div>
-        <div className="mt-2 flex flex-wrap gap-3 text-[11.5px] text-muted-foreground">
+        <div className="mt-2 flex flex-wrap gap-3 text-[12px] text-muted-foreground">
           <span>{plugin.counts.skills} skills</span>
           <span>{plugin.counts.mcpServers} MCP servers</span>
           <span>{plugin.counts.hooks} hooks</span>
@@ -86,7 +86,7 @@ export function AgentPluginPreviewBody({ preview }: { preview: AgentPluginPrevie
 
       {plugin.hooks.length > 0 ? (
         <div className="rounded-xl border border-warning/40 bg-warning-subtle p-3.5">
-          <div className="flex items-center gap-2 text-[12.5px] font-medium text-warning">
+          <div className="flex items-center gap-2 text-[13px] font-medium text-warning">
             <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
             Hooks run locally on this terminal
           </div>
@@ -95,7 +95,7 @@ export function AgentPluginPreviewBody({ preview }: { preview: AgentPluginPrevie
             {plugin.hooks.map((hook, idx) => (
               <li key={idx} className="rounded-lg border border-border-subtle bg-card px-2.5 py-2 text-[12px]">
                 <p className="font-medium">{hookEventLabel(hook.event)}</p>
-                <p className="mt-0.5 font-mono text-[11.5px] break-all text-muted-foreground">
+                <p className="mt-0.5 font-mono text-[12px] break-all text-muted-foreground">
                   {hook.command}
                   {hook.args.length ? ` ${hook.args.join(' ')}` : ''}
                 </p>
@@ -114,7 +114,7 @@ export function AgentPluginPreviewBody({ preview }: { preview: AgentPluginPrevie
                 <span className="font-medium">
                   {server.name} ({server.transport})
                 </span>
-                <span className="font-mono text-[11.5px] break-all text-muted-foreground">
+                <span className="font-mono text-[12px] break-all text-muted-foreground">
                   {server.transport === 'http'
                     ? server.url
                     : `${server.command ?? ''}${server.args?.length ? ` ${server.args.join(' ')}` : ''}`}

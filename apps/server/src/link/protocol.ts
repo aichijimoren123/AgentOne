@@ -21,6 +21,11 @@ export const CHUNK_BYTES = 256 * 1024
 export const GZIP_MIN_BYTES = 1024
 /** Maximum concurrent requests in flight per terminal link (overload backpressure). */
 export const MAX_INFLIGHT = 256
+/**
+ * How much of a request body may wait in the hub's socket before it holds back the rest. Bun drops what goes over
+ * its own limit (16 MB) without an error, and everything else on the link, pongs included, waits behind it.
+ */
+export const BODY_WINDOW_BYTES = 1024 * 1024
 /** Maximum forwarded request body size. */
 export const MAX_REQUEST_BODY = 64 * 1024 * 1024
 

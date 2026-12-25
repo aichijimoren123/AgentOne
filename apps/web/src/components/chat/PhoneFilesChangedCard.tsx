@@ -32,7 +32,7 @@ export function PhoneFilesChangedCard({ changes, turn }: { changes: TurnChanges;
     <>
       <section
         aria-label={`${files.length} ${files.length === 1 ? 'file' : 'files'} changed`}
-        className="overflow-hidden rounded-(--radius-card) border border-border bg-card shadow-(--shadow-card)"
+        className="smooth-surface overflow-hidden rounded-(--radius-card) p-px shadow-(--shadow-card)"
       >
         <button
           type="button"

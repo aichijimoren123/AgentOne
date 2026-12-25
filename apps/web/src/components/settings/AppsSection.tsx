@@ -171,7 +171,7 @@ function Group({
   return (
     <section className="mt-6">
       <h2 className="px-2 pb-1.5 text-sm font-semibold">{title}</h2>
-      <div className="rounded-(--radius-card) border border-border bg-card px-2">
+      <div className="smooth-surface rounded-(--radius-card) px-[9px] py-px">
         <ul className="divide-y divide-border-subtle">
           {items.map((item) => (
             <li key={item.id} className="flex items-center gap-3 py-2.5">
@@ -192,9 +192,9 @@ function Group({
                     ) : null}
                   </span>
                   {item.description ? (
-                    <span className="line-clamp-1 text-[12.5px] text-muted-foreground">{item.description}</span>
+                    <span className="line-clamp-1 text-[12px] text-muted-foreground">{item.description}</span>
                   ) : null}
-                  {item.error ? <span className="block text-[12.5px] text-destructive">{item.error}</span> : null}
+                  {item.error ? <span className="block text-[12px] text-destructive">{item.error}</span> : null}
                 </span>
               </button>
               <Button
@@ -311,7 +311,7 @@ function AppDialog({
         </div>
       ) : null}
       {mcp && mcp.tools.length > 0 ? (
-        <ul className="max-h-40 overflow-y-auto rounded-lg border border-border-subtle px-3 py-1 text-[12.5px]">
+        <ul className="max-h-40 overflow-y-auto rounded-lg border border-border-subtle px-3 py-1 text-[13px]">
           {mcp.tools.map((tool) => (
             <li key={tool} className="border-b border-border-subtle py-1 last:border-b-0">
               {tool}
@@ -423,7 +423,7 @@ function TokenDialog({
           href="https://github.com/settings/personal-access-tokens/new"
           target="_blank"
           rel="noreferrer"
-          className="mt-2 inline-flex items-center gap-1 text-[12.5px] text-accent-blue"
+          className="mt-2 inline-flex items-center gap-1 text-[13px] text-accent-blue"
         >
           Create a token <ExternalLink className="size-3.5" aria-hidden="true" />
         </a>

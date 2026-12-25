@@ -18,7 +18,17 @@ import {
 import { useAuth } from '@/state/auth-context'
 import { useTerminals } from '@/state/terminal-context'
 import type { ModelOption } from '@/types'
-import { plural, setupHint, sourceHint, useEnabledModels, useProviders, useSaveKey } from './models-data'
+import {
+  NO_VIDEO_MODEL_HINT,
+  plural,
+  setupHint,
+  sourceHint,
+  useEnabledModels,
+  useProviders,
+  useSaveKey,
+  useVideoModels,
+  VIDEO_MODEL_HINT,
+} from './models-data'
 import { PhoneBarSlot } from './PhoneBarSlot'
 import { usePhoneSheetNav } from './phone-sheet-nav'
 
@@ -31,6 +41,7 @@ export function PhoneModels({ subpath }: { subpath: string }) {
   const [page, id, rest] = subpath.split('/')
   if (page === 'default') return <DefaultModelPage />
   if (page === 'enabled') return <EnabledModelsPage />
+  if (page === 'video') return <VideoModelPage />
   if (page === 'add' && id) return <KeyPage providerId={id} after={2} />
   if (page === 'add') return <AddProviderPage />
   if (page === 'provider' && id && rest === 'key') return <KeyPage providerId={id} after={1} />
@@ -42,6 +53,7 @@ function ModelsHome() {
   const nav = usePhoneSheetNav()
   const { providers, error } = useProviders()
   const { allModels, defaultModel, modelsLoaded, enabledCount } = useEnabledModels()
+  const { videoModels, activeName } = useVideoModels()
   const configured = providers?.filter((provider) => provider.configured) ?? []
   const defaultName = allModels.find((model) => model.id === defaultModel)?.name
 
@@ -64,6 +76,13 @@ function ModelsHome() {
             }
             onClick={() => nav.push('enabled', 'Models')}
           />
+          {videoModels ? (
+            <PhoneNavRow
+              title="Video Model"
+              value={videoModels.chosen ? activeName : activeName ? 'Automatic' : 'None'}
+              onClick={() => nav.push('video', 'Video Model')}
+            />
+          ) : null}
         </PhoneGroup>
       ) : null}
 
@@ -104,6 +123,46 @@ function KeysNote() {
       ) : null}{' '}
       and are never shown again.
     </>
+  )
+}
+
+/** The models that take video, to pick the one that watches for the agent. Choosing goes back. */
+function VideoModelPage() {
+  const nav = usePhoneSheetNav()
+  const { videoModels, activeName, choose, error } = useVideoModels()
+  const pick = (id: string | null) =>
+    void choose(id).then((saved) => {
+      if (saved) nav.back()
+    })
+
+  return (
+    <PhonePage>
+      {videoModels && videoModels.models.length > 0 ? (
+        <PhoneGroup label="Video Model" footer={VIDEO_MODEL_HINT}>
+          <PhoneCheckRow
+            title="Automatic"
+            subtitle={videoModels.chosen ? undefined : (activeName ?? undefined)}
+            selected={videoModels.chosen === null}
+            onClick={() => pick(null)}
+          />
+          {videoModels.models.map((model) => (
+            <PhoneCheckRow
+              key={model.id}
+              title={model.name}
+              subtitle={model.provider}
+              selected={model.id === videoModels.chosen}
+              onClick={() => pick(model.id)}
+            />
+          ))}
+        </PhoneGroup>
+      ) : null}
+      {videoModels?.models.length === 0 ? (
+        <PhoneGroup label="Video Model">
+          <PhoneInfoRow title={NO_VIDEO_MODEL_HINT} />
+        </PhoneGroup>
+      ) : null}
+      {error ? <PhoneFormNote tone="error">{error}</PhoneFormNote> : null}
+    </PhonePage>
   )
 }
 

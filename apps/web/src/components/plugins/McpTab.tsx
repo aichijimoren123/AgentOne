@@ -368,7 +368,7 @@ function McpDetail({
               <DialogDescription>{server.description ?? subtitle(server)}</DialogDescription>
             </DialogHeader>
 
-            <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-2 text-[12.5px]">
+            <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-2 text-[13px]">
               <dt className="text-muted-foreground">Config</dt>
               <dd className="font-mono text-[12px] break-all">{server.source}</dd>
               <dt className="text-muted-foreground">{server.transport === 'http' ? 'URL' : 'Command'}</dt>
@@ -390,12 +390,12 @@ function McpDetail({
             </dl>
 
             {server.error && server.state !== 'connected' ? (
-              <pre className="max-h-40 overflow-auto rounded-lg bg-destructive/5 px-3 py-2 font-mono text-[11.5px] whitespace-pre-wrap text-destructive">
+              <pre className="max-h-40 overflow-auto rounded-lg bg-destructive/5 px-3 py-2 font-mono text-[12px] whitespace-pre-wrap text-destructive">
                 {server.error}
               </pre>
             ) : null}
             {server.transport === 'http' && server.oauth ? (
-              <p className="rounded-lg bg-muted px-3 py-2 text-[12.5px]">
+              <p className="rounded-lg bg-muted px-3 py-2 text-[13px]">
                 {server.signedIn
                   ? 'Signed in on this machine. Tokens are stored in pi’s mcp-auth.json; they are never shown here.'
                   : 'This server signs in with OAuth. Approve it in the browser; nothing is stored in mcp.json.'}
@@ -407,7 +407,7 @@ function McpDetail({
                 <p className="mb-1.5 text-[12px] text-muted-foreground">{server.tools.length} tools</p>
                 <ul className="flex max-h-48 flex-wrap gap-1.5 overflow-auto">
                   {server.tools.map((tool) => (
-                    <li key={tool.name} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11.5px]">
+                    <li key={tool.name} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px]">
                       {tool.name}
                       {tool.exposure !== server.exposure ? (
                         <span className="ml-1 text-muted-foreground">({EXPOSURE_LABEL[tool.exposure]})</span>

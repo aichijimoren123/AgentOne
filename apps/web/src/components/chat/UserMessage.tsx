@@ -38,7 +38,7 @@ export function UserMessage({ message }: { message: Message }) {
           {message.blocked.reason ? `: ${message.blocked.reason}` : ''}
         </p>
       ) : null}
-      <ExpandBody message={message} />
+      <ExpandBody message={message} className="-mt-1 ml-0 self-end touch:mt-0" />
     </>
   )
 }

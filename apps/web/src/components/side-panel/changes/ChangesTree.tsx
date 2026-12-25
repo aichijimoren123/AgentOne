@@ -66,7 +66,7 @@ export function ChangesTree({ files, activePath, onOpen }: ChangesTreeProps) {
             onOpen={onOpen}
           />
         ) : null}
-        {shown.length === 0 ? <p className="px-4 py-2 text-[12.5px] text-muted-foreground">No files match.</p> : null}
+        {shown.length === 0 ? <p className="px-4 py-2 text-[13px] text-muted-foreground">No files match.</p> : null}
       </div>
     </div>
   )
@@ -118,7 +118,7 @@ function Children({
       >
         <FileIcon name={node.name} />
         <span className={cn('min-w-0 flex-1 truncate', statusTone(node.file.status))}>{node.name}</span>
-        <span className="shrink-0 text-[11.5px] tabular-nums">
+        <span className="shrink-0 text-[12px] tabular-nums">
           {node.file.additions ? <span className="text-success">+{formatCount(node.file.additions)}</span> : null}
           {node.file.deletions ? (
             <span className="ml-1 text-destructive">−{formatCount(node.file.deletions)}</span>

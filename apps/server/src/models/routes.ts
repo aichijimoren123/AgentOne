@@ -2,7 +2,7 @@ import { readJsonBody as readJson } from '../http/body.ts'
 import type { App, Services } from '../http/context.ts'
 
 /** Models the picker offers, the default one, and provider credentials. */
-export function mountModelRoutes(app: App, { hub, models }: Services) {
+export function mountModelRoutes(app: App, { hub, models, videoModels }: Services) {
   app.get('/api/models', async (c) => c.json(await models.listModels()))
 
   app.get('/api/providers', async (c) => c.json({ providers: await models.listProviders() }))
@@ -42,5 +42,17 @@ export function mountModelRoutes(app: App, { hub, models }: Services) {
     await models.setDefaultModel(id)
     hub.broadcast({ type: 'models' })
     return c.json(await models.listModels())
+  })
+
+  // The model that watches videos for `watch_video`; null is Automatic.
+  app.get('/api/models/video', async (c) => c.json(await videoModels.describe()))
+
+  app.put('/api/models/video', async (c) => {
+    const body = await readJson(c)
+    const id = body?.id
+    if (id !== null && typeof id !== 'string') return c.json({ error: 'Pick a model, or null for Automatic.' }, 400)
+    if (!(await videoModels.choose(id))) return c.json({ error: `${id} does not take video.` }, 400)
+    hub.broadcast({ type: 'models' })
+    return c.json(await videoModels.describe())
   })
 }
