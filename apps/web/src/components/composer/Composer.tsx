@@ -243,7 +243,9 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
     : isNew || phoneOpen || hasContent || hasAttachments || error !== null
   // The page closed under an open picker (the system Back): the picker goes with it.
   if (newChatPage && !newChatPage.open && modelOpen) setModelOpen(false)
-  const keyboardInset = useKeyboardInset(isPhone && phoneExpanded)
+  // Keep keyboard tracking live while the New Chat page is still animating closed so the composer does not
+  // teleport to the bottom the instant Close is tapped before the software keyboard has dismissed.
+  const keyboardInset = useKeyboardInset(isPhone && (phoneExpanded || Boolean(newChatPage?.shown)))
 
   const query = slashQuery(draft)
   const slashOpen = query !== null && !(slashDismissed?.key === draftKey && slashDismissed.text === draft)
@@ -719,14 +721,16 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
     [cancelSettle],
   )
 
+  const pageOwnsClosing = newChatPage !== undefined
   /**
    * React 19 ref callback for the phone form: subscribes to outside taps only while the card is open,
-   * with automatic cleanup and zero `useEffect` state chains.
+   * with automatic cleanup and zero `useEffect` state chains. On `newChatPage` the whole page owns closing
+   * (Close / Back / Escape), so tapping outside the card must not dismiss it.
    */
   const attachPhoneForm = useCallback(
     (node: HTMLFormElement | null) => {
       formRef.current = node
-      if (!node || !isPhone || !phoneOpen) return
+      if (!node || !isPhone || !phoneOpen || pageOwnsClosing) return
       const onOutsidePointerDown = (event: PointerEvent) => {
         if (node.contains(event.target as Node)) return
         if (document.querySelector('[role="dialog"]')) return
@@ -739,7 +743,7 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
         cancelSettle()
       }
     },
-    [cancelSettle, isPhone, phoneOpen, settlePhone],
+    [cancelSettle, isPhone, pageOwnsClosing, phoneOpen, settlePhone],
   )
 
   // iOS puts the keyboard away without blurring the field (its own dismiss key, or dragging it down), so the
@@ -763,6 +767,7 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
   }
 
   function onPhoneBlur(event: FocusEvent<HTMLTextAreaElement>) {
+    if (newChatPage) return
     const next = event.relatedTarget as Node | null
     if (next && formRef.current?.contains(next)) return
     settlePhone()
