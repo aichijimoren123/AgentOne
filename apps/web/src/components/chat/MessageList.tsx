@@ -32,6 +32,8 @@ import { WorkingStatus } from './WorkingStatus'
  * patched in patches/@shadcn%2Freact@0.3.1.patch), so it stays in focus even after scrolling away and
  * back, or when its work trace folds up. A chat opens on its last question (`last-anchor`), or at the
  * end when that last turn fits on screen.
+ * On a phone, tapping the message field leaves the list exactly where it is: the composer and the keyboard rise over
+ * it, even at the end, where the list would otherwise follow its shrinking bottom edge. Back at rest, it follows again.
  * All intermediate work within a turn folds into a Whole Turn `Trace` ("Worked for …"), with the
  * final reply prose below it.
  */
@@ -82,7 +84,11 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
       scrollPreviousItemPeek={64}
     >
       <MessageScroller className="min-h-0 flex-1">
-        <MessageScrollerViewport aria-label="Conversation">
+        <MessageScrollerViewport
+          aria-label="Conversation"
+          // On a phone the composer and the keyboard cover the messages; they never push them up (scroller patch).
+          data-hold-while-typing={isPhone ? '' : undefined}
+        >
           <MessageScrollerContent
             aria-busy={isWorking}
             data-opening-settle={openingSettle ? '' : undefined}
@@ -146,7 +152,11 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
           </p>
         )}
         <TranscriptOutline entries={outline.entries} ownerOf={outline.ownerOf} />
-        <MessageScrollerButton className="size-8 rounded-full touch:after:absolute touch:after:-inset-1.5 border border-border-strong bg-card shadow-(--shadow-card) hover:bg-surface-subtle" />
+        <MessageScrollerButton
+          // On a phone the message keeps focus: iOS would move it here, and the keyboard would go mid-scroll.
+          onMouseDown={isPhone ? (event) => event.preventDefault() : undefined}
+          className="size-8 rounded-full touch:after:absolute touch:after:-inset-1.5 border border-border-strong bg-card shadow-(--shadow-card) hover:bg-surface-subtle"
+        />
       </MessageScroller>
     </MessageScrollerProvider>
   )
