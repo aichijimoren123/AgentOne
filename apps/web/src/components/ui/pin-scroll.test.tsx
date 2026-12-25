@@ -332,6 +332,149 @@ test('shrinking the viewport in free-scrolling mode does not shrink the bottom s
   }
 })
 
+test('typing on a phone holds the messages at the end while the keyboard covers them, then follows the end again', async () => {
+  const restoreGeometry = mockTranscriptGeometry()
+  const resizes = installFlushableResizeObserver()
+  const end = mockScrollEnd()
+  const isViewport = (el: Element) => (el as HTMLElement).dataset?.slot === 'message-scroller-viewport'
+  const resizeTo = async (height: number) => {
+    viewportHeight = height
+    resizes.flush(isViewport)
+    await flushFrames()
+  }
+  try {
+    const view = render(<TypingTranscript hold />)
+    await resizeTo(640)
+    const viewport = document.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!
+    expect(viewport.scrollTop).toBe(end.height - 640)
+    view.getByLabelText('Message').focus()
+
+    await resizeTo(584)
+    await resizeTo(253)
+    expect(viewport.scrollTop).toBe(end.height - 640)
+    // Nearly back: still not a scroll, or the messages twitch as the card settles.
+    await resizeTo(635)
+    expect(viewport.scrollTop).toBe(end.height - 640)
+    await resizeTo(640)
+    expect(viewport.scrollTop).toBe(end.height - 640)
+
+    // At rest at the end, a longer reply is followed as before.
+    end.height += 300
+    resizes.flush()
+    await flushFrames()
+    expect(viewport.scrollTop).toBe(end.height - 640)
+  } finally {
+    viewportHeight = 640
+    end.restore()
+    resizes.restore()
+    restoreGeometry()
+  }
+})
+
+test('without the hold, or with no field focused, the end is followed when the viewport shrinks', async () => {
+  const restoreGeometry = mockTranscriptGeometry()
+  const resizes = installFlushableResizeObserver()
+  const end = mockScrollEnd()
+  try {
+    for (const { hold, focus } of [
+      { hold: false, focus: true },
+      { hold: true, focus: false },
+    ]) {
+      viewportHeight = 640
+      const view = render(<TypingTranscript hold={hold} />)
+      resizes.flush()
+      await flushFrames()
+      if (focus) view.getByLabelText('Message').focus()
+      viewportHeight = 400
+      resizes.flush()
+      await flushFrames()
+      const viewport = view.container.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!
+      expect(viewport.scrollTop).toBe(end.height - 400)
+      cleanup()
+    }
+  } finally {
+    viewportHeight = 640
+    end.restore()
+    resizes.restore()
+    restoreGeometry()
+  }
+})
+
+test('typing on a phone keeps the room under a pinned question, so putting the keyboard away moves nothing', async () => {
+  const restoreGeometry = mockTranscriptGeometry()
+  const resizes = installFlushableResizeObserver()
+  const field = document.body.appendChild(document.createElement('textarea'))
+  const isViewport = (el: Element) => (el as HTMLElement).dataset?.slot === 'message-scroller-viewport'
+  try {
+    render(<OpeningTranscript />)
+    const viewport = document.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!
+    viewport.dataset.holdWhileTyping = ''
+    resizes.flush(isViewport)
+    await flushFrames()
+    const spacer = document.querySelector<HTMLElement>('[data-message-scroller-spacer]')!
+    const roomNow = () => Number.parseInt(spacer.style.height, 10)
+    const room = roomNow()
+    const top = viewport.scrollTop
+    expect(room).toBeGreaterThan(0)
+    expect(viewport.hasAttribute('data-anchored')).toBe(true)
+
+    field.focus()
+    // The card settles in steps under a pixel, and a reply can grow while you type (every observer runs).
+    for (const height of [584, 253.4, 253.1, 253, 630.6, 640]) {
+      viewportHeight = height
+      resizes.flush(isViewport)
+      await flushFrames()
+      resizes.flush()
+      await flushFrames()
+      // Never less, or iOS clamps the scroll for a frame; rounding may add a pixel.
+      expect(roomNow()).toBeGreaterThanOrEqual(room)
+      expect(roomNow()).toBeLessThanOrEqual(room + 1)
+      expect(viewport.scrollTop).toBe(top)
+    }
+    expect(viewport.hasAttribute('data-anchored')).toBe(true)
+  } finally {
+    viewportHeight = 640
+    field.remove()
+    resizes.restore()
+    restoreGeometry()
+  }
+})
+
+function TypingTranscript({ hold }: { hold: boolean }) {
+  return (
+    <>
+      <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollPreviousItemPeek={64}>
+        <MessageScroller>
+          <MessageScrollerViewport data-hold-while-typing={hold ? '' : undefined}>
+            <MessageScrollerContent>
+              <MessageScrollerItem messageId="a" scrollAnchor>
+                Question
+              </MessageScrollerItem>
+              <MessageScrollerItem messageId="b">Reply</MessageScrollerItem>
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+        </MessageScroller>
+      </MessageScrollerProvider>
+      <textarea aria-label="Message" />
+    </>
+  )
+}
+
+/** Gives the viewport a scroll height the test can grow; happy-dom has no layout. */
+function mockScrollEnd() {
+  const owner = HTMLElement.prototype
+  const original = Object.getOwnPropertyDescriptor(owner, 'scrollHeight')
+  const end = {
+    height: 2000,
+    restore() {
+      if (original) Object.defineProperty(owner, 'scrollHeight', original)
+      else Reflect.deleteProperty(owner, 'scrollHeight')
+    },
+  }
+  Object.defineProperty(owner, 'scrollHeight', { configurable: true, get: () => end.height })
+  return end
+}
+
 function ExpandableTranscript() {
   const [open, setOpen] = useState(false)
   return (
@@ -429,7 +572,7 @@ function mockTranscriptGeometry() {
   Object.defineProperty(owner, 'clientHeight', {
     configurable: true,
     get() {
-      if (this.dataset?.slot === 'message-scroller-viewport') return viewportHeight
+      if (this.dataset?.slot === 'message-scroller-viewport') return Math.round(viewportHeight)
       if (originalHeight?.get) return originalHeight.get.call(this) as number
       return 0
     },

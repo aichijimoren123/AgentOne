@@ -188,6 +188,39 @@ test('putting the phone keyboard away lets the message go, so Back needs one tap
   expect(screen.getByRole('button', { name: 'Follow up…' })).toBeTruthy()
 })
 
+test('a tap outside closes the card; scrolling the messages, or the arrow to their end, keeps it and the keyboard', async () => {
+  renderComposer()
+  const outside = document.body.appendChild(document.createElement('div'))
+  const arrow = document.body.appendChild(document.createElement('button'))
+  arrow.dataset.slot = 'message-scroller-button'
+  const at = (y: number) => ({ pointerId: 1, clientX: 100, clientY: y })
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))
+    expect(document.activeElement).toBe(message())
+
+    // The browser takes the finger over to scroll and cancels the pointer.
+    fireEvent.pointerDown(outside, at(200))
+    fireEvent.pointerCancel(outside, at(180))
+    // A drag on something that does not scroll ends in a pointerup, far from where it began.
+    fireEvent.pointerDown(outside, at(200))
+    fireEvent.pointerUp(outside, at(120))
+    fireEvent.pointerDown(arrow, at(200))
+    fireEvent.pointerUp(arrow, at(200))
+    await wait(150)
+    expect(document.activeElement).toBe(message())
+    expect(frame().dataset.expanded).toBe('true')
+
+    fireEvent.pointerDown(outside, at(200))
+    fireEvent.pointerUp(outside, at(202))
+    await wait(20)
+    expect(document.activeElement).not.toBe(message())
+    expect(frame().dataset.expanded).toBe('false')
+  } finally {
+    outside.remove()
+    arrow.remove()
+  }
+})
+
 test('a draft stays, unfocused, when the phone keyboard goes away', async () => {
   const { keyboard } = installViewport()
   renderComposer()

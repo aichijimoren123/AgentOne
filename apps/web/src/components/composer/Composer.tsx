@@ -70,6 +70,8 @@ import { appsPathForServer, appsSubpathForServer } from '@/components/settings/a
 import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type SlashItem } from './slash-commands'
 
 const MAX_IMAGES = 6
+/** A finger that moved further than this was dragging, not tapping. */
+const TAP_SLOP_PX = 10
 
 /**
  * Desktop: a white card with a tinted tab tucked behind its top edge. The tab holds the project and branch
@@ -246,6 +248,12 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
   // Keep keyboard tracking live while the New Chat page is still animating closed so the composer does not
   // teleport to the bottom the instant Close is tapped before the software keyboard has dismissed.
   const keyboardInset = useKeyboardInset(isPhone && (phoneExpanded || Boolean(newChatPage?.shown)))
+  // With the keyboard up, iOS drags the whole page by a field that has nothing to scroll. Only a long draft pans.
+  useLayoutEffect(() => {
+    const node = textareaRef.current
+    if (!isPhone || !node) return
+    node.style.touchAction = node.scrollHeight > node.clientHeight ? 'pan-y pinch-zoom' : 'pinch-zoom'
+  }, [draft, isPhone, phoneExpanded])
 
   const query = slashQuery(draft)
   const slashOpen = query !== null && !(slashDismissed?.key === draftKey && slashDismissed.text === draft)
@@ -731,15 +739,35 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
     (node: HTMLFormElement | null) => {
       formRef.current = node
       if (!node || !isPhone || !phoneOpen || pageOwnsClosing) return
+      // A tap, not a press: the browser cancels the pointer once it scrolls, and scrolling the messages up from
+      // under the card and the keyboard keeps both open. So does the arrow that jumps to the end.
+      let pressed: { id: number; x: number; y: number } | null = null
       const onOutsidePointerDown = (event: PointerEvent) => {
-        if (node.contains(event.target as Node)) return
-        if (document.querySelector('[role="dialog"]')) return
+        const target = event.target as Element
+        const kept = node.contains(target) || target.closest?.('[data-slot="message-scroller-button"]')
+        pressed =
+          kept || document.querySelector('[role="dialog"]')
+            ? null
+            : { id: event.pointerId, x: event.clientX, y: event.clientY }
+      }
+      const onOutsidePointerUp = (event: PointerEvent) => {
+        if (pressed?.id !== event.pointerId) return
+        const moved = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y)
+        pressed = null
+        if (moved > TAP_SLOP_PX) return
         textareaRef.current?.blur()
         settlePhone(0)
       }
+      const onPointerCancel = () => {
+        pressed = null
+      }
       document.addEventListener('pointerdown', onOutsidePointerDown, true)
+      document.addEventListener('pointerup', onOutsidePointerUp, true)
+      document.addEventListener('pointercancel', onPointerCancel, true)
       return () => {
         document.removeEventListener('pointerdown', onOutsidePointerDown, true)
+        document.removeEventListener('pointerup', onOutsidePointerUp, true)
+        document.removeEventListener('pointercancel', onPointerCancel, true)
         cancelSettle()
       }
     },
