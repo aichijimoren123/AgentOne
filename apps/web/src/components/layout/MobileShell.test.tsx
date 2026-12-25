@@ -238,7 +238,7 @@ test('the session-list composer expands in place into one card and sends from th
   expect(bar.tagName).toBe('BUTTON')
   // Same surface as the chat page: the pill's radius is half its 50px height, not rounded-full.
   expect(shell?.className).toContain('rounded-[25px]')
-  expect(shell?.className).toContain('bg-card')
+  expect(shell?.className).toContain('phone-composer-glass')
   expect(shell?.className).toContain('border')
   expect(shell?.className).not.toContain('shadow-')
 
@@ -379,7 +379,9 @@ test('New Chat opens over the list with the keyboard’s field focused, and the 
   expect(document.activeElement).toBe(field)
   expect(screen.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/ })).toBeTruthy()
   const place = document.querySelector<HTMLElement>('[data-slot="new-chat-place"]')!
-  expect(within(place).getByText('Studio Mac')).toBeTruthy()
+  // The computer is in the page's top bar, right after Close; the row above the composer is the project's.
+  expect(within(place).queryByText('Studio Mac')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Close composer' }).nextElementSibling?.textContent).toBe('Studio Mac')
   expect(within(place).getByRole('button', { name: 'App' })).toBeTruthy()
   expect(window.history.state).toEqual({ mobileStack: 'sessions', newChat: 1 })
 
@@ -414,7 +416,7 @@ test('#/new is the same New Chat page: Close, the greeting, and the composer ope
   expect(document.querySelector('[data-phone-chat-bar]')).toBeNull()
   expect(screen.getByText('What should we work on?')).toBeTruthy()
   expect(document.querySelector('[data-phone-composer]')?.getAttribute('data-expanded')).toBe('true')
-  expect(document.querySelector('[data-slot="new-chat-place"]')?.textContent).toContain('Studio Mac')
+  expect(screen.getByRole('button', { name: 'Close composer' }).nextElementSibling?.textContent).toBe('Studio Mac')
 })
 
 test('search filters this host by title and opens the matching session', async () => {

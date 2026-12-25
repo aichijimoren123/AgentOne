@@ -138,6 +138,18 @@ test('in a thread the phone composer rests as one row: +, a stand-in for the mes
   expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
 })
 
+test('the card is glass shut and open, over messages that fade out below it', () => {
+  renderComposer()
+  expect(frame().className).toContain('phone-composer-glass')
+  expect(frame().className).not.toContain('bg-card')
+  const fade = document.querySelector('[data-composer-fade]')
+  expect(fade?.getAttribute('aria-hidden')).toBe('true')
+  expect(fade?.className).toContain('pointer-events-none')
+  fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))
+  expect(frame().dataset.expanded).toBe('true')
+  expect(frame().className).toContain('phone-composer-glass')
+})
+
 test('tapping the stand-in opens the card and focuses the message in the same tap; empty, it closes on blur', async () => {
   renderComposer()
   fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))

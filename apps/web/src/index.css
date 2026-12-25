@@ -139,6 +139,7 @@
   --color-hairline-composer-card: var(--hairline-composer-card);
   --color-composer: var(--composer);
   --color-composer-tab: var(--composer-tab);
+  --color-send: var(--send);
   --color-input: var(--input);
   --color-ring: var(--ring);
 
@@ -272,6 +273,11 @@
      vessel's white and the tab the tray; dark, both step up from the vessel so the composer reads as lifted. */
   --composer: #ffffff;
   --composer-tab: #fafafa;
+  /* Phones: the composer is frosted glass over whatever scrolls under it (DESIGN.md → Phone → Composer), a gray
+     that still reads as a card on a white page. Its send circle is X's blue; off, the same blue at half. */
+  --composer-glass: rgb(238 238 240 / 0.7);
+  --composer-glass-edge: rgb(10 10 12 / 0.1);
+  --send: #1d9bf0;
   --input: rgb(10 10 12 / 0.12);
   --ring: #2563eb;
 
@@ -359,6 +365,8 @@
   --hairline-composer-card: rgb(237 237 239 / 0.09);
   --composer: #2a2a2d;
   --composer-tab: #212124;
+  --composer-glass: rgb(36 36 39 / 0.66);
+  --composer-glass-edge: rgb(237 237 239 / 0.14);
   --input: rgb(237 237 239 / 0.14);
   --ring: #5b93f7;
 
@@ -653,6 +661,44 @@ html.dark[data-contrast='more'] {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+}
+
+/* The phone composer's glass (DESIGN.md → Phone → Composer). Shut, the capsule paints it; open, `smooth-surface`
+   does, from the same two values. The blur sits on the element itself, so its `rounded-*` clips it everywhere. */
+.phone-composer-glass {
+  --smooth-fill: var(--composer-glass);
+  --smooth-edge: var(--composer-glass-edge);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  backdrop-filter: blur(24px) saturate(1.8);
+}
+.phone-composer-glass[data-expanded='false'] {
+  border-color: var(--composer-glass-edge);
+  background-color: var(--composer-glass);
+}
+html[data-contrast='more'] .phone-composer-glass {
+  --composer-glass: var(--composer);
+  --composer-glass-edge: var(--border-strong);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .phone-composer-glass {
+    --composer-glass: var(--composer);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* The transcript runs on behind the composer, so there is something under the glass. The list is a fixed length
+   longer than the room it has, and its content pads by the same length: every position the scroller works out
+   (the end, the pinned question, the hold while typing) comes out as if the list still ended at the composer. */
+[data-phone-thread] [data-under-composer] {
+  --under-composer: 26rem;
+  margin-bottom: calc(var(--under-composer) * -1);
+}
+[data-phone-thread] [data-under-composer] [data-slot='message-scroller-content'] {
+  padding-bottom: calc(var(--under-composer) + 1.5rem);
+}
+[data-phone-thread] [data-under-composer] [data-slot='message-scroller-button'] {
+  bottom: calc(var(--under-composer) + 1rem);
 }
 
 /* Touch feedback (DESIGN.md → Interaction → Touch). iOS draws its own grey flash over a tapped element;
