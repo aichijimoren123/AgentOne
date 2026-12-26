@@ -20,7 +20,7 @@ import { createAdminGate, type AdminCodeNotice } from './auth/admin.ts'
 import { insertMessage } from './chat/session-store.ts'
 import { countWrites, failWrites } from './fixtures/busy-db.ts'
 import { isAlive } from './shells/process-tree.ts'
-import type { DeviceDTO, MessageDTO, SessionDTO } from './types.ts'
+import { VERSION, type DeviceDTO, type MessageDTO, type SessionDTO } from './types.ts'
 
 type Desk = ReturnType<typeof createApp>
 
@@ -91,6 +91,7 @@ test('helpers trim titles and flatten tool results', () => {
 test('health is public and sessions are not', async () => {
   const health = await desk.app.request('/api/health')
   expect(health.status).toBe(200)
+  expect(await readJson(health)).toEqual({ ok: true, service: 'agent-desk', version: VERSION })
   const status = await desk.app.request('/auth/status')
   expect(await readJson(status)).toEqual({ authenticated: false, registrationOpen: true, mode: 'desk' })
   expect((await desk.app.request('/auth/me')).status).toBe(401)

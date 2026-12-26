@@ -1,9 +1,8 @@
 import type { ScheduleSpec } from './schedule/schedule.ts'
 import type { WakeHold } from './wake/wake-policy.ts'
-import pkg from '../package.json' with { type: 'json' }
 
-/** The desk's version, from `apps/server/package.json`: a release changes it there, nowhere else. */
-export const VERSION: string = pkg.version
+/** The desk's version: latest reachable `v[0-9]*` tag, else `apps/server/package.json`. See `version.ts`. */
+export { VERSION } from './version.ts'
 
 export type SessionStatus = 'working' | 'settled'
 /** How mutating tool calls in a user-driven turn are gated. `wake` turns ignore this and stay read-only. */

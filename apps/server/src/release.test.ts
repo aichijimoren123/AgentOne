@@ -19,8 +19,9 @@ import {
   VERSION_FILES,
 } from '../../../scripts/release.ts'
 import { VERSION } from './types.ts'
+import { packageFallbackVersion, resolveVersion, versionFromTag } from './version.ts'
 
-/** `bun run release` (AGENTS.md → 发版): the version bump, the notes, and the commit, tag and push. */
+/** `bun run release` (AGENTS.md → 发版): the notes, and the tag-only CalVer cut. */
 
 test('the next version: a bump, or an explicit newer one', () => {
   expect(nextVersion('0.9.1', 'patch')).toBe('0.9.2')
@@ -42,7 +43,10 @@ test('only the version field changes in a package.json', () => {
 })
 
 test('the server reports the version in its package.json', () => {
-  expect(VERSION).toBe(packageVersion(readFileSync(join(import.meta.dir, '../package.json'), 'utf8')))
+  const fallback = packageVersion(readFileSync(join(import.meta.dir, '../package.json'), 'utf8'))
+  expect(packageFallbackVersion()).toBe(fallback)
+  expect(VERSION).toBe(resolveVersion())
+  expect(VERSION.length).toBeGreaterThan(0)
 })
 
 test('the draft groups the commits by kind and leaves out what users do not see', () => {
@@ -208,8 +212,9 @@ describe('in a scratch repository', () => {
   })
 
   test('a release: bump, write the notes, publish; origin gets the commit and an annotated tag', () => {
+    const head = git(repo, 'rev-parse', 'HEAD')
     expect(run('minor')).toBe(0)
-    for (const file of VERSION_FILES) expect(versionOf(file)).toBe('0.10.0')
+    for (const file of VERSION_FILES) expect(versionOf(file)).toBe('0.9.1')
     const draft = readFileSync(notesFile(), 'utf8')
     expect(draft).toContain('- attach any file (web)')
     expect(draft).toContain('the commits since v0.9.1')
@@ -219,16 +224,15 @@ describe('in a scratch repository', () => {
     expect(logs.at(-1)).toContain('Replace the "TODO:" line')
 
     writeFileSync(notesFile(), draft.replace(/^TODO:.*$/m, 'Files in messages.'))
-    // A release edit beside the version: it goes in the same commit.
-    writeFileSync(join(repo, 'README.md'), '# app\n\nNow with files.\n')
     expect(run('publish')).toBe(0)
 
     const message = 'chore(release): v0.10.0\n\nFiles in messages.\n\nFeatures\n\n- attach any file (web)'
-    expect(git(origin, 'log', '-1', '--format=%B', 'main')).toBe(message)
+    expect(git(origin, 'log', '-1', '--format=%H', 'main')).toBe(head)
+    expect(git(origin, 'log', '-1', '--format=%s', 'main')).toBe('feat(web): attach any file')
     expect(git(origin, 'cat-file', '-t', 'v0.10.0')).toBe('tag')
     expect(git(origin, 'for-each-ref', 'refs/tags/v0.10.0', '--format=%(contents)')).toBe(message)
     expect(git(origin, 'rev-parse', 'v0.10.0^{commit}')).toBe(git(origin, 'rev-parse', 'main'))
-    expect(git(origin, 'show', 'main:README.md')).toBe('# app\n\nNow with files.')
+    expect(git(origin, 'show', 'main:README.md')).toBe('# app')
     expect(git(repo, 'status', '--porcelain')).toBe('')
     expect(existsSync(notesFile())).toBe(false)
   })
@@ -239,7 +243,7 @@ describe('in a scratch repository', () => {
     expect(run('publish', '--no-push')).toBe(0)
     expect(git(repo, 'tag', '--list', 'v0.9.2')).toBe('v0.9.2')
     expect(git(origin, 'tag', '--list', 'v0.9.2')).toBe('')
-    expect(logs.at(-1)).toBe('Committed and tagged v0.9.2. To publish: git push --atomic origin main v0.9.2')
+    expect(logs.at(-1)).toBe('Tagged v0.9.2. To publish: git push origin v0.9.2')
   })
 
   test('a dry run writes nothing', () => {
@@ -290,7 +294,7 @@ describe('in a scratch repository', () => {
     )
     git(repo, 'checkout', '-q', '--', '.')
     expect(run('publish')).toBe(1)
-    expect(logs.at(-1)).toBe('The version is still 0.9.1. Run `bun run release <patch|minor|major>` first.')
+    expect(logs.at(-1)).toContain('No release notes')
     expect(run()).toBe(1)
     expect(run('--help')).toBe(0)
     expect(run('patch', '--no-push')).toBe(1)
@@ -304,13 +308,14 @@ describe('in a scratch repository', () => {
       expect(versionOf('package.json')).toBe('0.9.1')
 
       expect(run('calver')).toBe(0)
-      for (const file of VERSION_FILES) expect(versionOf(file)).toBe('26.0105.1')
+      for (const file of VERSION_FILES) expect(versionOf(file)).toBe('0.9.1')
       const draft = readFileSync(notesFile(), 'utf8')
       expect(draft).toContain('# Release notes for v26.0105.1.')
       writeFileSync(notesFile(), draft.replace(/^TODO:.*$/m, 'January release.'))
       expect(run('publish', '--no-push')).toBe(0)
       expect(git(repo, 'tag', '--list', 'v26.0105.1')).toBe('v26.0105.1')
-      expect(git(repo, 'log', '-1', '--format=%s')).toBe('chore(release): v26.0105.1')
+      expect(git(repo, 'cat-file', '-t', 'v26.0105.1')).toBe('tag')
+      expect(git(repo, 'log', '-1', '--format=%s')).toBe('feat(web): attach any file')
     } finally {
       delete process.env.RELEASE_NOW
     }
@@ -331,16 +336,18 @@ describe('in a scratch repository', () => {
   test('--auto writes notes without a TODO, commits, tags, and skips a release commit', () => {
     process.env.RELEASE_NOW = '2026-01-04T16:00:00Z'
     try {
+      const head = git(repo, 'rev-parse', 'HEAD')
       expect(run('--auto', '--dry-run')).toBe(0)
       expect(logs[0]).toStartWith('0.9.1 → 26.0105.1')
       expect(logs.join('\n')).not.toContain('TODO:')
       expect(versionOf('package.json')).toBe('0.9.1')
 
       expect(run('--auto', '--no-push')).toBe(0)
-      for (const file of VERSION_FILES) expect(versionOf(file)).toBe('26.0105.1')
-      expect(git(repo, 'log', '-1', '--format=%s')).toBe('chore(release): v26.0105.1')
+      for (const file of VERSION_FILES) expect(versionOf(file)).toBe('0.9.1')
+      expect(git(repo, 'rev-parse', 'HEAD')).toBe(head)
+      expect(git(repo, 'log', '-1', '--format=%s')).toBe('feat(web): attach any file')
       expect(git(repo, 'cat-file', '-t', 'v26.0105.1')).toBe('tag')
-      const message = git(repo, 'log', '-1', '--format=%B')
+      const message = git(repo, 'for-each-ref', 'refs/tags/v26.0105.1', '--format=%(contents)')
       expect(message).toContain('chore(release): v26.0105.1')
       expect(message).toContain('attach any file (web)')
       expect(message).not.toContain('TODO:')
@@ -353,5 +360,74 @@ describe('in a scratch repository', () => {
     } finally {
       delete process.env.RELEASE_NOW
     }
+  })
+
+  test('--auto tags HEAD, pushes only the tag, and leaves main unchanged', () => {
+    process.env.RELEASE_NOW = '2026-01-04T16:00:00Z'
+    try {
+      const head = git(repo, 'rev-parse', 'HEAD')
+      expect(run('--auto')).toBe(0)
+      expect(git(repo, 'rev-parse', 'HEAD')).toBe(head)
+      expect(git(origin, 'rev-parse', 'main')).toBe(head)
+      expect(git(origin, 'cat-file', '-t', 'v26.0105.1')).toBe('tag')
+      expect(git(origin, 'rev-parse', 'v26.0105.1^{commit}')).toBe(head)
+      for (const file of VERSION_FILES) expect(versionOf(file)).toBe('0.9.1')
+      expect(git(origin, 'log', '-1', '--format=%s', 'main')).toBe('feat(web): attach any file')
+    } finally {
+      delete process.env.RELEASE_NOW
+    }
+  })
+})
+
+describe('server VERSION resolution', () => {
+  let dir: string
+
+  function git(cwd: string, ...args: string[]) {
+    const result = Bun.spawnSync(['git', ...args], { cwd, stdout: 'pipe', stderr: 'pipe' })
+    if (result.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.toString()}`)
+    return result.stdout.toString().trim()
+  }
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'agent-desk-version-'))
+  })
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('strips the leading v from a release tag', () => {
+    expect(versionFromTag('v26.1226.1')).toBe('26.1226.1')
+    expect(versionFromTag('v0.11.5')).toBe('0.11.5')
+    expect(versionFromTag('nightly')).toBe(null)
+  })
+
+  test('prefers the latest reachable v[0-9]* git tag', () => {
+    git(dir, 'init', '-q', '-b', 'main')
+    git(dir, 'config', 'user.email', 'test@example.com')
+    git(dir, 'config', 'user.name', 'Test')
+    git(dir, 'config', 'commit.gpgsign', 'false')
+    git(dir, 'config', 'tag.gpgsign', 'false')
+    writeFileSync(join(dir, 'README.md'), 'one\n')
+    git(dir, 'add', '.')
+    git(dir, 'commit', '-q', '-m', 'feat: one')
+    git(dir, 'tag', '-a', 'v26.1226.1', '-m', 'v26.1226.1')
+    writeFileSync(join(dir, 'README.md'), 'two\n')
+    git(dir, 'add', '.')
+    git(dir, 'commit', '-q', '-m', 'feat: two')
+    expect(resolveVersion(dir, '0.11.6')).toBe('26.1226.1')
+  })
+
+  test('falls back to package.json when git is unavailable, not a repo, or untagged', () => {
+    expect(resolveVersion(dir, '0.11.6')).toBe('0.11.6')
+    git(dir, 'init', '-q', '-b', 'main')
+    git(dir, 'config', 'user.email', 'test@example.com')
+    git(dir, 'config', 'user.name', 'Test')
+    git(dir, 'config', 'commit.gpgsign', 'false')
+    writeFileSync(join(dir, 'README.md'), 'one\n')
+    git(dir, 'add', '.')
+    git(dir, 'commit', '-q', '-m', 'feat: one')
+    expect(resolveVersion(dir, '0.11.6')).toBe('0.11.6')
+    expect(resolveVersion(join(dir, 'missing'), '0.11.6')).toBe('0.11.6')
   })
 })
