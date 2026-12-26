@@ -1,16 +1,16 @@
 /**
- * Cuts a release (AGENTS.md → 发版). Versions are CalVer `YY.MMDD.R` in Asia/Shanghai:
+ * Cuts a release (AGENTS.md → 发版). Versions are CalVer `YY.MMDD.R` in Asia/Shanghai.
+ * Releases are tag-only: `package.json` is not rewritten, `main` is not committed to, and only the
+ * annotated tag is pushed.
  *
- *   bun run release calver                      bumps the three package.json files to today's next `YY.MMDD.R`
- *                                               and drafts the notes from the commits since the last tag, in
- *                                               .git/RELEASE_NOTES.md
- *   bun run release publish                     commits `chore(release): vYY.MMDD.R` with those notes, tags it
- *                                               with the same message, and pushes main and the tag together
- *   bun run release --auto                      CI: bump, write the notes, commit, tag and push in one step
+ *   bun run release calver                      drafts the notes for today's next `YY.MMDD.R` from the
+ *                                               commits since the last tag, in .git/RELEASE_NOTES.md
+ *   bun run release publish                     tags HEAD with those notes and pushes the tag
+ *   bun run release --auto                      CI: write the notes, tag HEAD and push the tag in one step
  *
- * Legacy `patch|minor|major|x.y.z` still bumps a three-part version so older tags and tests keep working.
+ * Legacy `patch|minor|major|x.y.z` still names a three-part version so older tags and tests keep working.
  * `--dry-run` on prepare or `--auto` prints the version and the notes and writes nothing; `--no-push` on
- * publish or `--auto` stops after the commit and the tag.
+ * publish or `--auto` stops after the tag.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-/** Every file that carries the version. The server reads its own (`apps/server/src/types.ts`). */
+/** Every file that carries the version. The server prefers a git tag, then its own package.json. */
 export const VERSION_FILES = ['package.json', 'apps/server/package.json', 'apps/web/package.json']
 
 export type Bump = 'patch' | 'minor' | 'major'
@@ -181,7 +181,7 @@ export function autoNotes(version: string, since: string | null, commits: Commit
   return `${lines.join('\n')}\n`
 }
 
-/** The notes as they go into the commit, the tag and the Release: guidance dropped, the TODO replaced. */
+/** The notes as they go into the tag and the Release: guidance dropped, the TODO replaced. */
 export function finalNotes(draft: string): string {
   const notes = draft
     .split('\n')
@@ -216,8 +216,16 @@ function releaser(root: string, now: Date) {
     return { ok: result.exitCode === 0, out }
   }
 
+  function gitPath(name: string) {
+    return resolve(root, git(['rev-parse', '--git-path', name]).out)
+  }
+
   function notesPath() {
-    return resolve(root, git(['rev-parse', '--git-path', 'RELEASE_NOTES.md']).out)
+    return gitPath('RELEASE_NOTES.md')
+  }
+
+  function versionPath() {
+    return gitPath('RELEASE_VERSION')
   }
 
   function readVersions() {
@@ -260,14 +268,6 @@ function releaser(root: string, now: Date) {
       .map((subject) => ({ subject }))
   }
 
-  function headSubject() {
-    return git(['log', '-1', '--format=%s']).out
-  }
-
-  function headAuthor() {
-    return git(['log', '-1', '--format=%an']).out
-  }
-
   function exactTag() {
     const found = git(['describe', '--tags', '--exact-match', '--match', 'v[0-9]*'], { allowFail: true })
     return found.ok ? found.out : null
@@ -289,13 +289,6 @@ function releaser(root: string, now: Date) {
     }
     if (git(['ls-remote', '--tags', 'origin', `refs/tags/${tag}`]).out) {
       throw new Error(`The tag ${tag} already exists on origin.`)
-    }
-  }
-
-  function writeVersions(version: string) {
-    for (const file of VERSION_FILES) {
-      const path = join(root, file)
-      writeFileSync(path, setPackageVersion(readFileSync(path, 'utf8'), version))
     }
   }
 
@@ -329,51 +322,63 @@ function releaser(root: string, now: Date) {
       throw new Error('There are uncommitted changes. Commit or stash them first.')
     }
     assertTagFree(`v${version}`)
-    writeVersions(version)
+    const tagged = exactTag()
+    if (tagged) throw new Error(`HEAD is already ${tagged}.`)
     const notes = notesPath()
     writeFileSync(notes, draft)
-    console.log(`Version ${current} → ${version} in ${VERSION_FILES.join(', ')}.
+    writeFileSync(versionPath(), `${version}\n`)
+    console.log(`Version ${current} → ${version}. package.json is unchanged.
 
 Next:
   1. Write the release notes in ${notes}
-     (other release edits, such as the README, can be made now too)
+     (other release edits, such as the README, belong in a pull request, not in this tag)
   2. bun run release publish`)
   }
 
-  function commitAndTag(version: string, notes: string, push: boolean) {
+  function tagHead(version: string, notes: string, push: boolean) {
     const tag = `v${version}`
     const message = releaseMessage(version, notes)
-    git(['add', '--update'])
-    git(['commit', '--quiet', '--cleanup=whitespace', '--file=-'], { input: message })
     git(['tag', '--annotate', tag, '--cleanup=whitespace', '--file=-'], { input: message })
     if (!push) {
-      console.log(`Committed and tagged ${tag}. To publish: git push --atomic origin main ${tag}`)
+      console.log(`Tagged ${tag}. To publish: git push origin ${tag}`)
       return tag
     }
-    // Both or neither: a tag on GitHub without its commit on main would release something main does not have.
-    git(['push', '--atomic', 'origin', 'main', tag])
-    console.log(`Pushed main and ${tag}.`)
+    git(['push', 'origin', tag])
+    console.log(`Pushed ${tag}.`)
     return tag
   }
 
-  function publish(push: boolean) {
-    const version = currentVersion()
-    const tag = `v${version}`
-    const since = lastTag()
-    if (since && compareVersions(version, since.slice(1)) <= 0) {
-      throw new Error(`The version is still ${version}. Run \`bun run release <patch|minor|major>\` first.`)
+  function preparedVersion() {
+    const path = versionPath()
+    if (existsSync(path)) return readFileSync(path, 'utf8').trim()
+    const notes = notesPath()
+    if (existsSync(notes)) {
+      const match = /^# Release notes for v(\S+)\./m.exec(readFileSync(notes, 'utf8'))
+      if (match) return match[1]!
     }
+    return null
+  }
+
+  function publish(push: boolean) {
+    const version = preparedVersion()
+    if (!version) throw new Error(`No release notes at ${notesPath()}. Run \`bun run release calver\` first.`)
+    const tag = `v${version}`
     const path = notesPath()
-    if (!existsSync(path)) throw new Error(`No release notes at ${path}. Run \`bun run release <bump>\` first.`)
+    if (!existsSync(path)) throw new Error(`No release notes at ${path}. Run \`bun run release calver\` first.`)
     const notes = finalNotes(readFileSync(path, 'utf8'))
     assertReadyOnMain()
+    if (git(['status', '--porcelain', '--untracked-files=no']).out) {
+      throw new Error('There are uncommitted changes. Commit or stash them first.')
+    }
+    const tagged = exactTag()
+    if (tagged) throw new Error(`HEAD is already ${tagged}.`)
     assertTagFree(tag)
-    commitAndTag(version, notes, push)
+    tagHead(version, notes, push)
     rmSync(path, { force: true })
+    rmSync(versionPath(), { force: true })
   }
 
   function skipReason() {
-    if (isReleaseCommit(headSubject(), headAuthor())) return `Skipping release: HEAD is ${headSubject()}.`
     const tagged = exactTag()
     if (tagged) return `Skipping release: HEAD is already ${tagged}.`
     return null
@@ -399,8 +404,7 @@ Next:
       throw new Error('There are uncommitted changes. Commit or stash them first.')
     }
     assertTagFree(`v${version}`)
-    writeVersions(version)
-    commitAndTag(version, notes, push)
+    tagHead(version, notes, push)
   }
 
   return { prepare, publish, auto }

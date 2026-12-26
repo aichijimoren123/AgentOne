@@ -20,14 +20,14 @@
 
 ## 发版
 
-- 版本号用 CalVer `YY.MMDD.R`（三个 `package.json` 和 tag `vYY.MMDD.R` 都是这一串，例如 `26.0105.1`、`26.1226.1`）。日期按 `Asia/Shanghai`：`YY` 是两位年，`MMDD` 是补零的月和日（1–9 月也是 `01`–`09`），`R` 是当天从 1 起的序号，取已有 `vYY.MMDD.*` tag 的最大 `R` 加一。
-- 合并到 `main` 之后自动发版，不手改版本号。`.github/workflows/release.yml` 在 `main` 的 push（以及手动 `workflow_dispatch`）上先跑 `.github/workflows/ci.yml`，通过了才执行 `bun run release --auto`：改三个 `package.json`，按上一个 `v*` tag 以来的提交生成说明（feat / fix / 其他，自动模式不留 `TODO:`），提交 `chore(release): vYY.MMDD.R`，打同名带注释的 tag，`git push --atomic` 推送 `main` 和 tag，再创建同名 GitHub Release。`chore(release):` 和 bot 提交会跳过，避免循环。连续合并靠 `concurrency`（`cancel-in-progress: false`）排队，避免抢同一个 `R`。
+- 版本号用 CalVer `YY.MMDD.R`（tag `vYY.MMDD.R`，例如 `v26.0105.1`、`v26.1226.1`）。日期按 `Asia/Shanghai`：`YY` 是两位年，`MMDD` 是补零的月和日（1–9 月也是 `01`–`09`），`R` 是当天从 1 起的序号，取已有 `vYY.MMDD.*` tag 的最大 `R` 加一。三个 `package.json` 的 `version` 不再随发版改写。
+- 合并到 `main` 之后自动发版，不手改版本号，也不往 `main` 推提交（`main` 的保护规则要求走 pull request）。`.github/workflows/release.yml` 在 `main` 的 push（以及手动 `workflow_dispatch`）上先跑 `.github/workflows/ci.yml`，通过了才执行 `bun run release --auto`：按上一个 `v*` tag 以来的提交生成说明（feat / fix / 其他，自动模式不留 `TODO:`），在当前 `HEAD` 上打带注释的 tag `vYY.MMDD.R`，只 `git push origin vYY.MMDD.R`，再创建同名 GitHub Release。`HEAD` 已经有 `v[0-9]*` tag 时跳过，避免同一提交打两次。连续合并靠 `concurrency`（`cancel-in-progress: false`）排队，避免抢同一个 `R`。
 - 仍可在 `main` 上手动发：
-  1. `bun run release calver`：改三个 `package.json` 的版本号，并把上个 tag 以来的提交按 feat / fix / 其他整理成发版说明草稿，放在 `.git/RELEASE_NOTES.md`。加 `--dry-run` 只看结果、不改文件。
-  2. 改写草稿：第一段写这次发版讲什么（替换 `TODO:` 那行），下面的列表按需删改；`#` 开头的行会被去掉。README 之类的发版改动也在这一步做。
-  3. `bun run release publish`：提交 `chore(release): vYY.MMDD.R`，打同名带注释的 tag，`main` 和 tag 一起推送（`--no-push` 只提交和打 tag）。推上去之后，Release workflow 看到发版提交会跳过再次切割，并用 tag 说明创建 GitHub Release。
+  1. `bun run release calver`：把上个 tag 以来的提交按 feat / fix / 其他整理成发版说明草稿，放在 `.git/RELEASE_NOTES.md`。加 `--dry-run` 只看结果、不改文件。不改 `package.json`，也不提交。
+  2. 改写草稿：第一段写这次发版讲什么（替换 `TODO:` 那行），下面的列表按需删改；`#` 开头的行会被去掉。
+  3. `bun run release publish`：在当前 `HEAD` 上打同名带注释的 tag 并只推送该 tag（`--no-push` 只打 tag）。tag 推上去之后，Release workflow 看到 `HEAD` 已有 tag 会跳过再次切割，并用 tag 说明创建 GitHub Release。
 - 检查没过就不会发：在 `main` 上修好，再发下一个版本，不要挪动已经推上去的 tag。
-- 服务端的 `VERSION` 读 `apps/server/package.json`，不用单独改。
+- 服务端的 `VERSION`（`apps/server/src/version.ts`，由 `types.ts` 再导出）优先取当前提交能走到的最新 `v[0-9]*` tag，去掉开头的 `v`（例如 tag `v26.1226.1` 得到 `26.1226.1`）。git 不可用、不是 git 仓库、或没有匹配的 tag 时，退回 `apps/server/package.json` 的 `version`。启动时解析一次并缓存，`/api/health` 不再每次跑 git。
 
 ## 移动端适配
 

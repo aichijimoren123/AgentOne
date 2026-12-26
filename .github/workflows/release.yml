@@ -1,14 +1,15 @@
 # Every push to main (normally a merged pull request) cuts the next CalVer release after CI passes.
-# `bun run release --auto` bumps the three package.json files to YY.MMDD.R (Asia/Shanghai), writes the notes
-# from the commits since the last v* tag, commits `chore(release): vYY.MMDD.R`, tags it, and pushes main and
-# the tag together. This workflow then creates the GitHub Release. Release commits and bot commits are skipped
-# so the push of the release itself does not start another cut. Manual `bun run release publish` still works:
-# that push lands a release commit, this workflow skips the cut, and publishes the GitHub Release from the tag.
+# `bun run release --auto` tags HEAD as vYY.MMDD.R (Asia/Shanghai) with notes from the commits since the
+# last v* tag, and pushes only that tag. This workflow then creates the GitHub Release. HEAD is left
+# unchanged: main is not committed to and package.json is not rewritten. If HEAD already has a v[0-9]*
+# tag, the cut is skipped. A tag push (from a manual `bun run release publish`) also lands here: the cut
+# is skipped and the GitHub Release is made from the tag. Consecutive merges wait on `concurrency`.
 name: Release
 
 on:
   push:
     branches: [main]
+    tags: ['v[0-9]*']
   workflow_dispatch:
 
 # Consecutive merges wait: two cuts must not pick the same daily R.
@@ -34,7 +35,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
           fetch-depth: 0
 
       - uses: oven-sh/setup-bun@v2
@@ -45,6 +45,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Cut the release
+        if: github.ref_type != 'tag'
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -52,22 +53,16 @@ jobs:
           git checkout -B main origin/main
           bun run release --auto
 
-      - name: The tag matches the version
+      - name: Find the release tag
         id: tag
         run: |
+          git fetch --force --tags origin
           tag="$(git describe --tags --exact-match --match 'v[0-9]*' HEAD || true)"
           if [ -z "$tag" ]; then
             echo "No release tag on HEAD; nothing to publish."
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          for file in package.json apps/server/package.json apps/web/package.json; do
-            version="$(jq -r .version "$file")"
-            if [ "v$version" != "$tag" ]; then
-              echo "::error file=$file::$file says $version, the tag is $tag"
-              exit 1
-            fi
-          done
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "publish=true" >> "$GITHUB_OUTPUT"
 
