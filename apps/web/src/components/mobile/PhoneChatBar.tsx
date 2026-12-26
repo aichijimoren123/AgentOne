@@ -44,7 +44,7 @@ export function PhoneChatBar({
 
   return (
     <div data-phone-chat-bar="" className="pointer-events-none absolute inset-x-0 top-0 z-10">
-      <header className="phone-bar-material pointer-events-auto flex items-center gap-1 border-b border-transparent px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))] pb-1 transition-[border-color] duration-200">
+      <header className="phone-bar-material pointer-events-auto flex touch-pinch-zoom items-center gap-1 border-b border-transparent px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))] pb-1 transition-[border-color] duration-200">
         <PhoneCircleButton label="Back" onClick={onBack}>
           <ChevronLeft className="size-5" aria-hidden="true" />
         </PhoneCircleButton>

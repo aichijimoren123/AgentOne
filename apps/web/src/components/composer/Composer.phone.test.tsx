@@ -138,6 +138,18 @@ test('in a thread the phone composer rests as one row: +, a stand-in for the mes
   expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
 })
 
+test('the card is glass shut and open, over messages that fade out below it', () => {
+  renderComposer()
+  expect(frame().className).toContain('phone-composer-glass')
+  expect(frame().className).not.toContain('bg-card')
+  const fade = document.querySelector('[data-composer-fade]')
+  expect(fade?.getAttribute('aria-hidden')).toBe('true')
+  expect(fade?.className).toContain('pointer-events-none')
+  fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))
+  expect(frame().dataset.expanded).toBe('true')
+  expect(frame().className).toContain('phone-composer-glass')
+})
+
 test('tapping the stand-in opens the card and focuses the message in the same tap; empty, it closes on blur', async () => {
   renderComposer()
   fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))
@@ -186,6 +198,39 @@ test('putting the phone keyboard away lets the message go, so Back needs one tap
   await wait(200)
   expect(frame().dataset.expanded).toBe('false')
   expect(screen.getByRole('button', { name: 'Follow up…' })).toBeTruthy()
+})
+
+test('a tap outside closes the card; scrolling the messages, or the arrow to their end, keeps it and the keyboard', async () => {
+  renderComposer()
+  const outside = document.body.appendChild(document.createElement('div'))
+  const arrow = document.body.appendChild(document.createElement('button'))
+  arrow.dataset.slot = 'message-scroller-button'
+  const at = (y: number) => ({ pointerId: 1, clientX: 100, clientY: y })
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))
+    expect(document.activeElement).toBe(message())
+
+    // The browser takes the finger over to scroll and cancels the pointer.
+    fireEvent.pointerDown(outside, at(200))
+    fireEvent.pointerCancel(outside, at(180))
+    // A drag on something that does not scroll ends in a pointerup, far from where it began.
+    fireEvent.pointerDown(outside, at(200))
+    fireEvent.pointerUp(outside, at(120))
+    fireEvent.pointerDown(arrow, at(200))
+    fireEvent.pointerUp(arrow, at(200))
+    await wait(150)
+    expect(document.activeElement).toBe(message())
+    expect(frame().dataset.expanded).toBe('true')
+
+    fireEvent.pointerDown(outside, at(200))
+    fireEvent.pointerUp(outside, at(202))
+    await wait(20)
+    expect(document.activeElement).not.toBe(message())
+    expect(frame().dataset.expanded).toBe('false')
+  } finally {
+    outside.remove()
+    arrow.remove()
+  }
 })
 
 test('a draft stays, unfocused, when the phone keyboard goes away', async () => {

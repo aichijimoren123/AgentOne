@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, createEvent, fireEvent, render } from '@testing-library/react'
 import { ChatContext, type ChatContextValue } from '@/state/chat-context'
 import { EventsContext } from '@/state/events-context'
 import { TerminalContext, type TerminalContextValue } from '@/state/terminal-context'
@@ -67,4 +67,32 @@ test('a streaming reply does not mount a status row under the question', () => {
   const question = document.querySelector('[data-message-id="u1"]')
   expect(question?.textContent).toContain('Question at the top')
   expect(question?.textContent).not.toContain('Thinking')
+})
+
+test('on a phone the messages hold while you type, and the arrow to their end leaves focus in the message', () => {
+  const realMatchMedia = window.matchMedia
+  const arrowTakesFocus = () => {
+    const arrow = document.querySelector('[data-slot="message-scroller-button"]')!
+    const press = createEvent.mouseDown(arrow)
+    fireEvent(arrow, press)
+    return !press.defaultPrevented
+  }
+  const holds = () =>
+    document.querySelector('[data-slot="message-scroller-viewport"]')!.hasAttribute('data-hold-while-typing')
+  try {
+    for (const phone of [true, false]) {
+      window.matchMedia = ((query: string) => ({
+        matches: phone && query.includes('max-width: 767px'),
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as unknown as typeof window.matchMedia
+      renderList({ isWorking: false, isStreaming: false, messages: [user] })
+      expect(holds()).toBe(phone)
+      expect(arrowTakesFocus()).toBe(!phone)
+      cleanup()
+    }
+  } finally {
+    window.matchMedia = realMatchMedia
+  }
 })
