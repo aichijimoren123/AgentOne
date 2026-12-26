@@ -255,7 +255,8 @@ function approvalModeOf(session: Pick<SessionDTO, 'approvalMode'> | null): Appro
 /** One live pi session, bound to one desk session. */
 type Live = {
   session: AgentSession
-  source: { id: string; completed: Set<string> } | null
+  /** `answer`: the provider marked its text as the turn's reply (see `message_update`). */
+  source: { id: string; completed: Set<string>; answer: boolean } | null
   pendingBindings: { id: string; message: AssistantMessage }[]
   /** pi tool call id → desk message id, for calls that have not finished. */
   tools: Map<string, string>
@@ -730,7 +731,12 @@ export function createAgent({
   function projectAssistant(sessionId: string, live: Live, message: AssistantMessage, final: boolean) {
     const source = live.source
     if (!source) return
-    queueSnapshot(sessionId, live, source.id, sourceSnapshot(message, source.completed, messageToolNames, final))
+    queueSnapshot(
+      sessionId,
+      live,
+      source.id,
+      sourceSnapshot(message, source.completed, messageToolNames, final, source.answer),
+    )
   }
 
   function handleEvent(sessionId: string, live: Live, event: AgentSessionEvent) {
@@ -745,7 +751,7 @@ export function createAgent({
         }
         const completed = new Set<string>()
         const snapshot = sourceSnapshot(event.message, completed, messageToolNames, false)
-        live.source = { id: createDisplaySource(db, sessionId, snapshot, live.wake), completed }
+        live.source = { id: createDisplaySource(db, sessionId, snapshot, live.wake), completed, answer: false }
         return
       }
       case 'queue_update': {
@@ -758,10 +764,16 @@ export function createAgent({
         if (event.assistantMessageEvent.type === 'toolcall_end') {
           live.source?.completed.add(event.assistantMessageEvent.toolCall.id)
         }
+        // A partial message is `pending` until the provider says how it ends. OpenAI's Responses API says so before
+        // the first word of the reply (`phase: final_answer`), which pi turns into `stop`; others only at the end.
+        if (event.assistantMessageEvent.type === 'text_start' && event.message.stopReason === 'stop' && live.source) {
+          live.source.answer = true
+        }
         projectAssistant(sessionId, live, event.message, false)
         // A finished call shows at once: a message line the moment its text is complete, and the
         // tool's row before it runs, so the tool's own updates land on that row.
-        if (callEnded) flush(sessionId, live)
+        // A call just begun shows as being prepared: its arguments can take a while.
+        if (callEnded || event.assistantMessageEvent.type === 'toolcall_start') flush(sessionId, live)
         return
       }
       case 'message_end': {

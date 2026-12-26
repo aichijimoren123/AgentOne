@@ -63,6 +63,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     activeSessionIdRef.current = activeSessionId
   }, [activeSessionId])
   const [transcript, setTranscript] = useState<Transcript | null>(null)
+  const [preparing, setPreparing] = useState<{ sessionId: string; tool: string } | null>(null)
   const [loadingOlderFor, setLoadingOlderFor] = useState<string | null>(null)
   const loadingOlderForRef = useRef<string | null>(null)
   const skipInitialHelloRef = useRef(false)
@@ -203,7 +204,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       updateMessages(sessionId, (list) => list.filter((message) => message.id !== messageId)),
     onToken: (sessionId, messageId, delta) =>
       updateMessages(sessionId, (list) => appendToken(list, sessionId, messageId, delta)),
-    onProjection: (sessionId, event) => updateMessages(sessionId, (list) => replaceProjection(list, event)),
+    onProjection: (sessionId, event) => {
+      updateMessages(sessionId, (list) => replaceProjection(list, event))
+      setPreparing(event.preparing ? { sessionId, tool: event.preparing } : null)
+    },
     onSession: (session) => setSessions((list) => upsertSession(list, session)),
     onError: (error) => notify(errorMessage(error, 'Could not load this chat.')),
   })
@@ -501,6 +505,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const pendingToolCall = messages.find((item) => item.role === 'tool' && item.toolStatus === 'pending') ?? null
   const isStreaming = messages.some((item) => item.role === 'assistant' && item.status === 'streaming')
   const isWorking = activeSession?.status === 'working' || isStreaming || pendingToolCall !== null
+  const preparingTool = isWorking && preparing?.sessionId === activeSessionId ? preparing.tool : null
 
   // Having the chat open is reading it, including updates that arrive while it is open.
   const activeWake = activeSession?.lastWakeAt ?? null
@@ -549,6 +554,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       pendingToolCall,
       isStreaming,
       isWorking,
+      preparingTool,
       unreadIds,
       models,
       allModels,
@@ -602,6 +608,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       pendingToolCall,
       isStreaming,
       isWorking,
+      preparingTool,
       unreadIds,
       models,
       allModels,

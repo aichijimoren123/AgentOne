@@ -33,9 +33,14 @@ Pi JSONL alone does not store our completed-call boundaries; do not guess them o
 
 Snapshots are written in batches, not per token (`agent.ts`: `queueSnapshot` / `flush` /
 `drainWrites`; [plan](../../../../docs/plan/sqlite-writes.md)): the first batch after 10ms, then
-at most every 100ms, and at once on `toolcall_end`, `message_end`, before a tool starts or asks for
+at most every 100ms, and at once on `toolcall_start`, `toolcall_end`, `message_end`, before a tool starts or asks for
 approval, and before the turn settles. A source is rebound only after its newest snapshot is
 written. A failed write stays in memory and is retried with backoff.
+
+Two hints ride on live projections and are not columns ([plan](../../../../docs/plan/turn-text-phase.md)).
+`answer` on a text row: the provider marked it as the turn's reply before its first word (OpenAI's
+`phase: final_answer`, which pi shows as a partial `stopReason` of `stop` at `text_start`). `preparing` on the
+event: the tool whose arguments are being written. A text row is `complete` once the model has moved on from it.
 
 The `projection` SSE event replaces **all rows of one source**, carries retracted IDs,
 and includes authoritative row text, status, source-entry binding and `{group, position}`
