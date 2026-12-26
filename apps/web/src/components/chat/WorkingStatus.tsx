@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Trace, TraceDescription, TraceLine, TraceTitle } from '@/components/ui/trace'
 import { useNow } from '@/hooks/use-now'
 import { useChat } from '@/state/chat-context'
+import { workingLabel } from './working-label'
 
 /**
  * Shown under the latest row while the agent is thinking before any tool call or reply row has
@@ -9,7 +10,7 @@ import { useChat } from '@/state/chat-context'
  * pinned question. Uses `Trace` so its typography, shimmer, and alignment match `Worked for …`.
  */
 export function WorkingStatus() {
-  const { messages, isStreaming, activeSession } = useChat()
+  const { messages, isStreaming, activeSession, preparingTool } = useChat()
   const now = useNow(1000)
 
   const runStartedAt = activeSession?.status === 'working' ? activeSession.updatedAt : 0
@@ -24,7 +25,7 @@ export function WorkingStatus() {
 
   if (isStreaming) return null
 
-  const label = activeSession?.runKind === 'wake' ? 'Checking background update' : 'Thinking'
+  const label = activeSession?.runKind === 'wake' ? 'Checking background update' : workingLabel(preparingTool)
 
   return (
     <Trace role="status">

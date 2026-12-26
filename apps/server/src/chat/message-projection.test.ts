@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
-import { displayItems, parseDisplaySource, sourceSnapshot } from './message-projection.ts'
+import { displayItems, parseDisplaySource, preparingTool, sourceSnapshot } from './message-projection.ts'
 import { isMessageTool } from '../agent/message-tools.ts'
 
 test('presentation comes from local registrations, not arbitrary tools with text input', () => {
@@ -76,4 +76,33 @@ test('invalid message arguments stay hidden and durable snapshot parsing rejects
   expect(displayItems(snapshot)).toEqual([])
   expect(parseDisplaySource(JSON.stringify(snapshot))).toEqual(snapshot)
   expect(() => parseDisplaySource('{"blocks":[{}]}')).toThrow()
+})
+
+test('a text is written out once the model moves on, and the tool it writes next is named until its row shows', () => {
+  const text = fauxText('I will write the file.')
+  const call = fauxToolCall('write', { path: 'a.txt' }, { id: 'w' })
+  const live = (content: (typeof text | typeof call)[], completed: string[] = []) =>
+    sourceSnapshot(fauxAssistantMessage(content), new Set(completed), ['send_message'], false)
+
+  expect(displayItems(live([text])).map((item) => item.status)).toEqual(['streaming'])
+  expect(preparingTool(live([text]))).toBeNull()
+
+  // Its arguments are still coming: no row for it yet, but the text before it is done.
+  expect(displayItems(live([text, call])).map((item) => [item.key, item.status])).toEqual([['text', 'complete']])
+  expect(preparingTool(live([text, call]))).toBe('write')
+
+  expect(preparingTool(live([text, call], ['w']))).toBeNull()
+  // A message line is not a tool to the reader, and a finished reply prepares nothing.
+  expect(preparingTool(live([fauxToolCall('send_message', { text: 'hi' }, { id: 'm' })]))).toBeNull()
+  expect(preparingTool(sourceSnapshot(fauxAssistantMessage([call]), new Set(), [], true))).toBeNull()
+})
+
+test('a text the provider marked as the reply says so, and the mark survives the stored snapshot', () => {
+  const message = fauxAssistantMessage('All done.')
+  const marked = sourceSnapshot(message, new Set(), [], false, true)
+  expect(displayItems(marked)[0].answer).toBe(true)
+  expect(parseDisplaySource(JSON.stringify(marked))).toEqual(marked)
+  const plain = sourceSnapshot(message, new Set(), [], false)
+  expect('answer' in displayItems(plain)[0]).toBe(false)
+  expect(parseDisplaySource(JSON.stringify(plain))).toEqual(plain)
 })

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -37,7 +37,8 @@ import { WorkingStatus } from './WorkingStatus'
  * On a phone, tapping the message field leaves the list exactly where it is: the composer and the keyboard rise over
  * it, even at the end, where the list would otherwise follow its shrinking bottom edge. Back at rest, it follows again.
  * All intermediate work within a turn folds into a Whole Turn `Trace` ("Worked for …"), with the
- * final reply prose below it.
+ * final reply prose below it. While the turn runs nobody knows which text is the reply, so its steps
+ * stay open with every text among them; they fold once, when it ends (docs/plan/turn-text-phase.md).
  */
 export function MessageList({ openingSettle = false }: { openingSettle?: boolean }) {
   const {
@@ -50,10 +51,13 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
     sendMessage,
     isWorking,
     isStreaming,
+    preparingTool,
   } = useChat()
+  /** The turns this run has shown at work: more than one once a message sent meanwhile has cut it in two. */
+  const [run, setRun] = useState<string[]>([])
   const rows = useMemo(
-    () => groupRows(orderMessages(messages.filter((message) => !isQueued(message))), isWorking),
-    [messages, isWorking],
+    () => groupRows(orderMessages(messages.filter((message) => !isQueued(message))), isWorking, run),
+    [messages, isWorking, run],
   )
   const outline = useMemo(() => buildOutline(rows), [rows])
   const turnChanges = useTurnChanges(activeSessionId)
@@ -102,6 +106,9 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
   }
 
   const lastRow = rows.at(-1)
+  const liveTurn = lastRow?.kind === 'turn' && lastRow.turn.live ? lastRow.turn.id : null
+  if (!isWorking && run.length > 0) setRun([])
+  else if (liveTurn && !run.includes(liveTurn)) setRun([...run, liveTurn])
   // A live turn that is still stepping shows its own "Working for …" header and a trailing "Thinking"
   // line inside the trace, so the bottom WorkingStatus row would only repeat it.
   const turnShowsWorking =
@@ -176,6 +183,7 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
                           }
                           onFork={forkChat}
                           pinned={index === rows.length - 1}
+                          preparingTool={preparingTool}
                           choice={choiceFor(index)}
                         />
                         {status}
@@ -285,6 +293,8 @@ type Row = { kind: 'user'; message: Message } | { kind: 'wake'; tag: WakeTag } |
  *   collapsible `Worked for …` trace, interleaving `ToolTrace` runs and intermediate commentary).
  * - Assistant text rows after the last tool call become `finalMessages` (rendered directly below
  *   the trace, full width). If a turn never called any tools, all its text is `finalMessages`.
+ * - While the turn is live that text may still be a word before the next tool, so it stays in `work`,
+ *   unless the provider marked it as the reply (`answer`).
  */
 /**
  * A message queued while the agent works is not part of the turn yet: it shows above the composer
@@ -294,7 +304,7 @@ export function isQueued(message: Message) {
   return message.queued === 'steer' || message.queued === 'followUp'
 }
 
-function groupRows(messages: Message[], isWorking: boolean): Row[] {
+function groupRows(messages: Message[], isWorking: boolean, run: string[]): Row[] {
   const rows: Row[] = []
   let activeWakeBatch: string | null = null
   let pendingAnchorTime: number | null = null
@@ -305,7 +315,11 @@ function groupRows(messages: Message[], isWorking: boolean): Row[] {
     if (turnItems.length === 0) return
     const turn = buildTurnGroup(turnItems, pendingAnchorTime, live, userMessageId)
     turnItems = []
-    if (turn) rows.push({ kind: 'turn', turn })
+    if (!turn) return
+    // Cut by a message that went in between two tools: the run goes on below it, so this is no end yet. One that
+    // was cut after a text had answered, and the message starts what comes next.
+    if (!live && isWorking && turn.finalMessages.length === 0 && run.includes(turn.id)) turn.continued = true
+    rows.push({ kind: 'turn', turn })
   }
 
   for (const message of messages) {
@@ -355,8 +369,12 @@ function buildTurnGroup(
     }
   }
 
-  const workSlice = lastToolIdx >= 0 ? items.slice(0, lastToolIdx + 1) : []
-  const finalSlice = lastToolIdx >= 0 ? items.slice(lastToolIdx + 1) : items
+  let replyIdx = lastToolIdx + 1
+  if (live && lastToolIdx >= 0) {
+    while (replyIdx < items.length && !items[replyIdx].answer) replyIdx += 1
+  }
+  const workSlice = items.slice(0, replyIdx)
+  const finalSlice = items.slice(replyIdx)
 
   const work: TurnStep[] = []
   for (const item of workSlice) {
