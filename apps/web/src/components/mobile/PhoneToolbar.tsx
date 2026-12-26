@@ -1,5 +1,6 @@
 import { useSettingsSheet } from '@/state/settings-sheet'
 import { useAuth } from '@/state/auth-context'
+import { DevicePicker } from './DevicePicker'
 
 /**
  * The signed-in account. The letter is the email's first character, not a fixed glyph. A tap opens the
@@ -25,12 +26,13 @@ export function PhoneAvatar() {
 }
 
 /**
- * Phone homepage bar: the account only. Search and add are on the workspaces page.
+ * The All devices page's bar: the account and the device picker. Search and add belong to one device's workspaces.
  */
 export function PhoneToolbar() {
   return (
-    <header className="flex items-center px-4 pt-[max(0.375rem,env(safe-area-inset-top,0px))] pb-2">
+    <header className="flex items-center gap-2 px-4 pt-[max(0.375rem,env(safe-area-inset-top,0px))] pb-2">
       <PhoneAvatar />
+      <DevicePicker />
     </header>
   )
 }

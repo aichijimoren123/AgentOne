@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { useNotice } from '@/hooks/use-notice'
@@ -87,6 +87,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const { hub, current } = useTerminals()
   const hostOnline = !hub || Boolean(current?.online)
   const currentHostId = current?.id ?? null
+
+  // The store outlives this provider, which is one device's: drop the last device's workspaces before they paint.
+  useLayoutEffect(() => useProjects.getState().clear(), [currentHostId])
 
   useEffect(() => {
     if (!hostOnline) {

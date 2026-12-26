@@ -171,12 +171,14 @@ export function PhoneInfoRow({
 export function PhoneCheckRow({
   title,
   subtitle,
+  leading,
   selected,
   caution,
   onClick,
 }: {
   title: ReactNode
   subtitle?: ReactNode
+  leading?: ReactNode
   selected: boolean
   caution?: boolean
   onClick: () => void
@@ -184,6 +186,7 @@ export function PhoneCheckRow({
   return (
     <li className="group">
       <button type="button" aria-pressed={selected} onClick={onClick} className={rowButton}>
+        {leading ? <span className="flex shrink-0 items-center pr-3">{leading}</span> : null}
         <span className={rowLine}>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className={cn('text-body', caution && 'text-destructive')}>{title}</span>

@@ -208,6 +208,16 @@ export async function createProject(name: string, workspacePath: string) {
   return payload.project
 }
 
+/** One device's workspaces and chats, whichever device is open: the phone's All devices page reads several. */
+export async function listDeviceWorkspaces(id: string) {
+  const base = `/api/terminals/${encodeURIComponent(id)}`
+  const [{ projects }, { sessions }] = await Promise.all([
+    request<{ projects: Project[] }>(`${base}/projects`),
+    request<{ sessions: Session[] }>(`${base}/sessions`),
+  ])
+  return { projects, sessions }
+}
+
 /** Subfolders of one folder on the server machine, for the project picker. */
 export async function listFolders(path: string) {
   const query = new URLSearchParams({ path })
