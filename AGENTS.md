@@ -20,11 +20,13 @@
 
 ## 发版
 
-- 只在 `main` 上发，用 `bun run release`，不手改版本号。0.x 阶段：有新功能升 `minor`，只有修复升 `patch`。
-  1. `bun run release <patch|minor|major>`：改三个 `package.json` 的版本号，并把上个 tag 以来的提交按 feat / fix / 其他整理成发版说明草稿，放在 `.git/RELEASE_NOTES.md`。加 `--dry-run` 只看结果、不改文件。
+- 版本号用 CalVer `YY.MMDD.R`（三个 `package.json` 和 tag `vYY.MMDD.R` 都是这一串，例如 `26.0105.1`、`26.1226.1`）。日期按 `Asia/Shanghai`：`YY` 是两位年，`MMDD` 是补零的月和日（1–9 月也是 `01`–`09`），`R` 是当天从 1 起的序号，取已有 `vYY.MMDD.*` tag 的最大 `R` 加一。
+- 合并到 `main` 之后自动发版，不手改版本号。`.github/workflows/release.yml` 在 `main` 的 push（以及手动 `workflow_dispatch`）上先跑 `.github/workflows/ci.yml`，通过了才执行 `bun run release --auto`：改三个 `package.json`，按上一个 `v*` tag 以来的提交生成说明（feat / fix / 其他，自动模式不留 `TODO:`），提交 `chore(release): vYY.MMDD.R`，打同名带注释的 tag，`git push --atomic` 推送 `main` 和 tag，再创建同名 GitHub Release。`chore(release):` 和 bot 提交会跳过，避免循环。连续合并靠 `concurrency`（`cancel-in-progress: false`）排队，避免抢同一个 `R`。
+- 仍可在 `main` 上手动发：
+  1. `bun run release calver`：改三个 `package.json` 的版本号，并把上个 tag 以来的提交按 feat / fix / 其他整理成发版说明草稿，放在 `.git/RELEASE_NOTES.md`。加 `--dry-run` 只看结果、不改文件。
   2. 改写草稿：第一段写这次发版讲什么（替换 `TODO:` 那行），下面的列表按需删改；`#` 开头的行会被去掉。README 之类的发版改动也在这一步做。
-  3. `bun run release publish`：提交 `chore(release): vX.Y.Z`，打同名带注释的 tag，`main` 和 tag 一起推送（`--no-push` 只提交和打 tag）。
-- tag 推上去后，`.github/workflows/release.yml` 先跑和 CI 一样的检查，通过了才创建 GitHub Release，内容取自 tag 的说明。检查没过就不会发：在 `main` 上修好，再发下一个补丁版本，不要挪动已经推上去的 tag。
+  3. `bun run release publish`：提交 `chore(release): vYY.MMDD.R`，打同名带注释的 tag，`main` 和 tag 一起推送（`--no-push` 只提交和打 tag）。推上去之后，Release workflow 看到发版提交会跳过再次切割，并用 tag 说明创建 GitHub Release。
+- 检查没过就不会发：在 `main` 上修好，再发下一个版本，不要挪动已经推上去的 tag。
 - 服务端的 `VERSION` 读 `apps/server/package.json`，不用单独改。
 
 ## 移动端适配

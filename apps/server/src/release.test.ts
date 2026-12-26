@@ -3,13 +3,19 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  autoNotes,
   draftNotes,
   finalNotes,
+  isCalVer,
+  isReleaseCommit,
   main,
+  nextCalVer,
   nextVersion,
   packageVersion,
+  parseCalVer,
   releaseMessage,
   setPackageVersion,
+  shanghaiStamp,
   VERSION_FILES,
 } from '../../../scripts/release.ts'
 import { VERSION } from './types.ts'
@@ -74,6 +80,72 @@ test('the draft groups the commits by kind and leaves out what users do not see'
   )
 })
 
+test('CalVer uses Asia/Shanghai and a zero-padded MMDD', () => {
+  expect(shanghaiStamp(new Date('2026-01-04T15:59:59Z'))).toBe('26.0104')
+  expect(shanghaiStamp(new Date('2026-01-04T16:00:00Z'))).toBe('26.0105')
+  expect(shanghaiStamp(new Date('2026-12-25T16:00:00Z'))).toBe('26.1226')
+  expect(isCalVer('26.0105.1')).toBe(true)
+  expect(isCalVer('26.1226.2')).toBe(true)
+  expect(isCalVer('26.105.1')).toBe(false)
+  expect(isCalVer('26.0105.0')).toBe(false)
+  expect(isCalVer('26.0229.1')).toBe(false)
+  expect(isCalVer('24.0229.1')).toBe(true)
+  expect(parseCalVer('26.0105.1')).toEqual({ stamp: '26.0105', revision: 1 })
+  expect(() => parseCalVer('26.105.1')).toThrow('zero-padded MMDD')
+})
+
+test('the daily CalVer sequence is max(R) + 1 for that YY.MMDD', () => {
+  expect(nextCalVer('26.0105', [])).toBe('26.0105.1')
+  expect(nextCalVer('26.0105', ['v0.11.5', 'v26.0104.9'])).toBe('26.0105.1')
+  expect(nextCalVer('26.0105', ['v26.0105.1', 'v26.0105.2', '26.0105.1'])).toBe('26.0105.3')
+  expect(nextCalVer('26.1226', ['v26.1226.1'])).toBe('26.1226.2')
+  expect(() => nextCalVer('26.105', [])).toThrow('Not a CalVer date')
+})
+
+test('CalVer comparison treats zero-padded MMDD as numbers', () => {
+  expect(nextVersion('26.0105.1', '26.0105.2')).toBe('26.0105.2')
+  expect(() => nextVersion('26.0105.2', '26.0105.1')).toThrow('not newer')
+  expect(nextVersion('0.11.6', '26.0105.1')).toBe('26.0105.1')
+})
+
+test('release commits and bot authors are skipped', () => {
+  expect(isReleaseCommit('chore(release): v26.0105.1')).toBe(true)
+  expect(isReleaseCommit('feat: something', 'github-actions[bot]')).toBe(true)
+  expect(isReleaseCommit('feat: something', 'Test')).toBe(false)
+})
+
+test('automated notes group commits and do not leave a TODO', () => {
+  const notes = autoNotes('26.0105.1', 'v0.11.5', [
+    { subject: 'feat(web): attach any file in the composer' },
+    { subject: 'fix: the composer flickers' },
+    { subject: 'chore(release): v0.11.5' },
+    { subject: 'Tidy the sidebar' },
+  ])
+  expect(notes).toBe(
+    [
+      '1 feature, 1 fix, 1 other change since v0.11.5.',
+      '',
+      'Features',
+      '',
+      '- attach any file in the composer (web)',
+      '',
+      'Fixes',
+      '',
+      '- the composer flickers',
+      '',
+      'Other',
+      '',
+      '- Tidy the sidebar',
+      '',
+    ].join('\n'),
+  )
+  expect(notes.includes('TODO:')).toBe(false)
+  expect(finalNotes(notes)).toBe(notes.trim())
+  expect(autoNotes('26.0105.1', 'v0.11.5', [{ subject: 'chore(release): v0.11.5' }])).toBe(
+    'Maintenance release v26.0105.1 since v0.11.5.\n',
+  )
+})
+
 test('the notes must be written before they are published', () => {
   const draft = draftNotes('1.0.0', null, [{ subject: 'feat: one' }])
   expect(() => finalNotes(draft)).toThrow('Replace the "TODO:" line')
@@ -111,6 +183,8 @@ describe('in a scratch repository', () => {
     git(dir, 'clone', '-q', origin, repo)
     git(repo, 'config', 'user.email', 'test@example.com')
     git(repo, 'config', 'user.name', 'Test')
+    git(repo, 'config', 'commit.gpgsign', 'false')
+    git(repo, 'config', 'tag.gpgsign', 'false')
     for (const file of VERSION_FILES) {
       mkdirSync(join(repo, file, '..'), { recursive: true })
       writeFileSync(join(repo, file), `{\n  "name": "${file}",\n  "version": "0.9.1"\n}\n`)
@@ -191,6 +265,8 @@ describe('in a scratch repository', () => {
     git(dir, 'clone', '-q', origin, other)
     git(other, 'config', 'user.email', 'o@example.com')
     git(other, 'config', 'user.name', 'O')
+    git(other, 'config', 'commit.gpgsign', 'false')
+    git(other, 'config', 'tag.gpgsign', 'false')
     writeFileSync(join(other, 'x.txt'), 'x')
     git(other, 'add', '.')
     git(other, 'commit', '-q', '-m', 'fix: x')
@@ -218,5 +294,64 @@ describe('in a scratch repository', () => {
     expect(run()).toBe(1)
     expect(run('--help')).toBe(0)
     expect(run('patch', '--no-push')).toBe(1)
+  })
+
+  test('calver bumps to the Shanghai date and the next daily revision, including zero-padded MMDD', () => {
+    process.env.RELEASE_NOW = '2026-01-04T16:00:00Z'
+    try {
+      expect(run('calver', '--dry-run')).toBe(0)
+      expect(logs[0]).toStartWith('0.9.1 → 26.0105.1')
+      expect(versionOf('package.json')).toBe('0.9.1')
+
+      expect(run('calver')).toBe(0)
+      for (const file of VERSION_FILES) expect(versionOf(file)).toBe('26.0105.1')
+      const draft = readFileSync(notesFile(), 'utf8')
+      expect(draft).toContain('# Release notes for v26.0105.1.')
+      writeFileSync(notesFile(), draft.replace(/^TODO:.*$/m, 'January release.'))
+      expect(run('publish', '--no-push')).toBe(0)
+      expect(git(repo, 'tag', '--list', 'v26.0105.1')).toBe('v26.0105.1')
+      expect(git(repo, 'log', '-1', '--format=%s')).toBe('chore(release): v26.0105.1')
+    } finally {
+      delete process.env.RELEASE_NOW
+    }
+  })
+
+  test('the next calver on the same day increments R from existing tags', () => {
+    process.env.RELEASE_NOW = '2026-01-04T16:00:00Z'
+    try {
+      git(repo, 'tag', '-a', 'v26.0105.1', '-m', 'chore(release): v26.0105.1')
+      git(repo, 'push', '-q', 'origin', 'v26.0105.1')
+      expect(run('calver', '--dry-run')).toBe(0)
+      expect(logs[0]).toStartWith('0.9.1 → 26.0105.2')
+    } finally {
+      delete process.env.RELEASE_NOW
+    }
+  })
+
+  test('--auto writes notes without a TODO, commits, tags, and skips a release commit', () => {
+    process.env.RELEASE_NOW = '2026-01-04T16:00:00Z'
+    try {
+      expect(run('--auto', '--dry-run')).toBe(0)
+      expect(logs[0]).toStartWith('0.9.1 → 26.0105.1')
+      expect(logs.join('\n')).not.toContain('TODO:')
+      expect(versionOf('package.json')).toBe('0.9.1')
+
+      expect(run('--auto', '--no-push')).toBe(0)
+      for (const file of VERSION_FILES) expect(versionOf(file)).toBe('26.0105.1')
+      expect(git(repo, 'log', '-1', '--format=%s')).toBe('chore(release): v26.0105.1')
+      expect(git(repo, 'cat-file', '-t', 'v26.0105.1')).toBe('tag')
+      const message = git(repo, 'log', '-1', '--format=%B')
+      expect(message).toContain('chore(release): v26.0105.1')
+      expect(message).toContain('attach any file (web)')
+      expect(message).not.toContain('TODO:')
+      expect(existsSync(notesFile())).toBe(false)
+
+      logs.length = 0
+      expect(run('--auto', '--no-push')).toBe(0)
+      expect(logs.at(-1)).toContain('Skipping release')
+      expect(git(repo, 'tag', '--list', 'v26.0105.*')).toBe('v26.0105.1')
+    } finally {
+      delete process.env.RELEASE_NOW
+    }
   })
 })
