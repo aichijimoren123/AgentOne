@@ -100,10 +100,16 @@ export function PanelTabs({
     return () => observer.disconnect()
   }, [])
 
-  // Keep the active tab in view when it changes (a new tab, or one opened from the tree).
+  // Keep the active tab in view when it changes (a new tab, or one opened from the tree). Only the strip scrolls:
+  // `scrollIntoView` also moved the phone's panel while it was still sliding in, which hid its Back button.
   useEffect(() => {
-    const active = listRef.current?.querySelector<HTMLElement>('[data-active="true"]')
-    active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const list = listRef.current
+    const active = list?.querySelector<HTMLElement>('[data-active="true"]')
+    if (!list || !active) return
+    const start = active.offsetLeft
+    const end = start + active.offsetWidth
+    if (start < list.scrollLeft) list.scrollLeft = start
+    else if (end > list.scrollLeft + list.clientWidth) list.scrollLeft = end - list.clientWidth
   }, [activeTabId, tabs.length])
 
   return (

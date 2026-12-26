@@ -17,6 +17,7 @@
     "format:check": "prettier --check .",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
+    "ui-skill": "bun run scripts/ui-skill.ts",
     "release": "bun run scripts/release.ts",
     "check": "bun run format:check && bun run lint && bun run typecheck && bun run test"
   },

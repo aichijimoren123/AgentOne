@@ -138,6 +138,9 @@ export function ContextDetails({
           />
           {totals.cost > 0 ? <Row label="Cost" value={formatCost(totals.cost)} /> : null}
           {usage.compactions ? <Row label="Compactions" value={usage.compactions} /> : null}
+          {usage.richReplies?.blocks ? (
+            <Row label="Rich replies" value={`~${formatTokenCount(usage.richReplies.tokens)} in context`} />
+          ) : null}
         </Section>
       ) : null}
 

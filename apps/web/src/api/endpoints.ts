@@ -536,6 +536,16 @@ export async function restoreWorktree(id: string) {
   return payload.session
 }
 
+/** Whether this host's agent is told it can draw ```ui blocks (Settings → Rich replies). */
+export async function getRichReplies() {
+  return (await request<{ enabled: boolean }>(node('/api/rich-replies'))).enabled
+}
+
+export async function setRichReplies(enabled: boolean) {
+  const body = JSON.stringify({ enabled })
+  return (await request<{ enabled: boolean }>(node('/api/rich-replies'), { method: 'PUT', body })).enabled
+}
+
 /** Chats' worktrees on the host and what each takes on disk (Settings → Worktrees). */
 export function listWorktrees() {
   return request<WorktreeOverview>(node('/api/worktrees'))

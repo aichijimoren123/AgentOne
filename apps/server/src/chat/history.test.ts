@@ -637,3 +637,21 @@ async function getJson<T>(desk: ReturnType<typeof createApp>, path: string, cook
   expect(response.status).toBe(200)
   return response.json() as Promise<T>
 }
+
+test('a reply with a ```ui block is whole in a summary; the same text from the user or a tool is not', () => {
+  const content = `${'intro '.repeat(100)}\n\n\`\`\`ui\n<Stat label="Tests" value="12" />\n\`\`\`\n${'after '.repeat(100)}`
+  for (const role of ['assistant', 'user', 'tool'] as const) {
+    insertMessage(db, { sessionId, role, content, toolName: role === 'tool' ? 'read' : null, status: 'complete' })
+  }
+  const page = listMessagePage(db, sessionId, { limit: 5, cursor: null, direction: 'before', view: 'summary' })
+  const [reply, user, tool] = page.messages
+  expect(reply?.content).toBe(content)
+  expect(reply?.truncated).toBeUndefined()
+  expect(user?.content).toHaveLength(SUMMARY_TEXT_LIMIT)
+  expect(user?.truncated).toBe(true)
+  expect(tool?.content).toHaveLength(SUMMARY_TOOL_LIMIT)
+
+  // The open page leaves tool rows out, and a page that asks for no bodies still gets none.
+  const bare = listMessagePage(db, sessionId, { limit: 5, cursor: null, direction: 'before', view: 'notLoaded' })
+  expect(bare.messages.map((message) => message.content)).toEqual(['', '', ''])
+})

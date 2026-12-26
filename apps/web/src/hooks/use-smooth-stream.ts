@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { safeSliceIndex } from '@/lib/markdown-slice'
+import { heldUiReveal, safeSliceIndex } from '@/lib/markdown-slice'
 import { TailFadeRegistry } from '@/lib/rehype-tail-fade'
 import { useReducedMotion } from './use-reduced-motion'
 
@@ -66,7 +66,10 @@ function initialVisibleLength(text: string, streaming: boolean, reducedMotion: b
 
 /** The next safe commit at least `chunk` characters on, or `from` when nothing more can show yet. */
 function nextCommitLength(text: string, from: number, chunk: number, streaming: boolean): number {
-  let target = from + chunk
+  // A ```ui block waits for its first component, which can be thousands of characters in: go straight there.
+  const reveal = heldUiReveal(text, from)
+  if (streaming && reveal !== null && reveal > text.length) return from
+  let target = Math.max(from + chunk, Math.min(reveal ?? 0, text.length))
   for (;;) {
     const bounded = Math.min(target, text.length)
     const safe = safeSliceIndex(text, bounded, streaming)

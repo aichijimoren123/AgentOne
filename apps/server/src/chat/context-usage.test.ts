@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { fauxAssistantMessage } from '@earendil-works/pi-ai'
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
 import { estimateContextTokens, summarizeBranch } from './context-usage.ts'
 
@@ -58,4 +58,23 @@ test('the context size is unknown after a compaction until the next reply', () =
   session.appendMessage(user('again'))
   session.appendMessage(reply('sure', usage(80, 20)))
   expect(estimateContextTokens(session.getBranch())).toBe(100)
+})
+
+test('counts the ```ui blocks still in the context', () => {
+  const block = '```ui\n<Stat label="Tests" value="12" />\n```'
+  const session = SessionManager.inMemory('/tmp')
+  session.appendMessage(user(`mine does not count\n${block}`))
+  session.appendMessage(reply(`One.\n\n${block}\n\nTwo.\n\n${block}\n\n\`\`\`ts\nconst a = 1\n\`\`\``, usage(1, 1)))
+  const counted = summarizeBranch(session.getBranch()).richReplies!
+  expect(counted.blocks).toBe(2)
+  expect(counted.tokens).toBe(2 * Math.ceil(block.length / 4))
+
+  const sent = { ...fauxAssistantMessage(fauxToolCall('send_message', { text: `Hi.\n${block}` })), usage: usage(1, 1) }
+  const kept = session.appendMessage(sent)
+  expect(summarizeBranch(session.getBranch()).richReplies!.blocks).toBe(3)
+
+  // A compaction leaves the kept entries and whatever comes after.
+  session.appendCompaction('summary', kept, 600)
+  session.appendMessage(reply('```ui\n<Text>cut off', usage(1, 1)))
+  expect(summarizeBranch(session.getBranch()).richReplies!.blocks).toBe(2)
 })

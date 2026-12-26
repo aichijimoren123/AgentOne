@@ -8,7 +8,7 @@ import type { ContextUsageDTO, TokenBreakdownDTO } from '../types.ts'
  * loaded (`AgentSession.getContextUsage`); for a chat pi has not opened since the server started,
  * `estimateContextTokens` reads the same branch the same way.
  */
-export type BranchUsage = Pick<ContextUsageDTO, 'lastResponse' | 'totals' | 'compactions'>
+export type BranchUsage = Pick<ContextUsageDTO, 'lastResponse' | 'totals' | 'compactions' | 'richReplies'>
 
 /** A reply that finished and reported usage; pi skips the others the same way. */
 function validAssistant(entry: SessionEntry): AssistantMessage | null {
@@ -21,6 +21,48 @@ function validAssistant(entry: SessionEntry): AssistantMessage | null {
 
 function breakdown(usage: Usage): TokenBreakdownDTO {
   return { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite }
+}
+
+/** Text the model wrote for the reader: its reply, and what it passed to `send_message`. */
+function replyTexts(message: AssistantMessage): string[] {
+  return message.content.flatMap((part) => {
+    if (part.type === 'text') return [part.text]
+    if (part.type !== 'toolCall' || part.name !== 'send_message') return []
+    const text = (part.arguments as { text?: unknown }).text
+    return typeof text === 'string' ? [text] : []
+  })
+}
+
+/** Roughly pi's own estimate (four characters a token), except that Chinese and the like are about one each. */
+function roughTokens(text: string): number {
+  const wide = text.match(/[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef]/g)?.length ?? 0
+  return Math.ceil(wide + (text.length - wide) / 4)
+}
+
+/**
+ * The ```ui blocks (docs/plan/intelligent-ui.md §8) every next request carries again: those after the last
+ * compaction, and the ones it kept.
+ */
+function countRichReplies(branch: SessionEntry[]): { blocks: number; tokens: number } {
+  const last = branch.map((entry) => entry.type).lastIndexOf('compaction')
+  const compaction = branch[last]
+  let from = 0
+  if (compaction?.type === 'compaction') {
+    const kept = branch.findIndex((entry) => entry.id === compaction.firstKeptEntryId)
+    from = kept >= 0 ? kept : last
+  }
+  let blocks = 0
+  let tokens = 0
+  for (const entry of branch.slice(from)) {
+    if (entry.type !== 'message' || entry.message.role !== 'assistant') continue
+    for (const text of replyTexts(entry.message as AssistantMessage)) {
+      for (const block of text.match(/^ {0,3}```ui[ \t]*\n[\s\S]*?(?:^ {0,3}```[ \t]*$|$(?![\s\S]))/gm) ?? []) {
+        blocks += 1
+        tokens += roughTokens(block)
+      }
+    }
+  }
+  return { blocks, tokens }
 }
 
 export function summarizeBranch(branch: SessionEntry[]): BranchUsage {
@@ -43,7 +85,7 @@ export function summarizeBranch(branch: SessionEntry[]): BranchUsage {
     const valid = validAssistant(entry)
     if (valid) lastResponse = breakdown(valid.usage)
   }
-  return { lastResponse, totals, compactions }
+  return { lastResponse, totals, compactions, richReplies: countRichReplies(branch) }
 }
 
 /**

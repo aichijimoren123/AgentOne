@@ -3,6 +3,7 @@ import { Block, Streamdown, type BlockProps, type Components } from 'streamdown'
 import { useSmoothStream } from '@/hooks/use-smooth-stream'
 import { createTailFadePlugin, type TailFadeRegistry } from '@/lib/rehype-tail-fade'
 import { MarkdownCode } from './MarkdownCode'
+import { UiBlock } from './ui-block/UiBlock'
 
 function textOf(children: ReactNode): string {
   if (typeof children === 'string') return children
@@ -93,15 +94,33 @@ const components: Components = {
   ),
 }
 
+/** As above, and a ```ui fence renders as components (docs/plan/intelligent-ui.md). */
+const richComponents: Components = {
+  ...components,
+  code: function RichCode({ className, children, style, ...props }) {
+    const code = textOf(children)
+    const tail = Boolean((props as Record<string, unknown>)['data-md-tail-block'])
+    const language = /language-(\S+)/.exec(className ?? '')?.[1] ?? null
+    // The newline at the end is Markdown's, not the reply's: with it, a `<` still being written reads as text.
+    if (language === 'ui') return <UiBlock source={code.replace(/\n$/, '')} style={style} tail={tail} />
+    return <MarkdownCode code={code} language={language} style={style} tail={tail} />
+  },
+}
+
 const linkSafety = { enabled: false }
 
 type MarkdownProps = {
   text: string
   /** Smoothly reveals incoming tokens with a sliding tail fade while the reply streams. */
   streaming?: boolean
+  /**
+   * Renders ```ui blocks as components. Only for the agent's own replies: a pull request's description or a
+   * skill's documentation is someone else's text, and shows them as code.
+   */
+  richUi?: boolean
 }
 
-export const Markdown = memo(function Markdown({ text, streaming = false }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ text, streaming = false, richUi = false }: MarkdownProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const { visibleText, tailActive, registry } = useSmoothStream(text, streaming, containerRef)
   const tailContext = useMemo(() => ({ active: tailActive, registry }), [tailActive, registry])
@@ -112,7 +131,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: Mark
         <Streamdown
           className="markdown"
           data-streaming={streaming || tailActive ? '' : undefined}
-          components={components}
+          components={richUi ? richComponents : components}
           linkSafety={linkSafety}
           BlockComponent={TailBlock}
           isAnimating={streaming}

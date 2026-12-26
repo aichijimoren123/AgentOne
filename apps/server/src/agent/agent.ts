@@ -52,6 +52,7 @@ import type { UploadDTO, UploadStore } from '../chat/uploads.ts'
 import type { Hub } from '../events/hub.ts'
 import { recordTurnRollup } from '../changes/turn-rollup.ts'
 import { expandHome } from '../projects/folders.ts'
+import { INTELLIGENT_UI, intelligentUiExtension } from './intelligent-ui.ts'
 import { messageToolNames, isMessageTool, messageToolsExtension } from './message-tools.ts'
 import { toolResultImagesExtension } from './tool-result-images.ts'
 import { allowedInWake, isMcpTool, shouldAskApproval, type ToolHints } from './permissions.ts'
@@ -142,7 +143,7 @@ const WAKE_BLOCKED_REASON =
   'Blocked: this turn was started by a background event, not by the user, so it cannot change files, run commands, change schedules or use tools that change things. Tell the user what you would do and let them ask for it.'
 
 /**
- * pi's own extensions, loaded the way the `pi` CLI loads them: a `-builtin:<name>` entry in the
+ * pi's own extensions and the desk's rich replies, loaded the way the `pi` CLI loads them: a `-builtin:<name>` entry in the
  * `extensions` setting turns one off, and an installed extension that registers `/mcp` (or
  * `codemode`, `tool_search`) replaces it.
  */
@@ -156,6 +157,7 @@ function builtInExtensions(): InlineExtension[] {
     { name: 'codemode', factory: createCodemodeExtension(), replaceable: true, builtin: true },
     { name: 'tool-search', factory: createToolSearchExtension(), replaceable: true, builtin: true },
     { name: 'mcp', factory: mcp, replaceable: true, builtin: true },
+    { name: INTELLIGENT_UI, factory: intelligentUiExtension(), builtin: true },
   ]
 }
 

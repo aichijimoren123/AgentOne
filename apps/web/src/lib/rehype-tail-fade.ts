@@ -18,6 +18,15 @@ const PRUNE_BUFFER_MS = 40
  * character at a time, and its indentation would otherwise read as a stall.
  */
 const CODE_TIME_WEIGHT = 0.5
+/**
+ * The source of a ```ui block is not read at all: thousands of characters may stand for one table. It spends
+ * next to nothing, so components show as soon as they are complete.
+ */
+const UI_TIME_WEIGHT = 0.05
+
+/** What a character spends on the timeline, and whether it fades in by itself. */
+type Unit = 'prose' | 'code' | 'ui'
+const TIME_WEIGHT: Record<Unit, number> = { prose: 1, code: CODE_TIME_WEIGHT, ui: UI_TIME_WEIGHT }
 
 /** Not counted at all: their text is not prose and has no place on the reveal timeline. */
 const SKIP_TAGS = new Set(['svg', 'math', 'annotation'])
@@ -81,11 +90,11 @@ export class TailFadeRegistry {
     this.msPerUnit = unitsPerSecond > 0 ? 1000 / unitsPerSecond : 0
   }
 
-  /** Takes the next slot on the timeline. Code text (`fades` false) only spends time, and less of it. */
-  nextBirth(fades: boolean): number {
+  /** Takes the next slot on the timeline. Code and ```ui text only spend time, and less of it. */
+  nextBirth(unit: Unit): number {
     const birth = Math.max(this.cursor, this.fadeNow)
-    this.cursor = birth + this.msPerUnit * (fades ? 1 : CODE_TIME_WEIGHT)
-    if (fades && birth > this.latestBirth) this.latestBirth = birth
+    this.cursor = birth + this.msPerUnit * TIME_WEIGHT[unit]
+    if (unit === 'prose' && birth > this.latestBirth) this.latestBirth = birth
     return birth
   }
 
@@ -144,9 +153,9 @@ export function createTailFadePlugin(registry: TailFadeRegistry, blockIndex: num
   return function rehypeTailFade() {
     return (tree: HastNode) => {
       const state = registry.getBlock(blockIndex)
-      const unitsInPre: boolean[] = []
-      collectUnits(tree, false, unitsInPre)
-      const totalUnits = unitsInPre.length
+      const units: Unit[] = []
+      collectUnits(tree, 'prose', units)
+      const totalUnits = units.length
 
       // A block can shrink for a moment (a table row before its separator, a link before its URL).
       // Births are kept by position and never handed out again, so no character fades twice.
@@ -155,7 +164,7 @@ export function createTailFadePlugin(registry: TailFadeRegistry, blockIndex: num
           state.seenCount = totalUnits
         } else {
           for (let k = state.seenCount; k < totalUnits; k += 1) {
-            state.births.set(k, registry.nextBirth(!unitsInPre[k]))
+            state.births.set(k, registry.nextBirth(units[k]))
           }
           state.seenCount = totalUnits
         }
@@ -186,16 +195,23 @@ function isText(node: HastNode): node is HastText {
   return node.type === 'text' && 'value' in node
 }
 
-function collectUnits(node: HastNode, inPre: boolean, out: boolean[]): void {
+function isUiCode(element: HastElement): boolean {
+  const names = element.properties?.className
+  return Array.isArray(names) ? names.includes('language-ui') : names === 'language-ui'
+}
+
+function collectUnits(node: HastNode, unit: Unit, out: Unit[]): void {
   if (isText(node)) {
     const count = Array.from(node.value).length
-    for (let k = 0; k < count; k += 1) out.push(inPre)
+    for (let k = 0; k < count; k += 1) out.push(unit)
     return
   }
   if (isElement(node) && SKIP_TAGS.has(node.tagName)) return
   if (!('children' in node) || !Array.isArray(node.children)) return
-  const nextInPre = inPre || (isElement(node) && node.tagName === 'pre')
-  for (const child of node.children) collectUnits(child, nextInPre, out)
+  let inside = unit
+  if (isElement(node) && node.tagName === 'pre') inside = 'code'
+  else if (unit === 'code' && isElement(node) && node.tagName === 'code' && isUiCode(node)) inside = 'ui'
+  for (const child of node.children) collectUnits(child, inside, out)
 }
 
 type WalkContext = {

@@ -73,7 +73,13 @@ export function FilesTab({ panelKey, project, scope, rootPath, panel, tab, isDes
   const absolute = (path: string) => `${rootPath.replace(/\/+$/, '')}/${path}`
 
   const main = treeOnly ? null : filePath ? (
-    <FileViewer key={filePath} scope={scope} path={filePath} reloadToken={reloadToken} />
+    <FileViewer
+      key={filePath}
+      scope={scope}
+      path={filePath}
+      reloadToken={reloadToken}
+      focus={page.kind === 'file' ? page.focus : undefined}
+    />
   ) : (
     <FilesHome
       scope={scope}

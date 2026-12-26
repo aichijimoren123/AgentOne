@@ -15,6 +15,7 @@ import { PhoneApps } from './PhoneApps'
 import { PhoneBackground } from './PhoneBackground'
 import { PhoneGitHub } from './PhoneGitHub'
 import { PhoneModels } from './PhoneModels'
+import { useRichReplies } from './rich-replies-data'
 import { PhoneSheetNavContext, type PhoneSheetNav } from './phone-sheet-nav'
 import { useSettingsSections, type Section } from './settings-sections'
 
@@ -350,8 +351,19 @@ function SettingsRoot({
     return item ? { id, label: item.label, words: item.keywords, value: values[id], page: `section:${id}` } : null
   }
   const permission = valueOf('permission')
+  const richReplies = useRichReplies()
+  const richRepliesRow: RootRow | null =
+    richReplies.enabled === null
+      ? null
+      : {
+          id: 'rich-replies',
+          label: 'Rich Replies',
+          words: 'cards metrics tables ui interface answer',
+          toggle: { checked: richReplies.enabled, onChange: (on) => void richReplies.change(on) },
+        }
 
-  const groups: { label: string; rows: (RootRow | null)[] }[] = [
+  /** `error` shows under the card in red. */
+  const groups: { label: string; rows: (RootRow | null)[]; error?: string | null }[] = [
     {
       label: 'Chat',
       rows: [
@@ -416,7 +428,15 @@ function SettingsRoot({
         },
       ],
     },
-    { label: 'Agent', rows: ['apps', 'models', 'worktrees', 'github', 'hosts'].map(sectionRow) },
+    {
+      label: 'Agent',
+      rows: [
+        ...['apps', 'models'].map(sectionRow),
+        richRepliesRow,
+        ...['worktrees', 'github', 'hosts'].map(sectionRow),
+      ],
+      error: richReplies.error,
+    },
     {
       label: 'About',
       rows: [has('application') ? sectionRow('application') : null],
@@ -426,6 +446,7 @@ function SettingsRoot({
   const visible = groups
     .map((group) => ({
       label: group.label,
+      error: group.error,
       rows: group.rows.filter((row): row is RootRow => {
         if (!row) return false
         return !needle || `${row.label} ${row.words}`.toLowerCase().includes(needle)
@@ -478,6 +499,11 @@ function SettingsRoot({
               <Row key={row.id} row={row} onOpen={onOpen} />
             ))}
           </Card>
+          {group.error ? (
+            <p role="alert" className="px-4 pt-1.5 text-footnote text-destructive">
+              {group.error}
+            </p>
+          ) : null}
         </section>
       ))}
       {visible.length === 0 ? (

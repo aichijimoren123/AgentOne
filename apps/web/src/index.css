@@ -297,6 +297,12 @@
   --warning-subtle: #fffbeb;
   /* Amber text on the warning wash. #d97706 on #fffbeb is 3.07:1; #b45309 is 4.84:1. */
   --warning-strong: #b45309;
+  /* Series in a chart, in order (DESIGN.md → Conversation Flow → Rich Reply): at least 3:1 on the card. */
+  --chart-1: var(--accent-blue);
+  --chart-2: #0d9488;
+  --chart-3: #d97706;
+  --chart-4: #7c3aed;
+  --chart-5: #db2777;
 
   /* The sidebar is the tray: same fill, no border of its own. */
   --sidebar: var(--shell);
@@ -384,6 +390,11 @@
   --warning: #f2a33a;
   --warning-subtle: #30271c;
   --warning-strong: #f5b453;
+  --chart-1: var(--accent-blue);
+  --chart-2: #2dd4bf;
+  --chart-3: #f2a33a;
+  --chart-4: #a98af5;
+  --chart-5: #f472b6;
 
   --sidebar-foreground: #ededef;
   --sidebar-accent: rgb(237 237 239 / 0.09);
@@ -849,6 +860,60 @@ html[data-contrast='more'] .phone-composer-glass {
   }
 
   /*
+   * A ```ui block (DESIGN.md → Conversation Flow → Rich Reply). Its sizes step from the conversation's, so
+   * Appearance → Text size moves them too: on a phone they land on Body, Subhead, Footnote, and Title 2.
+   */
+  .ui-block {
+    --ui-text: calc(var(--prose-size) - 1px);
+    --ui-text-sm: calc(var(--prose-size) - 2px);
+    --ui-label: calc(var(--prose-size) - 3px);
+    --ui-number: calc(var(--prose-size) + 5px);
+    @media (max-width: 767px) {
+      --ui-text: var(--prose-size);
+      --ui-label: calc(var(--prose-size) - 4px);
+    }
+    margin: 1em 0;
+    font-size: var(--ui-text);
+    line-height: 1.5;
+  }
+  :where(.ui-block) [data-ui] {
+    min-width: 0;
+  }
+  :where(.ui-block) [data-ui='Divider'] {
+    height: 1px;
+  }
+  /* Items share a line in equal widths and wrap once they would get narrower than their kind can read. */
+  .ui-row > * {
+    flex: 1 1 0;
+    min-width: min(100%, 150px);
+  }
+  .ui-row > [data-ui='Stat'] {
+    min-width: 80px;
+  }
+  /* Four fit the desktop column; on a phone they stack, so a card's text keeps a readable line. */
+  .ui-row > :is([data-ui='Card'], [data-ui='Option']) {
+    min-width: min(100%, 168px);
+  }
+  .ui-row > [data-ui='Chart'] {
+    min-width: min(100%, 240px);
+  }
+  .ui-row > :is([data-ui='Badge'], [data-ui='FileLink']) {
+    flex: none;
+    align-self: center;
+    min-width: 0;
+  }
+  .ui-row > [data-ui='Divider'] {
+    flex: none;
+    width: 1px;
+    min-width: 0;
+    height: auto;
+  }
+  /* A component that arrives while the reply streams. Opacity only: nothing already shown moves for it. */
+  .ui-block [data-ui-enter] {
+    animation: ui-enter 180ms ease-out both;
+  }
+
+  /*
    * Streaming reveal (rehype-tail-fade). `--md-fade-now` is a clock on the Markdown wrapper; each new
    * character, and each element that draws before its text, carries the time it is born. Until then
    * it is invisible, and over `--md-fade-ms` it fades in. Births are spaced along the clock, so a
@@ -876,6 +941,12 @@ html[data-contrast='more'] .phone-composer-glass {
   /* Code cards and tables: their text has no spans of its own, so the whole frame fades. */
   .markdown [data-md-tail-block] {
     opacity: clamp(0, calc((var(--md-fade-now, 0) - var(--md-block-birth, 0)) / var(--md-fade-ms, 200)), 1);
+  }
+}
+
+@keyframes ui-enter {
+  from {
+    opacity: 0;
   }
 }
 

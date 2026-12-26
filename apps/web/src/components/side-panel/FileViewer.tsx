@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FileWarning, LoaderCircle } from 'lucide-react'
 import * as api from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button'
 import { languageForFile } from '@/lib/file-language'
 import { loadHighlighter } from '@/lib/highlighter'
 import { useServerEvents } from '@/state/events-context'
+import type { LineFocus } from '@/state/side-panel-store'
+import { cn } from '@/lib/utils'
 import type { FileContent } from '@/types'
 
 /** Past this many lines the rest shows as plain text, so a long file opens without a wait. */
@@ -33,7 +35,18 @@ function splitLines(content: string) {
  * One project file, read-only: line numbers and syntax colours. Reads it again when the agent
  * finishes a turn in this project, since that is when files change under it. Remount (key) per path.
  */
-export function FileViewer({ scope, path, reloadToken }: { scope: api.PanelScope; path: string; reloadToken: number }) {
+export function FileViewer({
+  scope,
+  path,
+  reloadToken,
+  focus,
+}: {
+  scope: api.PanelScope
+  path: string
+  reloadToken: number
+  /** The line a link in a reply points at. */
+  focus?: LineFocus
+}) {
   const { projectId, chatId } = scope
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [highlighted, setHighlighted] = useState<{ for: string[]; lines: ReactNode[] } | null>(null)
@@ -87,6 +100,17 @@ export function FileViewer({ scope, path, reloadToken }: { scope: api.PanelScope
     }
   }, [lines, language])
 
+  // A third of the way down once per link; reading the file again leaves the reader where they are.
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const shownFocus = useRef<number | null>(null)
+  const marked = focus && lines ? Math.min(focus.line, lines.length) : null
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current
+    if (!scroller || !focus || marked === null || shownFocus.current === focus.nonce) return
+    shownFocus.current = focus.nonce
+    scroller.scrollTop = (marked - 1) * LINE_HEIGHT - scroller.clientHeight / 3
+  }, [focus, marked])
+
   const colours = highlighted && highlighted.for === lines ? highlighted.lines : null
   const blocks = useMemo(() => {
     if (!lines) return []
@@ -128,6 +152,7 @@ export function FileViewer({ scope, path, reloadToken }: { scope: api.PanelScope
 
   return (
     <div
+      ref={scrollerRef}
       className="scrollbar-thin h-full overflow-auto bg-card py-2 font-mono text-[13px]"
       style={{ lineHeight: `${LINE_HEIGHT}px` }}
     >
@@ -142,10 +167,17 @@ export function FileViewer({ scope, path, reloadToken }: { scope: api.PanelScope
               {lines!.slice(start, start + count).map((line, offset) => {
                 const n = start + offset
                 return (
-                  <div key={n} className="flex">
+                  <div
+                    key={n}
+                    data-marked={n + 1 === marked || undefined}
+                    className={cn('flex', n + 1 === marked && 'bg-accent-blue-subtle')}
+                  >
                     <span
                       aria-hidden="true"
-                      className="sticky left-0 shrink-0 bg-card pr-4 pl-3 text-right text-muted-foreground/60 select-none"
+                      className={cn(
+                        'sticky left-0 shrink-0 pr-4 pl-3 text-right text-muted-foreground/60 select-none',
+                        n + 1 === marked ? 'bg-accent-blue-subtle' : 'bg-card',
+                      )}
                       style={{ minWidth: `calc(${gutter} + 1.75rem)` }}
                     >
                       {n + 1}

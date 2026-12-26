@@ -339,6 +339,8 @@ export type ContextUsageDTO = {
   /** Every request on this chat's branch, compactions included. */
   totals?: TokenBreakdownDTO & { cost: number }
   compactions?: number
+  /** The ```ui blocks still in the context and about how many tokens they take. */
+  richReplies?: { blocks: number; tokens: number }
 }
 
 /** Where a wake event came from. Only `manual` has an entry point so far. */

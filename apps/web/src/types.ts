@@ -633,6 +633,8 @@ export type ContextUsage = {
   /** Every request on this chat's branch, compactions included. */
   totals?: TokenBreakdown & { cost: number }
   compactions?: number
+  /** The ```ui blocks still in the context and about how many tokens they take. */
+  richReplies?: { blocks: number; tokens: number }
 }
 
 /** Events on the global stream, sent to every paired browser. */

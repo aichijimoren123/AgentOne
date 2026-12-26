@@ -1,9 +1,10 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import {
   CodeBlock,
   CodeBlockActions,
   CodeBlockContent,
   CodeBlockCopyButton,
+  CodeBlockFooter,
   CodeBlockHeader,
   CodeBlockLine,
   CodeBlockTitle,
@@ -16,12 +17,18 @@ export function MarkdownCode({
   language,
   style,
   tail = false,
+  actions,
+  footer,
 }: {
   code: string
   language: string | null
   /** While streaming: the birth time the card fades in from. */
   style?: CSSProperties
   tail?: boolean
+  /** Extra buttons before Copy, in the header. */
+  actions?: ReactNode
+  /** A quiet line under the code. */
+  footer?: ReactNode
 }) {
   const lines = useHighlightedCode(code, language ?? 'text')
   const value = code.replace(/\n$/, '')
@@ -38,6 +45,7 @@ export function MarkdownCode({
         <CodeBlockHeader className="border-b border-border-subtle pb-2">
           <CodeBlockTitle className="font-mono text-xs font-normal text-muted-foreground">{language}</CodeBlockTitle>
           <CodeBlockActions>
+            {actions}
             <CodeBlockCopyButton value={value} />
           </CodeBlockActions>
         </CodeBlockHeader>
@@ -51,6 +59,9 @@ export function MarkdownCode({
           <CodeBlockLine key={index}>{line}</CodeBlockLine>
         ))}
       </CodeBlockContent>
+      {footer ? (
+        <CodeBlockFooter className="border-t border-border-subtle pt-2 text-xs">{footer}</CodeBlockFooter>
+      ) : null}
     </CodeBlock>
   )
 }
