@@ -2,7 +2,7 @@ import type { ScheduleSpec } from './schedule/schedule.ts'
 import type { WakeHold } from './wake/wake-policy.ts'
 import pkg from '../package.json' with { type: 'json' }
 
-/** The desk's version, from `apps/server/package.json`: `bun run release` changes it there, nowhere else. */
+/** The desk's version, from `apps/server/package.json`: a release changes it there, nowhere else. */
 export const VERSION: string = pkg.version
 
 export type SessionStatus = 'working' | 'settled'

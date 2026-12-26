@@ -1,14 +1,16 @@
 /**
- * Cuts a release (AGENTS.md → 发版). Two steps, so the notes can be written by hand in between:
+ * Cuts a release (AGENTS.md → 发版). Versions are CalVer `YY.MMDD.R` in Asia/Shanghai:
  *
- *   bun run release <patch|minor|major|x.y.z>   bumps the three package.json files and drafts the notes from the
- *                                               commits since the last tag, in .git/RELEASE_NOTES.md
- *   bun run release publish                     commits `chore(release): vX.Y.Z` with those notes, tags it with the
- *                                               same message, and pushes main and the tag together
+ *   bun run release calver                      bumps the three package.json files to today's next `YY.MMDD.R`
+ *                                               and drafts the notes from the commits since the last tag, in
+ *                                               .git/RELEASE_NOTES.md
+ *   bun run release publish                     commits `chore(release): vYY.MMDD.R` with those notes, tags it
+ *                                               with the same message, and pushes main and the tag together
+ *   bun run release --auto                      CI: bump, write the notes, commit, tag and push in one step
  *
- * The pushed tag starts `.github/workflows/release.yml`: the CI checks run on it, then a GitHub Release is made
- * from the tag's notes. `--dry-run` on the first step prints the version and the draft and writes nothing;
- * `--no-push` on the second stops after the commit and the tag.
+ * Legacy `patch|minor|major|x.y.z` still bumps a three-part version so older tags and tests keep working.
+ * `--dry-run` on prepare or `--auto` prints the version and the notes and writes nothing; `--no-push` on
+ * publish or `--auto` stops after the commit and the tag.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -23,13 +25,34 @@ export type Bump = 'patch' | 'minor' | 'major'
 export type Commit = { subject: string }
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
+/** `YY.MMDD.R` with a zero-padded month and day, including 01–09. `R` is 1, 2, 3, … */
+const CALVER = /^(\d{2})\.(\d{2})(\d{2})\.([1-9]\d*)$/
 /** Marks the line the notes must replace before publishing. */
 export const NOTES_TODO = 'TODO:'
+export const RELEASE_TZ = 'Asia/Shanghai'
+const BOT_AUTHORS = new Set(['github-actions[bot]', 'github-actions'])
 
 export function parseVersion(version: string): [number, number, number] {
   const match = SEMVER.exec(version)
   if (!match) throw new Error(`Not a version: ${version}. Use x.y.z.`)
   return [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+export function isCalVer(version: string): boolean {
+  const match = CALVER.exec(version)
+  if (!match) return false
+  const year = 2000 + Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+}
+
+export function parseCalVer(version: string): { stamp: string; revision: number } {
+  if (!isCalVer(version)) throw new Error(`Not a CalVer version: ${version}. Use YY.MMDD.R with a zero-padded MMDD.`)
+  const match = CALVER.exec(version)!
+  return { stamp: `${match[1]}.${match[2]}${match[3]}`, revision: Number(match[4]) }
 }
 
 export function compareVersions(a: string, b: string) {
@@ -47,6 +70,37 @@ export function nextVersion(current: string, bump: string): string {
   parseVersion(bump)
   if (compareVersions(bump, current) <= 0) throw new Error(`${bump} is not newer than ${current}.`)
   return bump
+}
+
+/** `YY.MMDD` for `now` in Asia/Shanghai. January 5 is `0105`, not `15`. */
+export function shanghaiStamp(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: RELEASE_TZ,
+    year: '2-digit',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now)
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)!.value
+  return `${value('year')}.${value('month')}${value('day')}`
+}
+
+/** Next `YY.MMDD.R` for `stamp`, from existing tags (`vYY.MMDD.R` or `YY.MMDD.R`). */
+export function nextCalVer(stamp: string, existing: string[]): string {
+  if (!/^\d{2}\.\d{4}$/.test(stamp) || !isCalVer(`${stamp}.1`)) {
+    throw new Error(`Not a CalVer date: ${stamp}. Use YY.MMDD.`)
+  }
+  let max = 0
+  const prefix = `${stamp}.`
+  for (const raw of existing) {
+    const version = raw.startsWith('v') ? raw.slice(1) : raw
+    if (!version.startsWith(prefix) || !isCalVer(version)) continue
+    max = Math.max(max, parseCalVer(version).revision)
+  }
+  return `${stamp}.${max + 1}`
+}
+
+export function isReleaseCommit(subject: string, author = ''): boolean {
+  return subject.startsWith('chore(release):') || BOT_AUTHORS.has(author)
 }
 
 /** Rewrites the first `"version": "…"` in a package.json, keeping everything else byte for byte. */
@@ -71,6 +125,26 @@ const GROUPS: { title: string; types: string[] }[] = [
 const SKIPPED = new Set(['chore', 'ci', 'test', 'tests', 'docs', 'style', 'build'])
 const CONVENTIONAL = /^(\w+)(?:\(([^)]*)\))?!?:\s*(.+)$/
 
+function groupedCommits(commits: Commit[]): Map<string, string[]> {
+  const grouped = new Map<string, string[]>()
+  for (const { subject } of commits) {
+    const match = CONVENTIONAL.exec(subject)
+    const type = match ? match[1]!.toLowerCase() : ''
+    if (SKIPPED.has(type)) continue
+    const group = GROUPS.find((item) => item.types.includes(type)) ?? GROUPS.at(-1)!
+    const text = match ? `${match[3]!.trim()}${match[2] ? ` (${match[2]})` : ''}` : subject.trim()
+    grouped.set(group.title, [...(grouped.get(group.title) ?? []), `- ${text}`])
+  }
+  return grouped
+}
+
+function appendGroups(lines: string[], grouped: Map<string, string[]>) {
+  for (const { title } of GROUPS) {
+    const items = grouped.get(title)
+    if (items?.length) lines.push('', title, '', ...items)
+  }
+}
+
 /**
  * The draft the release notes start from: a paragraph to write, then the commits since the last tag by kind.
  * Lines starting with `#` are guidance and are dropped when publishing.
@@ -83,19 +157,27 @@ export function draftNotes(version: string, since: string | null, commits: Commi
     '',
     `${NOTES_TODO} one paragraph on what this release is about.`,
   ]
-  const grouped = new Map<string, string[]>()
-  for (const { subject } of commits) {
-    const match = CONVENTIONAL.exec(subject)
-    const type = match ? match[1]!.toLowerCase() : ''
-    if (SKIPPED.has(type)) continue
-    const group = GROUPS.find((item) => item.types.includes(type)) ?? GROUPS.at(-1)!
-    const text = match ? `${match[3]!.trim()}${match[2] ? ` (${match[2]})` : ''}` : subject.trim()
-    grouped.set(group.title, [...(grouped.get(group.title) ?? []), `- ${text}`])
-  }
-  for (const { title } of GROUPS) {
-    const items = grouped.get(title)
-    if (items?.length) lines.push('', title, '', ...items)
-  }
+  appendGroups(lines, groupedCommits(commits))
+  return `${lines.join('\n')}\n`
+}
+
+/** Notes for an automated release: a generated paragraph, then the same grouped commit lists. No TODO. */
+export function autoNotes(version: string, since: string | null, commits: Commit[]): string {
+  const grouped = groupedCommits(commits)
+  const features = grouped.get('Features')?.length ?? 0
+  const fixes = grouped.get('Fixes')?.length ?? 0
+  const other = grouped.get('Other')?.length ?? 0
+  const parts = [
+    features ? `${features} feature${features === 1 ? '' : 's'}` : '',
+    fixes ? `${fixes} fix${fixes === 1 ? '' : 'es'}` : '',
+    other ? `${other} other change${other === 1 ? '' : 's'}` : '',
+  ].filter(Boolean)
+  const summary =
+    parts.length === 0
+      ? `Maintenance release v${version} since ${since ?? 'the start'}.`
+      : `${parts.join(', ')} since ${since ?? 'the start'}.`
+  const lines = [summary]
+  appendGroups(lines, grouped)
   return `${lines.join('\n')}\n`
 }
 
@@ -118,7 +200,7 @@ export function releaseMessage(version: string, notes: string) {
 // --- git and the command line ---------------------------------------------------------------------------------
 
 /** The two steps, run in the repository at `root` (tests point it at a scratch clone). */
-function releaser(root: string) {
+function releaser(root: string, now: Date) {
   function git(args: string[], options: { allowFail?: boolean; input?: string } = {}) {
     const result = Bun.spawnSync(['git', ...args], {
       cwd: root,
@@ -158,6 +240,39 @@ function releaser(root: string) {
     return found.ok ? found.out : null
   }
 
+  function allTags() {
+    const local = git(['tag', '--list', 'v[0-9]*'], { allowFail: true }).out
+    const remote = git(['ls-remote', '--tags', 'origin'], { allowFail: true }).out
+    const tags = new Set<string>()
+    for (const line of local.split('\n')) if (line) tags.add(line)
+    for (const line of remote.split('\n')) {
+      const match = /refs\/tags\/(v[0-9][^\s^]*)$/.exec(line)
+      if (match) tags.add(match[1]!)
+    }
+    return [...tags]
+  }
+
+  function commitsSince(since: string | null) {
+    const range = since ? `${since}..HEAD` : 'HEAD'
+    return git(['log', '--no-merges', '--format=%s', range])
+      .out.split('\n')
+      .filter(Boolean)
+      .map((subject) => ({ subject }))
+  }
+
+  function headSubject() {
+    return git(['log', '-1', '--format=%s']).out
+  }
+
+  function headAuthor() {
+    return git(['log', '-1', '--format=%an']).out
+  }
+
+  function exactTag() {
+    const found = git(['describe', '--tags', '--exact-match', '--match', 'v[0-9]*'], { allowFail: true })
+    return found.ok ? found.out : null
+  }
+
   /** On main, nothing uncommitted, and exactly where origin/main is. */
   function assertReadyOnMain() {
     const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']).out
@@ -177,16 +292,34 @@ function releaser(root: string) {
     }
   }
 
+  function writeVersions(version: string) {
+    for (const file of VERSION_FILES) {
+      const path = join(root, file)
+      writeFileSync(path, setPackageVersion(readFileSync(path, 'utf8'), version))
+    }
+  }
+
+  function resolvePrepareVersion(current: string, bump: string) {
+    if (bump === 'calver') return nextCalVer(shanghaiStamp(now), allTags())
+    if (isCalVer(bump)) {
+      parseVersion(bump)
+      if (compareVersions(bump, current) <= 0 && current !== bump) {
+        throw new Error(`${bump} is not newer than ${current}.`)
+      }
+      return bump
+    }
+    if (/^\d{2}\.\d+\.\d+$/.test(bump) && Number(bump.split('.')[0]) >= 10) {
+      throw new Error(`Not a CalVer version: ${bump}. Use YY.MMDD.R with a zero-padded MMDD.`)
+    }
+    return nextVersion(current, bump)
+  }
+
   function prepare(bump: string, dryRun: boolean) {
+    git(['fetch', '--quiet', 'origin', '--tags'], { allowFail: true })
     const current = currentVersion()
-    const version = nextVersion(current, bump)
+    const version = resolvePrepareVersion(current, bump)
     const since = lastTag()
-    const range = since ? `${since}..HEAD` : 'HEAD'
-    const commits = git(['log', '--no-merges', '--format=%s', range])
-      .out.split('\n')
-      .filter(Boolean)
-      .map((subject) => ({ subject }))
-    const draft = draftNotes(version, since, commits)
+    const draft = draftNotes(version, since, commitsSince(since))
     if (dryRun) {
       console.log(`${current} → ${version}\n\n${draft}`)
       return
@@ -196,10 +329,7 @@ function releaser(root: string) {
       throw new Error('There are uncommitted changes. Commit or stash them first.')
     }
     assertTagFree(`v${version}`)
-    for (const file of VERSION_FILES) {
-      const path = join(root, file)
-      writeFileSync(path, setPackageVersion(readFileSync(path, 'utf8'), version))
-    }
+    writeVersions(version)
     const notes = notesPath()
     writeFileSync(notes, draft)
     console.log(`Version ${current} → ${version} in ${VERSION_FILES.join(', ')}.
@@ -208,6 +338,22 @@ Next:
   1. Write the release notes in ${notes}
      (other release edits, such as the README, can be made now too)
   2. bun run release publish`)
+  }
+
+  function commitAndTag(version: string, notes: string, push: boolean) {
+    const tag = `v${version}`
+    const message = releaseMessage(version, notes)
+    git(['add', '--update'])
+    git(['commit', '--quiet', '--cleanup=whitespace', '--file=-'], { input: message })
+    git(['tag', '--annotate', tag, '--cleanup=whitespace', '--file=-'], { input: message })
+    if (!push) {
+      console.log(`Committed and tagged ${tag}. To publish: git push --atomic origin main ${tag}`)
+      return tag
+    }
+    // Both or neither: a tag on GitHub without its commit on main would release something main does not have.
+    git(['push', '--atomic', 'origin', 'main', tag])
+    console.log(`Pushed main and ${tag}.`)
+    return tag
   }
 
   function publish(push: boolean) {
@@ -219,48 +365,80 @@ Next:
     }
     const path = notesPath()
     if (!existsSync(path)) throw new Error(`No release notes at ${path}. Run \`bun run release <bump>\` first.`)
-    const message = releaseMessage(version, finalNotes(readFileSync(path, 'utf8')))
+    const notes = finalNotes(readFileSync(path, 'utf8'))
     assertReadyOnMain()
     assertTagFree(tag)
-    // The version files and any other release edits to tracked files.
-    git(['add', '--update'])
-    git(['commit', '--quiet', '--cleanup=whitespace', '--file=-'], { input: message })
-    git(['tag', '--annotate', tag, '--cleanup=whitespace', '--file=-'], { input: message })
+    commitAndTag(version, notes, push)
     rmSync(path, { force: true })
-    if (!push) {
-      console.log(`Committed and tagged ${tag}. To publish: git push --atomic origin main ${tag}`)
-      return
-    }
-    // Both or neither: a tag on GitHub without its commit on main would release something main does not have.
-    git(['push', '--atomic', 'origin', 'main', tag])
-    console.log(`Pushed main and ${tag}. The Release workflow checks it and publishes the GitHub Release.`)
   }
 
-  return { prepare, publish }
+  function skipReason() {
+    if (isReleaseCommit(headSubject(), headAuthor())) return `Skipping release: HEAD is ${headSubject()}.`
+    const tagged = exactTag()
+    if (tagged) return `Skipping release: HEAD is already ${tagged}.`
+    return null
+  }
+
+  function auto(dryRun: boolean, push: boolean) {
+    git(['fetch', '--quiet', 'origin', 'main', '--tags'])
+    const skip = skipReason()
+    if (skip) {
+      console.log(skip)
+      return
+    }
+    const current = currentVersion()
+    const version = nextCalVer(shanghaiStamp(now), allTags())
+    const since = lastTag()
+    const notes = autoNotes(version, since, commitsSince(since)).trim()
+    if (dryRun) {
+      console.log(`${current} → ${version}\n\n${notes}\n`)
+      return
+    }
+    assertReadyOnMain()
+    if (git(['status', '--porcelain', '--untracked-files=no']).out) {
+      throw new Error('There are uncommitted changes. Commit or stash them first.')
+    }
+    assertTagFree(`v${version}`)
+    writeVersions(version)
+    commitAndTag(version, notes, push)
+  }
+
+  return { prepare, publish, auto }
 }
 
 const USAGE = `Usage:
-  bun run release <patch|minor|major|x.y.z> [--dry-run]
-  bun run release publish [--no-push]`
+  bun run release calver [--dry-run]
+  bun run release <patch|minor|major|x.y.z|YY.MMDD.R> [--dry-run]
+  bun run release publish [--no-push]
+  bun run release --auto [--dry-run] [--no-push]`
 
-export function main(argv: string[], root = repoRoot) {
+export function main(argv: string[], root = repoRoot, now = releaseNow()) {
   const flags = new Set(argv.filter((arg) => arg.startsWith('--')))
   const [command, ...rest] = argv.filter((arg) => !arg.startsWith('--'))
-  const known = command === 'publish' ? ['--no-push'] : ['--dry-run']
+  const auto = flags.has('--auto')
+  const known = auto ? ['--auto', '--dry-run', '--no-push'] : command === 'publish' ? ['--no-push'] : ['--dry-run']
   const unknown = [...flags].filter((flag) => !known.includes(flag))
-  if (!command || rest.length || unknown.length || flags.has('--help')) {
+  const badArgs = auto
+    ? Boolean(command || rest.length || unknown.length)
+    : !command || rest.length > 0 || unknown.length > 0
+  if (flags.has('--help') || badArgs) {
     console.log(USAGE)
     return flags.has('--help') ? 0 : 1
   }
   try {
-    const { prepare, publish } = releaser(root)
-    if (command === 'publish') publish(!flags.has('--no-push'))
-    else prepare(command, flags.has('--dry-run'))
+    const release = releaser(root, now)
+    if (auto) release.auto(flags.has('--dry-run'), !flags.has('--no-push'))
+    else if (command === 'publish') release.publish(!flags.has('--no-push'))
+    else release.prepare(command!, flags.has('--dry-run'))
     return 0
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     return 1
   }
+}
+
+function releaseNow() {
+  return process.env.RELEASE_NOW ? new Date(process.env.RELEASE_NOW) : new Date()
 }
 
 if (import.meta.main) process.exit(main(process.argv.slice(2)))

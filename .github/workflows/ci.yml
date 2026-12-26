@@ -7,12 +7,13 @@ on:
     branches: [main]
   push:
     branches: [main]
-  # The Release workflow runs these same checks on a tag before it publishes.
+  # The Release workflow runs these same checks on main before it cuts a release.
   workflow_call:
 
 # A newer push to the same branch or pull request replaces the run still going.
+# The workflow name is in the group so a Release run calling this file does not cancel the push CI, or the reverse.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

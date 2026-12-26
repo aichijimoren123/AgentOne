@@ -1,11 +1,20 @@
-# A pushed `v*` tag, normally from `bun run release publish` (AGENTS.md → 发版). The CI checks run on the tagged
-# commit; only when they pass is a GitHub Release made, titled with the tag and carrying the tag's notes.
-# A tag whose checks fail gets no Release: fix it on main and cut the next patch.
+# Every push to main (normally a merged pull request) cuts the next CalVer release after CI passes.
+# `bun run release --auto` bumps the three package.json files to YY.MMDD.R (Asia/Shanghai), writes the notes
+# from the commits since the last v* tag, commits `chore(release): vYY.MMDD.R`, tags it, and pushes main and
+# the tag together. This workflow then creates the GitHub Release. Release commits and bot commits are skipped
+# so the push of the release itself does not start another cut. Manual `bun run release publish` still works:
+# that push lands a release commit, this workflow skips the cut, and publishes the GitHub Release from the tag.
 name: Release
 
 on:
   push:
-    tags: ['v[0-9]*']
+    branches: [main]
+  workflow_dispatch:
+
+# Consecutive merges wait: two cuts must not pick the same daily R.
+concurrency:
+  group: release-main
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -17,36 +26,65 @@ jobs:
   release:
     needs: check
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
     env:
-      TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Cut the release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch --force --tags origin
+          git checkout -B main origin/main
+          bun run release --auto
 
       - name: The tag matches the version
+        id: tag
         run: |
+          tag="$(git describe --tags --exact-match --match 'v[0-9]*' HEAD || true)"
+          if [ -z "$tag" ]; then
+            echo "No release tag on HEAD; nothing to publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           for file in package.json apps/server/package.json apps/web/package.json; do
             version="$(jq -r .version "$file")"
-            if [ "v$version" != "$TAG" ]; then
-              echo "::error file=$file::$file says $version, the tag is $TAG"
+            if [ "v$version" != "$tag" ]; then
+              echo "::error file=$file::$file says $version, the tag is $tag"
               exit 1
             fi
           done
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
 
       - name: Notes from the tag
+        if: steps.tag.outputs.publish == 'true'
         run: |
-          # The annotated tag object, not just the commit it points at.
-          git fetch --force --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG"
-          git for-each-ref "refs/tags/$TAG" --format='%(contents:body)' > "$RUNNER_TEMP/notes.md"
+          tag="${{ steps.tag.outputs.tag }}"
+          git fetch --force origin "+refs/tags/$tag:refs/tags/$tag"
+          git for-each-ref "refs/tags/$tag" --format='%(contents:body)' > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
 
       - name: GitHub Release
+        if: steps.tag.outputs.publish == 'true'
         run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release edit "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          tag="${{ steps.tag.outputs.tag }}"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
           else
-            gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+            gh release create "$tag" --title "$tag" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
           fi
