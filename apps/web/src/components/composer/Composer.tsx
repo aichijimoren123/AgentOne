@@ -39,7 +39,6 @@ import { useKeyboardDismissed, useKeyboardInset } from '@/hooks/use-keyboard-ins
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { isComposerImage, MAX_FILES } from '@/lib/attachments'
 import { finishImage, startImage } from '@/lib/images'
-import { PhoneHostPill } from '@/components/mobile/PhoneNewChat'
 import { cn } from '@/lib/utils'
 import { FirstMessageError, useChat } from '@/state/chat-context'
 import { composerDraftKey, EMPTY_IMAGE_DRAFTS, useComposerDrafts } from '@/state/composer-draft-store'
@@ -872,6 +871,15 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
         style={keyboardInset ? { paddingBottom: keyboardInset } : undefined}
       >
         <div data-slot="composer" className="relative">
+          {/* In a chat the messages run on under the composer; they fade out toward the bottom of the screen, so
+              none show in the gap below the card. */}
+          {isNew ? null : (
+            <div
+              aria-hidden="true"
+              data-composer-fade=""
+              className="pointer-events-none absolute -inset-x-3 top-0 -bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-linear-to-t from-background from-25% to-transparent to-75%"
+            />
+          )}
           {slashShown ? (
             <SlashMenu
               open={slashOpen}
@@ -888,7 +896,7 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
           {missingBar}
           {/* Sent while working, not delivered yet. The transcript leaves them out, so this is where they show. */}
           <div className="mb-2 flex empty:hidden">{queueButton}</div>
-          {/* Where a new chat runs: the computer, the project, its branch. They scroll sideways past the screen. */}
+          {/* Where a new chat works: the project and its branch. The computer is in the page's top bar. */}
           {isNew && (newChatPage?.shown ?? true) ? (
             <div
               inert={phoneExpanded ? undefined : true}
@@ -905,7 +913,6 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
                   data-slot="new-chat-place"
                   className="flex scrollbar-none items-center gap-2 overflow-x-auto px-3 pt-1 pb-3 [&>button]:h-9 [&>button]:border [&>button]:border-border [&>button]:bg-card [&>button]:px-3 [&>button]:text-subhead"
                 >
-                  <PhoneHostPill />
                   <ProjectContext />
                 </div>
               </div>

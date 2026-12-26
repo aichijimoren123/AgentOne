@@ -176,7 +176,8 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
     const anims = animsRef.current
     const surface = surfaceRef.current
     const scrim = scrimRef.current
-    const closeBtn = barRef.current?.querySelector<HTMLElement>('button') ?? null
+    // Close and the computer beside it move as one.
+    const closeBtn = barRef.current?.querySelector<HTMLElement>('header') ?? null
     const greeting = greetingRef.current
 
     if (instantRef.current) {
@@ -476,14 +477,18 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
   )
 }
 
-/** The page's top bar: Close, on the left like every sheet's. It floats, so the greeting has the whole height. */
+/**
+ * The page's top bar: Close, on the left like every sheet's, and the computer the chat runs on beside it. It floats,
+ * so the greeting has the whole height.
+ */
 export function PhoneNewChatBar({ onClose, children }: { onClose: () => void; children?: ReactNode }) {
   return (
     <div data-phone-new-chat-bar="" className="pointer-events-none absolute inset-x-0 top-0 z-10">
-      <header className="flex px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))] pb-1">
+      <header className="flex items-center gap-1.5 px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))] pb-1">
         <PhoneCircleButton label="Close composer" className="pointer-events-auto" onClick={onClose}>
           <X className="size-5" aria-hidden="true" />
         </PhoneCircleButton>
+        <PhoneHostPill />
       </header>
       {children ? <div className="pointer-events-auto">{children}</div> : null}
     </div>
@@ -509,14 +514,17 @@ export function PhoneNewChatGreeting() {
 }
 
 /**
- * The computer a new chat runs on, as the first pill above the composer; nothing on a standalone desk, which has
+ * The computer a new chat runs on, beside Close and as tall as its circle; nothing on a standalone desk, which has
  * only itself. It names the open host and does not switch it, so it has no chevron and is not a button.
  */
-export function PhoneHostPill() {
+function PhoneHostPill() {
   const terminals = useContext(TerminalContext)
   if (!terminals?.hub || !terminals.current) return null
   return (
-    <span className="inline-flex h-9 max-w-40 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-subhead text-muted-foreground">
+    <span
+      data-slot="new-chat-host"
+      className="inline-flex h-10 max-w-60 min-w-0 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-subhead text-muted-foreground"
+    >
       <Monitor className="size-4 shrink-0" aria-hidden="true" />
       <span className="truncate">{terminals.current.label}</span>
     </span>

@@ -125,7 +125,12 @@ export function ChatView() {
           <div className="flex-1" />
         )
       ) : (
-        <div ref={listRef} className="flex min-h-0 flex-1 flex-col">
+        // Phones: the list runs on under the composer's glass (index.css). An offline host has a notice there instead.
+        <div
+          ref={listRef}
+          data-under-composer={isPhone && !hostOffline ? '' : undefined}
+          className="flex min-h-0 flex-1 flex-col"
+        >
           <MessageList key={activeSessionId ?? 'new'} openingSettle={openingSettle} />
         </div>
       )}
@@ -139,6 +144,8 @@ export function ChatView() {
             // Phones: 12px either side, the same as the list pages' composer; the messages keep the column's 16px.
             // Drop safe-area bottom padding while the software keyboard is open so it does not stack above keyboardInset.
             'shrink-0 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] max-md:px-3 has-data-keyboard-open:max-md:pb-2',
+            // Over the end of the list on phones; beside the pills above the card, the messages still take the touch.
+            'max-md:pointer-events-none max-md:relative max-md:*:pointer-events-auto',
             // The bottom of the page in both states, so the first message does not move the composer.
           )}
         >
