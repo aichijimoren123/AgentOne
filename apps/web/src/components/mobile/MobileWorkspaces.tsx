@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronRight, Folder, FolderPlus, Home, Plus, Search } from 'lucide-react'
+import { FolderPlus, Plus, Search, ServerOff } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
 import {
   MOBILE_SESSIONS_STATE,
@@ -9,11 +9,15 @@ import {
   newChatEntryOpen,
 } from '@/hooks/use-hash-route'
 import { NewWorkspaceSheet } from '@/components/projects/NewWorkspaceSheet'
+import { formatRelative } from '@/lib/time'
 import { useChat } from '@/state/chat-context'
-import type { Project } from '@/types'
+import { useDeviceSheet } from '@/state/device-choice'
+import { useTerminals } from '@/state/terminal-context'
 import { PhoneCircleButton } from './phone-controls'
+import { DevicePicker } from './DevicePicker'
 import { PhoneAvatar } from './PhoneToolbar'
 import { PhoneNewChat } from './PhoneNewChat'
+import { WorkspaceRow } from './WorkspaceRow'
 import { Sheet } from '@/components/common/Sheet'
 
 type MobileWorkspacesProps = {
@@ -22,11 +26,14 @@ type MobileWorkspacesProps = {
 }
 
 /**
- * Phone page for one host's workspaces (its projects). The avatar stays on the left; browser Back
- * returns to the host list. A workspace opens that workspace's sessions.
+ * Phone page for one device's workspaces (its projects), and where the app opens: on a hub, on the device last
+ * picked. The account and the device picker are on the left. A workspace opens that workspace's sessions.
  */
 export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorkspacesProps) {
-  const { projects, sessions } = useChat()
+  const { projects, sessions, sessionsLoaded } = useChat()
+  const { hub, current } = useTerminals()
+  const loading = !sessionsLoaded && projects.length === 0
+  const offline = hub && current !== null && !current.online ? current : null
   const route = useHashRoute()
   const [adding, setAdding] = useState(false)
   const [newChatOpen, setNewChatOpen] = useState(newChatEntryOpen)
@@ -46,45 +53,71 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
       <div data-phone-list-behind="" inert={newChatOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-center gap-2 px-4 pt-[max(0.375rem,env(safe-area-inset-top,0px))] pb-2">
           <PhoneAvatar />
-          <div className="ml-auto flex items-center gap-1">
-            <PhoneCircleButton label="Search" onClick={() => onSearchOpenChange(true)}>
-              <Search className="size-[18px]" aria-hidden="true" />
-            </PhoneCircleButton>
-            <PhoneCircleButton label="Add workspace" onClick={() => setAdding(true)}>
-              <Plus className="size-5" aria-hidden="true" strokeWidth={2} />
-            </PhoneCircleButton>
-          </div>
+          <DevicePicker />
+          {offline ? null : (
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              <PhoneCircleButton label="Search" onClick={() => onSearchOpenChange(true)}>
+                <Search className="size-[18px]" aria-hidden="true" />
+              </PhoneCircleButton>
+              <PhoneCircleButton label="Add workspace" onClick={() => setAdding(true)}>
+                <Plus className="size-5" aria-hidden="true" strokeWidth={2} />
+              </PhoneCircleButton>
+            </div>
+          )}
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto pb-32">
-          <h1 className="px-5 pt-[22px] pb-2 text-subhead font-normal text-muted-foreground">Workspaces</h1>
-          <ul>
-            {projects.map((project) => (
-              <WorkspaceRow
-                key={project.id}
-                project={project}
-                count={sessions.filter((session) => session.projectId === project.id).length}
-                onOpen={() => openWorkspace(project.id)}
-              />
-            ))}
-            <li>
-              <button
-                type="button"
-                onClick={() => setAdding(true)}
-                className="flex h-[54px] w-full items-center gap-3 pr-4 pl-5 text-left transition-colors active:bg-foreground/12 active:duration-0"
-              >
-                <FolderPlus className="size-[22px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
-                <span className="min-w-0 flex-1 truncate text-body text-muted-foreground">Add Workspace</span>
-              </button>
-            </li>
-          </ul>
-          {projects.length === 0 ? (
-            <p className="px-5 py-6 text-subhead text-muted-foreground">No workspaces on this host yet.</p>
-          ) : null}
-        </div>
+        {offline ? (
+          <div role="status" className="flex flex-1 flex-col items-center justify-center px-8 pb-24 text-center">
+            <ServerOff className="size-10 text-faint" aria-hidden="true" strokeWidth={1.5} />
+            <h1 className="pt-4 text-title-3 font-semibold break-words text-foreground">{offline.label} is offline</h1>
+            <p className="pt-1 text-subhead text-muted-foreground">
+              Its workspaces and chats show here once it reconnects.{' '}
+              {offline.lastSeenAt ? `Last seen ${formatRelative(offline.lastSeenAt)}.` : null}
+            </p>
+            <button
+              type="button"
+              onClick={() => useDeviceSheet.getState().show()}
+              className="mt-6 h-11 rounded-full bg-control-fill px-5 text-body font-medium text-foreground transition-colors select-none active:bg-foreground/12 active:duration-0"
+            >
+              Choose Another Device
+            </button>
+          </div>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-y-auto pb-32">
+            <h1 className="px-5 pt-[22px] pb-2 text-subhead font-normal text-muted-foreground">Workspaces</h1>
+            <ul>
+              {projects.map((project) => (
+                <WorkspaceRow
+                  key={project.id}
+                  project={project}
+                  count={sessions.filter((session) => session.projectId === project.id).length}
+                  onOpen={() => openWorkspace(project.id)}
+                />
+              ))}
+              {loading ? null : (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setAdding(true)}
+                    className="flex h-[54px] w-full items-center gap-3 pr-4 pl-5 text-left transition-colors active:bg-foreground/12 active:duration-0"
+                  >
+                    <FolderPlus className="size-[22px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1 truncate text-body text-muted-foreground">Add Workspace</span>
+                  </button>
+                </li>
+              )}
+            </ul>
+            {projects.length === 0 ? (
+              <p className="px-5 py-6 text-subhead text-muted-foreground">
+                {loading ? 'Loading…' : 'No workspaces on this host yet.'}
+              </p>
+            ) : null}
+          </div>
+        )}
       </div>
 
-      <PhoneNewChat open={newChatOpen} onOpenChange={setNewChatOpen} />
+      {/* An offline device cannot start a chat; one already being written stays. */}
+      {offline && !newChatOpen ? null : <PhoneNewChat open={newChatOpen} onOpenChange={setNewChatOpen} />}
       <Sheet
         open={searchOpen}
         onOpenChange={(open) => {
@@ -128,24 +161,5 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
       </Sheet>
       <NewWorkspaceSheet open={adding} onOpenChange={setAdding} onAdded={openWorkspace} />
     </div>
-  )
-}
-
-function WorkspaceRow({ project, count, onOpen }: { project: Project; count: number; onOpen: () => void }) {
-  const Icon = project.branch !== null ? Folder : Home
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex h-[54px] w-full items-center gap-3 pr-4 pl-5 text-left transition-colors active:bg-foreground/12 active:duration-0"
-      >
-        <Icon className="size-[22px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
-        <span className="min-w-0 flex-1 truncate text-body font-normal text-foreground">{project.name}</span>
-        {count > 0 ? <span className="shrink-0 text-subhead text-muted-foreground tabular-nums">{count}</span> : null}
-        <ChevronRight className="size-[18px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
-      </button>
-      <div className="mr-5 ml-[54px] h-px bg-border-subtle" />
-    </li>
   )
 }

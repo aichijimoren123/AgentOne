@@ -31,6 +31,8 @@ type ProjectsState = {
   addProject: (name: string, workspacePath: string) => Promise<Project>
   /** Re-reads the project list (branches change while the agent works). */
   refresh: () => Promise<void>
+  /** Forgets the list: another device is open, and its own is on the way. */
+  clear: () => void
   /** Replaces the list from a server event. */
   setProjects: (projects: Project[]) => void
   setNewChatProject: (projectId: string) => void
@@ -49,11 +51,16 @@ export const useProjects = create<ProjectsState>((set, get) => ({
   newChatProject: null,
   folder: null,
 
+  clear: () => set({ projects: [], newChatProject: null, folder: null }),
+
   setProjects: (projects) => set({ projects, newChatProject: pickProject(projects) }),
 
   refresh: async () => {
+    const terminal = api.currentTerminal()
     try {
-      get().setProjects(await api.listProjects())
+      const projects = await api.listProjects()
+      // Another device was opened while this one answered.
+      if (api.currentTerminal() === terminal) get().setProjects(projects)
     } catch {
       // A dropped connection keeps the list we have; the next event or reload catches up.
     }
