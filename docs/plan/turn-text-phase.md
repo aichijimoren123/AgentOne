@@ -30,6 +30,9 @@ pi 的事件只分文字、思考、工具，不分过程的话和结论（`json
 7. **还没有工具的回复**：普通问答不套“Working for”。第一个工具来了，标题插到那句话上面，它会下移约 30px。
 8. **中途插话**：插话前那段如果停在工具上，说明这一轮还在继续，保持展开，不出现复制和文件卡片，整轮结束再折。
 
+手机上步骤在抽屉里（`PhoneTurnWork`），会话里只有过程中的话。规则一样：最新那段文字写在它们下面，结束时不动；
+过程中的话也只在不挪动回答时才收进抽屉（`use-steps-fold.ts`，和桌面共用）。
+
 ## 顺带
 
 - 工具参数还在生成时，投影事件带上 `preparing`（工具名），末尾显示“Writing a file”之类，不再像卡住。
@@ -46,6 +49,6 @@ pi 的事件只分文字、思考、工具，不分过程的话和结论（`json
 ## 涉及
 
 - 服务端：`message-projection.ts`（`answer`、文字何时算写完、`preparingTool`）、`projection-store.ts`、`agent.ts`、`types.ts`。
-- 前端：`MessageList.tsx`（分组、已结束的轮）、`TurnTrace.tsx`、`fold-steps.ts`（何时能折）、`use-turn-over.ts`（何时算完）、
+- 前端：`MessageList.tsx`（分组、已结束的轮）、`TurnTrace.tsx`、`PhoneTurnWork.tsx`、`use-steps-fold.ts` 和 `fold-steps.ts`（何时能折）、`use-turn-over.ts`（何时算完）、
   `ChatProvider.tsx`、`WorkingStatus.tsx`；滚动组件的补丁多暴露一个 `releaseFollowBottom`。
 - 旧服务端没有这两个字段时，规则 1、2、4、5 照常成立。

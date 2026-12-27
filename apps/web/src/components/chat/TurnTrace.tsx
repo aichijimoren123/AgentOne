@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { usePrefs } from '@/state/prefs'
 import { Message as MessageRow, MessageContent } from '@/components/ui/message'
 import {
@@ -8,7 +8,7 @@ import {
   TraceLine,
   TraceTitle,
 } from '@/components/ui/trace'
-import { useNow } from '@/hooks/use-now'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 import type { Message, ToolDecision, TurnChanges } from '@/types'
 import { AssistantMessage } from './AssistantMessage'
@@ -16,10 +16,13 @@ import { ExpandBody } from './ExpandBody'
 import { FilesChangedCard } from './FilesChangedCard'
 import type { TurnRef } from './PhoneChangesSheet'
 import { PhoneFilesChangedCard } from './PhoneFilesChangedCard'
-import { foldFor, holdWhileFolding } from './fold-steps'
+import { PhoneTurnWork } from './PhoneTurnWork'
+import { nowRunning } from './tool-copy'
 import { ToolTrace } from './ToolTrace'
 import { TurnActions } from './TurnActions'
 import { transcriptPill } from './transcript-pill'
+import { turnActivity, useTurnWork } from './turn-work'
+import { useStepsFold } from './use-steps-fold'
 import { useTurnOver } from './use-turn-over'
 import { workingLabel } from './working-label'
 import { ReplyChoiceContext, type ReplyChoice } from './ui-block/reply-context'
@@ -56,6 +59,7 @@ export type TurnGroup = {
  *   stays. Texts among the steps have the same measure, size and gaps: one that a tool turns into a step does
  *   not move either (docs/plan/turn-text-phase.md).
  * - While live and between steps, a `Thinking` line closes the turn, or what tool the model is writing out.
+ * - On a phone the steps open in a sheet instead (`PhoneTurnWork`), and that line also names the tool running.
  */
 export function TurnView({
   turn,
@@ -90,24 +94,34 @@ export function TurnView({
   preparingTool?: string | null
 }) {
   const hasWork = turn.work.length > 0
+  // A phone keeps the steps in a sheet, unless Keep Steps Open asks for them in the chat.
+  const isPhone = useMediaQuery('(max-width: 767px)')
+  const stepsInChat = usePrefs((state) => state.steps === 'verbose')
+  const inSheet = isPhone && !stepsInChat
   const working = turn.live || turn.continued === true
   const replyRef = useRef<HTMLDivElement>(null)
   const over = useTurnOver(working, replyRef)
   const hasReply = turn.finalMessages.length > 0
-  const hasPendingApproval = turn.work.some(
-    (step) => step.kind === 'tools' && step.tools.some((tool) => tool.toolStatus === 'pending'),
-  )
-  // Between steps (no tool running, nothing streaming, no approval asked) the agent is thinking.
-  const lastStep = turn.work.at(-1)
-  const busy =
-    hasPendingApproval ||
-    (lastStep?.kind === 'tools' && lastStep.tools.some((tool) => tool.toolStatus === 'running')) ||
-    turn.finalMessages.some((message) => message.status === 'streaming')
+  const { hasPendingApproval, runningTool, thinking } = turnActivity(turn)
+  const activity = thinking
+    ? workingLabel(preparingTool)
+    : inSheet && turn.live && runningTool && !hasPendingApproval
+      ? nowRunning(runningTool, workspace)
+      : null
 
   return (
     <MessageRow className="group/turn">
       <MessageContent className="gap-3.5">
-        {hasWork ? (
+        {hasWork && inSheet ? (
+          <PhoneTurnWork
+            turn={turn}
+            onDecide={onDecide}
+            workspace={workspace}
+            thinking={thinking ? activity : null}
+            replyRef={replyRef}
+            over={over}
+          />
+        ) : hasWork ? (
           <WorkCollapsible
             turn={turn}
             hasPendingApproval={hasPendingApproval}
@@ -119,7 +133,7 @@ export function TurnView({
         ) : null}
         <ReplyChoiceContext.Provider value={choice}>
           {hasReply ? (
-            <div ref={replyRef} className={STEP_GAP}>
+            <div ref={replyRef} className={inSheet ? PHONE_TEXT_GAP : STEP_GAP}>
               {turn.finalMessages.map((message) => (
                 <div key={message.id} data-text={message.id}>
                   <AssistantMessage content={message.content} streaming={message.status === 'streaming'} />
@@ -145,14 +159,17 @@ export function TurnView({
         ) : hasWork && !turn.continued ? (
           // As tall as the actions that take its place, so what is above it moves for neither.
           <div className="-mt-2.5 flex h-7 items-center">
-            {turn.live && !busy ? (
+            {activity ? (
               // After a text, only once it lasts: the turn may be about to end.
               <TraceLine
                 status="running"
                 role="status"
-                className={cn(hasReply && 'animate-in delay-300 duration-200 fill-mode-both fade-in')}
+                className={cn(
+                  'max-md:text-subhead',
+                  hasReply && 'animate-in delay-300 duration-200 fill-mode-both fade-in',
+                )}
               >
-                <TraceTitle>{workingLabel(preparingTool)}</TraceTitle>
+                <TraceTitle>{activity}</TraceTitle>
               </TraceLine>
             ) : null}
           </div>
@@ -164,6 +181,8 @@ export function TurnView({
 
 /** The gap between steps, and between the steps and the text after them, so a text turning into a step stays put. */
 const STEP_GAP = 'flex flex-col gap-2'
+/** The same on a phone, where only the words are in the chat: the gap `PhoneTurnWork` sets them at. */
+const PHONE_TEXT_GAP = 'flex flex-col gap-3.5'
 
 function WorkCollapsible({
   turn,
@@ -182,73 +201,33 @@ function WorkCollapsible({
   over: boolean
 }) {
   const [userOpen, setUserOpen] = useState<boolean>()
-  const now = useNow(1000)
-
-  // While the agent is at work or needs approval, keep the trace open unless the user explicitly toggled it.
-  // A text on its own is no sign that the work is over: that is when the turn ends, or when the provider says
-  // the reply has begun.
-  const activelyStepping = turn.live && !turn.finalMessages.some((message) => message.answer)
-  const working = activelyStepping || turn.continued === true
+  const { headline, stepping } = useTurnWork(turn)
   // Settings → Appearance → Conversation steps: Verbose keeps every turn's steps open once it settles.
   const verbose = usePrefs((state) => state.steps === 'verbose')
-
-  // Steps that end on screen fold only where nothing being read moves (`foldFor`); otherwise they stay open until
-  // the chat is opened again, or a tap folds them. A turn that had already ended starts folded.
-  const [fold, setFold] = useState<'open' | 'reveal' | 'hold'>(over ? 'reveal' : 'open')
-  if (working && fold !== 'open') setFold('open')
   const rootRef = useRef<HTMLDivElement>(null)
-  const wasOver = useRef(over)
-  const cut = useRef(false)
-  const bottom = useRef(0)
-  useLayoutEffect(() => {
-    const ended = over && !wasOver.current
-    wasOver.current = over
-    if (turn.continued) cut.current = true
-    if (working || verbose || fold !== 'open' || (over && !ended) || !rootRef.current) return
-    const next = foldFor(rootRef.current, replyRef.current, cut.current)
-    // The provider marked a reply still being written: fold early only to bring it into view.
-    if (!next || (next === 'hold' && !over)) return
-    bottom.current = rootRef.current.getBoundingClientRect().bottom
-    setFold(next)
-  }, [working, over, verbose, fold, turn.continued, replyRef])
-  useLayoutEffect(() => {
-    if (fold === 'hold' && rootRef.current) return holdWhileFolding(rootRef.current, bottom.current)
-  }, [fold])
-  const autoOpen = verbose || fold === 'open'
-  const open = hasPendingApproval ? true : (userOpen ?? autoOpen)
-
-  const allTools = turn.work.flatMap((step) => (step.kind === 'tools' ? step.tools : []))
-
-  const measuredMs = Math.max(0, (activelyStepping ? now : turn.endedAt) - turn.startedAt)
-  // `endedAt` is when the last row began, so a long reply would turn the clock back as the turn ends.
-  const [shownMs, setShownMs] = useState(0)
-  if (activelyStepping && measuredMs > shownMs) setShownMs(measuredMs)
-  const durationMs = Math.max(measuredMs, shownMs)
-  const durationLabel = formatDuration(durationMs)
-
-  const status: 'running' | undefined = activelyStepping ? 'running' : undefined
-
-  let headline: string
-  if (hasPendingApproval) {
-    headline = 'Waiting for approval'
-  } else if (working) {
-    headline = durationMs >= 1000 ? `Working for ${durationLabel}` : 'Working'
-  } else {
-    headline = durationMs >= 1000 ? `Worked for ${durationLabel}` : buildStepCountSummary(allTools.length)
-  }
+  // Open while the agent is at work or needs approval, unless the user explicitly toggled it.
+  const fold = useStepsFold({
+    working: stepping || turn.continued === true,
+    over,
+    continued: turn.continued === true,
+    keep: verbose,
+    rootRef,
+    replyRef,
+  })
+  const open = hasPendingApproval ? true : (userOpen ?? fold.open)
 
   return (
     // The pill is taller than its text; the margins keep the label where the bare line was and the reply 8px under it.
     <TraceCollapsible ref={rootRef} open={open} onOpenChange={setUserOpen} className="-mt-0.5 -mb-1.5">
       <TraceCollapsibleTrigger className={cn(transcriptPill, 'pr-1 touch:after:-top-3 touch:after:-bottom-2')}>
-        <TraceLine status={status}>
+        <TraceLine status={stepping ? 'running' : undefined}>
           <TraceTitle>{headline}</TraceTitle>
         </TraceLine>
       </TraceCollapsibleTrigger>
       {/* No rail and no indent: a text among the steps is set exactly like the reply below them. */}
       <TraceCollapsibleContent
         keepMounted
-        instant={fold === 'hold' && userOpen === undefined}
+        instant={fold.instant && userOpen === undefined}
         className={cn(STEP_GAP, 'mb-0 ml-0 border-l-0 px-0')}
       >
         {turn.work.map((step) =>
@@ -264,20 +243,4 @@ function WorkCollapsible({
       </TraceCollapsibleContent>
     </TraceCollapsible>
   )
-}
-
-function buildStepCountSummary(toolCount: number): string {
-  if (toolCount <= 0) return 'Worked'
-  return toolCount === 1 ? 'Completed 1 step' : `Completed ${toolCount} steps`
-}
-
-function formatDuration(ms: number): string {
-  const totalSeconds = Math.max(1, Math.round(ms / 1000))
-  if (totalSeconds < 60) return `${totalSeconds}s`
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  if (minutes < 60) return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  const remMinutes = minutes % 60
-  return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`
 }

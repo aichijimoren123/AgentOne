@@ -134,6 +134,7 @@ export function Sheet({
               {header ? <div className="shrink-0 px-sheet pb-2">{header}</div> : null}
               <Drawer.Content
                 ref={contentRef}
+                data-slot="sheet-body"
                 className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
               >
                 <div ref={bodyRef}>{children}</div>
