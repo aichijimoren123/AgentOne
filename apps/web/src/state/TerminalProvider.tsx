@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as api from '@/api/endpoints'
 import { MOBILE_HOST_STATE, navigate, useHashRoute } from '@/hooks/use-hash-route'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { openEventStream } from '@/lib/event-stream'
 import { deferOpen, listenForOpenRequests } from '@/lib/push'
 import type { Terminal, TerminalProfile } from '@/types'
 import { useAuth } from './auth-context'
+import { landingPath, rememberDevice } from './device-choice'
 import type { StreamEvent } from './events-context'
 import { TerminalContext, type TerminalContextValue } from './terminal-context'
 
@@ -13,6 +15,7 @@ const HUB_TYPES: StreamEvent['type'][] = ['hello', 'devices', 'terminals']
 /**
  * On a hub, owns the user's host list, tracks which host (if any) is open via the URL hash,
  * and keeps the hub's SSE stream fresh. On a standalone desk it passes through cleanly.
+ * A phone has no page for choosing a host: a URL that names none goes to the device last picked.
  */
 export function TerminalProvider({ children }: { children: ReactNode }) {
   const { me } = useAuth()
@@ -42,6 +45,13 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
     if (route.name === 'hosts') setRememberedId(null)
     else if (route.name === 'chat') setRememberedId(route.hostId ?? null)
   }, [hub, route])
+
+  const isPhone = useMediaQuery('(max-width: 767px)')
+  const landing = hub && isPhone && route.name === 'chat' && !route.hostId ? landingPath(terminals) : null
+  useEffect(() => {
+    // A microtask: this effect runs while React commits, and `navigate` renders the new route at once.
+    if (landing) queueMicrotask(() => navigate(landing, { replace: true, state: {}, transition: 'none' }))
+  }, [landing])
 
   const refresh = useCallback(async () => {
     if (!hub) return
@@ -80,11 +90,13 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
 
   const select = useCallback((id: string | null) => {
     setRememberedId(id)
-    const openingHostOnPhone = id !== null && window.matchMedia('(max-width: 767px)').matches
-    navigate(
-      id ? `/hosts/${encodeURIComponent(id)}` : '',
-      openingHostOnPhone ? { state: MOBILE_HOST_STATE } : undefined,
-    )
+    if (window.matchMedia('(max-width: 767px)').matches) {
+      // A phone picks a device like a filter: the page is swapped where it is, and Back does not undo it.
+      rememberDevice(id)
+      navigate(id ? `/hosts/${encodeURIComponent(id)}` : '/hosts', { replace: true, state: {}, transition: 'none' })
+      return
+    }
+    navigate(id ? `/hosts/${encodeURIComponent(id)}` : '')
   }, [])
 
   useEffect(() => {
@@ -92,7 +104,10 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
       if (hub && targetTerminalId) {
         if (targetTerminalId !== api.currentTerminal()) {
           deferOpen(sessionId)
-          select(targetTerminalId)
+          // Opened by a notification, not picked: a phone still starts on its own device next time.
+          setRememberedId(targetTerminalId)
+          const phone = window.matchMedia('(max-width: 767px)').matches
+          navigate(`/hosts/${encodeURIComponent(targetTerminalId)}`, phone ? { state: MOBILE_HOST_STATE } : undefined)
           return
         }
         navigate(`/hosts/${encodeURIComponent(targetTerminalId)}`)
@@ -102,7 +117,7 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
       deferOpen(sessionId)
       window.dispatchEvent(new CustomEvent('agent-desk:open-session', { detail: sessionId }))
     })
-  }, [hub, select])
+  }, [hub])
 
   const subscribeHub = useCallback((listener: (event: StreamEvent) => void) => {
     listeners.current.add(listener)
@@ -116,5 +131,6 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
     [hub, terminals, current, requestedId, profile, select, refresh, subscribeHub],
   )
 
-  return <TerminalContext.Provider value={value}>{children}</TerminalContext.Provider>
+  // On its way to a device, nothing is on screen yet: All devices would flash past and load every list.
+  return <TerminalContext.Provider value={value}>{landing ? null : children}</TerminalContext.Provider>
 }

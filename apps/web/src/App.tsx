@@ -2,7 +2,8 @@ import { Suspense, useEffect } from 'react'
 import { AdminConfirmProvider } from '@/components/admin/AdminConfirmProvider'
 import { AuthGate } from '@/components/auth/AuthGate'
 import { HostsPage } from '@/components/hosts/HostsPage'
-import { RemoteControlPage } from '@/components/mobile/RemoteControlPage'
+import { AllDevicesPage } from '@/components/mobile/AllDevicesPage'
+import { DeviceSheet } from '@/components/mobile/DeviceSheet'
 import { SettingsDialog, SettingsPage } from '@/components/settings/SettingsPage'
 import { useHashRoute } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -18,6 +19,18 @@ import { useTerminals } from '@/state/terminal-context'
 const AppShell = lazyNamed(() => import('@/components/layout/AppShell'), 'AppShell')
 
 export function Workspace() {
+  const { hub } = useTerminals()
+  const isPhone = useMediaQuery('(max-width: 767px)')
+  return (
+    <>
+      <WorkspacePage />
+      {/* Above the open device, so the sheet stays to slide away while the device under it is swapped. */}
+      {hub && isPhone ? <DeviceSheet /> : null}
+    </>
+  )
+}
+
+function WorkspacePage() {
   const { hub, current } = useTerminals()
   const route = useHashRoute()
   const isPhone = useMediaQuery('(max-width: 767px)')
@@ -31,8 +44,8 @@ export function Workspace() {
   if (hubShell) {
     if (isPhone) {
       if (route.name === 'settings') return <SettingsPage section={route.section} />
-      // Phone lands on Remote Control.
-      return <RemoteControlPage />
+      // A phone opens on the device last picked (TerminalProvider); this is All devices, or none bound yet.
+      return <AllDevicesPage />
     }
     // Desktop keeps the host list, with Settings as a dialog over it.
     return (

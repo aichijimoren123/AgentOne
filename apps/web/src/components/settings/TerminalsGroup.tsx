@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { AddTerminalForm } from '@/components/terminals/AddTerminalForm'
@@ -8,11 +8,15 @@ import { Input } from '@/components/ui/input'
 import { formatRelative } from '@/lib/time'
 import { useTerminals } from '@/state/terminal-context'
 import type { Terminal } from '@/types'
+import { PhoneSheetNavContext } from './phone-sheet-nav'
 import { RowButton, SettingsGroup, SettingsRow } from './SettingsGroup'
 
 /** On a hub: the host machines bound to this account. */
 export function TerminalsGroup() {
   const { hub, terminals, current, select, refresh } = useTerminals()
+  // On a phone Settings is a sheet over the page: it goes first, then the device under it is swapped.
+  const sheet = useContext(PhoneSheetNavContext)
+  const open = (id: string) => (sheet ? sheet.leave(() => select(id)) : select(id))
   const [adding, setAdding] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameLabel, setRenameLabel] = useState('')
@@ -126,7 +130,7 @@ export function TerminalsGroup() {
           ) : (
             <div className="flex flex-wrap gap-2 sm:justify-end">
               {terminal.online && terminal.id !== current?.id ? (
-                <RowButton onClick={() => select(terminal.id)}>Open</RowButton>
+                <RowButton onClick={() => open(terminal.id)}>Open</RowButton>
               ) : null}
               <RowButton
                 onClick={() => {

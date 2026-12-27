@@ -172,3 +172,31 @@ test('Agent group puts Apps above Models and searching for an app finds it', asy
   })
   expect(within(sheet()).getByRole('button', { name: /^Apps/ })).toBeTruthy()
 })
+
+test('opening another device from Hosts closes Settings first, then switches', async () => {
+  const picked: { id: string | null; settingsOpen: boolean }[] = []
+  const host = { id: 'dev', label: 'Dev Box', platform: 'darwin', version: '1', createdAt: 1, lastSeenAt: 1 }
+  const hub = {
+    ...terminals,
+    hub: true,
+    terminals: [{ ...host, online: true }],
+    select: (id: string | null) => picked.push({ id, settingsOpen: useSettingsSheet.getState().open }),
+  } as unknown as TerminalContextValue
+  render(
+    <TooltipProvider>
+      <AuthContext.Provider value={auth}>
+        <TerminalContext.Provider value={hub}>
+          <PhoneSettingsSheet />
+        </TerminalContext.Provider>
+      </AuthContext.Provider>
+    </TooltipProvider>,
+  )
+  act(() => useSettingsSheet.getState().show('section:hosts'))
+  await act(async () => {
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Open' }))
+    // What unwinding the sheet's entries leaves behind; happy-dom does not fire popstate for it.
+    window.history.replaceState(null, '', window.location.href)
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+  })
+  expect(picked).toEqual([{ id: 'dev', settingsOpen: false }])
+})

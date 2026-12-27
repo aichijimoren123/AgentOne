@@ -1,6 +1,10 @@
+import { useContext } from 'react'
 import { ServerOff } from 'lucide-react'
+import { PhoneSheetNavContext } from '@/components/settings/phone-sheet-nav'
 import { Button } from '@/components/ui/button'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { formatRelative } from '@/lib/time'
+import { useDeviceSheet } from '@/state/device-choice'
 import { useTerminals } from '@/state/terminal-context'
 
 /**
@@ -9,7 +13,17 @@ import { useTerminals } from '@/state/terminal-context'
  */
 export function HostOfflineNotice({ compact = false }: { compact?: boolean }) {
   const { current, select } = useTerminals()
+  const isPhone = useMediaQuery('(max-width: 767px)')
+  const settings = useContext(PhoneSheetNavContext)
   if (!current) return null
+  // A phone has no host list to go back to: it picks another device in the sheet, once Settings is out of the way.
+  const pickDevice = () => useDeviceSheet.getState().show()
+  const leave = () => {
+    if (!isPhone) select(null)
+    else if (settings) settings.leave(pickDevice)
+    else pickDevice()
+  }
+  const leaveLabel = isPhone ? 'Choose another device' : 'Back to hosts'
   const lastSeen = current.lastSeenAt ? `Last seen ${formatRelative(current.lastSeenAt)}` : 'Never connected'
 
   if (compact) {
@@ -23,14 +37,8 @@ export function HostOfflineNotice({ compact = false }: { compact?: boolean }) {
             <ServerOff className="size-4 shrink-0" aria-hidden="true" />
             <span>{current.label} is offline. Messages cannot be sent until it reconnects.</span>
           </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 bg-card text-foreground"
-            onClick={() => select(null)}
-          >
-            Back to hosts
+          <Button type="button" variant="outline" size="sm" className="h-7 bg-card text-foreground" onClick={leave}>
+            {leaveLabel}
           </Button>
         </div>
       </div>
@@ -60,8 +68,8 @@ export function HostOfflineNotice({ compact = false }: { compact?: boolean }) {
           </code>
         </div>
         <div className="mt-5 flex items-center gap-2">
-          <Button type="button" onClick={() => select(null)}>
-            Back to hosts
+          <Button type="button" onClick={leave}>
+            {leaveLabel}
           </Button>
         </div>
       </div>

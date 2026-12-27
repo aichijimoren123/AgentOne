@@ -5,10 +5,11 @@ import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 
 /**
  * Hash routes. Desktop keeps one workspace per host (sidebar + the open chat) and ignores a
- * workspace segment. On a phone the stack is host list, that host's workspaces, one workspace's
+ * workspace segment. On a phone the stack is one device's workspaces (or All devices), one workspace's
  * sessions, then a chat:
- * - `` (no hash): standalone workspaces, or the hub host list
- * - `#/hosts`: hub host list
+ * - `` (no hash): standalone workspaces, or the hub host list; a phone on a hub goes on to the device last
+ *   picked (`landingPath`)
+ * - `#/hosts`: hub host list (a phone: All devices)
  * - `#/hosts/<id>`: that host's workspaces on a phone (desktop: the host workspace)
  * - `#/hosts/<id>/w/<projectId>` and `#/w/<projectId>`: that workspace's sessions
  * - `#/hosts/<id>/s/<sessionId>` and `#/s/<sessionId>`: one chat
@@ -43,7 +44,7 @@ export const MOBILE_STACK_STATE = { mobileStack: 'thread' } as const
 /** History state set when a phone pushes a chat's pull request page on top of the chat. */
 export const MOBILE_PR_STATE = { mobileStack: 'pr' } as const
 
-/** History state set when a phone pushes a host's workspaces page on top of Remote Control. */
+/** History state set when a phone pushes a host's workspaces page on top of the page showing (a notification). */
 export const MOBILE_HOST_STATE = { mobileStack: 'host' } as const
 
 /** History state set when a phone pushes one workspace's sessions on top of the workspaces page. */
@@ -64,8 +65,11 @@ function phoneViewport() {
     : false
 }
 
-/** `fade`: a phone's New Chat page becoming its chat; the composer stays put, so the pages cross-fade, not slide. */
-type NavigateOptions = { replace?: boolean; state?: unknown; transition?: 'fade' }
+/**
+ * `fade`: a phone's New Chat page becoming its chat; the composer stays put, so the pages cross-fade, not slide.
+ * `none`: the page is swapped in place (another device picked in the sheet over it, the first page on opening).
+ */
+type NavigateOptions = { replace?: boolean; state?: unknown; transition?: 'fade' | 'none' }
 
 /** Returns the workspace path for the current context (standalone vs inside a hub host). */
 export function chatRoutePath(terminalId = currentTerminal()) {
@@ -182,7 +186,7 @@ export function navigate(path: string, options?: NavigateOptions) {
   // `pushState` plus a synchronous event. Assigning `location.hash` fires `hashchange`
   // on a later task, which would start a second transition and abort the first.
   const apply = () => writeHash(path, options)
-  if (samePane || overlay) {
+  if (samePane || overlay || options?.transition === 'none') {
     apply()
     return
   }
@@ -273,7 +277,7 @@ export function backToWorkspaces() {
 }
 
 /**
- * Leaves a host's workspaces page for Remote Control. Browser Back does the same when the visit
+ * Leaves a host's workspaces page for the host list. Browser Back does the same when the visit
  * pushed a history entry; a deep link replaces the URL so Back does not return to that host.
  */
 export function backToHostList() {

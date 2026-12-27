@@ -297,12 +297,18 @@ export function PhoneSettingsSheet() {
           )}
         </PhoneSheetNavContext.Provider>
       ) : section ? (
-        <div className="px-sheet pt-1 pb-8">
-          {section.description ? (
-            <p className="px-1 pb-5 text-subhead text-muted-foreground">{section.description}</p>
-          ) : null}
-          {section.hostScoped && hostOffline && section.id !== 'application' ? <HostOfflineNotice /> : section.render()}
-        </div>
+        <PhoneSheetNavContext.Provider value={nav}>
+          <div className="px-sheet pt-1 pb-8">
+            {section.description ? (
+              <p className="px-1 pb-5 text-subhead text-muted-foreground">{section.description}</p>
+            ) : null}
+            {section.hostScoped && hostOffline && section.id !== 'application' ? (
+              <HostOfflineNotice />
+            ) : (
+              section.render()
+            )}
+          </div>
+        </PhoneSheetNavContext.Provider>
       ) : (
         <SettingsRoot
           sections={sections}
