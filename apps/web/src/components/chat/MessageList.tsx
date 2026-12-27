@@ -135,7 +135,8 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
         <MessageScroller className="min-h-0 flex-1">
           <MessageScrollerViewport
             aria-label="Conversation"
-            // On a phone the composer and the keyboard cover the messages; they never push them up (scroller patch).
+            // On a phone the keyboard lifts the end of the chat, and moves nothing for someone reading above it
+            // (scroller patch).
             data-hold-while-typing={isPhone ? '' : undefined}
           >
             <MessageScrollerContent
