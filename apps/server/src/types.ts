@@ -154,6 +154,11 @@ export type MessageDTO = {
    * `followUp` after the turn. `dropped` means the server stopped before it was delivered.
    */
   queued?: QueueDelivery | 'dropped'
+  /**
+   * On live events only: the provider marked this text as the reply to the turn while it was still being written.
+   * Most providers never say, so its absence means nothing.
+   */
+  answer?: boolean
   /** Set when a UserPromptSubmit plugin hook denied this message before delivery. */
   blocked?: MessageBlocked
   createdAt: number
@@ -454,6 +459,8 @@ export type ProjectionEvent = {
   // Entire authoritative source replacement, including rebind/order changes and retractions.
   messages: MessageDTO[]
   retractedIds: string[]
+  /** The tool whose arguments the model is writing right now; absent while it is not. */
+  preparing?: string
 }
 
 export type ServerEvent =

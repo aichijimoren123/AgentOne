@@ -393,6 +393,11 @@ export type Message = {
   status: MessageStatus
   /** Sent while the agent was working: how it joins the turn, or `dropped` if it never got there. */
   queued?: QueueDelivery | 'dropped'
+  /**
+   * On live events only: the provider marked this text as the reply to the turn while it was still being written.
+   * Most providers never say, so its absence means nothing.
+   */
+  answer?: boolean
   /** Set when a UserPromptSubmit plugin hook denied this user message. */
   blocked?: MessageBlocked
   createdAt: number

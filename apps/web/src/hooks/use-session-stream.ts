@@ -4,13 +4,16 @@ import { openEventStream } from '@/lib/event-stream'
 import { mergeRestAndLive, transcriptGap, type LiveFrame } from '@/lib/transcript'
 import type { HistoryPageInfo, Message, Session } from '@/types'
 
+/** One reply's rows, replaced whole. `preparing` is the tool whose arguments the model is writing right now. */
+export type ProjectionFrame = { sourceId: string; messages: Message[]; retractedIds: string[]; preparing?: string }
+
 export type SessionStreamHandlers = {
   onSnapshot: (sessionId: string, session: Session, messages: Message[], page?: HistoryPageInfo) => void
   onMessage: (sessionId: string, message: Message) => void
   /** A row went away: a queued message its sender withdrew, or one a stop left unsent. */
   onRemoved: (sessionId: string, messageId: string) => void
   onToken: (sessionId: string, messageId: string, delta: string) => void
-  onProjection: (sessionId: string, event: { sourceId: string; messages: Message[]; retractedIds: string[] }) => void
+  onProjection: (sessionId: string, event: ProjectionFrame) => void
   onSession: (session: Session) => void
   onError?: (error: unknown) => void
 }
@@ -62,7 +65,7 @@ export function useSessionStream(sessionId: string | null, handlers: SessionStre
           return handlers.onToken(id, token.messageId, token.delta)
         }
         case 'projection':
-          return handlers.onProjection(id, data as { sourceId: string; messages: Message[]; retractedIds: string[] })
+          return handlers.onProjection(id, data as ProjectionFrame)
         case 'removed':
           return handlers.onRemoved(id, (data as { messageId: string }).messageId)
         case 'session':

@@ -11,6 +11,7 @@ import {
 import {
   displayItems,
   parseDisplaySource,
+  preparingTool,
   sourceSnapshot,
   type DisplayItem,
   type DisplaySource,
@@ -96,7 +97,7 @@ function insertDisplayItem(
   createdAt?: number,
 ): MessageDTO {
   const input = item.tool?.input
-  return insertMessage(db, {
+  const message = insertMessage(db, {
     id: `${sourceId}:${item.key}`,
     sessionId,
     role: item.role,
@@ -111,6 +112,7 @@ function insertDisplayItem(
     wake,
     skipPreview: true,
   })
+  return item.answer ? { ...message, answer: true } : message
 }
 
 function materialize(db: Database, id: string, source: SourceMeta, snapshot: DisplaySource): ProjectionEvent {
@@ -154,6 +156,7 @@ function materialize(db: Database, id: string, source: SourceMeta, snapshot: Dis
         ...(item.role === 'assistant' ? { content: item.content, status: item.status } : {}),
         order: { group: source.display_order, position: item.position },
         projection: { sourceId: id, sourceEntryId: source.entry_id, key: item.key },
+        ...(item.answer ? { answer: true } : {}),
       })
     }
     if (item.role === 'assistant' && item.content.trim()) latestAssistantText = item.content
@@ -163,7 +166,8 @@ function materialize(db: Database, id: string, source: SourceMeta, snapshot: Dis
   for (const messageId of retractedIds) db.query('DELETE FROM messages WHERE id = ?').run(messageId)
   if (latestAssistantText !== null) setSessionPreview(db, source.session_id, latestAssistantText)
   else if (retractedIds.length > 0) refreshSessionPreview(db, source.session_id)
-  return { type: 'projection', sourceId: id, retractedIds, messages }
+  const preparing = preparingTool(snapshot)
+  return { type: 'projection', sourceId: id, retractedIds, messages, ...(preparing ? { preparing } : {}) }
 }
 
 export function recoverDisplaySources(db: Database) {

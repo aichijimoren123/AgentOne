@@ -11,6 +11,8 @@ export type DisplaySource = {
   messageTools: string[]
   state: 'streaming' | 'complete' | 'interrupted'
   note: string | null
+  /** The provider said this text is the reply to the turn, not a word between steps (`phase: final_answer`). */
+  answer?: boolean
 }
 
 export type DisplayItem = {
@@ -20,6 +22,7 @@ export type DisplayItem = {
   content: string
   status: MessageStatus
   tool?: { id: string; name: string; input: unknown }
+  answer?: boolean
 }
 
 export function sourceSnapshot(
@@ -27,6 +30,7 @@ export function sourceSnapshot(
   completed: ReadonlySet<string>,
   messageTools: string[],
   final: boolean,
+  answer = false,
 ): DisplaySource {
   const interrupted = ['error', 'aborted', 'length'].includes(message.stopReason)
   const hasMessageTools = message.content.some(
@@ -51,7 +55,15 @@ export function sourceSnapshot(
           : message.stopReason === 'length' && hasMessageTools
             ? '_Response truncated._'
             : null,
+    ...(answer ? { answer } : {}),
   }
+}
+
+/** The tool whose arguments the model is writing right now. Its row shows only once they are complete. */
+export function preparingTool(source: DisplaySource): string | null {
+  const last = source.blocks.at(-1)
+  if (source.state !== 'streaming' || last?.type !== 'tool') return null
+  return source.completed.includes(last.id) || source.messageTools.includes(last.name) ? null : last.name
 }
 
 export function displayItems(source: DisplaySource): DisplayItem[] {
@@ -100,7 +112,9 @@ export function displayItems(source: DisplaySource): DisplayItem[] {
       position: hasMessages ? source.blocks.length : -1,
       role: 'assistant',
       content: text,
-      status: source.state === 'streaming' ? 'streaming' : 'complete',
+      // Written out once the model has moved on to something else, though the reply around it goes on.
+      status: source.state === 'streaming' && source.blocks.at(-1)?.type === 'text' ? 'streaming' : 'complete',
+      ...(source.answer ? { answer: true } : {}),
     })
   return items.sort((a, b) => a.position - b.position)
 }
@@ -131,7 +145,8 @@ export function parseDisplaySource(json: string): DisplaySource {
     !('state' in value) ||
     !['streaming', 'complete', 'interrupted'].some((state) => state === value.state) ||
     !('note' in value) ||
-    !(value.note === null || typeof value.note === 'string')
+    !(value.note === null || typeof value.note === 'string') ||
+    ('answer' in value && typeof value.answer !== 'boolean')
   )
     throw new Error('Invalid display source')
   const blocks: DisplayBlock[] = value.blocks.map((block: unknown) => {
@@ -159,5 +174,6 @@ export function parseDisplaySource(json: string): DisplaySource {
     messageTools: value.messageTools,
     state,
     note: value.note,
+    ...('answer' in value && value.answer ? { answer: true } : {}),
   }
 }
