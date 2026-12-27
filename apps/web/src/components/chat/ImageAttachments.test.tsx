@@ -53,6 +53,13 @@ test('a sent image previews in place instead of opening a new tab', async () => 
   expect(dialog.querySelector('img')?.getAttribute('alt')).toBe('diagram.png')
 })
 
+test('a sent image is a 64px tile on a phone, the size it had in the draft, and 160px on a computer', () => {
+  render(<SentAttachments attachments={[{ id: 'img1', name: 'diagram.png', mimeType: 'image/png', size: 10 }]} />)
+  const classes = screen.getByRole('button', { name: 'Preview diagram.png' }).className.split(/\s+/)
+  expect(classes).toContain('size-40')
+  expect(classes).toContain('max-md:size-16')
+})
+
 test('stepping to another image mid-close cancels the collapse animation and keeps the lightbox open', async () => {
   // Put back exactly what was there. Reassigning the inherited method would leave an own property on
   // HTMLElement.prototype that shadows later mocks on Element.prototype (pin-scroll's geometry), in whichever

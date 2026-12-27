@@ -82,7 +82,10 @@ export function DraftAttachments({ images, onRemove }: { images: ImageDraft[]; o
   )
 }
 
-/** Images sent with a message: 160px squares above the bubble. A click previews them full size in place. */
+/**
+ * Images sent with a message: squares above the bubble, 160px on a computer and 64px on a phone, the size they had
+ * in the composer, so several fit on one line. A click previews them full size in place.
+ */
 export function SentAttachments({ attachments, className }: { attachments: SentAttachment[]; className?: string }) {
   const [previewing, setPreviewing] = useState<number | null>(null)
   const tileRefs = useRef<Map<number, HTMLElement>>(new Map())
@@ -105,7 +108,7 @@ export function SentAttachments({ attachments, className }: { attachments: SentA
             aria-label={`Preview ${image.alt}`}
             title={image.alt}
             onClick={() => setPreviewing(index)}
-            className={cn(tile, 'size-40 rounded-2xl')}
+            className={cn(tile, 'size-40 rounded-2xl max-md:size-16 max-md:rounded-(--radius-block)')}
           >
             <img src={image.src} alt={image.alt} loading="lazy" className="size-full object-cover" />
           </button>
