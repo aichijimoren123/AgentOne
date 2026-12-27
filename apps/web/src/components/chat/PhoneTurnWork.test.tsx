@@ -152,6 +152,26 @@ test('while the turn runs the words stay in the chat over what runs now; they go
   expect(inChat('y1')).toBe(true)
 })
 
+test('the text being written stays one element, below the words, from its first word to the end of the turn', async () => {
+  const work: TurnStep[] = [
+    { kind: 'tools', tools: [read] },
+    { kind: 'text', message: words },
+    { kind: 'tools', tools: [bash] },
+  ]
+  const writing = { ...reply, content: 'It falls', status: 'streaming' as const }
+  const screenView = render(view(turnOf(work, { finalMessages: [writing], live: true })))
+  expect(summary().textContent).toStartWith('Working')
+  const written = document.querySelector('[data-text="y1"]')!
+  const folding = document.querySelector('[data-text="x1"]')!.closest('[data-slot="trace-collapsible-content"]')!
+  expect(folding.contains(written)).toBe(false)
+  // No copy button while it may still turn out to be a step.
+  expect(screen.queryByRole('button', { name: 'Copy reply' })).toBeNull()
+
+  screenView.rerender(view(settled))
+  expect(await screen.findByRole('button', { name: 'Copy reply' })).toBeTruthy()
+  expect(document.querySelector('[data-text="y1"]')).toBe(written)
+})
+
 test('a call waiting for approval is asked in the chat, without opening the sheet', () => {
   const pending = tool('t2', 'bash', { command: 'git push' }, { toolStatus: 'pending', content: '' })
   const onDecide = mock(async () => {})

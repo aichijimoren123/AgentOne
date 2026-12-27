@@ -101,11 +101,22 @@ function TraceCollapsibleTrigger({ className, children, ...props }: React.Compon
   )
 }
 
-function TraceCollapsibleContent({ className, children, ...props }: React.ComponentProps<typeof CollapsibleContent>) {
+function TraceCollapsibleContent({
+  className,
+  children,
+  instant = false,
+  ...props
+}: React.ComponentProps<typeof CollapsibleContent> & {
+  /** Folds at once, where the motion would only move what is below. */
+  instant?: boolean
+}) {
   return (
     <CollapsibleContent
       data-slot="trace-collapsible-content"
-      className="h-(--collapsible-panel-height) min-w-0 overflow-clip transition-[height,opacity] duration-200 ease-(--ease-continuity) data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0 motion-reduce:transition-none"
+      className={cn(
+        'h-(--collapsible-panel-height) min-w-0 overflow-clip transition-[height,opacity] duration-200 ease-(--ease-continuity) data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0 motion-reduce:transition-none',
+        instant && 'transition-none',
+      )}
       {...props}
     >
       <div

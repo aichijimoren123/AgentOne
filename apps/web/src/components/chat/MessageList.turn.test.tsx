@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ChatContext, type ChatContextValue } from '@/state/chat-context'
 import { EventsContext } from '@/state/events-context'
 import { TerminalContext, type TerminalContextValue } from '@/state/terminal-context'
-import type { Message } from '@/types'
+import type { Message, Session } from '@/types'
 import { MessageList } from './MessageList'
 
 /** How a turn looks frame by frame while it runs (docs/plan/turn-text-phase.md). */
@@ -47,10 +47,15 @@ const terminals = {
   subscribeHub: () => () => {},
 } as TerminalContextValue
 
-function list(messages: Message[], isWorking: boolean, preparingTool: string | null = null) {
+function list(
+  messages: Message[],
+  isWorking: boolean,
+  preparingTool: string | null = null,
+  activeSession: Partial<Session> | null = null,
+) {
   const chat = {
     activeSessionId: null,
-    activeSession: null,
+    activeSession,
     messagesLoaded: true,
     decideToolCall: async () => {},
     messages,
@@ -80,7 +85,7 @@ function seconds() {
   return Number(minutes ?? 0) * 60 + Number(rest ?? 0)
 }
 
-test('a text between two tools stays among the open steps; the steps fold once, when the turn ends', () => {
+test('the steps stay open under every text and fold once, when the turn ends', async () => {
   const words = 'Now I will edit it.'
   const view = render(list([user(), tool('t1', 1)], true))
   const frames: Message[][] = [
@@ -95,17 +100,22 @@ test('a text between two tools stays among the open steps; the steps fold once, 
     expect(headers()).toHaveLength(1)
     expect(headers()[0].textContent).toStartWith('Working for')
     expect(isOpen(headers()[0])).toBe(true)
-    expect(inSteps('x')).toBe(true)
+    // Below the steps, where a reply would stay, until a tool shows it was one more step.
+    expect(inSteps('x')).toBe(messages.some((message) => message.id === 't2'))
     expect(seconds()).toBeGreaterThanOrEqual(shown)
     shown = seconds()
   }
-  expect(inSteps('y')).toBe(true)
+  expect(inSteps('y')).toBe(false)
+  const reply = document.querySelector('[data-text="y"]')
 
   view.rerender(list([...frames[3].slice(0, -1), text('y', 45, 'Done, and it works.')], false))
   expect(headers()[0].textContent).toStartWith('Worked for')
-  expect(isOpen(headers()[0])).toBe(false)
+  // Once its last words are on screen, which `useSmoothStream` takes a moment to show.
+  await waitFor(() => expect(isOpen(headers()[0])).toBe(false))
   expect(inSteps('x')).toBe(true)
   expect(inSteps('y')).toBe(false)
+  // The same element from its first word on: it was never taken down and drawn elsewhere.
+  expect(document.querySelector('[data-text="y"]')).toBe(reply)
   // The last row began at 45s; the clock that already read a minute does not turn back.
   expect(seconds()).toBeGreaterThanOrEqual(shown)
 })
@@ -114,9 +124,10 @@ test('a whole message, such as send_message or a retried error, does not end a t
   const messages = [user(), tool('t1', 1), text('x', 5, 'The build is green.')]
   const view = render(list(messages, true))
   expect(isOpen(headers()[0])).toBe(true)
-  expect(inSteps('x')).toBe(true)
+  expect(inSteps('x')).toBe(false)
   view.rerender(list([...messages, tool('t2', 9, 'running')], true))
   expect(isOpen(headers()[0])).toBe(true)
+  expect(inSteps('x')).toBe(true)
 })
 
 test('a text the provider marked as the reply folds the steps while it is written; a tool after it opens them', () => {
@@ -163,4 +174,46 @@ test('between steps the last line names the tool being written out', () => {
   view.rerender(list(messages, true))
   expect(screen.queryByText('Writing a file')).toBeNull()
   expect(screen.getByText('Thinking')).toBeTruthy()
+})
+
+test('a finished turn stays finished while the chat is compacted, or before a later run has written anything', () => {
+  const done = [user('u1', -7200), tool('t1', -7195), text('y', -7180, 'All done.')]
+  const finished = () => {
+    expect(headers()[0].textContent).toStartWith('Worked for 20s')
+    expect(isOpen(headers()[0])).toBe(false)
+    expect(inSteps('y')).toBe(false)
+    expect(screen.getByRole('button', { name: 'Copy reply' })).toBeTruthy()
+  }
+  const view = render(list(done, false))
+  finished()
+  view.rerender(list(done, true, null, { runKind: 'compaction' }))
+  finished()
+  view.rerender(list(done, true, null, { runKind: 'wake' }))
+  finished()
+  view.rerender(list([...done, user('u2', 0)], true))
+  finished()
+})
+
+test('a chat opened while it is compacted shows its last turn as finished', () => {
+  const done = [user('u1', -7200), tool('t1', -7195), text('y', -7180, 'All done.')]
+  render(list(done, true, null, { runKind: 'compaction' }))
+  expect(headers()[0].textContent).toStartWith('Worked for 20s')
+  expect(isOpen(headers()[0])).toBe(false)
+})
+
+test('a turn stopped on a tool does not open again, nor count on, while the next one works', () => {
+  const stopped = [user('u1', -7200), tool('t1', -7195)]
+  const view = render(list(stopped, false))
+  view.rerender(list(stopped, true))
+  view.rerender(list([...stopped, user('u2', 0), tool('t2', 1, 'running')], true))
+  expect(headers().map(isOpen)).toEqual([false, true])
+  expect(headers()[0].textContent).toStartWith('Worked for 5s')
+})
+
+test('steps folded by hand never hide the text being written', () => {
+  const view = render(list([user(), tool('t1', 1)], true))
+  fireEvent.click(headers()[0])
+  view.rerender(list([user(), tool('t1', 1), text('y', 5, 'The answer', { status: 'streaming' })], true))
+  expect(isOpen(headers()[0])).toBe(false)
+  expect(inSteps('y')).toBe(false)
 })

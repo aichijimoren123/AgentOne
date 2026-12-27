@@ -212,6 +212,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setPreparing(event.preparing ? { sessionId, tool: event.preparing } : null)
     },
     onSession: (session) => setSessions((list) => upsertSession(list, session)),
+    onReady: () => setPreparing(null),
     onError: (error) => notify(errorMessage(error, 'Could not load this chat.')),
   })
 

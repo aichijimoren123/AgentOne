@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -6,6 +6,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScroller,
   useMessageScrollerScrollable,
 } from '@/components/ui/message-scroller'
 import { openFileInPanel } from '@/lib/open-file'
@@ -23,6 +24,7 @@ import { TranscriptOutline, type OutlineEntry } from './TranscriptOutline'
 import { TurnView, type TurnGroup, type TurnStep } from './TurnTrace'
 import { ReplyFilesContext, type ReplyChoice, type ReplyFiles } from './ui-block/reply-context'
 import { WakeMarker } from './WakeMarker'
+import { ReleaseFollowContext } from './use-turn-over'
 import { WorkingStatus } from './WorkingStatus'
 
 /**
@@ -38,7 +40,7 @@ import { WorkingStatus } from './WorkingStatus'
  * it, even at the end, where the list would otherwise follow its shrinking bottom edge. Back at rest, it follows again.
  * All intermediate work within a turn folds into a Whole Turn `Trace` ("Worked for …"), with the
  * final reply prose below it. While the turn runs nobody knows which text is the reply, so its steps
- * stay open with every text among them; they fold once, when it ends (docs/plan/turn-text-phase.md).
+ * stay open; they fold once, when it ends (docs/plan/turn-text-phase.md).
  */
 export function MessageList({ openingSettle = false }: { openingSettle?: boolean }) {
   const {
@@ -55,9 +57,13 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
   } = useChat()
   /** The turns this run has shown at work: more than one once a message sent meanwhile has cut it in two. */
   const [run, setRun] = useState<string[]>([])
+  /** The turn at the end when the chat last stood idle, and its last row: it is over, whatever runs next. */
+  const [ended, setEnded] = useState<string | null>(null)
+  // A compaction works on the chat, not on a turn.
+  const inTurn = isWorking && activeSession?.runKind !== 'compaction'
   const rows = useMemo(
-    () => groupRows(orderMessages(messages.filter((message) => !isQueued(message))), isWorking, run),
-    [messages, isWorking, run],
+    () => groupRows(orderMessages(messages.filter((message) => !isQueued(message))), inTurn, run, ended),
+    [messages, inTurn, run, ended],
   )
   const outline = useMemo(() => buildOutline(rows), [rows])
   const turnChanges = useTurnChanges(activeSessionId)
@@ -107,16 +113,13 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
 
   const lastRow = rows.at(-1)
   const liveTurn = lastRow?.kind === 'turn' && lastRow.turn.live ? lastRow.turn.id : null
+  const lastTurn = lastRow?.kind === 'turn' ? endOf(lastRow.turn) : null
+  if (!isWorking && ended !== lastTurn) setEnded(lastTurn)
   if (!isWorking && run.length > 0) setRun([])
   else if (liveTurn && !run.includes(liveTurn)) setRun([...run, liveTurn])
-  // A live turn that is still stepping shows its own "Working for …" header and a trailing "Thinking"
-  // line inside the trace, so the bottom WorkingStatus row would only repeat it.
-  const turnShowsWorking =
-    isWorking &&
-    lastRow?.kind === 'turn' &&
-    lastRow.turn.live &&
-    lastRow.turn.work.length > 0 &&
-    lastRow.turn.finalMessages.length === 0
+  // A live turn with steps shows its own "Working for …" header and a "Thinking" line at its end, so the
+  // bottom WorkingStatus row would only repeat it.
+  const turnShowsWorking = lastRow?.kind === 'turn' && lastRow.turn.live && lastRow.turn.work.length > 0
   // Inside the last row, not its own scroller item: a separate row adds a gap and a content-visibility
   // box, and that insert shoves the pinned question. Streaming prose already shows in the turn.
   const showStatus = isWorking && !isStreaming && !turnShowsWorking
@@ -166,26 +169,28 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
                       </MessageScrollerItem>
                     ) : (
                       <MessageScrollerItem key={row.turn.id} messageId={row.turn.id}>
-                        <TurnView
-                          turn={row.turn}
-                          onDecide={decideToolCall}
-                          workspace={activeSession?.workspacePath}
-                          changes={row.turn.userMessageId ? changesByTurn.get(row.turn.userMessageId) : undefined}
-                          onReview={(path) => row.turn.userMessageId && review(row.turn.userMessageId, path)}
-                          phoneTurn={
-                            isPhone && activeSession && row.turn.userMessageId
-                              ? {
-                                  projectId: activeSession.projectId,
-                                  sessionId: activeSession.id,
-                                  turnId: row.turn.userMessageId,
-                                }
-                              : null
-                          }
-                          onFork={forkChat}
-                          pinned={index === rows.length - 1}
-                          preparingTool={preparingTool}
-                          choice={choiceFor(index)}
-                        />
+                        <FollowUntilOver>
+                          <TurnView
+                            turn={row.turn}
+                            onDecide={decideToolCall}
+                            workspace={activeSession?.workspacePath}
+                            changes={row.turn.userMessageId ? changesByTurn.get(row.turn.userMessageId) : undefined}
+                            onReview={(path) => row.turn.userMessageId && review(row.turn.userMessageId, path)}
+                            phoneTurn={
+                              isPhone && activeSession && row.turn.userMessageId
+                                ? {
+                                    projectId: activeSession.projectId,
+                                    sessionId: activeSession.id,
+                                    turnId: row.turn.userMessageId,
+                                  }
+                                : null
+                            }
+                            onFork={forkChat}
+                            pinned={index === rows.length - 1}
+                            preparingTool={preparingTool}
+                            choice={choiceFor(index)}
+                          />
+                        </FollowUntilOver>
                         {status}
                       </MessageScrollerItem>
                     )
@@ -209,6 +214,12 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
       </MessageScrollerProvider>
     </ReplyFilesContext.Provider>
   )
+}
+
+/** Lets a turn stop the list following its end, once the turn is over. */
+function FollowUntilOver({ children }: { children: ReactNode }) {
+  const { releaseFollowBottom } = useMessageScroller()
+  return <ReleaseFollowContext.Provider value={releaseFollowBottom}>{children}</ReleaseFollowContext.Provider>
 }
 
 /**
@@ -293,8 +304,7 @@ type Row = { kind: 'user'; message: Message } | { kind: 'wake'; tag: WakeTag } |
  *   collapsible `Worked for …` trace, interleaving `ToolTrace` runs and intermediate commentary).
  * - Assistant text rows after the last tool call become `finalMessages` (rendered directly below
  *   the trace, full width). If a turn never called any tools, all its text is `finalMessages`.
- * - While the turn is live that text may still be a word before the next tool, so it stays in `work`,
- *   unless the provider marked it as the reply (`answer`).
+ *   While the turn is live that text may still be a word before the next tool, which then makes it `work`.
  */
 /**
  * A message queued while the agent works is not part of the turn yet: it shows above the composer
@@ -304,7 +314,7 @@ export function isQueued(message: Message) {
   return message.queued === 'steer' || message.queued === 'followUp'
 }
 
-function groupRows(messages: Message[], isWorking: boolean, run: string[]): Row[] {
+function groupRows(messages: Message[], isWorking: boolean, run: string[], ended: string | null): Row[] {
   const rows: Row[] = []
   let activeWakeBatch: string | null = null
   let pendingAnchorTime: number | null = null
@@ -316,6 +326,8 @@ function groupRows(messages: Message[], isWorking: boolean, run: string[]): Row[
     const turn = buildTurnGroup(turnItems, pendingAnchorTime, live, userMessageId)
     turnItems = []
     if (!turn) return
+    // Over before this run began, which has written nothing yet: a wake run, or a message still on its way.
+    if (live && endOf(turn) === ended) turn.live = false
     // Cut by a message that went in between two tools: the run goes on below it, so this is no end yet. One that
     // was cut after a text had answered, and the message starts what comes next.
     if (!live && isWorking && turn.finalMessages.length === 0 && run.includes(turn.id)) turn.continued = true
@@ -369,12 +381,8 @@ function buildTurnGroup(
     }
   }
 
-  let replyIdx = lastToolIdx + 1
-  if (live && lastToolIdx >= 0) {
-    while (replyIdx < items.length && !items[replyIdx].answer) replyIdx += 1
-  }
-  const workSlice = items.slice(0, replyIdx)
-  const finalSlice = items.slice(replyIdx)
+  const workSlice = items.slice(0, lastToolIdx + 1)
+  const finalSlice = items.slice(lastToolIdx + 1)
 
   const work: TurnStep[] = []
   for (const item of workSlice) {
@@ -406,6 +414,13 @@ function buildTurnGroup(
     endedAt,
     live,
   }
+}
+
+/** A turn and the last row it has, so a turn that goes on after all is told from one that is over. */
+function endOf(turn: TurnGroup): string {
+  const lastStep = turn.work.at(-1)
+  const last = turn.finalMessages.at(-1) ?? (lastStep?.kind === 'tools' ? lastStep.tools.at(-1) : lastStep?.message)
+  return `${turn.id}:${last?.id}`
 }
 
 function hasAssistantBody(message: Message): boolean {

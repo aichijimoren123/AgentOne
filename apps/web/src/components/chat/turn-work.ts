@@ -4,26 +4,31 @@ import type { Message } from '@/types'
 import { clusterGroupOf, text } from './tool-copy'
 import type { TurnGroup } from './TurnTrace'
 
-/** What a turn's steps say about themselves, in the desktop trace and on a phone: the clock, and what is going on. */
-export function useTurnWork(turn: TurnGroup) {
-  const now = useNow(1000)
+/** What the agent is doing in a turn at this moment. */
+export function turnActivity(turn: TurnGroup) {
   const tools = turnTools(turn)
   const hasPendingApproval = tools.some((tool) => tool.toolStatus === 'pending')
   const runningTool = tools.filter((tool) => tool.toolStatus === 'running').at(-1) ?? null
-  const stepping = turn.live && turn.finalMessages.length === 0
+  // Between steps: no tool running, nothing being written, no approval asked.
+  const writing = turn.finalMessages.some((message) => message.status === 'streaming')
+  const thinking = turn.live && !hasPendingApproval && !runningTool && !writing
+  return { hasPendingApproval, runningTool, thinking }
+}
+
+/** What a turn's steps say about themselves, in the desktop trace and on a phone: the clock and the headline. */
+export function useTurnWork(turn: TurnGroup) {
+  const now = useNow(1000)
+  const { hasPendingApproval } = turnActivity(turn)
+  // A text on its own is no sign that the work is over: that is when the turn ends, or when the provider says the
+  // reply has begun.
+  const stepping = turn.live && !turn.finalMessages.some((message) => message.answer)
 
   const measuredMs = Math.max(0, (stepping ? now : turn.endedAt) - turn.startedAt)
-  // `endedAt` is when the last row began, so a long reply would turn the clock back as the trace folds.
+  // `endedAt` is when the last row began, so a long reply would turn the clock back as the turn ends.
   const [shownMs, setShownMs] = useState(0)
   if (stepping && measuredMs > shownMs) setShownMs(measuredMs)
   const durationMs = Math.max(measuredMs, shownMs)
   const durationLabel = formatDuration(durationMs)
-
-  // Between steps (no tool running, nothing streaming, no approval asked) the agent is thinking;
-  // say so as the last line inside the trace rather than as a separate row under it.
-  const lastStep = turn.work.at(-1)
-  const lastStepStreaming = lastStep?.kind === 'text' && lastStep.message.status === 'streaming'
-  const thinking = stepping && !hasPendingApproval && !runningTool && !lastStepStreaming
 
   let headline: string
   if (hasPendingApproval) {
@@ -31,10 +36,10 @@ export function useTurnWork(turn: TurnGroup) {
   } else if (stepping || turn.continued) {
     headline = durationMs >= 1000 ? `Working for ${durationLabel}` : 'Working'
   } else {
-    headline = durationMs >= 1000 ? `Worked for ${durationLabel}` : buildStepCountSummary(tools.length)
+    headline = durationMs >= 1000 ? `Worked for ${durationLabel}` : buildStepCountSummary(turnTools(turn).length)
   }
 
-  return { headline, stepping, thinking, runningTool, hasPendingApproval }
+  return { headline, stepping }
 }
 
 export function turnTools(turn: TurnGroup): Message[] {

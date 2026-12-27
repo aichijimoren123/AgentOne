@@ -15,6 +15,8 @@ export type SessionStreamHandlers = {
   onToken: (sessionId: string, messageId: string, delta: string) => void
   onProjection: (sessionId: string, event: ProjectionFrame) => void
   onSession: (session: Session) => void
+  /** The stream opened, or opened again after a drop: what was only said on it may be stale. */
+  onReady?: () => void
   onError?: (error: unknown) => void
 }
 
@@ -43,6 +45,7 @@ export function useSessionStream(sessionId: string | null, handlers: SessionStre
       switch (type) {
         case 'ready': {
           const ready = data as { session?: Session; head?: string | null }
+          handlers.onReady?.()
           if (ready.session?.id === id) handlers.onSession(ready.session)
           if (ready.head && !known.has(ready.head)) void fillGap()
           return

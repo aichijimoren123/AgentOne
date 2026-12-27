@@ -228,6 +228,13 @@ function clock(seconds: number) {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
+/** What a running call is doing, on one line: `Running npm test`, `Reading src/app.ts`. */
+export function nowRunning(tool: Message, workspace?: string) {
+  const name = tool.toolName ?? 'tool'
+  const input = tool.toolInput ?? {}
+  return `${copyFor(name, input).running} ${subjectOf(name, input, workspace)}`.trim()
+}
+
 export function diffCountsOf(tool: Message): { added: number; removed: number } | null {
   if (tool.toolStatus === 'error' || tool.toolStatus === 'denied') return null
   const input = tool.toolInput ?? {}
