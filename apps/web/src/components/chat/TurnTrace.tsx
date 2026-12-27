@@ -8,7 +8,7 @@ import {
   TraceLine,
   TraceTitle,
 } from '@/components/ui/trace'
-import { useNow } from '@/hooks/use-now'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 import type { Message, ToolDecision, TurnChanges } from '@/types'
 import { AssistantMessage } from './AssistantMessage'
@@ -16,10 +16,12 @@ import { ExpandBody } from './ExpandBody'
 import { FilesChangedCard } from './FilesChangedCard'
 import type { TurnRef } from './PhoneChangesSheet'
 import { PhoneFilesChangedCard } from './PhoneFilesChangedCard'
+import { PhoneTurnWork } from './PhoneTurnWork'
 import { ReadingHold } from './ReadingHold'
 import { ToolTrace } from './ToolTrace'
 import { TurnActions } from './TurnActions'
 import { transcriptPill } from './transcript-pill'
+import { useTurnWork } from './turn-work'
 import { workingLabel } from './working-label'
 import { ReplyChoiceContext, type ReplyChoice } from './ui-block/reply-context'
 import { forkRow, replyText } from './turn-reply'
@@ -53,6 +55,7 @@ export type TurnGroup = {
  *   collapsed once settled). While live and between steps, a `Thinking` line closes the trace, or what
  *   tool the model is writing out.
  * - Final reply prose sits below the `TraceCollapsible` in full document measure.
+ * - On a phone the steps open in a sheet instead (`PhoneTurnWork`).
  */
 export function TurnView({
   turn,
@@ -88,6 +91,9 @@ export function TurnView({
 }) {
   const turnRef = useRef<HTMLDivElement>(null)
   const hasWork = turn.work.length > 0
+  // A phone keeps the steps in a sheet, unless Keep Steps Open asks for them in the chat.
+  const isPhone = useMediaQuery('(max-width: 767px)')
+  const stepsInChat = usePrefs((state) => state.steps === 'verbose')
   const working = turn.live || turn.continued === true
   const hasPendingApproval = turn.work.some(
     (step) => step.kind === 'tools' && step.tools.some((tool) => tool.toolStatus === 'pending'),
@@ -97,7 +103,9 @@ export function TurnView({
     <ReadingHold turnRef={turnRef} replyOut={hasWork && turn.finalMessages.length > 0}>
       <MessageRow ref={turnRef} className="group/turn">
         <MessageContent className="gap-3.5">
-          {hasWork ? (
+          {hasWork && isPhone && !stepsInChat ? (
+            <PhoneTurnWork turn={turn} onDecide={onDecide} workspace={workspace} preparingTool={preparingTool} />
+          ) : hasWork ? (
             <WorkCollapsible
               turn={turn}
               hasPendingApproval={hasPendingApproval}
@@ -148,49 +156,21 @@ function WorkCollapsible({
   preparingTool: string | null
 }) {
   const [userOpen, setUserOpen] = useState<boolean>()
-  const now = useNow(1000)
+  const { headline, stepping, thinking } = useTurnWork(turn)
 
   // While the agent is at work or needs approval, keep the trace open unless the user explicitly toggled it.
   // It folds into "Worked for …" once, when the turn ends or the provider says the reply has begun: a text on
   // its own is no sign of that.
-  const activelyStepping = turn.live && turn.finalMessages.length === 0
   // Settings → Appearance → Conversation steps: Verbose keeps every turn's steps open once it settles.
   const verbose = usePrefs((state) => state.steps === 'verbose')
-  const autoOpen = verbose || hasPendingApproval || activelyStepping || turn.continued === true
+  const autoOpen = verbose || hasPendingApproval || stepping || turn.continued === true
   const open = hasPendingApproval ? true : (userOpen ?? autoOpen)
-
-  const allTools = turn.work.flatMap((step) => (step.kind === 'tools' ? step.tools : []))
-  const runningTool = allTools.find((tool) => tool.toolStatus === 'running')
-
-  const measuredMs = Math.max(0, (activelyStepping ? now : turn.endedAt) - turn.startedAt)
-  // `endedAt` is when the last row began, so a long reply would turn the clock back as the trace folds.
-  const [shownMs, setShownMs] = useState(0)
-  if (activelyStepping && measuredMs > shownMs) setShownMs(measuredMs)
-  const durationMs = Math.max(measuredMs, shownMs)
-  const durationLabel = formatDuration(durationMs)
-
-  const status: 'running' | undefined = activelyStepping ? 'running' : undefined
-
-  // Between steps (no tool running, nothing streaming, no approval asked) the agent is thinking;
-  // say so as the last line inside the trace rather than as a separate row under it.
-  const lastStep = turn.work.at(-1)
-  const lastStepStreaming = lastStep?.kind === 'text' && lastStep.message.status === 'streaming'
-  const thinking = activelyStepping && !hasPendingApproval && !runningTool && !lastStepStreaming
-
-  let headline: string
-  if (hasPendingApproval) {
-    headline = 'Waiting for approval'
-  } else if (activelyStepping || turn.continued) {
-    headline = durationMs >= 1000 ? `Working for ${durationLabel}` : 'Working'
-  } else {
-    headline = durationMs >= 1000 ? `Worked for ${durationLabel}` : buildStepCountSummary(allTools.length)
-  }
 
   return (
     // The pill is taller than its text; the margins keep the label where the bare line was and the reply 8px under it.
     <TraceCollapsible open={open} onOpenChange={setUserOpen} className="-mt-0.5 -mb-1.5">
       <TraceCollapsibleTrigger className={cn(transcriptPill, 'pr-1 touch:after:-top-3 touch:after:-bottom-2')}>
-        <TraceLine status={status}>
+        <TraceLine status={stepping ? 'running' : undefined}>
           <TraceTitle>{headline}</TraceTitle>
         </TraceLine>
       </TraceCollapsibleTrigger>
@@ -213,20 +193,4 @@ function WorkCollapsible({
       </TraceCollapsibleContent>
     </TraceCollapsible>
   )
-}
-
-function buildStepCountSummary(toolCount: number): string {
-  if (toolCount <= 0) return 'Worked'
-  return toolCount === 1 ? 'Completed 1 step' : `Completed ${toolCount} steps`
-}
-
-function formatDuration(ms: number): string {
-  const totalSeconds = Math.max(1, Math.round(ms / 1000))
-  if (totalSeconds < 60) return `${totalSeconds}s`
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  if (minutes < 60) return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  const remMinutes = minutes % 60
-  return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`
 }
