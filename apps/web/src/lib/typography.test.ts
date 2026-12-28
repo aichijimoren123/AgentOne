@@ -10,6 +10,15 @@ test('titles wrap into even lines, except the heading a reply is still writing',
   expect(css).toMatch(/\.markdown\[data-streaming\] > :is\(h1, h2, h3, h4\):last-child \{\s*text-wrap: wrap;/)
 })
 
+test('the last block of a reply has no margin under it, so a step after it is as close as one before it', () => {
+  const at = (selector: string) => css.indexOf(`${selector} {`)
+  const blocks = /\.markdown :is\(p, [^{]*(?= \{\s*margin: 0 0 1em;)/.exec(css)?.[0] ?? ''
+  expect(blocks).toContain('blockquote')
+  // The rule that clears it comes first, so it wins only while no class in the list raises this one to its weight.
+  expect(at('.markdown > :last-child')).toBeGreaterThan(-1)
+  expect(blocks.replace(/:where\([^)]*\)/g, '').match(/\./g)).toHaveLength(1)
+})
+
 test('font sizes are whole pixels, so every label sits on a step of the scale', () => {
   const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(tsx?|css)$/.test(file))
   expect(files.length).toBeGreaterThan(100)

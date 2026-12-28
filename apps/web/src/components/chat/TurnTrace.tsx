@@ -133,15 +133,12 @@ export function TurnView({
         ) : null}
         <ReplyChoiceContext.Provider value={choice}>
           {hasReply ? (
-            <div ref={replyRef} className={inSheet ? PHONE_TEXT_GAP : STEP_GAP}>
+            <div ref={replyRef} className={inSheet ? PHONE_TEXT_GAP : cn(STEP_GAP, 'has-[.markdown]:pb-4')}>
               {turn.finalMessages.map((message) => (
-                <div key={message.id} data-text={message.id}>
+                <div key={message.id} data-text={message.id} className={inSheet ? 'has-[.markdown]:pb-4' : undefined}>
                   <AssistantMessage content={message.content} streaming={message.status === 'streaming'} />
-                  {/* Markdown ends with a 1em margin: pull the pill up into it, except on touch, where a 44px target needs it. */}
-                  <ExpandBody
-                    message={message}
-                    className="mt-1 [:has(>.markdown)+&]:-mt-2 touch:[:has(>.markdown)+&]:mt-0"
-                  />
+                  {/* On touch its 44px target needs the room. */}
+                  <ExpandBody message={message} className="mt-2 touch:mt-4" />
                 </div>
               ))}
             </div>
@@ -179,8 +176,11 @@ export function TurnView({
   )
 }
 
-/** The gap between steps, and between the steps and the text after them, so a text turning into a step stays put. */
-const STEP_GAP = 'flex flex-col gap-2'
+/**
+ * The gap between steps, and between the steps and the text after them, so a text turning into a step stays put.
+ * Two texts in a row are a paragraph apart.
+ */
+const STEP_GAP = 'flex flex-col gap-2 [&>[data-text]+[data-text]]:mt-2'
 /** The same on a phone, where only the words are in the chat: the gap `PhoneTurnWork` sets them at. */
 const PHONE_TEXT_GAP = 'flex flex-col gap-3.5'
 
@@ -236,7 +236,7 @@ function WorkCollapsible({
           ) : (
             <div key={step.message.id} data-text={step.message.id} className="text-foreground">
               <AssistantMessage content={step.message.content} streaming={step.message.status === 'streaming'} />
-              <ExpandBody message={step.message} className="mt-1" />
+              <ExpandBody message={step.message} className="mt-2 touch:mt-4" />
             </div>
           ),
         )}
