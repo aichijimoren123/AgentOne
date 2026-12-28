@@ -478,7 +478,7 @@ export type HistoryQuery = {
   cursor?: string
   direction?: 'before' | 'after'
   view?: MessageBody
-  /** Tool rows on the open page are `notLoaded` (name and status only). */
+  /** How tool rows are shaped, when not like the rest. `notLoaded` is the name and status only. */
   toolView?: MessageBody
 }
 

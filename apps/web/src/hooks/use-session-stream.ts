@@ -89,14 +89,8 @@ export function useSessionStream(sessionId: string | null, handlers: SessionStre
         const page = await listSessionMessages(
           id,
           gapCursor
-            ? {
-                limit: HISTORY_PAGE_LIMIT,
-                cursor: gapCursor,
-                direction: 'after',
-                view: 'summary',
-                toolView: 'notLoaded',
-              }
-            : { limit: HISTORY_PAGE_LIMIT, view: 'summary', toolView: 'notLoaded' },
+            ? { limit: HISTORY_PAGE_LIMIT, cursor: gapCursor, direction: 'after', view: 'summary' }
+            : { limit: HISTORY_PAGE_LIMIT, view: 'summary' },
         )
         if (cancelled) return
         for (const message of page.messages) {
@@ -126,8 +120,8 @@ export function useSessionStream(sessionId: string | null, handlers: SessionStre
         const page = await listSessionMessages(id, {
           limit: HISTORY_PAGE_LIMIT,
           direction: 'before',
+          // Tool rows too: a line has to say which command ran or which file was read.
           view: 'summary',
-          toolView: 'notLoaded',
         })
         if (cancelled) return
         const buffered = queued.splice(0, queued.length).flatMap((event) => {
