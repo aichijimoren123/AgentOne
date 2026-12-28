@@ -72,6 +72,14 @@ const MAX_IMAGES = 6
 /** A finger that moved further than this was dragging, not tapping. */
 const TAP_SLOP_PX = 10
 
+/** The list pages' New Chat page, as its composer sees it (`PhoneNewChat`). */
+type NewChatPage = {
+  open: boolean
+  onOpen: () => void
+  /** Called in the tap that opened the page: focuses the message when the page is ready for the keyboard. */
+  focusMessage: (field: HTMLTextAreaElement | null) => void
+}
+
 /**
  * Desktop: a white card with a tinted tab tucked behind its top edge. The tab holds the project and branch
  * (switchable before the first message, read-only after) with any notice at its right; the card holds attached
@@ -82,7 +90,7 @@ const TAP_SLOP_PX = 10
  * Phones: `newChatPage` is the list pages' composer (`PhoneNewChat`). There it rests as one row until a tap opens
  * the New Chat page around it, and only that page closes it again, draft or not (`shown` while it is leaving).
  */
-export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown: boolean; onOpen: () => void } }) {
+export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
   const {
     activeSessionId,
     activeSession,
@@ -244,9 +252,7 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
     : isNew || phoneOpen || hasContent || hasAttachments || error !== null
   // The page closed under an open picker (the system Back): the picker goes with it.
   if (newChatPage && !newChatPage.open && modelOpen) setModelOpen(false)
-  // Keep keyboard tracking live while the New Chat page is still animating closed so the composer does not
-  // teleport to the bottom the instant Close is tapped before the software keyboard has dismissed.
-  const keyboardInset = useKeyboardInset(isPhone && (phoneExpanded || Boolean(newChatPage?.shown)))
+  const keyboardInset = useKeyboardInset(isPhone && phoneExpanded)
   // With the keyboard up, iOS drags the whole page by a field that has nothing to scroll. Only a long draft pans.
   useLayoutEffect(() => {
     const node = textareaRef.current
@@ -897,12 +903,11 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
           {/* Sent while working, not delivered yet. The transcript leaves them out, so this is where they show. */}
           <div className="mb-2 flex empty:hidden">{queueButton}</div>
           {/* Where a new chat works: the project and its branch. The computer is in the page's top bar. */}
-          {isNew && (newChatPage?.shown ?? true) ? (
+          {isNew && (newChatPage?.open ?? true) ? (
             <div
               inert={phoneExpanded ? undefined : true}
               className={cn(
                 'grid transition-[grid-template-rows,opacity] ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:delay-0 motion-reduce:duration-150',
-                newChatPage && 'starting:grid-rows-[0fr] starting:opacity-0',
                 phoneExpanded
                   ? 'grid-rows-[1fr] opacity-100 delay-50 duration-(--composer-expand-ms,300ms)'
                   : 'grid-rows-[0fr] opacity-0 duration-180',
@@ -932,7 +937,8 @@ export function Composer({ newChatPage }: { newChatPage?: { open: boolean; shown
                 setPhoneOpen(true)
                 newChatPage?.onOpen()
               })
-              textareaRef.current?.focus({ preventScroll: true })
+              if (newChatPage) newChatPage.focusMessage(textareaRef.current)
+              else textareaRef.current?.focus({ preventScroll: true })
             }}
             // Only remember the press. Opening here would slide the model picker in under the finger before the
             // tap's click lands, so a tap on the empty end of the row opened the model sheet. The stand-in's
