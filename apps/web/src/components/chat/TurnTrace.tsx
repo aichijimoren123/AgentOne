@@ -103,11 +103,22 @@ export function TurnView({
   const over = useTurnOver(working, replyRef)
   const hasReply = turn.finalMessages.length > 0
   const { hasPendingApproval, runningTool, thinking } = turnActivity(turn)
-  const activity = thinking
-    ? workingLabel(preparingTool)
-    : inSheet && turn.live && runningTool && !hasPendingApproval
-      ? nowRunning(runningTool, workspace)
-      : null
+  const [userOpen, setUserOpen] = useState<boolean>()
+  // Folded by hand, the steps take the text being written with them: until the turn ends it may be one more step.
+  const tucked =
+    hasWork &&
+    !inSheet &&
+    turn.live &&
+    userOpen === false &&
+    !hasPendingApproval &&
+    !turn.finalMessages.some((message) => message.answer)
+  const replyShown = hasReply && !tucked
+  const activity =
+    thinking || (tucked && !runningTool)
+      ? workingLabel(preparingTool)
+      : inSheet && turn.live && runningTool && !hasPendingApproval
+        ? nowRunning(runningTool, workspace)
+        : null
 
   return (
     <MessageRow className="group/turn">
@@ -129,11 +140,16 @@ export function TurnView({
             workspace={workspace}
             replyRef={replyRef}
             over={over}
+            userOpen={userOpen}
+            onUserOpen={setUserOpen}
           />
         ) : null}
         <ReplyChoiceContext.Provider value={choice}>
           {hasReply ? (
-            <div ref={replyRef} className={inSheet ? PHONE_TEXT_GAP : cn(STEP_GAP, 'has-[.markdown]:pb-4')}>
+            <div
+              ref={replyRef}
+              className={inSheet ? PHONE_TEXT_GAP : cn(STEP_GAP, 'has-[.markdown]:pb-4', tucked && 'hidden')}
+            >
               {turn.finalMessages.map((message) => (
                 <div key={message.id} data-text={message.id} className={inSheet ? 'has-[.markdown]:pb-4' : undefined}>
                   <AssistantMessage content={message.content} streaming={message.status === 'streaming'} />
@@ -163,7 +179,7 @@ export function TurnView({
                 role="status"
                 className={cn(
                   'max-md:text-subhead',
-                  hasReply && 'animate-in delay-300 duration-200 fill-mode-both fade-in',
+                  replyShown && 'animate-in delay-300 duration-200 fill-mode-both fade-in',
                 )}
               >
                 <TraceTitle>{activity}</TraceTitle>
@@ -191,6 +207,8 @@ function WorkCollapsible({
   workspace,
   replyRef,
   over,
+  userOpen,
+  onUserOpen,
 }: {
   turn: TurnGroup
   hasPendingApproval: boolean
@@ -199,8 +217,10 @@ function WorkCollapsible({
   replyRef: RefObject<HTMLElement | null>
   /** The turn has ended and its reply is written out. */
   over: boolean
+  /** What the user chose with the header, if anything. */
+  userOpen: boolean | undefined
+  onUserOpen: (open: boolean) => void
 }) {
-  const [userOpen, setUserOpen] = useState<boolean>()
   const { headline, stepping } = useTurnWork(turn)
   // Settings → Appearance → Conversation steps: Verbose keeps every turn's steps open once it settles.
   const verbose = usePrefs((state) => state.steps === 'verbose')
@@ -218,7 +238,7 @@ function WorkCollapsible({
 
   return (
     // The pill is taller than its text; the margins keep the label where the bare line was and the reply 8px under it.
-    <TraceCollapsible ref={rootRef} open={open} onOpenChange={setUserOpen} className="-mt-0.5 -mb-1.5">
+    <TraceCollapsible ref={rootRef} open={open} onOpenChange={onUserOpen} className="-mt-0.5 -mb-1.5">
       <TraceCollapsibleTrigger className={cn(transcriptPill, 'pr-1 touch:after:-top-3 touch:after:-bottom-2')}>
         <TraceLine status={stepping ? 'running' : undefined}>
           <TraceTitle>{headline}</TraceTitle>

@@ -306,6 +306,7 @@ type Row = { kind: 'user'; message: Message } | { kind: 'wake'; tag: WakeTag } |
  * - Assistant text rows after the last tool call become `finalMessages` (rendered directly below
  *   the trace, full width). If a turn never called any tools, all its text is `finalMessages`.
  *   While the turn is live that text may still be a word before the next tool, which then makes it `work`.
+ * - An error the model was asked again after is `work` too: what the turn came to is the attempt after it.
  */
 /**
  * A message queued while the agent works is not part of the turn yet: it shows above the composer
@@ -397,6 +398,9 @@ function buildTurnGroup(
   }
 
   const finalMessages = finalSlice.filter((m) => m.role === 'assistant' && hasAssistantBody(m))
+  while (isFailedAttempt(finalMessages[0]) && finalMessages.slice(1).some((m) => !isNote(m))) {
+    work.push({ kind: 'text', message: finalMessages.shift()! })
+  }
   if (work.length === 0 && finalMessages.length === 0) return null
 
   const firstTime = items[0].createdAt
@@ -422,6 +426,15 @@ function endOf(turn: TurnGroup): string {
   const lastStep = turn.work.at(-1)
   const last = turn.finalMessages.at(-1) ?? (lastStep?.kind === 'tools' ? lastStep.tools.at(-1) : lastStep?.message)
   return `${turn.id}:${last?.id}`
+}
+
+function isFailedAttempt(message: Message | undefined): boolean {
+  return message?.content.startsWith('**The model returned an error.**') ?? false
+}
+
+/** A line the server adds itself, such as `_Stopped._` or `_Context compacted · …_`. */
+function isNote(message: Message): boolean {
+  return /^_[^_\n]+_$/.test(message.content.trim())
 }
 
 function hasAssistantBody(message: Message): boolean {
