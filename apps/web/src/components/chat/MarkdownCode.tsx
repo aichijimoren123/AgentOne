@@ -36,7 +36,7 @@ export function MarkdownCode({
   return (
     <CodeBlock
       size="sm"
-      className="my-4 border-border bg-surface-subtle data-[size=sm]:text-[13px]"
+      className="my-4 [.markdown>&]:first:mt-0 [.markdown>&]:last:mb-0 border-border bg-surface-subtle data-[size=sm]:text-[13px]"
       style={style}
       data-md-tail-block={tail || undefined}
     >

@@ -75,9 +75,9 @@ export function PhoneTurnWork({
           className="mt-3.5 mb-0 ml-0 flex flex-col gap-3.5 border-l-0 pr-0 pl-0 text-foreground"
         >
           {words.map((message) => (
-            <div key={message.id} data-text={message.id}>
+            <div key={message.id} data-text={message.id} className="has-[.markdown]:pb-4">
               <AssistantMessage content={message.content} streaming={message.status === 'streaming'} />
-              <ExpandBody message={message} className="mt-1" />
+              <ExpandBody message={message} className="mt-2 touch:mt-4" />
             </div>
           ))}
         </TraceCollapsibleContent>

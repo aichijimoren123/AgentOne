@@ -210,10 +210,43 @@ test('a turn stopped on a tool does not open again, nor count on, while the next
   expect(headers()[0].textContent).toStartWith('Worked for 5s')
 })
 
-test('steps folded by hand never hide the text being written', () => {
+/** Whether the text below the steps is put away with them. */
+const tucked = (id: string) => document.querySelector(`[data-text="${id}"]`)!.closest('.hidden') !== null
+
+test('steps folded by hand keep the text being written with them, until the turn ends', () => {
   const view = render(list([user(), tool('t1', 1)], true))
   fireEvent.click(headers()[0])
   view.rerender(list([user(), tool('t1', 1), text('y', 5, 'The answer', { status: 'streaming' })], true))
   expect(isOpen(headers()[0])).toBe(false)
   expect(inSteps('y')).toBe(false)
+  expect(tucked('y')).toBe(true)
+  expect(screen.getByText('Thinking')).toBeTruthy()
+  const reply = document.querySelector('[data-text="y"]')
+
+  // Opening them shows it; folding puts it away again.
+  fireEvent.click(headers()[0])
+  expect(tucked('y')).toBe(false)
+  fireEvent.click(headers()[0])
+  expect(tucked('y')).toBe(true)
+
+  view.rerender(list([user(), tool('t1', 1), text('y', 5, 'The answer is 4.')], false))
+  expect(isOpen(headers()[0])).toBe(false)
+  expect(tucked('y')).toBe(false)
+  expect(document.querySelector('[data-text="y"]')).toBe(reply)
+})
+
+test('steps folded by hand still show a text the provider marked as the reply while it is written', () => {
+  const view = render(list([user(), tool('t1', 1)], true))
+  fireEvent.click(headers()[0])
+  view.rerender(list([user(), tool('t1', 1), text('y', 5, 'So', { status: 'streaming', answer: true })], true))
+  expect(tucked('y')).toBe(false)
+})
+
+test('an error that was retried is a step; the last one, with only a note after it, is what the turn came to', () => {
+  const error = (id: string, at: number) => text(id, at, '**The model returned an error.** Connection error.')
+  const view = render(list([user(), tool('t1', 1), error('e1', 2), error('e2', 4), text('y', 9, 'Done.')], false))
+  expect([inSteps('e1'), inSteps('e2'), inSteps('y')]).toEqual([true, true, false])
+
+  view.rerender(list([user(), error('e1', 2), error('e2', 4), text('n', 9, '_Stopped._')], false))
+  expect([inSteps('e1'), inSteps('e2'), inSteps('n')]).toEqual([true, false, false])
 })

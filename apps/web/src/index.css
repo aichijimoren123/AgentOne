@@ -753,7 +753,8 @@ html[data-contrast='more'] .phone-composer-glass {
   .markdown > :last-child {
     margin-bottom: 0;
   }
-  .markdown :is(p, ul, ol, .markdown-table, blockquote) {
+  /* `:where`: a class in the list would raise the whole rule to the two above, and the last block would keep its margin. */
+  .markdown :is(p, ul, ol, :where(.markdown-table), blockquote) {
     margin: 0 0 1em;
   }
   .markdown :is(h1, h2, h3, h4) {
@@ -815,12 +816,6 @@ html[data-contrast='more'] .phone-composer-glass {
     background: var(--muted);
     font-family: var(--font-mono);
     font-size: 0.86em;
-  }
-  .markdown > [data-slot='code-block']:first-child {
-    margin-top: 0;
-  }
-  .markdown > [data-slot='code-block']:last-child {
-    margin-bottom: 0;
   }
 
   .markdown-table {
