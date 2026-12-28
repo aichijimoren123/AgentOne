@@ -332,7 +332,7 @@ test('shrinking the viewport in free-scrolling mode does not shrink the bottom s
   }
 })
 
-test('typing on a phone holds the messages at the end while the keyboard covers them, then follows the end again', async () => {
+test('typing on a phone at the end keeps the last line over the keyboard, then follows the end again', async () => {
   const restoreGeometry = mockTranscriptGeometry()
   const resizes = installFlushableResizeObserver()
   const end = mockScrollEnd()
@@ -350,11 +350,12 @@ test('typing on a phone holds the messages at the end while the keyboard covers 
     view.getByLabelText('Message').focus()
 
     await resizeTo(584)
+    expect(viewport.scrollTop).toBe(end.height - 584)
     await resizeTo(253)
-    expect(viewport.scrollTop).toBe(end.height - 640)
-    // Nearly back: still not a scroll, or the messages twitch as the card settles.
+    expect(viewport.scrollTop).toBe(end.height - 253)
+    // On the way back too: the end stays at the card's edge all along.
     await resizeTo(635)
-    expect(viewport.scrollTop).toBe(end.height - 640)
+    expect(viewport.scrollTop).toBe(end.height - 635)
     await resizeTo(640)
     expect(viewport.scrollTop).toBe(end.height - 640)
 
@@ -439,6 +440,102 @@ test('typing on a phone keeps the room under a pinned question, so putting the k
     restoreGeometry()
   }
 })
+
+test('typing on a phone lifts a short reply by what the keyboard covers of it, and puts it back', async () => {
+  const typing = await typeUnderPinnedQuestion()
+  const { viewport, resizeTo, restore } = typing
+  try {
+    const top = viewport.scrollTop
+    const last = 2 * ITEM_HEIGHT + ITEM_GAP
+    expect(last - top).toBeLessThan(640)
+
+    // Still room under the reply: nothing moves until the card reaches it.
+    await resizeTo(last - top + 10)
+    expect(viewport.scrollTop).toBe(top)
+    await resizeTo(200)
+    expect(viewport.scrollTop).toBe(last - 200)
+    // The reply grows while you type: its last line stays over the card.
+    lastItemExtra = 100
+    await typing.contentResized()
+    expect(viewport.scrollTop).toBe(last + 100 - 200)
+    // But no further than what the screen showed before the keyboard came up.
+    lastItemExtra = 2000
+    await typing.contentResized()
+    expect(viewport.scrollTop).toBe(top + 640 - 200)
+
+    await resizeTo(500)
+    expect(viewport.scrollTop).toBe(top + 640 - 500)
+    await resizeTo(640)
+    expect(viewport.scrollTop).toBe(top)
+    expect(viewport.hasAttribute('data-anchored')).toBe(true)
+  } finally {
+    restore()
+  }
+})
+
+test('typing on a phone moves nothing for a reader whose reply goes on below the screen', async () => {
+  lastItemExtra = 900
+  const { viewport, resizeTo, restore } = await typeUnderPinnedQuestion()
+  try {
+    const top = viewport.scrollTop
+    for (const height of [584, 253, 635, 640]) {
+      await resizeTo(height)
+      expect(viewport.scrollTop).toBe(top)
+    }
+  } finally {
+    restore()
+  }
+})
+
+test('scrolling with the keyboard up leaves the messages where the finger put them', async () => {
+  const { viewport, resizeTo, restore } = await typeUnderPinnedQuestion()
+  try {
+    await resizeTo(200)
+    fireEvent.touchMove(viewport)
+    viewport.scrollTop = 40
+    fireEvent.scroll(viewport)
+    // The card grows by a line, then the keyboard goes.
+    for (const height of [180, 500, 640]) {
+      await resizeTo(height)
+      expect(viewport.scrollTop).toBe(40)
+    }
+  } finally {
+    restore()
+  }
+})
+
+/** A chat at rest with its last question pinned at the top, and the message field focused. */
+async function typeUnderPinnedQuestion() {
+  const restoreGeometry = mockTranscriptGeometry()
+  const resizes = installFlushableResizeObserver()
+  const field = document.body.appendChild(document.createElement('textarea'))
+  const isViewport = (el: Element) => (el as HTMLElement).dataset?.slot === 'message-scroller-viewport'
+  render(<OpeningTranscript />)
+  const viewport = document.querySelector<HTMLElement>('[data-slot="message-scroller-viewport"]')!
+  viewport.dataset.holdWhileTyping = ''
+  const resizeTo = async (height: number) => {
+    viewportHeight = height
+    resizes.flush(isViewport)
+    await flushFrames()
+  }
+  await resizeTo(640)
+  field.focus()
+  return {
+    viewport,
+    resizeTo,
+    async contentResized() {
+      resizes.flush((el) => !isViewport(el))
+      await flushFrames()
+    },
+    restore() {
+      viewportHeight = 640
+      lastItemExtra = 0
+      field.remove()
+      resizes.restore()
+      restoreGeometry()
+    },
+  }
+}
 
 function TypingTranscript({ hold }: { hold: boolean }) {
   return (

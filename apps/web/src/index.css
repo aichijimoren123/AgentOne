@@ -1168,8 +1168,9 @@ html[data-nav='back']::view-transition-new(vessel) {
      On a phone that card is the whole screen, so the same shift paints two copies. The root snapshot
      stays at full opacity while the vessel copy slides 12px and fades on top of it, and a vessel that
      changes height (host list below the account button, then a full-screen page) is resized by the
-     group's default animation. One opaque sheet slides instead. The other snapshot does not move or
-     fade, and the group does not morph, so nothing ghosts or drifts. */
+     group's default animation. One opaque sheet slides instead. The page under it shifts a quarter of the way
+     and does not fade, and the group does not morph, so nothing ghosts. The New Chat page over a list moves by
+     the same numbers (components/mobile/page-slide.ts). */
   ::view-transition {
     overflow: hidden;
   }
@@ -1184,6 +1185,10 @@ html[data-nav='back']::view-transition-new(vessel) {
     animation: phone-page-hold 480ms var(--ease-continuity) both;
   }
 
+  ::view-transition-old(phone-page) {
+    animation-name: phone-page-recede;
+  }
+
   ::view-transition-new(phone-page) {
     animation-name: phone-page-in;
   }
@@ -1195,7 +1200,7 @@ html[data-nav='back']::view-transition-new(vessel) {
 
   html[data-nav='back']::view-transition-new(phone-page) {
     z-index: 0;
-    animation-name: phone-page-hold;
+    animation-name: phone-page-return;
   }
 
   /* The New Chat page becoming its chat: the composer is at the bottom of both, so nothing slides. The old page
@@ -1212,20 +1217,8 @@ html[data-nav='back']::view-transition-new(vessel) {
     animation-duration: 260ms;
   }
 
-  /* Underlying list page recedes gently behind the expanding New Chat page (mode c: scale 0.94 + 30% scrim). */
-  [data-phone-list-behind] {
-    transform: none;
-    transform-origin: center center;
-    transition: transform 440ms var(--ease-continuity);
-  }
-
-  [data-phone-screen]:has(> [data-phone-new-chat='open']) > [data-phone-list-behind] {
-    transform: scale(0.94);
-    transition-duration: 460ms;
-  }
-
-  [data-phone-screen]:has(> [data-phone-new-chat][data-instant]) > [data-phone-list-behind],
-  [data-phone-new-chat][data-instant],
+  /* The one composer is a row on the list and a card on the page: it takes the new shape at once, while the slide
+     shows a still copy of the old one. */
   [data-phone-new-chat][data-instant] * {
     transition: none !important;
   }
@@ -1236,6 +1229,18 @@ html[data-nav='back']::view-transition-new(vessel) {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes phone-page-recede {
+  to {
+    transform: translateX(-25%);
+  }
+}
+
+@keyframes phone-page-return {
+  from {
+    transform: translateX(-25%);
   }
 }
 
@@ -1316,11 +1321,6 @@ html[data-nav='back']::view-transition-new(vessel) {
     animation-name: phone-page-fade-in !important;
     animation-duration: var(--duration-reduced) !important;
     transform: none !important;
-  }
-  [data-phone-list-behind],
-  [data-phone-screen]:has(> [data-phone-new-chat='open']) > [data-phone-list-behind] {
-    transform: none !important;
-    transition: none !important;
   }
   *,
   *::before,
