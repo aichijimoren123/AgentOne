@@ -22,6 +22,7 @@ import { createSecretBox } from './github/secret-box.ts'
 import { mountChatRoutes } from './chat/routes.ts'
 import { findWakeReply, getSession } from './chat/session-store.ts'
 import { createWorktreeManager, type WorktreeManager } from './chat/worktree-manager.ts'
+import { WorktreeError } from './projects/worktrees.ts'
 import { mountWorktreeRoutes } from './chat/worktree-routes.ts'
 import { openDatabase } from './db/database.ts'
 import { createHub, type Hub } from './events/hub.ts'
@@ -334,7 +335,7 @@ export function buildApp(options: BuildOptions) {
   )
 
   app.onError((err, c) => {
-    if (err instanceof HttpError) {
+    if (err instanceof HttpError || err instanceof WorktreeError) {
       return c.json({ error: err.message }, statusOf(err.status))
     }
     console.error(err)

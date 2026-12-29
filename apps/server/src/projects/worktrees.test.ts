@@ -1,10 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeRepo, type TestRepo } from '../fixtures/git-repo.ts'
 import {
   createWorktree,
+  deleteFolder,
   folderBytes,
   listBranches,
   removeLooseWorktree,
@@ -196,6 +206,65 @@ describe('removing a worktree', () => {
     rmSync(made.root, { recursive: true, force: true })
     expect(removeWorktree({ ...made, projectPath: repo.path })).toEqual({ branch: made.branch, saved: false })
     expect(repo.git('worktree', 'list')).not.toContain(made.root)
+  })
+})
+
+describe('a worktree folder on its way out', () => {
+  const trash = () => join(dataDir, 'worktrees', '.trash')
+
+  test('it waits in the trash; deleting it takes its links, never what they point at', async () => {
+    repo.write('.pi/mcp.json', '{}\n')
+    const made = make()
+    expect(lstatSync(join(made.path, '.pi')).isSymbolicLink()).toBe(true)
+    removeWorktree({ ...made, projectPath: repo.path })
+    const [name] = readdirSync(trash())
+    expect(await deleteFolder(join(trash(), name!))).toBeNull()
+    expect(readdirSync(trash())).toEqual([])
+    expect(readFileSync(join(repo.path, '.pi/mcp.json'), 'utf8')).toBe('{}\n')
+  })
+
+  test('one that cannot be moved away stays, with the reason', () => {
+    const made = make()
+    writeFileSync(trash(), 'in the way')
+    expect(() => removeWorktree({ ...made, projectPath: repo.path })).toThrow(/Could not move the worktree away/)
+    expect(existsSync(join(made.root, 'src/app.ts'))).toBe(true)
+    expect(repo.git('worktree', 'list')).toContain(made.branch)
+  })
+
+  test('commits made on no branch are put on a new one, even halfway through a rebase', () => {
+    const made = make()
+    const git = (...args: string[]) =>
+      Bun.spawnSync(['git', '-c', 'user.name=T', '-c', 'user.email=t@x', ...args], { cwd: made.root }).stdout.toString()
+    writeFileSync(join(made.path, 'src/app.ts'), 'export const answer = 1\n')
+    git('commit', '-qam', 'mine')
+    repo.write('src/app.ts', 'export const answer = 2\n')
+    repo.git('commit', '-qam', 'theirs')
+    git('rebase', 'main')
+    expect(git('status')).toContain('rebase in progress')
+
+    const removed = removeWorktree({ ...made, projectPath: repo.path })
+    expect(removed).toEqual({ branch: `${made.branch}-2`, saved: true })
+    expect(repo.git('show', `${removed.branch}:src/app.ts`)).toContain('answer = 1')
+    // The branch it was being rebased from is as it was.
+    expect(repo.git('log', '-1', '--format=%s', made.branch)).toBe('mine')
+  })
+
+  test('one git refuses to remove stays where it was', () => {
+    const made = make()
+    repo.git('worktree', 'lock', made.root)
+    expect(() => removeWorktree({ ...made, projectPath: repo.path })).toThrow(/locked/)
+    expect(existsSync(join(made.root, 'src/app.ts'))).toBe(true)
+  })
+
+  test('one whose work git cannot read is not deleted', () => {
+    const made = make()
+    writeFileSync(join(made.path, 'new.txt'), 'only here\n')
+    const gitDir = Bun.spawnSync(['git', 'rev-parse', '--absolute-git-dir'], { cwd: made.root })
+      .stdout.toString()
+      .trim()
+    writeFileSync(join(gitDir, 'index'), 'broken')
+    expect(() => removeWorktree({ ...made, projectPath: repo.path })).toThrow(WorktreeError)
+    expect(readFileSync(join(made.path, 'new.txt'), 'utf8')).toBe('only here\n')
   })
 })
 

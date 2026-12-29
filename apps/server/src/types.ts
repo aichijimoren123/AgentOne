@@ -55,12 +55,14 @@ export type WorktreeEntryDTO = {
   branch: string | null
   projectName: string | null
   sessions: { id: string; title: string }[]
-  /** On disk, in bytes; null when it could not be measured. */
+  /** On disk, in bytes; null until it is measured (a `worktrees` event follows). */
   bytes: number | null
   /** When a chat there last changed, or the folder's own time for a folder no chat knows. */
   lastActiveAt: number
   /** A chat there is working (a turn or a background task), or a terminal there is open in a browser. */
   inUse: boolean
+  /** Why the files of an already released folder could not be deleted. Absent for a worktree. */
+  stuck?: string
 }
 
 export type WorktreeOverviewDTO = {
@@ -490,7 +492,7 @@ export type GlobalEvent =
   | { type: 'terminals' }
   /** A terminal (shell) in a project opened, exited, or closed. */
   | { type: 'shells' }
-  /** A worktree was released (Settings → Worktrees). */
+  /** A worktree was released or measured, or a browser opened or left a terminal (Settings → Worktrees). */
   | { type: 'worktrees' }
 
 /** A terminal open in a project folder: a shell on a PTY (`shells/shells.ts`). */

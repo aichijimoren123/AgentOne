@@ -59,7 +59,7 @@ projectPath: string
 worktree: { branch: string; baseRef: string | null; baseCommit: string; missing: boolean } | null
 ```
 
-`missing`：读会话时 `existsSync(worktree_path)` 为假（用户手动删了目录、或者 `git worktree prune` 掉了）。前端据此提示“恢复工作区”。
+`missing`：读会话时 `existsSync(worktree_path)` 为假（用户手动删了目录、或者 `git worktree prune` 掉了）。前端据此提示下一条消息会恢复它。
 
 ## 3. 服务端
 
@@ -139,7 +139,7 @@ worktree: { branch: string; baseRef: string | null; baseCommit: string; missing:
   - 复制分支名
   - 复制合并命令：`cd <项目文件夹> && git merge --squash desk/1a2b3c4d`
   - 复制工作区路径
-- 工作区目录丢失（`worktree.missing`）：输入框上方一条提示“这个对话的工作区不在了”，带“恢复”按钮；发送不可用，直到恢复。
+- 工作区目录丢失（`worktree.missing`）：输入框上方一条提示，说明下一条消息会从哪个分支重新检出，也可以先点“恢复”。发送照常可用（§10）。
 - 侧栏的对话行：独立工作区的对话在标题前加一个分支小图标。
 
 ### 4.3 侧边面板跟着对话的根走
@@ -221,8 +221,16 @@ worktree: { branch: string; baseRef: string | null; baseCommit: string; missing:
 
 §8 Q4 的后续。独立工作区是一份完整的检出，代理装过依赖、跑过构建之后往往几百 MB；对话不删，目录就一直占着。现在可以只释放目录、保留对话：
 
-- **释放**：和删除对话时一样（§3.2），先把目录里剩下的改动提交到分支，再 `git worktree remove`；**对话和分支都留着**。对话的 `worktree.missing` 随之为真，打开对话时输入框上方出现已有的“恢复”提示，从分支重新检出（依赖和构建产物不会回来，需要时让代理重装）。释放前关掉 cwd 在其中的终端，卸载这些对话的 pi 实例；有对话正在跑（一轮或后台任务）或有浏览器开着那里的终端时拒绝（409）。
+- **释放**：和删除对话时一样（§3.2），先把目录里剩下的改动提交到分支，再 `git worktree remove`；**对话和分支都留着**。对话的 `worktree.missing` 随之为真，下一条消息会从分支重新检出（见下）。释放前关掉 cwd 在其中的终端，卸载这些对话的 pi 实例；有对话正在跑（一轮或后台任务）或有浏览器开着那里的终端时拒绝（409）。
+- **释放后继续对话**：直接发消息就行。服务端在放附件、启动代理之前先恢复目录（`bringBackWorktree`），后台唤醒和压缩也走这里；恢复不了（分支已删、分支正在别处检出）就拒绝这条消息并说明原因，草稿退回输入框。
+  - **回到释放时的分支**：代理常会切到自己的分支（`feat/xxx`）提 PR，所以释放时把当时所在的分支写回 `sessions.branch`，不用创建时的 `desk/xxx`。不在任何分支上（detached HEAD，包括 rebase 做到一半）时，先建 `desk/<目录名>-2` 指住那里的提交，否则目录一删就没有名字能找到它们。删除对话同样处理。
+  - **代理知道少了什么**：释放时往它的 pi 会话里写一条只给模型看的说明：没提交的改动在哪个分支，被 git 忽略的文件（依赖、构建产物、本地 `.env`）没有回来。
 - **没有对话认领的目录**（删除对话时移除失败、或数据库重置留下的）：照样列出，通过 worktree 自己的 git 目录（`--git-common-dir`）提交并移除。git 已不认识的目录（仓库被移走或删掉）无法保存，只有用户明确选择“Delete, unsaved”（`discard: true`）才删。
-- **只能手动**：不做定时扫描、不做按天数自动释放。列表只在打开设置页（或收到 `worktrees` / `hello` 事件）时读一次。
-- **接口**：`GET /api/worktrees`（每个目录：所在分支、项目、对话、`du` 量出的大小、最后活动时间、是否在用；按大小排序）、`POST /api/worktrees/release { root, discard? }`（只接受 `<dataDir>/worktrees/` 下的目录）。释放后广播 `worktrees` 事件。
+- **只能手动**：不做定时扫描、不做按天数自动释放。
+- **列表立刻返回，大小随后到**：`GET /api/worktrees` 只读数据库和目录，不等 `du`；还没量过的 `bytes` 为 `null`（界面显示 Measuring…）。服务端在后台一次量一个目录，量好一个广播一次 `worktrees`，结果留在内存里，对话之后又有活动才重新量。列表按最后活动时间排，最久没动的在前，大小陆续到达时顺序不变。前端不自己改列表，收到会影响它的事件（`worktrees`、`session`、`session-deleted`、`tasks`、`shells`、`hello`）就重读。
+- **释放分两步，失败时列表说实话**：
+  1. 目录移到 `worktrees/.trash/`，git 注销它。这一步要么全成，要么不变：移不动、或 git 拒绝（worktree 被锁），目录留在原处，照样列出。成功后那一行立刻消失，对话可以恢复。
+  2. 在子进程里删文件（`rm -rf`），服务端不卡。接口等删完才返回，所以 “Freed” 只在空间真的释放后出现；期间页面显示 Deleting its files…，别的行可以照常操作。
+  删不掉的（权限、有进程还在写）回到列表，写明原因（`stuck`），大小按剩下的重新量，可以 Try again。磁盘上的 `.trash` 就是待删记录：服务启动时、删除对话后都会再删一遍，中途停机不会留下看不见的残留。进 `.trash` 之前没提交的改动已经提交（或用户选了 Delete, unsaved），所以里面的东西随时可以删。
+- **接口**：`GET /api/worktrees`（每个目录：所在分支、项目、对话、`du` 量出的大小、最后活动时间、是否在用）、`POST /api/worktrees/release { root, discard? }`（只接受列表里的目录）。释放后、量好一个目录后、浏览器打开或离开终端时广播 `worktrees` 事件。
 - **代码**：`chat/worktree-manager.ts`（列出、释放）、`chat/worktree-routes.ts`、`projects/worktrees.ts` 新增 `removeLooseWorktree`、`worktreeBranch`、`folderBytes`；前端 `components/settings/WorktreesSection.tsx`。

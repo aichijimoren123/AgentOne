@@ -224,9 +224,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
   const hasAttachments = images.length > 0 || fileDrafts.files.length > 0
   // One button, two jobs: with something to send it sends, otherwise (while working) it stops.
   const showStop = isWorking && activeSessionId !== null && !hasContent
-  // A chat whose worktree folder is gone has nowhere to work until it is restored.
-  const worktreeGone = Boolean(activeSession?.worktree?.missing)
-  const canSend = hasContent && !busy && !preparing && model !== null && !worktreeGone
+  const canSend = hasContent && !busy && !preparing && model !== null
   const project = isNew ? null : projects.find((item) => item.id === activeSession?.projectId)
   const notice =
     error ??
