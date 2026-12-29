@@ -44,6 +44,7 @@ export function SettingsDialog({ open, section }: { open: boolean; section: stri
       <DialogContent
         showCloseButton={false}
         initialFocus={searchRef}
+        data-motion="window"
         className="flex h-[min(820px,calc(100dvh-48px))] w-[min(1120px,calc(100vw-48px))] max-w-none gap-0 overflow-hidden bg-background p-0 sm:max-w-none"
       >
         <DialogTitle className="sr-only">Settings</DialogTitle>

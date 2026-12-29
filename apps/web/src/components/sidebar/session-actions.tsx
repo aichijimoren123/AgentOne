@@ -13,7 +13,7 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import type { Session } from '@/types'
 
 export const sessionActionPopupClass =
-  'z-50 max-h-(--available-height) w-52 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-(--radius-popover) bg-popover p-1.5 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-hairline-popover outline-none duration-240 ease-(--ease-continuity) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95'
+  'popup-motion z-50 max-h-(--available-height) w-52 overflow-x-hidden overflow-y-auto rounded-(--radius-popover) bg-popover p-1.5 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-hairline-popover outline-none data-closed:overflow-hidden'
 
 /** Rename, mute, and delete. Desktop and the phone session list both render this. */
 export function SessionActionItems({

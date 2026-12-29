@@ -6,8 +6,8 @@ import { PhoneCircleButton } from '@/components/mobile/phone-controls'
 import { PhoneCheckRow, PhoneGroup, PhoneNavRow, PhonePage, PhoneSearchField } from '@/components/mobile/phone-form'
 import { Button } from '@/components/ui/button'
 import { useMediaQuery } from '@/hooks/use-media-query'
-import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { useSheetHistory } from '@/hooks/use-sheet-history'
+import { animateSurface, EASE_BOUNCE_SOFT } from '@/lib/animate-surface'
 import { thinkingDescription, thinkingLabel, thinkingLevelsOf } from '@/lib/thinking'
 import { formatTokens } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
@@ -180,41 +180,20 @@ function ModelPopover({
   const [shownPanel, setShownPanel] = useState<Panel>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
-  const panelExit = useRef<Animation | null>(null)
   if (panel && shownPanel !== panel) setShownPanel(panel)
 
   useLayoutEffect(() => {
-    panelExit.current?.cancel()
-    panelExit.current = null
     const node = panelRef.current
     if (!node) return
-    const reduced = prefersReducedMotion()
-    if (panel) {
-      const animation = node.animate(
-        reduced
-          ? [{ opacity: 0 }, { opacity: 1 }]
-          : [
-              { opacity: 0, transform: 'translateX(10px)' },
-              { opacity: 1, transform: 'none' },
-            ],
-        { duration: reduced ? 150 : 220, easing: reduced ? 'ease' : 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'both' },
-      )
-      animation.onfinish = () => animation.cancel()
-      return
-    }
-    const animation = node.animate(
-      reduced
-        ? [{ opacity: 1 }, { opacity: 0 }]
-        : [
-            { opacity: 1, transform: 'none' },
-            { opacity: 0, transform: 'translateX(10px)' },
-          ],
-      { duration: reduced ? 150 : 180, easing: reduced ? 'ease' : 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'both' },
-    )
-    panelExit.current = animation
-    animation.onfinish = () => {
-      if (panelExit.current === animation) setShownPanel(null)
-    }
+    animateSurface(node, {
+      open: panel !== null,
+      from: 'translateX(8px) scale(0.88, 0.98)',
+      to: 'translateX(3px) scale(0.96, 0.99)',
+      duration: 360,
+      opacityDuration: 170,
+      easing: EASE_BOUNCE_SOFT,
+      onClosed: () => setShownPanel(null),
+    })
   }, [panel])
 
   const multipleProviders = useMemo(() => new Set(models.map((m) => m.provider)).size > 1, [models])
@@ -300,7 +279,7 @@ function ModelPopover({
           <PopoverPrimitive.Popup
             aria-label={listOnly ? 'Choose a model' : 'Model and effort'}
             className={cn(
-              'relative flex max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col duration-240 ease-(--ease-continuity) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+              'popup-motion popup-motion-soft relative flex max-w-[calc(100vw-2rem)] flex-col outline-none',
               popupSurface,
               listOnly ? 'w-60' : 'w-56',
             )}
@@ -332,7 +311,7 @@ function ModelPopover({
                   <div
                     ref={panelRef}
                     className={cn(
-                      'absolute right-[calc(100%+6px)] bottom-0 flex flex-col',
+                      'absolute right-[calc(100%+6px)] bottom-0 flex origin-bottom-right flex-col',
                       popupSurface,
                       shownPanel === 'model' ? 'w-60' : 'w-44',
                     )}
