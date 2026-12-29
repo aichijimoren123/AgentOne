@@ -655,3 +655,26 @@ test('a reply with a ```ui block is whole in a summary; the same text from the u
   const bare = listMessagePage(db, sessionId, { limit: 5, cursor: null, direction: 'before', view: 'notLoaded' })
   expect(bare.messages.map((message) => message.content)).toEqual(['', '', ''])
 })
+
+test('a summary of a large tool input has the keys its line is titled with, and no empty ones', () => {
+  const add = (toolName: string, toolInput: Record<string, unknown>) =>
+    insertMessage(db, {
+      sessionId,
+      role: 'tool',
+      content: 'ok',
+      toolName,
+      toolInput,
+      toolStatus: 'done',
+      status: 'complete',
+    })
+  add('bash', { command: `git status\n${'x'.repeat(900)}` })
+  add('edit', { path: 'src/a.ts', edits: [{ oldText: 'x'.repeat(900), newText: 'y' }] })
+  add('lookup', { body: 'x'.repeat(900) })
+  const page = listMessagePage(db, sessionId, { limit: 5, cursor: null, direction: 'before', view: 'summary' })
+  const [bash, edit, lookup] = page.messages
+  expect(Object.keys(bash!.toolInput!)).toEqual(['command'])
+  expect(String(bash!.toolInput!.command)).toStartWith('git status\n')
+  expect(edit!.toolInput).toEqual({ path: 'src/a.ts' })
+  expect(lookup!.toolInput).toEqual({})
+  expect(page.messages.map((message) => message.truncated)).toEqual([true, true, true])
+})

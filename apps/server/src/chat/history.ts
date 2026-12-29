@@ -21,7 +21,7 @@ export type HistoryQuery = {
   cursor: string | null
   direction: PageDirection
   view: MessageBody
-  /** How tool rows are shaped. Defaults to `view`. The open page asks for `notLoaded`. */
+  /** How tool rows are shaped. Defaults to `view`. */
   toolView?: MessageBody
 }
 export type HistoryPageInfo = { view: MessageBody; limit: number; nextCursor: string | null; prevCursor: string | null }
@@ -42,7 +42,7 @@ const BASE_COLS =
 /**
  * `octet_length` reads the record header and does not pull overflow pages into the query result.
  * Summary tool rows never SELECT `tool_input` whole: a small value is returned as stored, a large one
- * as a few short keys. The open page sets tool rows to `notLoaded` and does not touch the column at all.
+ * as the few short keys its line is titled with. `notLoaded` does not touch the column at all.
  */
 function selectCols(view: MessageBody, toolView: MessageBody): string {
   const textDepth = sqlDepth(view)
@@ -220,6 +220,8 @@ function clipToolInput(input: ToolInput | null, knownLarge = false): { value: To
   const value: ToolInput = {}
   let keys = 0
   for (const [key, item] of Object.entries(input)) {
+    // The query asks a large input for each of its short keys, and gets null for those this tool does not have.
+    if (knownLarge && item === null) continue
     if (++keys > SUMMARY_INPUT_MAX_KEYS) break
     value[key] =
       typeof item === 'string'

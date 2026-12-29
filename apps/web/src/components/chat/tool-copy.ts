@@ -185,7 +185,7 @@ export function subjectOf(name: string, input: ToolInput, workspace?: string) {
   const path = relative(text(input.path))
   switch (name) {
     case 'bash': {
-      let command = text(input.command).split('\n')[0] ?? ''
+      let command = text(input.command).trimStart().split('\n')[0] ?? ''
       if (root) {
         for (const prefix of [`cd ${root} && `, `cd "${root}" && `, `cd ${root}; `]) {
           if (command.startsWith(prefix)) command = command.slice(prefix.length)
