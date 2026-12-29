@@ -72,6 +72,45 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
+/**
+ * Sends one body and reports how much of it has gone out, which `fetch` cannot. Failures read like `request`'s;
+ * aborting `signal` rejects with an `AbortError`. `onProgress` covers the way to the server this page came from:
+ * behind a hub, 1 means the hub has it, not yet the host. `timing` is the response's `Server-Timing`.
+ */
+export function uploadBody<T>(
+  path: string,
+  body: Blob,
+  options: { headers?: Record<string, string>; signal?: AbortSignal; onProgress?: (fraction: number) => void } = {},
+): Promise<{ data: T; timing: string | null }> {
+  const { headers = {}, signal, onProgress } = options
+  return new Promise((resolve, reject) => {
+    const aborted = () => reject(new DOMException('The upload was cancelled.', 'AbortError'))
+    if (signal?.aborted) return aborted()
+    const xhr = new XMLHttpRequest()
+    const abort = () => xhr.abort()
+    xhr.open('POST', path)
+    xhr.withCredentials = true
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value)
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total)
+    }
+    xhr.onload = () => {
+      const data = parseJson(xhr.responseText)
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve({ data: data as T, timing: xhr.getResponseHeader('server-timing') })
+        return
+      }
+      if (xhr.status === 401) unauthorizedHandler?.()
+      reject(new ApiError(messageOf(data, xhr.status), xhr.status))
+    }
+    xhr.onerror = () => reject(new ApiError('The local server is not responding.', 0))
+    xhr.onabort = aborted
+    xhr.onloadend = () => signal?.removeEventListener('abort', abort)
+    signal?.addEventListener('abort', abort, { once: true })
+    xhr.send(body)
+  })
+}
+
 export function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback
 }

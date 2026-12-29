@@ -8,15 +8,23 @@
 /** Where a chat's files are copied, relative to its working folder. Git-excluded on first write. */
 export const ATTACHMENTS_DIR = '.agentone/attachments'
 
-/** A file named in the footer. `path` is relative to the chat's working folder. */
-export type FooterFile = { id: string; name: string; path: string; size: number; mimeType: string }
+/**
+ * A file named in the footer. `path` is relative to the chat's working folder. `shown` marks the original of an
+ * image that is also in the message itself, so it is not drawn a second time as a file.
+ */
+export type FooterFile = { id: string; name: string; path: string; size: number; mimeType: string; shown?: boolean }
+
+/** How the model sees an image, when that is smaller than the original: `2000x1389 of 2880x2000`. */
+export type ShownSize = { width: number; height: number; originalWidth: number; originalHeight: number }
+/** A file to name in the footer. `shown` is set for the original of an image in the message. */
+export type FooterEntry = Omit<FooterFile, 'path' | 'shown'> & { shown?: ShownSize }
 
 const OPEN = '<attachments>'
 const CLOSE = '</attachments>'
 const ID = 'att_[A-Za-z0-9_-]+'
 const MIME = /^[A-Za-z0-9][\w.+-]*\/[A-Za-z0-9][\w.+-]*$/
 const LINE = new RegExp(
-  `^- (\\.agentone/attachments/(${ID})/([^/\\n]+)) \\((\\d+(?:\\.\\d)?) (B|KB|MB|GB), ([^,()\\s]+)\\)$`,
+  `^- (\\.agentone/attachments/(${ID})/([^/\\n]+)) \\((\\d+(?:\\.\\d)?) (B|KB|MB|GB), ([^,()\\s]+)(, shown in this message(?: at \\d+x\\d+ of \\d+x\\d+)?)?\\)$`,
 )
 const UNITS = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 } as const
 
@@ -60,16 +68,26 @@ export function attachmentPath(id: string, name: string): string {
   return `${ATTACHMENTS_DIR}/${id}/${name}`
 }
 
-/** The text pi gets: the user's words, a blank line, then one line per file. No files, no footer. */
-export function formatFooter(text: string, files: Omit<FooterFile, 'path'>[]): string {
+/**
+ * The text pi gets: the user's words, a blank line, then one line per file. No files, no footer. The line of an
+ * image in the message says at what size it is shown there: for more detail the agent can crop the original.
+ */
+export function formatFooter(text: string, files: FooterEntry[]): string {
   const body = text.trimEnd()
   if (files.length === 0) return body
   const lines = files.map((file) => {
     const path = attachmentPath(file.id, sanitizeAttachmentName(file.name))
-    return `- ${path} (${formatAttachmentSize(file.size)}, ${normalizeMimeType(file.mimeType)})`
+    return `- ${path} (${formatAttachmentSize(file.size)}, ${normalizeMimeType(file.mimeType)}${shownNote(file.shown)})`
   })
   const footer = [OPEN, ...lines, CLOSE].join('\n')
   return body ? `${body}\n\n${footer}` : footer
+}
+
+function shownNote(shown: ShownSize | undefined) {
+  if (!shown) return ''
+  const { width, height, originalWidth, originalHeight } = shown
+  const scaled = width !== originalWidth || height !== originalHeight
+  return `, shown in this message${scaled ? ` at ${width}x${height} of ${originalWidth}x${originalHeight}` : ''}`
 }
 
 /**
@@ -89,13 +107,14 @@ export function splitFooter(text: string): { text: string; files: FooterFile[] }
   for (const line of lines) {
     const match = LINE.exec(line)
     if (!match) return untouched
-    const [, path, id, name, amount, unit, mimeType] = match
+    const [, path, id, name, amount, unit, mimeType, shown] = match
     files.push({
       id: id!,
       name: name!,
       path: path!,
       size: Math.round(Number(amount) * UNITS[unit as keyof typeof UNITS]),
       mimeType: mimeType!,
+      ...(shown ? { shown: true } : {}),
     })
   }
   return { text: trimmed.slice(0, start).trimEnd(), files }

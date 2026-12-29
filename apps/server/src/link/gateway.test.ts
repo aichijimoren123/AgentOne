@@ -465,8 +465,11 @@ test('a file uploads through the hub with its name, and downloads with its safet
     body: '<p>hi</p>',
   })
   expect(created.status).toBe(201)
-  const { upload } = await json(created)
+  const { upload, images } = await json(created)
   expect(upload).toMatchObject({ name: '页面.html', size: 9, mimeType: 'text/html' })
+  // The browser learns that messages may name uploaded images, and how long each half of the way took.
+  expect(images).toBe(true)
+  expect(created.headers.get('server-timing')).toMatch(/^hub-receive;dur=\d+, hub-relay;dur=\d+$/)
 
   const file = await call(`${base}/attachments/${upload.id}`, cookie)
   expect(file.status).toBe(200)

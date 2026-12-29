@@ -401,7 +401,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           sessionId,
           content,
           model,
-          images.map(({ mimeType, data, name }) => ({ mimeType, data, name })),
+          images.map(({ upload, mimeType, data, name }) => (upload ? { upload: upload.id } : { mimeType, data, name })),
           selectedModel?.thinkingLevels ? thinkingLevel : undefined,
           delivery,
           files.map((file) => file.id),
@@ -468,9 +468,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const withdrawQueued = useCallback(
     async (messageId: string) => {
       if (!activeSessionId) return ''
-      const { text, files } = await api.withdrawQueuedMessage(activeSessionId, messageId)
-      // Deleted, not put back in the box: its files would only wait for the hourly cleanup.
-      for (const file of files ?? []) void api.discardUpload(file.id).catch(() => {})
+      const { text, pictures, files } = await api.withdrawQueuedMessage(activeSessionId, messageId)
+      // Deleted, not put back in the box: its uploads would only wait for the hourly cleanup.
+      for (const file of [...(pictures ?? []), ...(files ?? [])]) void api.discardUpload(file.id).catch(() => {})
       return text
     },
     [activeSessionId],

@@ -58,7 +58,7 @@ import type {
   SessionPullRequests,
 } from '@/types'
 import { deviceLabel } from '@/lib/device-label'
-import { request } from './client'
+import { ApiError, request, uploadBody } from './client'
 
 const json = (body: unknown) => JSON.stringify(body)
 
@@ -738,12 +738,15 @@ export function removeProviderKey(providerId: string) {
 
 // Chat
 
+/** An image of a message: one already uploaded, by id, or its bytes in base64 for a host that takes no ids. */
+export type MessageImage = { upload: string } | { mimeType: string; data: string; name: string }
+
 /** `queued` when the chat was answering a background event: the message goes once that is done. */
 export function sendMessage(
   sessionId: string,
   content: string,
   model: string,
-  images: { mimeType: string; data: string; name: string }[] = [],
+  images: MessageImage[] = [],
   thinkingLevel?: ThinkingLevel,
   delivery?: QueueDelivery,
   /** Upload ids (`uploadFile`). Left out of the request when there are none. */
@@ -771,13 +774,36 @@ export async function uploadFile(file: Blob & { name?: string }) {
   return payload.upload
 }
 
+/**
+ * Uploads one image for a message, with its progress. `upload` is null when this host cannot take an image by id
+ * (it runs a version from before that): the caller sends the bytes inside the message instead.
+ */
+export async function uploadImage(
+  image: Blob,
+  name: string,
+  options: { signal?: AbortSignal; onProgress?: (fraction: number) => void } = {},
+): Promise<{ upload: Upload | null; timing: string | null }> {
+  try {
+    const { data, timing } = await uploadBody<{ upload: Upload; images?: boolean }>(node('/api/uploads'), image, {
+      ...options,
+      headers: { 'content-type': image.type, 'x-file-name': encodeURIComponent(name) },
+    })
+    if (data.images) return { upload: data.upload, timing }
+    void discardUpload(data.upload.id).catch(() => {})
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 404) throw error
+  }
+  return { upload: null, timing: null }
+}
+
 /** Removes a file from the composer before it was sent. */
 export function discardUpload(id: string) {
   return request<{ ok: true }>(node(`/api/uploads/${encodeURIComponent(id)}`), { method: 'DELETE' })
 }
 
-export function attachmentUrl(id: string) {
-  return node(`/api/attachments/${encodeURIComponent(id)}`)
+/** An attachment as it was sent, or, for a tile, `small`: a big image scaled down. */
+export function attachmentUrl(id: string, size?: 'small') {
+  return node(`/api/attachments/${encodeURIComponent(id)}${size ? `?size=${size}` : ''}`)
 }
 
 export function decideToolCall(toolId: string, decision: ToolDecision) {
@@ -804,7 +830,7 @@ export function sendQueuedNow(sessionId: string, messageId: string) {
 
 /** Takes back a message queued while the agent was working. 409 once pi has delivered it. */
 export function withdrawQueuedMessage(sessionId: string, messageId: string) {
-  return request<{ ok: true; text: string; files?: Upload[] }>(
+  return request<{ ok: true; text: string; pictures?: Upload[]; files?: Upload[] }>(
     `${sessionPath(sessionId)}/queued/${encodeURIComponent(messageId)}`,
     { method: 'DELETE' },
   )
