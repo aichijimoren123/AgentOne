@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { setTerminal } from '@/api/endpoints'
-import { TurnView } from '@/components/chat/TurnTrace'
-import { UserMessage } from '@/components/chat/UserMessage'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ChatContext, type ChatContextValue } from '@/state/chat-context'
-import { useSideDrafts } from '@/state/side-chat'
+import { openSideChat, useSideDrafts } from '@/state/side-chat'
 import { useSidePanel } from '@/state/side-panel-store'
 import { TerminalContext, type TerminalContextValue } from '@/state/terminal-context'
 import type { Message, Project, Session } from '@/types'
@@ -64,33 +62,10 @@ function view(parent = session) {
     sendMessage: sendMain,
     stop: stopMain,
   } as unknown as ChatContextValue
-  const message = {
-    id: 'reply',
-    sessionId: parent.id,
-    role: 'assistant',
-    content: 'A **branch** is a pointer.',
-    status: 'streaming',
-    attachments: [],
-  } as unknown as Message
   return (
     <TooltipProvider>
       <TerminalContext.Provider value={terminal}>
         <ChatContext.Provider value={chat}>
-          <UserMessage
-            message={{ ...message, id: 'question', role: 'user', content: 'Explain Git.', status: 'complete' }}
-          />
-          <TurnView
-            turn={{
-              id: 'turn',
-              userMessageId: 'question',
-              live: true,
-              work: [],
-              finalMessages: [message],
-              startedAt: 1,
-              endedAt: 1,
-            }}
-            onDecide={async () => {}}
-          />
           <SidePanel project={project} isDesktop onCollapse={() => {}} />
         </ChatContext.Provider>
       </TerminalContext.Provider>
@@ -99,7 +74,13 @@ function view(parent = session) {
 }
 const field = () => screen.getByRole('textbox', { name: 'Side Chat message' }) as HTMLTextAreaElement
 const send = () => screen.getByRole('button', { name: 'Send side question' }) as HTMLButtonElement
-const quote = (index: number) => fireEvent.click(screen.getAllByRole('button', { name: 'Ask in Side Chat' })[index]!)
+const messages = [
+  { id: 'question', role: 'user', content: 'Explain Git.', status: 'complete' },
+  { id: 'reply', role: 'assistant', content: 'A **branch** is a pointer.', status: 'streaming' },
+]
+/** No button in the chat quotes a message for now, so the tests do what one would. */
+const quote = (index: number, parent = session) =>
+  act(() => openSideChat(parent, { ...messages[index], sessionId: parent.id } as Message))
 const type = (text: string) => fireEvent.change(field(), { target: { value: text } })
 const path = '/api/terminals/host-1/sessions/side-parent/side-chat'
 
@@ -133,7 +114,7 @@ test('quoting either speaker opens one tab and a streaming reply can be asked ab
 test('a quoted worktree message opens its own panel, not the shared project panel', () => {
   const parent = { ...session, worktree: { branch: 'desk/test', baseRef: 'main', baseCommit: 'abc', missing: false } }
   render(view(parent))
-  quote(0)
+  quote(0, parent)
   expect(useSidePanel.getState().projects['host-1:side-project:side-parent']?.tabs.map((tab) => tab.tool)).toEqual([
     'side-chat',
   ])

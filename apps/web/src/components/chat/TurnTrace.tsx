@@ -19,7 +19,6 @@ import { PhoneFilesChangedCard } from './PhoneFilesChangedCard'
 import { PhoneTurnWork } from './PhoneTurnWork'
 import { nowRunning } from './tool-copy'
 import { ToolTrace } from './ToolTrace'
-import { SideQuestion } from './SideQuestion'
 import { TurnActions } from './TurnActions'
 import { transcriptPill } from './transcript-pill'
 import { turnActivity, useTurnWork } from './turn-work'
@@ -114,7 +113,6 @@ export function TurnView({
     !hasPendingApproval &&
     !turn.finalMessages.some((message) => message.answer)
   const replyShown = hasReply && !tucked
-  const lastReply = turn.finalMessages.at(-1)
   const activity =
     thinking || (tucked && !runningTool)
       ? workingLabel(preparingTool)
@@ -157,7 +155,6 @@ export function TurnView({
                   <AssistantMessage content={message.content} streaming={message.status === 'streaming'} />
                   {/* On touch its 44px target needs the room. */}
                   <ExpandBody message={message} className="mt-2 touch:mt-4" />
-                  {message !== lastReply && <SideQuestion message={message} />}
                 </div>
               ))}
             </div>
@@ -171,17 +168,10 @@ export function TurnView({
           ) : null
         ) : null}
         {over ? (
-          <TurnActions
-            text={replyText(turn)}
-            forkFrom={forkRow(turn)}
-            onFork={onFork}
-            pinned={pinned}
-            quote={lastReply}
-          />
-        ) : (hasWork || replyShown) && !turn.continued ? (
+          <TurnActions text={replyText(turn)} forkFrom={forkRow(turn)} onFork={onFork} pinned={pinned} />
+        ) : hasWork && !turn.continued ? (
           // As tall as the actions that take its place, so what is above it moves for neither.
-          <div className="-mt-2.5 flex h-7 items-center gap-1 touch:h-11">
-            {replyShown && lastReply && <SideQuestion className="-ml-1.5" message={lastReply} />}
+          <div className="-mt-2.5 flex h-7 items-center">
             {activity ? (
               // After a text, only once it lasts: the turn may be about to end.
               <TraceLine
@@ -264,11 +254,7 @@ function WorkCollapsible({
           step.kind === 'tools' ? (
             <ToolTrace key={step.tools[0].id} tools={step.tools} onDecide={onDecide} workspace={workspace} />
           ) : (
-            <div key={step.message.id} data-text={step.message.id} className="group/step text-foreground">
-              <SideQuestion
-                message={step.message}
-                className="float-right ml-1 hoverable:opacity-0 hoverable:group-hover/step:opacity-100 focus-visible:opacity-100"
-              />
+            <div key={step.message.id} data-text={step.message.id} className="text-foreground">
               <AssistantMessage content={step.message.content} streaming={step.message.status === 'streaming'} />
               <ExpandBody message={step.message} className="mt-2 touch:mt-4" />
             </div>
