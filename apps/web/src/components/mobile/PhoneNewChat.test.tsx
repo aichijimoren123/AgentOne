@@ -168,7 +168,7 @@ test('Back before the page has arrived leaves the message alone', async () => {
   expect(document.activeElement).not.toBe(field())
 })
 
-test('iOS opens the keyboard only for a focus inside the tap, so there the message has it at once', () => {
+test('on iOS too the message takes focus only once the page has arrived', async () => {
   Object.defineProperty(navigator, 'userAgent', {
     configurable: true,
     value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_2)',
@@ -176,6 +176,8 @@ test('iOS opens the keyboard only for a focus inside the tap, so there the messa
   renderList()
   tapRow()
   expect(moveOf(page())).toHaveLength(1)
+  expect(document.activeElement).not.toBe(field())
+  await wait(ARRIVED_MS + 30)
   expect(document.activeElement).toBe(field())
 })
 

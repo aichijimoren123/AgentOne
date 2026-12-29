@@ -6,8 +6,8 @@ const SLIDE_MS = 480
 const REDUCED_MS = 150
 /** How far the page underneath moves while the one on top crosses the whole screen. */
 const PARALLAX = 0.25
-/** The curve has covered 98% of the way by now: to the eye the page has arrived, so the keyboard can follow. */
-export const ARRIVED_MS = 300
+/** The page has come to rest: only now does the message take focus and the keyboard rise. */
+export const ARRIVED_MS = SLIDE_MS
 
 /** Whether a page slides at all: not with Reduce Motion, nor where nothing is laid out (tests). */
 export function pageSlides(page: HTMLElement | null) {

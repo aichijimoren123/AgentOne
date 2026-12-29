@@ -4,7 +4,6 @@ import { Composer } from '@/components/composer/Composer'
 import { browserAnimated, NEW_CHAT_STATE } from '@/hooks/use-hash-route'
 import { useSheetHistory } from '@/hooks/use-sheet-history'
 import { greetingFor } from '@/lib/greeting'
-import { isIOS } from '@/lib/ios'
 import { AuthContext } from '@/state/auth-context'
 import { ChatContext, useChat } from '@/state/chat-context'
 import { TerminalContext } from '@/state/terminal-context'
@@ -29,8 +28,8 @@ type PhoneNewChatProps = {
  * New Chat on the list pages (DESIGN.md → Phone → New Chat). Shut, it is only the composer's row at the bottom of
  * the list. A tap slides the page in from the right, as every chat comes in (`createPageSlide`), and once it has
  * arrived the message takes focus and the keyboard rises: one movement after the other. Closing is the reverse:
- * the keyboard goes, then the page. It is not a route of its own because iOS opens the keyboard only for a field
- * that is already on the page and focused inside the tap; the message here is one element throughout.
+ * the keyboard goes, then the page. It is not a route of its own because iOS opens the keyboard only for a focus
+ * that comes from a tap, at once or on a timer the tap set; the message here is one element throughout.
  *
  * The page takes a history entry, so the system Back closes it. Sending opens the chat in that entry's place
  * (`useSessionRoute`), so Back from the chat is the list. `#/new` (More → New chat) shows the same page through
@@ -115,13 +114,13 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
   }
 
   /**
-   * Focuses the message once the page has arrived, so the keyboard does not rise through the slide. iOS opens the
-   * keyboard only for a focus inside the tap itself, so there the two move together.
+   * Focuses the message once the page has come to rest, so the keyboard does not rise through the slide. A plain
+   * timer set in the tap: iOS still counts its focus as the tap's and opens the keyboard.
    */
   function focusMessage(field: HTMLTextAreaElement | null) {
     window.clearTimeout(focusTimer.current)
     const focus = () => field?.focus({ preventScroll: true })
-    if (!pageSlides(pageRef.current) || isIOS()) {
+    if (!pageSlides(pageRef.current)) {
       focus()
       return
     }
