@@ -21,71 +21,50 @@ import {
 } from './phone-form'
 import { Sheet } from '@/components/common/Sheet'
 
-/** The history entries the sheet pushes: 1 for its first page, 2 for Rename opened from the details. */
+/** The history entries the sheet pushes: 1 for the details, 2 for Rename. */
 const SHEET_STATE = 'chatDetailsSheet'
-
-export type ChatDetailsPage = 'details' | 'rename'
 
 /**
  * A chat's details on a phone (DESIGN.md → Phone → Chat details), from the chat page's More: where the chat works
  * (its branch, the folder it runs in, the merge command for a worktree, each with Copy), then the project, the base
  * branch, permissions, host and times. The title and its actions (Rename, Fork chat) head the page. Rename is a page
- * of its own, from here or straight from More. The system Back walks back a page, then closes the sheet.
+ * of its own. The system Back walks back a page, then closes the sheet.
  */
 export function PhoneChatDetailsSheet({
   open,
-  page: startPage,
   onOpenChange,
 }: {
   open: boolean
-  /** The page the sheet opens on: More → View details, or More → Rename. */
-  page: ChatDetailsPage
   onOpenChange: (open: boolean) => void
 }) {
   const { activeSession } = useChat()
-  const [page, setPage] = useState<ChatDetailsPage>(startPage)
-  // Rename opened from the details page has Back to it; opened from More it is the sheet's only page.
-  const [pushed, setPushed] = useState(false)
+  const [renaming, setRenaming] = useState(false)
   const [wasOpen, setWasOpen] = useState(false)
   if (open !== wasOpen) {
     setWasOpen(open)
-    if (open) {
-      setPage(startPage)
-      setPushed(false)
-    }
+    if (open) setRenaming(false)
   }
 
   const sheetHistory = useSheetHistory(SHEET_STATE, open, (depth) => {
     if (depth === 0) onOpenChange(false)
-    else if (depth === 1 && pushed) {
-      setPushed(false)
-      setPage('details')
-    }
+    else if (depth === 1) setRenaming(false)
   })
 
   function openRename() {
     sheetHistory.pushPage()
-    setPushed(true)
-    setPage('rename')
+    setRenaming(true)
   }
 
-  /** Leaves Rename: back to the details when it came from there, else the sheet closes. */
-  function leaveRename() {
-    if (pushed) sheetHistory.back()
-    else onOpenChange(false)
-  }
-
-  const renaming = page === 'rename'
   return (
     <Sheet
       open={open && activeSession !== null}
       onOpenChange={onOpenChange}
       title={renaming ? 'Rename' : 'Details'}
       surface="grouped"
-      pageKey={page}
+      pageKey={renaming ? 'rename' : 'details'}
       pageDirection={renaming ? 'forward' : 'back'}
       leading={
-        renaming && pushed ? (
+        renaming ? (
           <PhoneCircleButton label="Back" onClick={() => sheetHistory.back()}>
             <ChevronLeft className="size-5" aria-hidden="true" />
           </PhoneCircleButton>
@@ -95,7 +74,7 @@ export function PhoneChatDetailsSheet({
     >
       {activeSession ? (
         renaming ? (
-          <RenamePage session={activeSession} onDone={leaveRename} />
+          <RenamePage session={activeSession} onDone={() => sheetHistory.back()} />
         ) : (
           <DetailsPage session={activeSession} onRename={openRename} onForked={() => onOpenChange(false)} />
         )

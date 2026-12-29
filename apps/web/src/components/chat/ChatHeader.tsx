@@ -9,7 +9,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { copyText } from '@/lib/clipboard'
-import { worktreeCopies } from '@/lib/worktree'
 import type { Session } from '@/types'
 import { ForkChatItem } from './ForkChatItem'
 import { cn } from '@/lib/utils'
@@ -157,7 +156,7 @@ export function ChatHeader({
   )
 }
 
-/** The chat's More menu at the header's right: Fork chat, and for a chat in its own worktree, what to copy. */
+/** The chat's More menu at the header's right: Fork chat, and for a chat in its own worktree, its folder to copy. */
 function ChatMoreMenu({ session }: { session: Session }) {
   const item = 'gap-2.5 [&_svg]:text-foreground/70'
   return (
@@ -172,16 +171,10 @@ function ChatMoreMenu({ session }: { session: Session }) {
         {session.worktree ? (
           <>
             <DropdownMenuSeparator />
-            {worktreeCopies(session).map((copy) => (
-              <DropdownMenuItem
-                key={copy.label}
-                className={item}
-                onClick={() => void copyText(copy.text).catch(() => {})}
-              >
-                <Copy aria-hidden="true" />
-                {copy.label}
-              </DropdownMenuItem>
-            ))}
+            <DropdownMenuItem className={item} onClick={() => void copyText(session.workspacePath).catch(() => {})}>
+              <Copy aria-hidden="true" />
+              Copy worktree path
+            </DropdownMenuItem>
           </>
         ) : null}
       </DropdownMenuContent>
