@@ -13,10 +13,7 @@ import type { ChangeMode } from '@/types'
 
 export type PanelTool = 'files' | 'terminal' | 'changes' | 'side-chat'
 
-/**
- * The tools the panel's menu offers. Side Chat stays in `PanelTool` (an old tab may name it) but is
- * not offered until the feature exists: a tab it does not offer is dropped on read.
- */
+/** Project tools survive reloads. Side Chat is opened in the context of a chat, not a project. */
 export const PANEL_TOOLS: readonly PanelTool[] = ['files', 'terminal', 'changes']
 
 function isOffered(tool: unknown): tool is PanelTool {
@@ -214,7 +211,11 @@ export const useSidePanel = create<SidePanelState>()(
         width: null,
         treeWidth: null,
 
-        openTool: (key, tool) => update(key, (panel) => insertAfterActive(panel, newTabOf(tool))),
+        openTool: (key, tool) =>
+          update(key, (panel) => {
+            const existing = tool === 'side-chat' && panel.tabs.find((tab) => tab.tool === tool)
+            return existing ? { ...panel, activeTabId: existing.id } : insertAfterActive(panel, newTabOf(tool))
+          }),
 
         openShell: (key, shellId) =>
           update(key, (panel) => {

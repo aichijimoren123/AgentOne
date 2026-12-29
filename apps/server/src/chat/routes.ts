@@ -41,7 +41,7 @@ import {
 /** Chats: creating and changing them, sending messages, approvals, and their live streams. */
 export function mountChatRoutes(
   app: App,
-  { db, hub, agent, waker, tasks, attachments, uploads, piSync, streams, shells, dataDir }: Services,
+  { db, hub, agent, sideChat, waker, tasks, attachments, uploads, piSync, streams, shells, dataDir }: Services,
 ) {
   // Index only: titles and previews, not transcript bodies. `fast=1` skips fs scan (SQLite state DB only).
   // Optional `limit` / `cursor` / `projectId` / `q` enable Codex-style keyset-paginated listing.
@@ -159,6 +159,7 @@ export function mountChatRoutes(
     await agent.closeSession(id)
     tasks.discardSession(id)
     const worktree = await dropWorktree(id, existing.projectPath)
+    sideChat.stop(id)
     const removed = deleteSession(db, id)
     // Its uploads stay for the file library (docs/plan/file-attachments.md §8 Q2); only the links go.
     uploads.dropSessionRefs(id)

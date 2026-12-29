@@ -548,7 +548,7 @@ test('a session row presses from separator to separator', () => {
 test('the chat page bar has circular Back and More, and More opens New chat and Tools', async () => {
   window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/s/s1')
   const onPanelOpenChange = mock((_open: boolean) => {})
-  renderShell({ onPanelOpenChange })
+  renderShell({ onPanelOpenChange, activeSession: session })
 
   const bar = document.querySelector('[data-phone-chat-bar]')
   expect(bar).toBeTruthy()
@@ -558,6 +558,7 @@ test('the chat page bar has circular Back and More, and More opens New chat and 
 
   fireEvent.click(within(bar as HTMLElement).getByRole('button', { name: 'More' }))
   expect(await screen.findByRole('menuitem', { name: 'New chat' })).toBeTruthy()
+  expect(screen.getByRole('menuitem', { name: 'Side Chat' })).toBeTruthy()
   // Permissions moved to the composer's "+" sheet.
   expect(screen.queryByRole('menuitem', { name: /Permissions/ })).toBeNull()
   fireEvent.click(screen.getByRole('menuitem', { name: 'Tools' }))

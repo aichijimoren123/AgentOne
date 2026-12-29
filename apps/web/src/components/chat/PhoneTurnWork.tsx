@@ -2,6 +2,7 @@ import { useRef, useState, type RefObject } from 'react'
 import { ChevronRight, Layers } from 'lucide-react'
 import { TraceCollapsible, TraceCollapsibleContent, TraceLine, TraceTitle } from '@/components/ui/trace'
 import type { ToolDecision } from '@/types'
+import { SideQuestion } from './SideQuestion'
 import { AssistantMessage } from './AssistantMessage'
 import { ExpandBody } from './ExpandBody'
 import { PhoneActivitySheet } from './PhoneActivitySheet'
@@ -76,6 +77,7 @@ export function PhoneTurnWork({
         >
           {words.map((message) => (
             <div key={message.id} data-text={message.id} className="has-[.markdown]:pb-4">
+              <SideQuestion message={message} className="float-right ml-1" />
               <AssistantMessage content={message.content} streaming={message.status === 'streaming'} />
               <ExpandBody message={message} className="mt-2 touch:mt-4" />
             </div>

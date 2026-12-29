@@ -31,8 +31,15 @@ import type {
 import { ChatContext, FirstMessageError, type ChatContextValue } from './chat-context'
 import { composerDraftKey, useComposerDrafts } from './composer-draft-store'
 import { useServerEvents } from './events-context'
+import { useSideDrafts } from './side-chat'
 import { useProjects } from './projects-store'
 import { reportViewing } from '@/lib/push'
+
+function clearDrafts(host: string | null, id: string) {
+  const key = composerDraftKey(host, id)
+  useComposerDrafts.getState().removeDraft(key)
+  useSideDrafts.getState().edit(key, { text: '', quote: undefined })
+}
 
 const MODEL_KEY = 'agent-desk.model'
 const THINKING_KEY = 'agent-desk.thinking-level'
@@ -169,7 +176,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setSessions((list) => list.filter((item) => item.id !== event.sessionId))
       setActiveSessionId((current) => (current === event.sessionId ? null : current))
       setTranscript((current) => (current?.sessionId === event.sessionId ? null : current))
-      useComposerDrafts.getState().removeDraft(composerDraftKey(currentHostId, event.sessionId))
+      clearDrafts(currentHostId, event.sessionId)
     }
     if (event.type === 'projects' && hostOnline) refreshProjects()
     if (event.type === 'models' && hostOnline) refreshModels().catch(() => {})
@@ -362,7 +369,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setSessions((list) => list.filter((item) => item.id !== id))
       setActiveSessionId((current) => (current === id ? null : current))
       setTranscript((current) => (current?.sessionId === id ? null : current))
-      useComposerDrafts.getState().removeDraft(composerDraftKey(currentHostId, id))
+      clearDrafts(currentHostId, id)
       // The folder went with the chat; the work did not.
       if (worktree) notify(`Worktree removed. The chat’s work is on the branch ${worktree.branch}.`)
     },

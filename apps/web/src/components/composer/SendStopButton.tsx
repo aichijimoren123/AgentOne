@@ -16,6 +16,8 @@ type SendStopButtonProps = {
   /** Stop was pressed and the turn has not ended yet. */
   stopping: boolean
   onStop: () => void
+  sendLabel?: string
+  stopLabel?: string
   className?: string
 }
 
@@ -24,7 +26,15 @@ type SendStopButtonProps = {
  * target and focus never move to a new node. Only the glyphs travel, and only by transform
  * and opacity. The circle itself does not move or change size.
  */
-export function SendStopButton({ showStop, canSend, stopping, onStop, className }: SendStopButtonProps) {
+export function SendStopButton({
+  showStop,
+  canSend,
+  stopping,
+  onStop,
+  className,
+  sendLabel = 'Send message',
+  stopLabel = 'Stop the agent',
+}: SendStopButtonProps) {
   const phase: SendStopPhase = showStop ? 'stop' : 'send'
   const reduced = useReducedMotion()
   const phone = useMediaQuery(PHONE_QUERY)
@@ -71,7 +81,7 @@ export function SendStopButton({ showStop, canSend, stopping, onStop, className 
       type={showStop ? 'button' : 'submit'}
       size="icon-xs"
       disabled={showStop ? stopping : !canSend}
-      aria-label={showStop ? 'Stop the agent' : 'Send message'}
+      aria-label={showStop ? stopLabel : sendLabel}
       data-slot="composer-action"
       onClick={showStop ? () => void onStop() : undefined}
       className={cn(

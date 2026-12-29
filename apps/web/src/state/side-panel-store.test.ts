@@ -63,10 +63,10 @@ describe('the side panel’s remembered tabs', () => {
     expect(panel?.activeTabId).toBeNull()
   })
 
-  test('Side Chat is still a known tool, for when it comes back', async () => {
+  test('Side Chat is a known tool but never restored as a project tab', async () => {
     const tool: PanelTool = 'side-chat'
     storeTabs([tab(tool)], tool)
-    // Stored, but not offered: the tab goes, and nothing else does.
+    // No session is attached to project tabs: the tab goes, and nothing else does.
     storeTabs([tab(tool), tab('files')], tool)
     const panel = await reload()
     expect(panel?.tabs.map((item) => item.tool)).toEqual(['files'])
