@@ -6,7 +6,12 @@ const STALE_AFTER_MS = 40_000
  * in `types` with its parsed JSON. Every connect starts with the server's first event (a snapshot
  * or hello), so a reconnect is enough to resync. Returns a function that closes it for good.
  */
-export function openEventStream(url: string, types: string[], onEvent: (type: string, data: unknown) => void) {
+export function openEventStream(
+  url: string,
+  types: string[],
+  onEvent: (type: string, data: unknown) => void,
+  onDisconnect?: () => void,
+) {
   let source: EventSource | null = null
   let watchdog: ReturnType<typeof setTimeout> | undefined
   let closed = false
@@ -21,6 +26,7 @@ export function openEventStream(url: string, types: string[], onEvent: (type: st
     source?.close()
     const next = new EventSource(url)
     source = next
+    if (onDisconnect) next.addEventListener('error', onDisconnect)
     next.addEventListener('open', keepAlive)
     next.addEventListener('ping', keepAlive)
     for (const type of types) {

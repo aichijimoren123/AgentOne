@@ -43,7 +43,7 @@ import {
 /** Chats: creating and changing them, sending messages, approvals, and their live streams. */
 export function mountChatRoutes(
   app: App,
-  { db, hub, agent, waker, tasks, attachments, uploads, piSync, streams, shells, dataDir }: Services,
+  { db, hub, agent, sideChat, waker, tasks, attachments, uploads, piSync, streams, shells, dataDir }: Services,
 ) {
   const uploadedImages = createUploadedImages(uploads)
 
@@ -163,6 +163,7 @@ export function mountChatRoutes(
     await agent.closeSession(id)
     tasks.discardSession(id)
     const worktree = await dropWorktree(id, existing.projectPath)
+    sideChat.stop(id)
     const removed = deleteSession(db, id)
     // Its uploads stay for the file library (docs/plan/file-attachments.md §8 Q2); only the links go.
     uploads.dropSessionRefs(id)

@@ -867,6 +867,20 @@ export async function compactSession(sessionId: string, model: string) {
   return payload.session
 }
 
+/** Side Chat has its own snapshot and deltas, independent of the main chat stream. */
+export const sideChatStreamUrl = (id: string) => `${sessionPath(id)}/side-chat/stream`
+
+export function askSideChat(id: string, question: string, model: string, quoteId?: string) {
+  return request<{ id: string }>(`${sessionPath(id)}/side-chat`, {
+    method: 'POST',
+    body: json({ question, model, quoteId }),
+  })
+}
+
+export function stopSideChat(id: string, turnId: string) {
+  return request<{ ok: true }>(`${sessionPath(id)}/side-chat/${encodeURIComponent(turnId)}/stop`, { method: 'POST' })
+}
+
 /** Live events after the REST page. The first page is `listSessionMessages`, which the link can gzip. */
 export function sessionStreamUrl(sessionId: string) {
   return `${sessionPath(sessionId)}/stream?live=1`

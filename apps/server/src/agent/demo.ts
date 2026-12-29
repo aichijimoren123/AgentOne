@@ -17,8 +17,13 @@ export function registerDemoModel(runtime: ModelRuntime) {
     models: [{ id: 'offline', name: 'Demo (offline)' }],
     tokensPerSecond: 120,
   })
-  const respond: FauxResponseFactory = (context) => {
+  const respond: FauxResponseFactory = (context, options) => {
     faux.appendResponses([respond])
+    if (options?.sessionId?.startsWith('side:')) {
+      return fauxAssistantMessage(
+        'This is a **Side Chat** reply from the offline demo model. The main chat is still independent.',
+      )
+    }
     const last = context.messages.at(-1)
     if (last?.role === 'toolResult') {
       const output = last.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n')

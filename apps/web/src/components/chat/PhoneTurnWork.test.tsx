@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, mock, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ChatContext, type ChatContextValue } from '@/state/chat-context'
 import { usePrefs } from '@/state/prefs'
+import { useSidePanel } from '@/state/side-panel-store'
+import { useSideDrafts } from '@/state/side-chat'
 import type { Message, ToolDecision } from '@/types'
 import { TurnView, type TurnGroup, type TurnStep } from './TurnTrace'
 import { tallyTools } from './turn-work'
@@ -112,6 +114,30 @@ test('a finished turn is two lines and the reply; a tap opens its steps in a she
 
   systemBackTo(null)
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Turn Activity' })).toBeNull())
+})
+
+test('asking about a folded message leaves Turn Activity before opening Side Chat', async () => {
+  const panels = useSidePanel.getState().projects
+  const drafts = useSideDrafts.getState().drafts
+  const chat = { activeSession: { id: 's1', projectId: 'rain' } } as ChatContextValue
+  try {
+    render(
+      <ChatContext.Provider value={chat}>
+        <TurnView turn={settled} onDecide={async () => {}} />
+      </ChatContext.Provider>,
+    )
+    fireEvent.click(summary())
+    const sheet = within(await screen.findByRole('dialog', { name: 'Turn Activity' }))
+    fireEvent.click(sheet.getByRole('button', { name: /The speed is set/ }))
+    fireEvent.click(await sheet.findByRole('button', { name: 'Ask in Side Chat' }))
+    systemBackTo(null)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Turn Activity' })).toBeNull())
+    expect(useSideDrafts.getState().drafts['local:s1']?.quote?.id).toBe(words.id)
+    expect(useSidePanel.getState().projects['local:rain']?.tabs[0]?.tool).toBe('side-chat')
+  } finally {
+    useSidePanel.setState({ projects: panels })
+    useSideDrafts.setState({ drafts })
+  }
 })
 
 test('each step opens to its details in place, and more than one can be open', async () => {

@@ -3,7 +3,7 @@ import type { GlobalEvent, ServerEvent } from '../types.ts'
 type Listener<T> = (event: T) => void
 type SubscriberCountListener = (sessionId: string, count: number) => void
 
-function createRooms<T>(onCountChange?: SubscriberCountListener) {
+export function createRooms<T>(onCountChange?: SubscriberCountListener) {
   const rooms = new Map<string, Set<Listener<T>>>()
   return {
     publish(room: string, event: T) {

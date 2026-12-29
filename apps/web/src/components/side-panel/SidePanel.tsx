@@ -13,7 +13,8 @@ import type { Project } from '@/types'
 import { CloseTerminalDialog } from './CloseTerminalDialog'
 import { FilesTab } from './FilesTab'
 import { PanelTabs } from './PanelTabs'
-import { TOOLS } from './tools'
+import { CHAT_TOOLS, TOOLS } from './tools'
+import { SideChatTab } from './SideChatTab'
 
 // The diff viewer (@pierre/diffs) and the terminal (xterm) are heavy; load each on first use.
 const ChangesTab = lazyNamed(() => import('./changes/ChangesTab'), 'ChangesTab')
@@ -81,7 +82,7 @@ export function SidePanel({
   const showClose = !isDesktop || Boolean(maximized)
 
   const activeTab = panel.tabs.find((tab) => tab.id === panel.activeTabId) ?? panel.tabs[0] ?? null
-  const tool = activeTab ? TOOLS.find((item) => item.id === activeTab.tool) : null
+  const tools = activeSession ? CHAT_TOOLS : TOOLS
   const shellOf = (shellId: string | undefined) =>
     shellId
       ? Object.values(useShells.getState().byProject)
@@ -145,6 +146,7 @@ export function SidePanel({
         <>
           <PanelTabs
             tabs={panel.tabs}
+            tools={tools}
             activeTabId={activeTab.id}
             onActivate={(tabId) => activate(key, tabId)}
             onClose={closeAnyTab}
@@ -171,6 +173,13 @@ export function SidePanel({
                 />
               ) : activeTab.tool === 'changes' ? (
                 <ChangesTab key={activeTab.id} panelKey={key} project={project} scope={scope} tab={activeTab} />
+              ) : activeTab.tool === 'side-chat' && activeSession ? (
+                <SideChatTab
+                  key={`${key}:${activeSession.id}`}
+                  session={activeSession}
+                  terminalId={terminal?.id ?? null}
+                  isDesktop={isDesktop}
+                />
               ) : activeTab.tool === 'terminal' && activeTab.shellId ? (
                 <TerminalTab
                   key={activeTab.id}
@@ -184,8 +193,11 @@ export function SidePanel({
                 />
               ) : (
                 <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
-                  <span className="[&_svg]:size-6 [&_svg]:text-foreground/50">{tool?.icon}</span>
-                  <p className="text-sm">{tool?.label} is coming soon.</p>
+                  <p className="text-sm">
+                    {activeTab.tool === 'side-chat'
+                      ? 'Open a chat to ask a side question.'
+                      : 'This terminal is no longer available.'}
+                  </p>
                 </div>
               )}
             </Suspense>
@@ -204,7 +216,7 @@ export function SidePanel({
             {project ? (
               <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6">
                 <div className="grid w-full max-w-[320px] grid-cols-2 gap-3">
-                  {TOOLS.map((item) => (
+                  {tools.map((item) => (
                     <button
                       key={item.id}
                       type="button"

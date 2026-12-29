@@ -198,6 +198,17 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
       updated_at INTEGER NOT NULL
     );
 
+    -- Separate from messages: side questions never change the transcript, its cursors, or its preview.
+    CREATE TABLE IF NOT EXISTS side_chat_turns (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      question TEXT NOT NULL,
+      quote TEXT,
+      answer TEXT NOT NULL,
+      error TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_side_chat_session ON side_chat_turns(session_id);
+
     CREATE TABLE IF NOT EXISTS messages (
       id TEXT PRIMARY KEY,
       session_id TEXT NOT NULL REFERENCES sessions(id),

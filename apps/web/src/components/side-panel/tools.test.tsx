@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { PANEL_TOOLS, type PanelTool } from '@/state/side-panel-store'
-import { TOOLS } from './tools'
+import { CHAT_TOOLS, TOOLS } from './tools'
 
 /**
  * The panel's menu and the store's list of offered tools are two places naming the same thing: the
@@ -20,9 +20,10 @@ describe('the side panel’s tools', () => {
     }
   })
 
-  test('Side Chat is not offered yet, though it stays a known tool', () => {
+  test('Side Chat is offered in a chat, never as a project-wide tool', () => {
     const sideChat: PanelTool = 'side-chat'
     expect(PANEL_TOOLS).not.toContain(sideChat)
     expect(TOOLS.some((item) => item.id === sideChat)).toBe(false)
+    expect(CHAT_TOOLS.find((item) => item.id === sideChat)?.label).toBe('Side Chat')
   })
 })

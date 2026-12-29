@@ -102,7 +102,7 @@ function systemBackTo(state: Record<string, unknown> | null) {
   })
 }
 
-test('More lists View details first, then Rename, Fork chat, New chat, Tools, and Delete chat', async () => {
+test('More lists View details first, then Rename, Fork chat, New chat, Side Chat, Tools, and Delete chat', async () => {
   renderBar(inFolder)
   fireEvent.click(screen.getByRole('button', { name: 'More' }))
   await screen.findByRole('menuitem', { name: 'View details' })
@@ -111,6 +111,7 @@ test('More lists View details first, then Rename, Fork chat, New chat, Tools, an
     'Rename',
     'Fork chat',
     'New chat',
+    'Side Chat',
     'Tools',
     'Delete chat',
   ])
