@@ -1,5 +1,5 @@
 import type { CSSProperties, RefObject } from 'react'
-import { ArrowLeft, Copy, Ellipsis, PanelLeft, PanelRight, SquarePen } from 'lucide-react'
+import { ArrowLeft, Copy, Ellipsis, MessageCircleQuestion, PanelLeft, PanelRight, SquarePen } from 'lucide-react'
 import { IconButton } from '@/components/common/IconButton'
 import {
   DropdownMenu,
@@ -14,6 +14,7 @@ import type { Session } from '@/types'
 import { ForkChatItem } from './ForkChatItem'
 import { cn } from '@/lib/utils'
 import { MOBILE_STACK_STATE, chatRoutePath, navigate, newChatRoutePath, useHashRoute } from '@/hooks/use-hash-route'
+import { openSideChat } from '@/state/side-chat'
 import { useChat } from '@/state/chat-context'
 
 type ChatHeaderProps = {
@@ -121,6 +122,9 @@ export function ChatHeader({
       ) : null}
       {activeSession ? (
         <div className="ml-auto flex shrink-0 items-center">
+          <IconButton label="Side Chat" onClick={() => openSideChat(activeSession)} className="touch:size-11">
+            <MessageCircleQuestion />
+          </IconButton>
           <ChatMoreMenu session={activeSession} />
         </div>
       ) : null}

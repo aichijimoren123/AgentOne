@@ -355,3 +355,34 @@ test('a message that comes in while a release is closing things keeps the worktr
   await expect(releaseNow(rootOf(session))).rejects.toThrow(/is using this worktree/)
   expect(existsSync(rootOf(session))).toBe(true)
 })
+
+test('files and images sent to a released chat land in the folder that came back; a refused image brings nothing back', async () => {
+  const session = await t.newSession({ worktree: true })
+  await release(session)
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+  async function upload(name: string, type: string, body: Buffer | string): Promise<string> {
+    const headers = { cookie: t.cookie, 'content-type': type, 'x-file-name': name }
+    const from = { requestIP: () => ({ address: '127.0.0.1' }) }
+    return (await t.json(t.desk.app.request('/api/uploads', { method: 'POST', headers, body }, from), 201)).upload.id
+  }
+  const message = (images: string[], files: string[]) =>
+    t.post(`/api/sessions/${session.id}/messages`, {
+      content: 'look',
+      model: FAUX_MODEL,
+      images: images.map((id) => ({ upload: id })),
+      files,
+    })
+
+  expect((await message([await upload('broken.png', 'image/png', 'not a picture')], [])).status).toBe(400)
+  expect(existsSync(rootOf(session))).toBe(false)
+
+  const shot = await upload('shot.png', 'image/png', Buffer.from(png, 'base64'))
+  const notes = await upload('notes.md', 'text/markdown', '# notes')
+  t.faux.setResponses([fauxAssistantMessage('Seen.')])
+  await t.json(message([shot], [notes]), 202)
+  await t.settled(session.id)
+  const attached = join(rootOf(session), '.agentone', 'attachments')
+  expect(existsSync(join(attached, shot, 'shot.png'))).toBe(true)
+  expect(readFileSync(join(attached, notes, 'notes.md'), 'utf8')).toBe('# notes')
+  expect((await t.messages(session.id)).at(-1)?.content).toBe('Seen.')
+})

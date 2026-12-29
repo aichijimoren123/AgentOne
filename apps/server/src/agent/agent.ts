@@ -344,7 +344,7 @@ type Waiter = {
 }
 
 /** A message taken back before pi read it. `files` only when it had some, so older clients see the same shape. */
-type Unsent = { text: string; images: number; files?: UploadDTO[] }
+type Unsent = { text: string; images: number; pictures?: UploadDTO[]; files?: UploadDTO[] }
 
 /** A message desk is holding because pi cannot take it yet: it has not started, or is compacting. `text` is what pi gets. */
 type HeldInput = {
@@ -1318,13 +1318,22 @@ export function createAgent({
   }
 
   /**
-   * A message that never reached pi, coming back to the composer: its text, how many images it lost (they are
-   * not kept), and its files, which go back to being drafts the composer can send again.
+   * A message that never reached pi, coming back to the composer: its text, how many images it lost (the ones
+   * sent inside the message are not kept), and its uploads, which go back to being drafts it can send again.
    */
   function unsentOf(row: MessageDTO): Unsent {
-    const images = row.attachments.filter((item) => !item.path).length
-    const files = uploadStore?.dropMessageRefs(row.id) ?? []
-    return files.length ? { text: row.content, images, files } : { text: row.content, images }
+    const uploads = takeUploads(row)
+    const images = row.attachments.filter((item) => !item.path).length - (uploads.pictures?.length ?? 0)
+    return { text: row.content, images, ...uploads }
+  }
+
+  /** The uploads a message gives back, as `pictures` (shown to the model) and `files` (read by path). */
+  function takeUploads(row: MessageDTO): { pictures?: UploadDTO[]; files?: UploadDTO[] } {
+    const uploads = uploadStore?.dropMessageRefs(row.id) ?? []
+    const shown = new Set(row.attachments.filter((item) => !item.path).map((item) => item.id))
+    const pictures = uploads.filter((item) => shown.has(item.id))
+    const files = uploads.filter((item) => !shown.has(item.id))
+    return { ...(pictures.length ? { pictures } : {}), ...(files.length ? { files } : {}) }
   }
 
   /** A chat closed or unreachable: its held messages go, saying they were not sent. */
@@ -1552,6 +1561,11 @@ export function createAgent({
 
     /** `provider/model` to a pi model. Throws an HttpError the user can act on when it is unknown. */
     resolveModel,
+
+    /** The largest picture this model takes, when it says. */
+    imageLimits(modelId: string) {
+      return resolveModel(modelId).inputLimits?.images?.resize
+    },
 
     /**
      * Runs one turn started by background events instead of the user. No user row is written: pi records
@@ -1966,12 +1980,12 @@ export function createAgent({
             list.filter((input) => input.id !== messageId),
           )
       }
-      const files = uploadStore?.dropMessageRefs(messageId) ?? []
+      const uploads = takeUploads(message)
       if (attachmentStore) attachmentStore.remove(message.attachments)
       const removed = deleteMessage(db, messageId)
       hub.publish(sessionId, { type: 'message-removed', messageId })
       const text = removed?.content ?? message.content
-      return files.length ? { ok: true as const, text, files } : { ok: true as const, text }
+      return { ok: true as const, text, ...uploads }
     },
 
     async closeSession(sessionId: string) {

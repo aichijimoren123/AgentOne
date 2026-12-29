@@ -350,22 +350,31 @@ export type FileDraft = {
   error: string | null
 }
 
-/** A queued message taken back: its text, how many images were dropped, and its files (drafts again). */
-export type ReturnedMessage = { text: string; images: number; files?: Upload[] }
+/**
+ * A queued message taken back: its text, how many images were lost (sent inside the message, not kept), and its
+ * uploaded images and files, which are drafts again.
+ */
+export type ReturnedMessage = { text: string; images: number; pictures?: Upload[]; files?: Upload[] }
 
 /**
- * An image picked in the composer. It shows up at once as `processing` while the browser reads and
- * shrinks it, then becomes `done` (with `data`) or `error` (with `error`).
+ * An image picked in the composer, sent as it is: the agent needs every detail. It is `uploading` while it goes to
+ * the host, and ends `done` (with `upload`, or `data` for a host that takes no
+ * uploaded images) or `error`. One that failed on the way still has its `blob` and can be tried again.
  */
 export type ImageDraft = {
   id: string
   name: string
   /** Object URL for the thumbnail. */
   preview: string
-  state: 'processing' | 'done' | 'error'
+  state: 'uploading' | 'done' | 'error'
   mimeType: string
-  /** Base64, once ready. */
+  /** Base64, only for a host that takes images inside the message. */
   data: string
+  /** What is uploaded: the picked file. */
+  blob?: Blob | null
+  /** How much has gone out, 0 to 1. At 1 the host has yet to confirm it. */
+  progress?: number
+  upload?: Upload | null
   /** Size of what will be sent, once ready; the original file's size before that. */
   size: number
   error: string | null

@@ -10,6 +10,7 @@ import { tabLabel, TOOLS } from './tools'
 
 type PanelTabsProps = {
   tabs: PanelTab[]
+  tools?: typeof TOOLS
   activeTabId: string | null
   onActivate: (tabId: string) => void
   onClose: (tabId: string) => void
@@ -29,6 +30,7 @@ type PanelTabsProps = {
 /** The side panel's top row: its tabs, a + menu of tools to open, and maximize / close on the right. */
 export function PanelTabs({
   tabs,
+  tools = TOOLS,
   activeTabId,
   onActivate,
   onClose,
@@ -181,7 +183,7 @@ export function PanelTabs({
           <Plus />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-48">
-          {TOOLS.map((item) => (
+          {tools.map((item) => (
             <DropdownMenuItem
               key={item.id}
               className="h-8 gap-2 [&_svg]:size-[15px] [&_svg]:text-foreground/70"

@@ -1,5 +1,15 @@
 import { useState } from 'react'
-import { ChevronLeft, Copy, Ellipsis, Info, PanelRight, Pencil, SquarePen, Trash2 } from 'lucide-react'
+import {
+  ChevronLeft,
+  Copy,
+  Ellipsis,
+  Info,
+  MessageCircleQuestion,
+  PanelRight,
+  Pencil,
+  SquarePen,
+  Trash2,
+} from 'lucide-react'
 import { worktreeCopies } from '@/lib/worktree'
 import { copyText } from '@/lib/clipboard'
 import { errorMessage } from '@/api/client'
@@ -12,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { MOBILE_STACK_STATE, navigate, newChatRoutePath } from '@/hooks/use-hash-route'
+import { openSideChat } from '@/state/side-chat'
 import { useChat } from '@/state/chat-context'
 import { ForkChatItem } from '@/components/chat/ForkChatItem'
 import { PhoneCircleButton } from './phone-controls'
@@ -74,6 +85,12 @@ export function PhoneChatBar({
               New chat
             </DropdownMenuItem>
             <DropdownMenuSeparator />
+            {activeSession ? (
+              <DropdownMenuItem className={item} onClick={() => openSideChat(activeSession)}>
+                <MessageCircleQuestion aria-hidden="true" />
+                Side Chat
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem className={item} onClick={onOpenTools}>
               <PanelRight aria-hidden="true" />
               Tools

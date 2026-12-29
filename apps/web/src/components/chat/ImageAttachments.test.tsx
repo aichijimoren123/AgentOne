@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { keepSentImage } from '@/lib/sent-images'
 import type { ImageDraft } from '@/types'
 import { DraftAttachments, SentAttachments } from './ImageAttachments'
 
@@ -41,6 +42,50 @@ test('a failed image keeps its reason for screen readers and on hover', () => {
   render(<DraftAttachments images={[draft({ state: 'error', error: 'Too large' })]} onRemove={() => {}} />)
   expect(screen.getByRole('alert').textContent).toContain('Too large')
   expect(screen.getByRole('button', { name: 'Preview screenshot.png' }).getAttribute('title')).toBe('Too large')
+})
+
+test('an uploading image fills a ring, then spins until the host has it', () => {
+  const { rerender } = render(
+    <DraftAttachments images={[draft({ state: 'uploading', progress: 0.4 })]} onRemove={() => {}} />,
+  )
+  expect(screen.getByRole('status').textContent).toBe('Uploading screenshot.png')
+  expect(document.querySelector('[data-progress]')?.getAttribute('data-progress')).toBe('0.4')
+  rerender(<DraftAttachments images={[draft({ state: 'uploading', progress: 1 })]} onRemove={() => {}} />)
+  expect(document.querySelector('[data-progress]')).toBeNull()
+  expect(screen.getByRole('status').textContent).toBe('Uploading screenshot.png')
+})
+
+test('an image that failed on the way uploads again on a tap; one that cannot be read only previews', () => {
+  const onRetry = mock(() => {})
+  const failed = draft({ state: 'error', error: 'The local server is not responding.', blob: new Blob(['x']) })
+  const { rerender } = render(<DraftAttachments images={[failed]} onRemove={() => {}} onRetry={onRetry} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Try uploading screenshot.png again' }))
+  expect(onRetry).toHaveBeenCalledWith('a')
+  rerender(
+    <DraftAttachments
+      images={[draft({ state: 'error', error: 'Could not read this image' })]}
+      onRemove={() => {}}
+      onRetry={onRetry}
+    />,
+  )
+  expect(screen.getByRole('button', { name: 'Preview screenshot.png' })).toBeTruthy()
+})
+
+test('an image just sent from here is drawn from this browser, not fetched back', () => {
+  keepSentImage('att_mine', new Blob(['x'], { type: 'image/png' }))
+  const item = { name: 'mine.png', mimeType: 'image/png', size: 1 }
+  render(
+    <SentAttachments
+      attachments={[
+        { ...item, id: 'att_mine' },
+        { ...item, id: 'att_other', name: 'other.png' },
+      ]}
+    />,
+  )
+  expect(screen.getByRole('img', { name: 'mine.png' }).getAttribute('src')).toStartWith('blob:')
+  expect(screen.getByRole('img', { name: 'other.png' }).getAttribute('src')).toBe(
+    '/api/attachments/att_other?size=small',
+  )
 })
 
 test('a sent image previews in place instead of opening a new tab', async () => {

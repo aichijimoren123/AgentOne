@@ -20,6 +20,7 @@ import { createGitHubAccounts, mountGitHubAccountRoutes, type GitHubAppConfig } 
 import { mountGitHubRoutes } from './github/routes.ts'
 import { createSecretBox } from './github/secret-box.ts'
 import { mountChatRoutes } from './chat/routes.ts'
+import { createSideChat, mountSideChatRoutes, type SideChat } from './chat/side-chat.ts'
 import { findWakeReply, getSession } from './chat/session-store.ts'
 import { createWorktreeManager, type WorktreeManager } from './chat/worktree-manager.ts'
 import { WorktreeError } from './projects/worktrees.ts'
@@ -70,6 +71,7 @@ type BuildOptions = {
   db: Database
   hub: Hub
   agent: Agent
+  sideChat: SideChat
   waker: Waker
   scheduler: Scheduler
   tasks: TaskRunner
@@ -234,10 +236,12 @@ export function createApp(options: CreateAppOptions) {
   const shells = createShellManager({ ...options.shells, onChange: () => hub.broadcast({ type: 'shells' }) })
   const worktrees = createWorktreeManager({ db, hub, agent, shells, dataDir: options.dataDir })
 
+  const sideChat = createSideChat(db, agent, options.modelRuntime)
   const app = buildApp({
     db,
     hub,
     agent,
+    sideChat,
     waker,
     scheduler,
     tasks,
@@ -276,6 +280,7 @@ export function createApp(options: CreateAppOptions) {
     worktrees,
     close: async () => {
       clearInterval(pruneTimer)
+      sideChat.dispose()
       pluginInstaller.dispose()
       await shells.dispose()
       scheduler.dispose()
@@ -388,6 +393,7 @@ export function buildApp(options: BuildOptions) {
     db,
     hub,
     agent,
+    sideChat: options.sideChat,
     waker,
     scheduler,
     tasks,
@@ -424,6 +430,7 @@ export function buildApp(options: BuildOptions) {
   mountAgentPluginRoutes(app, services)
   mountProjectRoutes(app, services)
   mountChatRoutes(app, services)
+  mountSideChatRoutes(app, services)
   mountWakeRoutes(app, services)
   mountTaskRoutes(app, services)
   mountScheduleRoutes(app, services)

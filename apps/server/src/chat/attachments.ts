@@ -10,11 +10,20 @@ const TYPES: Record<string, string> = {
   'image/webp': 'webp',
   'image/gif': 'gif',
 }
-const MAX_IMAGES = 6
+export const MAX_IMAGES = 6
 /** Decoded size. The browser shrinks photos before sending, so real ones stay well under this. */
 const MAX_BYTES = 8 * 1024 * 1024
 
-/** Images attached to user messages, kept as files under `<data>/attachments`. */
+/** An image type the composer attaches and the model can be shown. */
+export function isImageType(mimeType: string) {
+  return Object.hasOwn(TYPES, mimeType)
+}
+
+/**
+ * Images attached to user messages, kept as files under `<data>/attachments`. A browser uploads its images
+ * first now (`uploads.ts`); this store takes the ones an older one still sends inside the message, and those
+ * read from pi's own files.
+ */
 export function createAttachmentStore(dataDir: string) {
   const dir = join(dataDir, 'attachments')
   mkdirSync(dir, { recursive: true })

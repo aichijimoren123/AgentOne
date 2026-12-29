@@ -173,12 +173,23 @@ export function createUploadStore(db: Database, dataDir: string, now: () => numb
     return ids.flatMap((id) => get(id) ?? [])
   }
 
+  /**
+   * Images go with the chat that showed them, as they always have: there is no file library to find them in.
+   * One another message still holds stays. Call after the chat's refs are dropped.
+   */
+  function removeUnheld(ids: string[]) {
+    for (const id of ids) {
+      if (!row(id) || db.query('SELECT 1 FROM upload_refs WHERE upload_id = ?').get(id)) continue
+      remove(id)
+    }
+  }
+
   /** A chat was deleted. Its uploads stay (they were sent), only the links to it go. */
   function dropSessionRefs(sessionId: string) {
     db.query('DELETE FROM upload_refs WHERE session_id = ?').run(sessionId)
   }
 
-  return { save, get, file, source, discard, prune, addRefs, dropMessageRefs, dropSessionRefs }
+  return { save, get, file, source, discard, prune, addRefs, dropMessageRefs, dropSessionRefs, removeUnheld }
 }
 
 export type UploadStore = ReturnType<typeof createUploadStore>

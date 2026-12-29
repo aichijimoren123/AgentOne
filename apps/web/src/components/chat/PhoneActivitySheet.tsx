@@ -8,6 +8,7 @@ import { plainText } from '@/lib/plain-text'
 import { cn } from '@/lib/utils'
 import type { Message, ToolDecision } from '@/types'
 import { AssistantMessage } from './AssistantMessage'
+import { SideQuestion } from './SideQuestion'
 import { ExpandBody } from './ExpandBody'
 import { copyFor, diffCountsOf, subjectOf, text } from './tool-copy'
 import { ApprovalCard, ToolDetails } from './ToolTrace'
@@ -63,6 +64,7 @@ export function PhoneActivitySheet({ turn, open, onOpenChange, onDecide, workspa
         <Steps
           turn={turn}
           expanded={expanded}
+          leave={history.leave}
           onToggle={(id, next) => setExpanded((current) => ({ ...current, [id]: next }))}
           onDecide={onDecide}
           workspace={workspace}
@@ -75,12 +77,14 @@ export function PhoneActivitySheet({ turn, open, onOpenChange, onDecide, workspa
 
 function Steps({
   turn,
+  leave,
   expanded,
   onToggle,
   onDecide,
   workspace,
   thinking,
 }: Pick<SheetProps, 'turn' | 'onDecide' | 'workspace' | 'thinking'> & {
+  leave: (open: () => void) => void
   expanded: Record<string, boolean>
   onToggle: (id: string, open: boolean) => void
 }) {
@@ -115,7 +119,15 @@ function Steps({
     <ol ref={listRef} aria-label="Steps" className="pb-6">
       {rows.map((message) => {
         const row = { open: expanded[message.id] ?? false, onToggle: (next: boolean) => toggle(message.id, next) }
-        if (message.role !== 'tool') return <TextStep key={message.id} message={message} {...row} />
+        if (message.role !== 'tool')
+          return (
+            <TextStep
+              key={message.id}
+              message={message}
+              {...row}
+              question={<SideQuestion message={message} leave={leave} className="-my-2.5" />}
+            />
+          )
         if (message.toolStatus === 'pending') {
           return (
             <li key={message.id} className="px-sheet py-1">
@@ -162,11 +174,11 @@ function ToolStep({ tool, workspace, open, onToggle }: { tool: Message; workspac
 }
 
 /** Something the agent said on the way: its first words, or all of it when it is short. */
-function TextStep({ message, open, onToggle }: { message: Message } & Disclosure) {
+function TextStep({ message, open, onToggle, question }: { message: Message; question: ReactNode } & Disclosure) {
   const words = plainText(message.content)
   const partial = message.body === 'notLoaded' || message.truncated === true
   if (!partial && words.length <= SHORT_TEXT && words === message.content.trim()) {
-    return <StepRow mark={<Dot />} title={words} wrap />
+    return <StepRow mark={<Dot />} title={words} wrap trailing={question} />
   }
   return (
     <StepRow
@@ -180,6 +192,7 @@ function TextStep({ message, open, onToggle }: { message: Message } & Disclosure
       <div className="[&_p:last-child]:mb-0">
         <AssistantMessage content={message.content} streaming={message.status === 'streaming'} />
         <ExpandBody message={message} className="mt-1" />
+        <div className="mt-3">{question}</div>
       </div>
     </StepRow>
   )

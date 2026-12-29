@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { crc32, deflateSync } from 'node:zlib'
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -245,6 +246,220 @@ test(
   TURN_TIMEOUT_MS,
 )
 
+// 1x1 transparent PNG.
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+
+test(
+  'an image uploaded ahead goes to the model by id, with the ones sent inside the message, and leaves with the chat',
+  async () => {
+    let seen: { type: string; data?: string; mimeType?: string }[] = []
+    faux.setResponses([
+      (context) => {
+        seen = context.messages.at(-1)!.content as typeof seen
+        return fauxAssistantMessage('Seen.')
+      },
+    ])
+    const cookie = await pair()
+    const sessionId = await newSession(cookie)
+    const shot = await upload(cookie, 'shot.png', 'image/png', Buffer.from(PNG, 'base64'))
+    const doc = await upload(cookie, 'a.txt', 'text/plain', 'a')
+
+    const sent = await post(
+      `/api/sessions/${sessionId}/messages`,
+      {
+        content: 'Look',
+        model: MODEL,
+        images: [{ mimeType: 'image/png', data: PNG, name: 'old.png' }, { upload: shot.id }],
+        files: [doc.id],
+      },
+      cookie,
+    )
+    expect(sent.status).toBe(202)
+    const { userMessage } = (await sent.json()) as { userMessage: MessageDTO }
+    expect(userMessage.attachments.map((item) => item.name)).toEqual(['old.png', 'shot.png', 'a.txt'])
+    // Drawn as a picture, not a file card: no path. The agent is told where the original is.
+    expect(userMessage.attachments[1]).toEqual(shot)
+    const original = `.agentone/attachments/${shot.id}/shot.png`
+    expect(readFileSync(join(workspace, original)).toString('base64')).toBe(PNG)
+    await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+    expect(seen.filter((part) => part.type === 'image').map((part) => part.data)).toEqual([PNG, PNG])
+    expect(seen.map((part) => (part as { text?: string }).text ?? '').join('')).toContain(
+      `- ${original} (68 B, image/png, shown in this message)`,
+    )
+    // Read back from pi's file, the message is the same one: no rebuild, no second card for the original.
+    const before = await messagesOf(sessionId, cookie)
+    setPiSyncState(desk.db, sessionId, { offset: 0, mtime: 0, leafId: null })
+    const after = await messagesOf(sessionId, cookie)
+    expect(after.map((m) => m.id)).toEqual(before.map((m) => m.id))
+    expect(after[0]!.content).toBe('Look')
+
+    const served = await request(`/api/attachments/${shot.id}`, {}, cookie)
+    expect(served.headers.get('content-type')).toBe('image/png')
+    expect(served.headers.get('content-disposition')).toBeNull()
+    // Sent: no longer a draft.
+    expect((await request(`/api/uploads/${shot.id}`, { method: 'DELETE' }, cookie)).status).toBe(409)
+
+    // The chat goes, its pictures with it. The file stays, as files do.
+    expect((await request(`/api/sessions/${sessionId}`, { method: 'DELETE' }, cookie)).status).toBe(200)
+    expect((await request(`/api/attachments/${shot.id}`, {}, cookie)).status).toBe(404)
+    expect((await request(`/api/attachments/${doc.id}`, {}, cookie)).status).toBe(200)
+  },
+  TURN_TIMEOUT_MS,
+)
+
+test(
+  'a big image is kept as it is; the model gets it at its limit, a tile gets a small one, and a queued one is claimed',
+  async () => {
+    const prompts: string[] = []
+    const widths: number[] = []
+    const look = (context: { messages: unknown }) => {
+      const parts = (context.messages as { role: string; content: any }[])
+        .filter((m) => m.role === 'user')
+        .at(-1)!.content
+      prompts.push(parts.map((part: { text?: string }) => part.text ?? '').join(''))
+      for (const part of parts) if (part.type === 'image') widths.push(widthOf(Buffer.from(part.data, 'base64')))
+    }
+    faux.setResponses([
+      (context) => {
+        look(context)
+        return fauxAssistantMessage([fauxToolCall('bash', { command: 'sleep 1' })], { stopReason: 'toolUse' })
+      },
+      fauxAssistantMessage('First done.'),
+      (context) => {
+        look(context)
+        return fauxAssistantMessage('Second done.')
+      },
+    ])
+    const cookie = await pair()
+    const sessionId = await newSession(cookie)
+    const bytes = noisyPng(2400, 1200)
+    const big = await upload(cookie, 'big.png', 'image/png', bytes)
+    const body = { model: MODEL, images: [{ upload: big.id }] }
+    expect((await post(`/api/sessions/${sessionId}/messages`, { ...body, content: 'One' }, cookie)).status).toBe(202)
+    await waitFor(
+      async () => (await messagesOf(sessionId, cookie)).some((m) => m.role === 'tool' && m.toolStatus === 'running'),
+      'the tool did not start',
+    )
+    const later = { ...body, content: 'Two', delivery: 'followUp' }
+    expect((await post(`/api/sessions/${sessionId}/messages`, later, cookie)).status).toBe(202)
+    await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+
+    // Scaled here, so pi has nothing left to scale and adds no note of its own after the footer.
+    expect(widths).toEqual([2000, 2000])
+    for (const prompt of prompts) {
+      expect(prompt).toEndWith('image/png, shown in this message at 2000x1000 of 2400x1200)\n</attachments>')
+    }
+    const kept = readFileSync(join(workspace, `.agentone/attachments/${big.id}/big.png`))
+    expect(kept.equals(bytes)).toBe(true)
+    const before = await messagesOf(sessionId, cookie)
+    expect(before.map((m) => m.content).filter(Boolean)).toEqual(expect.arrayContaining(['One', 'Two']))
+    expect(before.some((m) => m.queued)).toBe(false)
+    setPiSyncState(desk.db, sessionId, { offset: 0, mtime: 0, leafId: null })
+    expect((await messagesOf(sessionId, cookie)).map((m) => m.id)).toEqual(before.map((m) => m.id))
+
+    const full = await request(`/api/attachments/${big.id}`, {}, cookie)
+    expect(Buffer.from(await full.arrayBuffer()).equals(bytes)).toBe(true)
+    for (let i = 0; i < 2; i++) {
+      const tile = await request(`/api/attachments/${big.id}?size=small`, {}, cookie)
+      expect(tile.status).toBe(200)
+      expect(tile.headers.get('content-disposition')).toBeNull()
+      expect((await tile.arrayBuffer()).byteLength).toBeLessThan(bytes.length / 2)
+    }
+  },
+  TURN_TIMEOUT_MS,
+)
+
+test('an uploaded image that is unknown, not a picture, or one too many is refused', async () => {
+  const cookie = await pair()
+  const sessionId = await newSession(cookie)
+  const page = await upload(cookie, 'page.html', 'text/html', '<p>hi</p>')
+  const shot = await upload(cookie, 'shot.png', 'image/png', Buffer.from(PNG, 'base64'))
+  const send = async (images: unknown) => {
+    const response = await post(`/api/sessions/${sessionId}/messages`, { content: 'x', model: MODEL, images }, cookie)
+    return { status: response.status, error: ((await response.json()) as any).error as string }
+  }
+  expect(await send([{ upload: 'att_nope' }])).toEqual({
+    status: 400,
+    error: 'An image is no longer available. Remove it and attach it again.',
+  })
+  expect((await send([{ upload: 7 }])).status).toBe(400)
+  expect((await send([{ upload: page.id }])).error).toBe('Attach PNG, JPEG, WebP, or GIF images.')
+  const broken = await upload(cookie, 'broken.png', 'image/png', 'not a picture')
+  expect((await send([{ upload: broken.id }])).error).toContain('broken.png could not be read as an image.')
+  expect((await send(Array.from({ length: 7 }, () => ({ upload: shot.id })))).error).toBe('Attach at most 6 images.')
+  // Refused: still a draft the composer can drop.
+  expect((await request(`/api/uploads/${shot.id}`, { method: 'DELETE' }, cookie)).status).toBe(200)
+})
+
+test(
+  'taking a queued message back hands its uploaded images back too',
+  async () => {
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('bash', { command: 'sleep 1' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('First done.'),
+    ])
+    const cookie = await pair()
+    const sessionId = await newSession(cookie)
+    await post(`/api/sessions/${sessionId}/messages`, { content: 'Start.', model: MODEL }, cookie)
+    await waitFor(
+      async () => (await messagesOf(sessionId, cookie)).some((m) => m.role === 'tool' && m.toolStatus === 'running'),
+      'the tool did not start',
+    )
+    const shot = await upload(cookie, 'shot.png', 'image/png', Buffer.from(PNG, 'base64'))
+    const doc = await upload(cookie, 'a.txt', 'text/plain', 'a')
+    const body = { content: 'later', model: MODEL, images: [{ upload: shot.id }], files: [doc.id] }
+    const queued = await post(`/api/sessions/${sessionId}/messages`, body, cookie)
+    const queuedId = ((await queued.json()) as any).userMessage.id as string
+    const withdrawn = await request(`/api/sessions/${sessionId}/queued/${queuedId}`, { method: 'DELETE' }, cookie)
+    expect(await withdrawn.json()).toEqual({ ok: true, text: 'later', pictures: [shot], files: [doc] })
+
+    // The same ones, sent again, and a stop: only the image sent inside the message is lost.
+    const inline = { mimeType: 'image/png', data: PNG, name: 'old.png' }
+    const again = { ...body, images: [{ upload: shot.id }, inline] }
+    expect((await post(`/api/sessions/${sessionId}/messages`, again, cookie)).status).toBe(202)
+    const stopped = await post(`/api/sessions/${sessionId}/abort`, {}, cookie)
+    expect(((await stopped.json()) as any).returned).toEqual([
+      { text: 'later', images: 1, pictures: [shot], files: [doc] },
+    ])
+    expect((await request(`/api/attachments/${shot.id}`, {}, cookie)).status).toBe(200)
+    await waitForSession(sessionId, cookie, (session) => session.status === 'settled')
+  },
+  TURN_TIMEOUT_MS,
+)
+
+/** A PNG with noise in it, so it does not compress to nothing. */
+function noisyPng(width: number, height: number) {
+  const raw = Buffer.alloc((width * 3 + 1) * height)
+  let seed = 1
+  for (let i = 0; i < raw.length; i++) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff
+    raw[i] = i % (width * 3 + 1) === 0 ? 0 : (i % 200) + (seed >> 26)
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data])
+    const head = Buffer.alloc(4)
+    head.writeUInt32BE(data.length)
+    const tail = Buffer.alloc(4)
+    tail.writeUInt32BE(crc32(body))
+    return Buffer.concat([head, body, tail])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header.set([8, 2], 8)
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+  const data = chunk('IDAT', deflateSync(raw, { level: 1 }))
+  return Buffer.concat([signature, chunk('IHDR', header), data, chunk('IEND', Buffer.alloc(0))])
+}
+
+/** The width of a PNG or a JPEG. */
+function widthOf(bytes: Buffer) {
+  if (bytes[0] === 0x89) return bytes.readUInt32BE(16)
+  let at = 2
+  while (bytes[at + 1]! < 0xc0 || bytes[at + 1]! > 0xc2) at += 2 + bytes.readUInt16BE(at + 2)
+  return bytes.readUInt16BE(at + 7)
+}
+
 /** The text of the last user message the model was given. */
 function lastUser(context: { messages: unknown }) {
   const users = (context.messages as { role: string; content: { type: string; text?: string }[] }[]).filter(
@@ -253,7 +468,7 @@ function lastUser(context: { messages: unknown }) {
   return (users.at(-1)?.content ?? []).map((part) => part.text ?? '').join('')
 }
 
-async function upload(cookie: string, name: string, type: string, body: string) {
+async function upload(cookie: string, name: string, type: string, body: string | Buffer<ArrayBuffer>) {
   const response = await request(
     '/api/uploads',
     { method: 'POST', headers: { 'content-type': type, 'x-file-name': encodeURIComponent(name) }, body },

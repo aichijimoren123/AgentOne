@@ -46,6 +46,24 @@ test('splitting gives back the text and the files', () => {
   expect(splitFooter(formatFooter('', [pdf])).text).toBe('')
 })
 
+test('the original of an image in the message says how it is shown there, and is marked when read back', () => {
+  const shot = { id: 'att_s1', name: 'shot.png', size: 2048, mimeType: 'image/png' }
+  const scaled = { width: 2000, height: 1389, originalWidth: 2880, originalHeight: 2000 }
+  const whole = { width: 800, height: 600, originalWidth: 800, originalHeight: 600 }
+  const text = formatFooter('Look', [{ ...shot, shown: scaled }, { ...shot, id: 'att_s2', shown: whole }, docx])
+  expect(text.split('\n').slice(3, 5)).toEqual([
+    '- .agentone/attachments/att_s1/shot.png (2 KB, image/png, shown in this message at 2000x1389 of 2880x2000)',
+    '- .agentone/attachments/att_s2/shot.png (2 KB, image/png, shown in this message)',
+  ])
+  const split = splitFooter(text)
+  expect(split.text).toBe('Look')
+  expect(split.files.map((file) => [file.id, file.shown])).toEqual([
+    ['att_s1', true],
+    ['att_s2', true],
+    [docx.id, undefined],
+  ])
+})
+
 test('only a well-formed block at the very end is split', () => {
   const footer = formatFooter('', [pdf])
   const cases = [

@@ -8,6 +8,7 @@ import type { AdminGate } from '../auth/admin.ts'
 import type { AuthEnv } from '../auth/account-auth.ts'
 import type { AttachmentStore } from '../chat/attachments.ts'
 import type { UploadStore } from '../chat/uploads.ts'
+import type { SideChat } from '../chat/side-chat.ts'
 import type { SyncDeps } from '../chat/pi-session-sync.ts'
 import type { Hub } from '../events/hub.ts'
 import type { ModelService } from '../models/models.ts'
@@ -31,6 +32,7 @@ export type Services = {
   db: Database
   hub: Hub
   agent: Agent
+  sideChat: SideChat
   waker: Waker
   scheduler: Scheduler
   tasks: TaskRunner

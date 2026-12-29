@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs'
-import { HttpError } from '../agent/agent.ts'
+import { HttpError, type TurnImage } from '../agent/agent.ts'
 import { isApprovalMode } from '../agent/permissions.ts'
 import { clipText, readJsonBody as readJson } from '../http/body.ts'
 import type { App, Services } from '../http/context.ts'
@@ -9,7 +9,9 @@ import { createWorktree, removeWorktree } from '../projects/worktrees.ts'
 import { bringBackWorktree } from './session-root.ts'
 import { expandHome } from '../projects/folders.ts'
 import type { ApprovalMode, AttachmentDTO } from '../types.ts'
-import { formatFooter } from './attachment-footer.ts'
+import { formatFooter, type FooterEntry } from './attachment-footer.ts'
+import { isImageType, MAX_IMAGES } from './attachments.ts'
+import { createUploadedImages, type ShownImage } from './uploaded-images.ts'
 import type { UploadDTO } from './uploads.ts'
 import { placeInWorkspace } from './workspace-attachments.ts'
 import {
@@ -42,8 +44,24 @@ import {
 /** Chats: creating and changing them, sending messages, approvals, and their live streams. */
 export function mountChatRoutes(
   app: App,
-  { db, hub, agent, waker, tasks, attachments, uploads, piSync, streams, shells, worktrees, dataDir }: Services,
+  {
+    db,
+    hub,
+    agent,
+    sideChat,
+    waker,
+    tasks,
+    attachments,
+    uploads,
+    piSync,
+    streams,
+    shells,
+    worktrees,
+    dataDir,
+  }: Services,
 ) {
+  const uploadedImages = createUploadedImages(uploads)
+
   // Index only: titles and previews, not transcript bodies. `fast=1` skips fs scan (SQLite state DB only).
   // Optional `limit` / `cursor` / `projectId` / `q` enable Codex-style keyset-paginated listing.
   app.get('/api/sessions', (c) => {
@@ -159,11 +177,14 @@ export function mountChatRoutes(
     await agent.closeSession(id)
     tasks.discardSession(id)
     const worktree = await dropWorktree(id, existing.projectPath)
+    sideChat.stop(id)
     const removed = deleteSession(db, id)
     // Its uploads stay for the file library (docs/plan/file-attachments.md §8 Q2); only the links go.
     uploads.dropSessionRefs(id)
     if (removed) {
       attachments.remove(removed.attachments)
+      // Images are not files (no `path`): they go with the chat.
+      uploads.removeUnheld(removed.attachments.flatMap((item) => (item.path ? [] : [item.id])))
       if (removed.piSessionFile) rmSync(removed.piSessionFile, { force: true })
     }
     hub.broadcast({ type: 'session-deleted', sessionId: id })
@@ -246,13 +267,14 @@ export function mountChatRoutes(
     const session = getSession(db, c.req.param('id'))
     if (!session) return c.json({ error: 'Session not found.' }, 404)
     const body = await readJson(c)
-    const images = attachments.parse(body?.images)
+    const imageCount = Array.isArray(body?.images) ? body.images.length : 0
     const files = parseFiles(body?.files)
     const raw = typeof body?.content === 'string' ? body.content.trim() : ''
     if (raw.length > 8000) return c.json({ error: 'That message is too long.' }, 400)
-    if (!raw && images.length === 0 && files.length === 0) return c.json({ error: 'Write a message first.' }, 400)
+    if (!raw && imageCount === 0 && files.length === 0) return c.json({ error: 'Write a message first.' }, 400)
     // A prompt template would take the footer as its arguments. Skills read the rest of the message, so they may.
-    if (files.length && raw.startsWith('/') && !raw.startsWith('/skill:')) {
+    const isCommand = raw.startsWith('/') && !raw.startsWith('/skill:')
+    if (files.length && isCommand) {
       return c.json({ error: 'Commands cannot carry files. Send the files in a message of their own.' }, 400)
     }
     const model = typeof body?.model === 'string' ? body.model : ''
@@ -265,11 +287,16 @@ export function mountChatRoutes(
     if (delivery !== undefined && delivery !== 'steer' && delivery !== 'followUp') {
       return c.json({ error: 'delivery must be steer or followUp.' }, 400)
     }
+    const images = await readImages(body?.images, model)
+    // Files, and the originals of images, go into the chat's folder first: the footer names where they are, and pi
+    // gets it with the text. The model sees an image at a limited size; the original is there to crop or to use.
+    const originals: FooterEntry[] = isCommand
+      ? []
+      : images.flatMap(({ upload, shown }) => (upload && shown ? [{ ...upload, shown }] : []))
     bringBackWorktree(db, hub, session)
-    // Files go into the chat's folder first: the footer names where they are, and pi gets it with the text.
     const placed = placeInWorkspace(
       expandHome(session.workspacePath),
-      files.map((file) => ({ id: file.id, name: file.name, source: uploads.source(file.id)! })),
+      [...files, ...originals].map((file) => ({ id: file.id, name: file.name, source: uploads.source(file.id)! })),
     )
     const fileAttachments: AttachmentDTO[] = files.map((file, index) => ({
       id: file.id,
@@ -278,30 +305,53 @@ export function mountChatRoutes(
       size: file.size,
       path: placed[index]!.path,
     }))
-    const saved = await attachments.save(images)
+    // Uploaded images are on disk already; the ones that came inside the message are saved now.
+    const inline = images.filter((image) => !image.upload)
+    const saved = await attachments.save(inline.map((image) => image.turn))
+    const imageAttachments: AttachmentDTO[] = images.map((image) => image.upload ?? saved[inline.indexOf(image)]!)
+    const uploadIds = [...images.flatMap((image) => image.upload?.id ?? []), ...files.map((file) => file.id)]
     try {
       const started = agent.startTurn(
         session.id,
         raw,
         model,
-        images,
-        [...saved, ...fileAttachments],
+        images.map((image) => image.turn),
+        [...imageAttachments, ...fileAttachments],
         thinkingLevel,
         delivery,
-        formatFooter(raw, files),
+        formatFooter(raw, [...originals, ...files]),
       )
-      if (files.length)
-        uploads.addRefs(
-          session.id,
-          started.userMessage.id,
-          files.map((file) => file.id),
-        )
+      if (uploadIds.length) uploads.addRefs(session.id, started.userMessage.id, uploadIds)
       return c.json(started, 202)
     } catch (error) {
       attachments.remove(saved)
       throw error
     }
   })
+
+  /**
+   * The `images` of a message, in order. Each is `{ upload }`, the id of an image uploaded while the message was
+   * being written, or `{ mimeType, data, name }` with the bytes in base64, as older browsers send it.
+   */
+  async function readImages(value: unknown, model: string): Promise<MessageImage[]> {
+    if (!Array.isArray(value)) return attachments.parse(value).map((turn) => ({ turn, upload: null, shown: null }))
+    if (value.length > MAX_IMAGES) throw new HttpError(400, `Attach at most ${MAX_IMAGES} images.`)
+    const limits = agent.imageLimits(model)
+    return Promise.all(
+      value.map(async (item: { upload?: unknown } | null) => {
+        const id = item?.upload
+        if (id === undefined) return { turn: attachments.parse([item])[0]!, upload: null, shown: null }
+        const upload = typeof id === 'string' ? uploads.get(id) : null
+        if (!upload) {
+          throw new HttpError(400, 'An image is no longer available. Remove it and attach it again.')
+        }
+        if (!isImageType(upload.mimeType)) throw new HttpError(400, 'Attach PNG, JPEG, WebP, or GIF images.')
+        const shown = await uploadedImages.forModel(upload.id, limits)
+        if (!shown) throw new HttpError(400, `${upload.name} could not be read as an image. Remove it and try again.`)
+        return { turn: { mimeType: shown.mimeType, data: shown.data, name: upload.name }, upload, shown }
+      }),
+    )
+  }
 
   /** The `files` of a message: upload ids, at most 8, each one known. */
   function parseFiles(value: unknown): UploadDTO[] {
@@ -331,6 +381,8 @@ export function mountChatRoutes(
   /**
    * One file for a message: the raw bytes are the body, the name is `X-File-Name` (percent-encoded), the type is
    * `Content-Type`. It belongs to no chat until a message sends it (docs/plan/file-attachments.md §3).
+   * `images` tells the browser that a message here may name an uploaded image by id; a host from before that
+   * does not say so, and gets its images inside the message.
    */
   app.post('/api/uploads', async (c) => {
     let name: string
@@ -346,7 +398,8 @@ export function mountChatRoutes(
       body: c.req.raw.body,
       declaredSize: length && /^\d+$/.test(length) ? Number(length) : null,
     })
-    return c.json({ upload }, 201)
+    uploadedImages.prepare(upload.id)
+    return c.json({ upload, images: true }, 201)
   })
 
   /** Removes a file from the composer before it was sent. A sent file stays: 409. */
@@ -355,9 +408,11 @@ export function mountChatRoutes(
     return c.json({ ok: true })
   })
 
-  app.get('/api/attachments/:id', (c) => {
+  /** An attachment as it was sent. `?size=small` is enough for a tile: a big image comes scaled down. */
+  app.get('/api/attachments/:id', async (c) => {
     const id = c.req.param('id')
-    const image = attachments.file(id)
+    const small = c.req.query('size') === 'small' ? await uploadedImages.small(id) : null
+    const image = small ?? attachments.file(id)
     const upload = image ? null : uploads.file(id)
     const found = image ?? upload
     if (!found || found.handle.size === 0) return c.json({ error: 'Not found.' }, 404)
@@ -368,7 +423,7 @@ export function mountChatRoutes(
     }
     // Only the pictures the composer sends open in place. Anything else, html and svg included, downloads and
     // runs nothing: opened on this origin it could act as the signed-in user.
-    if (!INLINE_TYPES.has(found.mimeType)) {
+    if (!isImageType(found.mimeType)) {
       headers['content-disposition'] = contentDisposition(upload?.name ?? id)
       headers['content-security-policy'] = 'sandbox'
     }
@@ -469,11 +524,11 @@ function historyParams(c: { req: { query: (name: string) => string | undefined }
   }
 }
 
+/** One image of a message: what the model gets and, for an uploaded one, the original and the size it is shown at. */
+type MessageImage = { turn: TurnImage; upload: UploadDTO | null; shown: ShownImage | null }
+
 /** Files one message can carry (docs/plan/file-attachments.md §8 Q1). */
 const MAX_FILES = 8
-
-/** Types `/api/attachments/:id` shows in place: the images the composer attaches. */
-const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
 /** `attachment` with the name as an ASCII fallback and, for anything else, RFC 5987 UTF-8. */
 export function contentDisposition(name: string) {
