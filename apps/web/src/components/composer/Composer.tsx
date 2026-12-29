@@ -38,15 +38,15 @@ import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { useKeyboardDismissed, useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { isComposerImage, MAX_FILES } from '@/lib/attachments'
-import { finishImage, startImage } from '@/lib/images'
+import { keepSentImage } from '@/lib/sent-images'
 import { cn } from '@/lib/utils'
 import { FirstMessageError, useChat } from '@/state/chat-context'
-import { composerDraftKey, EMPTY_IMAGE_DRAFTS, useComposerDrafts } from '@/state/composer-draft-store'
+import { composerDraftKey, useComposerDrafts } from '@/state/composer-draft-store'
 import { usePrefs } from '@/state/prefs'
 import { TerminalContext } from '@/state/terminal-context'
 import * as api from '@/api/endpoints'
 import { navigate } from '@/hooks/use-hash-route'
-import type { ApprovalMode, ImageDraft, McpServer, QueueDelivery } from '@/types'
+import type { ApprovalMode, McpServer, QueueDelivery } from '@/types'
 import { DraftFiles } from '@/components/chat/FileAttachments'
 import { DraftAttachments } from '@/components/chat/ImageAttachments'
 import { PlusLarge } from '@/components/common/icons'
@@ -61,6 +61,7 @@ import { PhoneComposerSurface, PhonePlusButton } from './PhoneComposerSurface'
 import { ComposerContext, ProjectLabel } from './ComposerContext'
 import { ContextMeter } from './ContextMeter'
 import { draftOfUpload, useFileDrafts } from './file-drafts'
+import { canRetryImage, draftOfPicture, MAX_IMAGES, useImageDrafts } from './image-drafts'
 import { QueuedButton, QueueSheet } from './QueuedMessages'
 import { WorktreeLabel, WorktreeMissing } from './WorktreeChoice'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
@@ -68,7 +69,6 @@ import { SlashMenu } from './SlashMenu'
 import { appsPathForServer, appsSubpathForServer } from '@/components/settings/apps-data'
 import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type SlashItem } from './slash-commands'
 
-const MAX_IMAGES = 6
 /** A finger that moved further than this was dragging, not tapping. */
 const TAP_SLOP_PX = 10
 
@@ -119,16 +119,9 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
   const terminalId = useContext(TerminalContext)?.current?.id ?? null
   const draftKey = composerDraftKey(terminalId, activeSessionId)
   const draft = useComposerDrafts((state) => state.texts[draftKey] ?? '')
-  const images = useComposerDrafts((state) => state.images[draftKey] ?? EMPTY_IMAGE_DRAFTS)
   const setDraft = useCallback(
     (next: string | ((current: string) => string)) => {
       useComposerDrafts.getState().setText(draftKey, next)
-    },
-    [draftKey],
-  )
-  const setImages = useCallback(
-    (update: (current: ImageDraft[]) => ImageDraft[]) => {
-      useComposerDrafts.getState().setImages(draftKey, update)
     },
     [draftKey],
   )
@@ -160,6 +153,9 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     })
   }, [])
   const setError = useCallback((message: string | null) => setErrorFor(draftKey, message), [draftKey, setErrorFor])
+  // Images the model sees: uploaded as soon as they are picked.
+  const imageDrafts = useImageDrafts(draftKey, setErrorFor)
+  const images = imageDrafts.images
   // Any other file: uploaded as soon as it is picked, read by the agent from the chat's folder.
   const fileDrafts = useFileDrafts(draftKey, setErrorFor)
   /** The draft the user closed the slash menu on with Escape; it stays closed until the text changes. */
@@ -219,7 +215,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
   const busy = sending || (isWorking && approvalWaiting)
   const noModels = modelsLoaded && models.length === 0
   const ready = images.filter((image) => image.state === 'done')
-  const preparing = images.some((image) => image.state === 'processing') || fileDrafts.uploading
+  const preparing = images.some((image) => image.state === 'uploading') || fileDrafts.uploading
   const hasContent = draft.trim().length > 0 || ready.length > 0 || fileDrafts.ready.length > 0
   const hasAttachments = images.length > 0 || fileDrafts.files.length > 0
   // One button, two jobs: with something to send it sends, otherwise (while working) it stops.
@@ -324,6 +320,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
 
   // Stable, so the slash menu's items (which offer Stop) are not rebuilt on every render.
   const restoreFiles = fileDrafts.restore
+  const restoreImages = imageDrafts.restore
   const onStop = useCallback(async () => {
     const targetKey = draftKey
     setStoppingKey(targetKey)
@@ -335,7 +332,11 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
       if (text) {
         useComposerDrafts.getState().setText(targetKey, (current) => (current.trim() ? `${current}\n\n${text}` : text))
       }
-      // Files come back as drafts, already uploaded, ready to send again.
+      // Images and files come back as drafts, already uploaded, ready to send again.
+      restoreImages(
+        returned.flatMap((item) => (item.pictures ?? []).map(draftOfPicture)),
+        targetKey,
+      )
       restoreFiles(
         returned.flatMap((item) => (item.files ?? []).map(draftOfUpload)),
         targetKey,
@@ -344,7 +345,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     } finally {
       setStoppingKey((current) => (current === targetKey ? null : current))
     }
-  }, [draftKey, stop, restoreFiles, setErrorFor])
+  }, [draftKey, stop, restoreFiles, restoreImages, setErrorFor])
 
   const slashItems = useMemo<SlashItem[]>(() => {
     const percent = usage?.percent != null ? Math.round(usage.percent) : null
@@ -472,7 +473,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
    * Pictures the model can see go in as images; everything else (and pictures for a model that reads none) goes
    * as files the agent opens from the chat's folder.
    */
-  async function addFiles(files: Iterable<File>) {
+  function addFiles(files: Iterable<File>) {
     const targetKey = draftKey
     const all = [...files]
     const list = canAttach ? all.filter(isComposerImage) : []
@@ -483,29 +484,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     }
     if (list.length === 0) return
     setErrorFor(targetKey, null)
-    const store = useComposerDrafts.getState()
-    const currentImages = store.images[targetKey] ?? EMPTY_IMAGE_DRAFTS
-    const room = MAX_IMAGES - currentImages.length
-    if (list.length > room) setErrorFor(targetKey, `Attach at most ${MAX_IMAGES} images.`)
-    // Each image shows up right away as "Preparing…", then turns into its final card.
-    const drafts = list.slice(0, Math.max(0, room)).map((file) => ({ file, draft: startImage(file) }))
-    store.setImages(targetKey, (current) => [...current, ...drafts.map((item) => item.draft)])
-    await Promise.all(
-      drafts.map(async ({ file, draft: itemDraft }) => {
-        const done = await finishImage(itemDraft, file)
-        useComposerDrafts
-          .getState()
-          .setImages(targetKey, (current) => current.map((item) => (item.id === itemDraft.id ? done : item)))
-      }),
-    )
-  }
-
-  function removeImage(id: string) {
-    setImages((current) => {
-      const gone = current.find((item) => item.id === id)
-      if (gone) URL.revokeObjectURL(gone.preview)
-      return current.filter((item) => item.id !== id)
-    })
+    imageDrafts.add(list, targetKey)
   }
 
   /** The round send button mid-turn: the Queued messages setting's usual delivery. Idle, it just sends. */
@@ -520,11 +499,18 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     const targetKey = draftKey
     const content = draft.trim()
     if (!hasContent || busy || preparing) return
+    // Going without it would send a message that is missing a picture, with nothing to say so.
+    if (images.some(canRetryImage)) {
+      setErrorFor(targetKey, 'An image did not upload. Try it again or remove it.')
+      return
+    }
     if (keyboard) markMessagePinFromKeyboard()
     else clearMessagePinKeyboard()
     const clearedImages = images
     const sentImages = ready
     const sentFiles = fileDrafts.files.filter((item) => item.state === 'done' && item.upload)
+    // Before sending: the message can reach the transcript ahead of the answer to this request.
+    for (const { upload, blob } of sentImages) if (upload && blob) keepSentImage(upload.id, blob)
     const store = useComposerDrafts.getState()
     setSendingFor(targetKey, true)
     setErrorFor(targetKey, null)
@@ -704,7 +690,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     const files = [...event.clipboardData.files]
     if (files.length === 0) return
     event.preventDefault()
-    void addFiles(files)
+    addFiles(files)
   }
 
   const cancelSettle = useCallback(() => {
@@ -823,7 +809,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
       multiple
       hidden
       onChange={(event) => {
-        if (event.target.files) void addFiles(event.target.files)
+        if (event.target.files) addFiles(event.target.files)
         event.target.value = ''
       }}
     />
@@ -836,7 +822,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
       multiple
       hidden
       onChange={(event) => {
-        if (event.target.files) void addFiles([...event.target.files])
+        if (event.target.files) addFiles([...event.target.files])
         event.target.value = ''
       }}
     />
@@ -958,7 +944,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
                 ) : null}
                 {images.length ? (
                   <div className="pb-2">
-                    <DraftAttachments images={images} onRemove={removeImage} />
+                    <DraftAttachments images={images} onRemove={imageDrafts.remove} onRetry={imageDrafts.retry} />
                   </div>
                 ) : null}
                 {fileDrafts.files.length ? (
@@ -1079,7 +1065,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
           onDrop={(event) => {
             if (!event.dataTransfer.files.length) return
             event.preventDefault()
-            void addFiles(event.dataTransfer.files)
+            addFiles(event.dataTransfer.files)
           }}
         >
           {/* Where this chat runs, on a tab 12px in from the card's sides; notices at its right. The card covers
@@ -1118,7 +1104,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
           >
             {/* Block one, the text: 12px above and on the sides, 8px down to the controls. */}
             <div data-slot="composer-input-block" data-focus-text className="px-3 pt-3 mb-2">
-              <DraftAttachments images={images} onRemove={removeImage} />
+              <DraftAttachments images={images} onRemove={imageDrafts.remove} onRetry={imageDrafts.retry} />
               <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} />
 
               <textarea

@@ -633,20 +633,23 @@ function firstUserTitle(branch: SessionEntry[]): string | undefined {
 
 /**
  * What a user message shows: pi keeps the text with the files' footer (docs/plan/file-attachments.md §4), Desk
- * shows the text and draws the files as cards. Files come back from the footer for chats Desk did not send.
+ * shows the text and draws the files as cards. Files come back from the footer for chats Desk did not send. The
+ * original of an image in the message is left out: the image itself is read from the message.
  */
 function userText(content: unknown): { text: string; files: AttachmentDTO[] } {
   const withoutPlugin = splitPluginContext(extractText(content)).text
   const split = splitFooter(withoutPlugin)
   return {
     text: split.text,
-    files: split.files.map((file) => ({
-      id: file.id,
-      mimeType: file.mimeType,
-      name: file.name,
-      size: file.size,
-      path: file.path,
-    })),
+    files: split.files
+      .filter((file) => !file.shown)
+      .map((file) => ({
+        id: file.id,
+        mimeType: file.mimeType,
+        name: file.name,
+        size: file.size,
+        path: file.path,
+      })),
   }
 }
 

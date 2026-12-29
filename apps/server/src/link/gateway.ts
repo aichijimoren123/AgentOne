@@ -92,6 +92,9 @@ const WEB_TYPES: Record<string, string> = {
   '.wasm': 'application/wasm',
 }
 
+/** Where a terminal takes the files and images of a message (`chat/routes.ts`). */
+const UPLOAD_PATH = '/api/uploads'
+
 export type JoinNotice = { label: string; platform: string }
 
 export type GatewayOptions = {
@@ -262,12 +265,14 @@ export function createGateway(options: GatewayOptions) {
     if (!terminal) return Response.json({ error: 'Terminal not found.' }, 404)
     if (!links.has(terminalId)) return Response.json({ error: `${terminal.label} is offline.` }, 503)
 
+    const startedAt = performance.now()
     let body: Uint8Array | null = null
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       body = new Uint8Array(await request.arrayBuffer())
       if (body.length > MAX_REQUEST_BODY) return Response.json({ error: 'That request is too large.' }, 413)
       if (body.length === 0) body = null
     }
+    const receivedAt = performance.now()
     if (request.signal.aborted) return Response.json({ error: 'The request was cancelled.' }, 499)
     // The account's GitHub token, only on requests that read GitHub and never kept by the host
     // (docs/plan/github.md §4.4). Read before the link is checked again: renewing it may wait on GitHub.
@@ -294,7 +299,7 @@ export function createGateway(options: GatewayOptions) {
     if (account) headers[GITHUB_HEADER] = encodeAccountToken({ ...account, installUrl: githubAccounts.installUrl() })
 
     const id = randomBytes(9).toString('base64url')
-    return new Promise<Response>((resolveResponse) => {
+    const response = await new Promise<Response>((resolveResponse) => {
       let answered = false
       let untrack = () => {}
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -337,6 +342,14 @@ export function createGateway(options: GatewayOptions) {
       else if (!body) awaitHead()
       else void sendBody(link, id, body).then((sent) => (sent ? awaitHead() : offline()))
     })
+    // An upload crosses two lines, browser to hub and hub to terminal. The browser sees only their sum, so say
+    // how long each took: DevTools shows it, and `uploadImage` logs it.
+    if (path === UPLOAD_PATH && body) {
+      const receive = Math.round(receivedAt - startedAt)
+      const relay = Math.round(performance.now() - receivedAt)
+      response.headers.set('server-timing', `hub-receive;dur=${receive}, hub-relay;dur=${relay}`)
+    }
+    return response
   }
 
   function enqueueChunk(link: Link, id: string, bytes: Uint8Array) {

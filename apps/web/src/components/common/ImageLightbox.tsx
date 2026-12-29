@@ -1,10 +1,11 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { ChevronLeft, ChevronRight, XIcon } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { cn } from '@/lib/utils'
 
-export type LightboxImage = { src: string; alt: string }
+/** `placeholder` is a smaller version already on the page, shown until `src` has arrived. */
+export type LightboxImage = { src: string; alt: string; placeholder?: string }
 
 type ImageLightboxProps = {
   images: LightboxImage[]
@@ -40,6 +41,23 @@ function zoomDuration() {
 const control =
   'grid size-10 place-items-center rounded-full bg-white/12 text-white backdrop-blur-sm transition-colors outline-none hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white/70 active:bg-white/24 [&_svg]:size-5'
 
+/** The image's own `src` once it is loaded; its placeholder, when it has one, until then. */
+function useArrivedSrc(image: LightboxImage | null | undefined) {
+  const [arrived, setArrived] = useState<string | null>(null)
+  const src = image?.src
+  const waits = Boolean(image?.placeholder) && image?.placeholder !== src
+  useEffect(() => {
+    if (!waits || !src) return
+    const loader = new Image()
+    loader.onload = () => setArrived(src)
+    loader.src = src
+    return () => {
+      loader.onload = null
+    }
+  }, [src, waits])
+  return waits && arrived !== src ? image?.placeholder : src
+}
+
 /**
  * Images open full size over the page, instead of in a new tab. Click outside the image or press Escape
  * to close; with several images, the side arrows and the ← → keys step through them.
@@ -48,6 +66,7 @@ export function ImageLightbox({ images, index, onIndexChange, onClose, getOrigin
   const open = index !== null && images[index] !== undefined
   const current = open ? images[index] : null
   const many = images.length > 1
+  const shownSrc = useArrivedSrc(current)
   const imgRef = useRef<HTMLImageElement>(null)
   const backdropRef = useRef<HTMLDivElement>(null)
   const prevOpenRef = useRef(false)
@@ -197,7 +216,7 @@ export function ImageLightbox({ images, index, onIndexChange, onClose, getOrigin
             <img
               ref={imgRef}
               key={current.src}
-              src={current.src}
+              src={shownSrc}
               alt={current.alt}
               className={cn(
                 'max-h-full max-w-full rounded-lg object-contain shadow-2xl transition-[opacity,scale] duration-200 ease-(--ease-continuity) select-none group-data-ending-style/lightbox:opacity-0 group-data-starting-style/lightbox:opacity-0 motion-reduce:scale-100 motion-reduce:duration-150',
