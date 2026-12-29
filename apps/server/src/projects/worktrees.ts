@@ -1,5 +1,5 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { expandHome } from './folders.ts'
 
 /**
@@ -170,27 +170,64 @@ function linkProjectConfig(projectFolder: string, worktreePath: string, sub: str
   }
 }
 
-/**
- * Removes the worktree folder. Anything left in it is committed to the branch first (hooks skipped,
- * unsigned, with a fallback identity when git has none), so nothing is lost; the branch stays.
- * `saved` says whether that commit was made.
- */
-export function removeWorktree(input: Worktree & { projectPath: string }): { branch: string; saved: boolean } {
-  const { top } = repositoryOf(input.projectPath)
-  let saved = false
-  if (existsSync(input.root)) {
-    saved = saveWork(input.root)
-    // Git removes links, never what they point at: the project's own .pi stays.
-    must(top, ['worktree', 'remove', '--force', input.root], 'Could not remove the worktree')
-  }
-  run(top, ['worktree', 'prune'])
-  return { branch: input.branch, saved }
+/** Released folders, beside the projects' folders, until their files are deleted. */
+export const TRASH = '.trash'
+
+/** A place in the trash for the worktree at `root`. */
+export function trashPath(root: string) {
+  return join(dirname(dirname(root)), TRASH, `${basename(root)}.${crypto.randomUUID()}`)
 }
 
-/** Commits whatever is left in the worktree to its branch. True when there was something to commit. */
-function saveWork(root: string) {
-  const status = run(root, ['status', '--porcelain'])
-  if (!status.ok || !status.stdout) return false
+/**
+ * Takes a worktree away at once: its folder moves to the trash and `repo` forgets it. Deleting the files, which
+ * takes seconds with dependencies installed, is `deleteFolder`'s. Back in place when git refuses (a locked worktree).
+ */
+function moveToTrash(root: string, moved: string, repo?: string) {
+  try {
+    mkdirSync(dirname(moved), { recursive: true })
+    renameSync(root, moved)
+  } catch (error) {
+    throw new WorktreeError(`Could not move the worktree away: ${(error as Error).message}`, 500)
+  }
+  try {
+    if (repo) must(repo, ['worktree', 'remove', '--force', root], 'Could not remove the worktree')
+  } catch (error) {
+    renameSync(moved, root)
+    throw error
+  }
+}
+
+/** Deletes a folder as far as it can. Null once it is gone, else the first reason it is not. */
+export async function deleteFolder(path: string): Promise<string | null> {
+  const child = Bun.spawn(['rm', '-rf', path], { stdout: 'ignore', stderr: 'pipe' })
+  const [problems, code] = await Promise.all([new Response(child.stderr).text(), child.exited])
+  if (code === 0) return null
+  return (problems.split('\n')[0] || `rm exited with ${code}`).replace(/^rm: /, '').replace(`${path}/`, '')
+}
+
+/** Where a removed worktree's work is, and whether what was not committed yet was committed there now. */
+type SavedWork = { branch: string; saved: boolean }
+
+/**
+ * Removes the worktree, its folder left in the trash. Anything left in it is committed to its branch first (hooks
+ * skipped, unsigned, with a fallback identity when git has none), so nothing is lost; the branch stays.
+ */
+export function removeWorktree(input: Worktree & { projectPath: string }): SavedWork {
+  const { top } = repositoryOf(input.projectPath)
+  let work: SavedWork = { branch: input.branch, saved: false }
+  if (existsSync(input.root)) {
+    work = saveWork(input.root)
+    moveToTrash(input.root, trashPath(input.root), top)
+  }
+  run(top, ['worktree', 'prune'])
+  return work
+}
+
+/** Commits whatever is left in the worktree to the branch it is on, which the agent may have switched. */
+function saveWork(root: string): SavedWork {
+  const left = must(root, ['status', '--porcelain'], 'Could not read the work in the worktree')
+  const branch = worktreeBranch(root) ?? branchOff(root)
+  if (!left) return { branch, saved: false }
   must(root, ['add', '-A'], 'Could not save the work in the worktree')
   const identity = run(root, ['config', 'user.email']).stdout
     ? []
@@ -200,35 +237,47 @@ function saveWork(root: string) {
     [...identity, '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', SAVE_MESSAGE],
     'Could not save the work in the worktree',
   )
-  return true
+  return { branch, saved: true }
 }
 
 /**
- * Removes a worktree folder no chat knows about (its chat was deleted while the removal failed, or the
- * desk's database was reset). Same as `removeWorktree`: work left in it goes to its branch first. The
- * repository is found from the worktree itself. When git no longer knows the folder (its repository
- * was moved or deleted) nothing can be saved; the folder is deleted only with `discardBroken`.
+ * Puts a worktree that is on no branch (a detached HEAD) on a new one: no name would lead to the commits made
+ * there once the folder is gone. Not `git switch`, which refuses in the middle of a rebase.
+ */
+function branchOff(root: string) {
+  const name = `desk/${basename(root)}`
+  let n = 2
+  while (branchExists(root, `${name}-${n}`)) n++
+  const branch = `${name}-${n}`
+  must(root, ['branch', branch], 'Could not save the work in the worktree')
+  must(root, ['symbolic-ref', 'HEAD', `refs/heads/${branch}`], 'Could not save the work in the worktree')
+  return branch
+}
+
+/**
+ * Removes a worktree folder without its project: the repository is found from the worktree itself, so it
+ * also works when no chat knows the folder (its chat was deleted while the removal failed, or the desk's
+ * database was reset). Same as `removeWorktree`: work left in it goes to its branch first. When git no
+ * longer knows the folder (its repository was moved or deleted) nothing can be saved; the folder is deleted
+ * only with `discardBroken`.
  */
 export function removeLooseWorktree(
   root: string,
-  options: { discardBroken?: boolean } = {},
+  { discardBroken = false, moveTo = trashPath(root) } = {},
 ): { branch: string | null; saved: boolean } {
   if (!existsSync(root)) return { branch: null, saved: false }
   const common = run(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
   const inside = run(root, ['rev-parse', '--show-toplevel'])
   if (!common.ok || !inside.ok || realpathSync(inside.stdout) !== realpathSync(root)) {
-    if (!options.discardBroken) {
+    if (!discardBroken) {
       throw new WorktreeError('Git no longer knows this folder, so its work cannot be saved to a branch.', 409)
     }
-    rmSync(root, { recursive: true, force: true })
+    moveToTrash(root, moveTo)
     return { branch: null, saved: false }
   }
-  const symbolic = run(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
-  const saved = saveWork(root)
-  // From the repository's git folder: git does not remove the worktree it is run in.
-  must(common.stdout, ['worktree', 'remove', '--force', root], 'Could not remove the worktree')
-  run(common.stdout, ['worktree', 'prune'])
-  return { branch: symbolic.ok && symbolic.stdout ? symbolic.stdout : null, saved }
+  const work = saveWork(root)
+  moveToTrash(root, moveTo, common.stdout)
+  return work
 }
 
 /** The branch a worktree folder is on, or null (detached, or not a worktree). */

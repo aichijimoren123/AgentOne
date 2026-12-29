@@ -330,3 +330,16 @@ test('a Stop in flight in one chat does not disable Stop in another', async () =
   view.rerender(wrap(makeChat('s1', { isWorking: true, stop })))
   expect((screen.getByRole('button', { name: 'Stop the agent' }) as HTMLButtonElement).disabled).toBe(true)
 })
+
+test('a chat whose worktree was released takes a message: sending it brings the worktree back', async () => {
+  const sendMessage = mock(async () => {})
+  const worktree = { branch: 'feat/login', baseRef: 'main', baseCommit: 'abc1234', missing: true }
+  render(wrap(makeChat('s1', { activeSession: { ...sessionA, worktree }, sendMessage })))
+  expect(screen.getByRole('alert').textContent).toContain('Your next message checks it out again from feat/login')
+  fireEvent.change(textarea(), { target: { value: 'go on' } })
+  const button = screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement
+  expect(button.disabled).toBe(false)
+  fireEvent.click(button)
+  await settle()
+  expect(sendMessage).toHaveBeenCalledTimes(1)
+})

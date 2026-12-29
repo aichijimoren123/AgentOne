@@ -452,7 +452,7 @@ export function WorktreeLabel({
   )
 }
 
-/** Above the composer when the chat's worktree folder is gone. Nothing can be sent until it is back. */
+/** Above the composer when the chat's worktree folder is gone. The next message brings it back; Restore does it now. */
 export function WorktreeMissing({
   branch,
   restoring,
@@ -469,7 +469,8 @@ export function WorktreeMissing({
     >
       <FolderGit2 className="size-4 shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1">
-        This chat’s worktree is gone. Restore it from <span className="font-mono">{branch}</span> to keep working.
+        This chat’s worktree is gone. Your next message checks it out again from{' '}
+        <span className="font-mono">{branch}</span>.
       </span>
       <button
         type="button"

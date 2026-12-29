@@ -47,6 +47,7 @@ import {
   setSessionStatus,
   updateToolMessage,
 } from '../chat/session-store.ts'
+import { bringBackWorktree } from '../chat/session-root.ts'
 import type { AttachmentStore } from '../chat/attachments.ts'
 import type { UploadDTO, UploadStore } from '../chat/uploads.ts'
 import type { Hub } from '../events/hub.ts'
@@ -138,6 +139,8 @@ const SETTLE_RETRIES = 5
 const SETTLE_RETRY_MS = 200
 /** `customType` of the session entry a wake turn starts from. Its `details.batchId` names the wake batch. */
 export const WAKE_CUSTOM_TYPE = 'agent-desk.wake'
+/** `customType` of a note only the model reads. */
+const NOTE_CUSTOM_TYPE = 'agent-desk.note'
 /** Nobody is there to approve, so a wake turn never changes the machine. */
 const WAKE_BLOCKED_REASON =
   'Blocked: this turn was started by a background event, not by the user, so it cannot change files, run commands, change schedules or use tools that change things. Tell the user what you would do and let them ask for it.'
@@ -957,9 +960,41 @@ export function createAgent({
     return created
   }
 
+  /** Adds an entry to an idle chat's transcript file, when it has one, without the chat's rows being read again. */
+  function appendToPi(sessionId: string, write: (manager: SessionManager) => void) {
+    if (running.has(sessionId)) return
+    const sync = getPiSyncState(db, sessionId)
+    const file = sync?.file
+    if (!file || !existsSync(file)) return
+    try {
+      const prevSize = statSync(file).size
+      const manager = SessionManager.open(file, sessionDir)
+      write(manager)
+      const stats = statSync(file)
+      const mtime = Math.trunc(stats.mtimeMs)
+      // Only advance the body sync cursor if the file was already synced to EOF;
+      // otherwise keep `offset` intact so opening an unprojected chat still loads its messages.
+      if (sync.offset > 0 && sync.offset === prevSize) {
+        setPiSyncState(db, sessionId, { offset: stats.size, mtime, leafId: manager.getLeafId() })
+      } else {
+        setPiIndexState(db, sessionId, { size: stats.size, mtime })
+      }
+      // Invalidate cached live session so its next turn sees the updated leafId.
+      cancelIdleUnload(sessionId)
+      const cached = lives.get(sessionId)
+      if (cached) {
+        lives.delete(sessionId)
+        void cached.then((live) => live.dispose()).catch(() => {})
+      }
+    } catch (error) {
+      console.error('could not add to the pi transcript', error)
+    }
+  }
+
   async function openLive(sessionId: string, model: PiModel): Promise<Live> {
     const desk = getSession(db, sessionId)
     if (!desk) throw new HttpError(404, 'Session not found.')
+    bringBackWorktree(db, hub, desk)
     const cwd = expandHome(desk.workspacePath)
     if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
       throw new HttpError(400, `The workspace folder ${desk.workspacePath} does not exist on this machine.`)
@@ -1600,33 +1635,12 @@ export function createAgent({
 
     /** Persists a session title into Pi's `.jsonl` (`session_info`) when a transcript file exists. */
     renameInPi(sessionId: string, title: string) {
-      if (running.has(sessionId)) return
-      const sync = getPiSyncState(db, sessionId)
-      const file = sync?.file
-      if (!file || !existsSync(file)) return
-      try {
-        const prevSize = statSync(file).size
-        const manager = SessionManager.open(file, sessionDir)
-        manager.appendSessionInfo(title)
-        const stats = statSync(file)
-        const mtime = Math.trunc(stats.mtimeMs)
-        // Only advance the body sync cursor if the file was already synced to EOF;
-        // otherwise keep `offset` intact so opening an unprojected chat still loads its messages.
-        if (sync.offset > 0 && sync.offset === prevSize) {
-          setPiSyncState(db, sessionId, { offset: stats.size, mtime, leafId: manager.getLeafId() })
-        } else {
-          setPiIndexState(db, sessionId, { size: stats.size, mtime })
-        }
-        // Invalidate cached live session so its next turn sees the updated leafId.
-        cancelIdleUnload(sessionId)
-        const cached = lives.get(sessionId)
-        if (cached) {
-          lives.delete(sessionId)
-          void cached.then((live) => live.dispose()).catch(() => {})
-        }
-      } catch (error) {
-        console.error('could not persist session name to pi transcript', error)
-      }
+      appendToPi(sessionId, (manager) => manager.appendSessionInfo(title))
+    },
+
+    /** Leaves the model a note it reads with the next message; the chat does not show it. */
+    tellInPi(sessionId: string, note: string) {
+      appendToPi(sessionId, (manager) => manager.appendCustomMessageEntry(NOTE_CUSTOM_TYPE, note, false))
     },
 
     /**

@@ -5,7 +5,8 @@ import { clipText, readJsonBody as readJson } from '../http/body.ts'
 import type { App, Services } from '../http/context.ts'
 import { isThinkingLevel } from '../models/models.ts'
 import { getProject } from '../projects/project-store.ts'
-import { createWorktree, removeWorktree, restoreWorktree, WorktreeError } from '../projects/worktrees.ts'
+import { createWorktree, removeWorktree } from '../projects/worktrees.ts'
+import { bringBackWorktree } from './session-root.ts'
 import { expandHome } from '../projects/folders.ts'
 import type { ApprovalMode, AttachmentDTO } from '../types.ts'
 import { formatFooter, type FooterEntry } from './attachment-footer.ts'
@@ -43,7 +44,21 @@ import {
 /** Chats: creating and changing them, sending messages, approvals, and their live streams. */
 export function mountChatRoutes(
   app: App,
-  { db, hub, agent, sideChat, waker, tasks, attachments, uploads, piSync, streams, shells, dataDir }: Services,
+  {
+    db,
+    hub,
+    agent,
+    sideChat,
+    waker,
+    tasks,
+    attachments,
+    uploads,
+    piSync,
+    streams,
+    shells,
+    worktrees,
+    dataDir,
+  }: Services,
 ) {
   const uploadedImages = createUploadedImages(uploads)
 
@@ -109,7 +124,6 @@ export function mountChatRoutes(
         session = setSessionWorktree(db, session.id, made) ?? session
       } catch (error) {
         deleteSession(db, session.id)
-        if (error instanceof WorktreeError) return c.json({ error: error.message }, error.status)
         throw error
       }
     }
@@ -193,7 +207,9 @@ export function mountChatRoutes(
         .map((shell) => shells.close(shell.id)),
     )
     try {
-      return removeWorktree({ ...worktree, projectPath })
+      const removed = removeWorktree({ ...worktree, projectPath })
+      void worktrees.emptyTrash()
+      return removed
     } catch (error) {
       console.error(`could not remove the worktree of chat ${sessionId}`, error)
       return null
@@ -204,17 +220,10 @@ export function mountChatRoutes(
   app.post('/api/sessions/:id/worktree/restore', (c) => {
     const session = getSession(db, c.req.param('id'))
     if (!session) return c.json({ error: 'Session not found.' }, 404)
-    const worktree = getSessionWorktree(db, session.id)
-    if (!worktree) return c.json({ error: 'This chat works in the project folder; it has no worktree.' }, 409)
-    try {
-      restoreWorktree({ ...worktree, projectPath: session.projectPath })
-    } catch (error) {
-      if (error instanceof WorktreeError) return c.json({ error: error.message }, error.status)
-      throw error
+    if (!session.worktree) {
+      return c.json({ error: 'This chat works in the project folder; it has no worktree.' }, 409)
     }
-    const restored = getSession(db, session.id) ?? session
-    hub.publish(restored.id, { type: 'session', session: restored })
-    return c.json({ session: restored })
+    return c.json({ session: bringBackWorktree(db, hub, session) })
   })
 
   app.get('/api/sessions/:id/messages', (c) => {
@@ -284,6 +293,7 @@ export function mountChatRoutes(
     const originals: FooterEntry[] = isCommand
       ? []
       : images.flatMap(({ upload, shown }) => (upload && shown ? [{ ...upload, shown }] : []))
+    bringBackWorktree(db, hub, session)
     const placed = placeInWorkspace(
       expandHome(session.workspacePath),
       [...files, ...originals].map((file) => ({ id: file.id, name: file.name, source: uploads.source(file.id)! })),
