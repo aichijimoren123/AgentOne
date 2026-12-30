@@ -75,23 +75,41 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 /**
  * Sends one body and reports how much of it has gone out, which `fetch` cannot. Failures read like `request`'s;
  * aborting `signal` rejects with an `AbortError`. `onProgress` covers the way to the server this page came from:
- * behind a hub, 1 means the hub has it, not yet the host. `timing` is the response's `Server-Timing`.
+ * behind a hub, 1 means the hub has it, not yet the host. `timing` is the response's `Server-Timing`. With `stallMs`,
+ * a request that nothing happens on for that long fails as if its connection had dropped.
  */
 export function uploadBody<T>(
   path: string,
   body: Blob,
-  options: { headers?: Record<string, string>; signal?: AbortSignal; onProgress?: (fraction: number) => void } = {},
+  options: {
+    headers?: Record<string, string>
+    signal?: AbortSignal
+    onProgress?: (fraction: number) => void
+    stallMs?: number
+  } = {},
 ): Promise<{ data: T; timing: string | null }> {
-  const { headers = {}, signal, onProgress } = options
+  const { headers = {}, signal, onProgress, stallMs } = options
   return new Promise((resolve, reject) => {
     const aborted = () => reject(new DOMException('The upload was cancelled.', 'AbortError'))
     if (signal?.aborted) return aborted()
     const xhr = new XMLHttpRequest()
     const abort = () => xhr.abort()
+    const dropped = () => reject(new ApiError('The connection dropped during the upload.', 0))
+    let stall: ReturnType<typeof setTimeout> | undefined
+    const moving = () => {
+      if (!stallMs) return
+      clearTimeout(stall)
+      stall = setTimeout(() => {
+        // First, so the abort that follows is not taken for the user's.
+        dropped()
+        xhr.abort()
+      }, stallMs)
+    }
     xhr.open('POST', path)
     xhr.withCredentials = true
     for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value)
     xhr.upload.onprogress = (event) => {
+      moving()
       if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total)
     }
     xhr.onload = () => {
@@ -103,10 +121,14 @@ export function uploadBody<T>(
       if (xhr.status === 401) unauthorizedHandler?.()
       reject(new ApiError(messageOf(data, xhr.status), xhr.status))
     }
-    xhr.onerror = () => reject(new ApiError('The local server is not responding.', 0))
+    xhr.onerror = dropped
     xhr.onabort = aborted
-    xhr.onloadend = () => signal?.removeEventListener('abort', abort)
+    xhr.onloadend = () => {
+      clearTimeout(stall)
+      signal?.removeEventListener('abort', abort)
+    }
     signal?.addEventListener('abort', abort, { once: true })
+    moving()
     xhr.send(body)
   })
 }

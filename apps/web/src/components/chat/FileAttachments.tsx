@@ -1,8 +1,8 @@
 import { useContext } from 'react'
-import { CircleAlert, Download, XIcon } from 'lucide-react'
+import { CircleAlert, Download, RotateCw, XIcon } from 'lucide-react'
 import { attachmentUrl } from '@/api/endpoints'
 import { Spinner } from '@/components/ui/spinner'
-import { fileDraftDetail } from '@/components/composer/file-drafts'
+import { canRetryFile, fileDraftDetail } from '@/components/composer/file-drafts'
 import { fileKindLabel, formatFileSize } from '@/lib/attachments'
 import { FileIcon } from '@/lib/file-icons'
 import { openFileInPanel } from '@/lib/open-file'
@@ -16,9 +16,18 @@ const card = 'flex min-w-0 items-center gap-2.5 rounded-xl bg-surface-subtle rin
 
 /**
  * Files waiting in the composer (docs/plan/file-attachments.md §6): a card per file with its type and size, a
- * spinner while it uploads, the reason when it failed, and × to remove it.
+ * spinner and how far it is while it uploads, the reason when it failed, and × to remove it. One that failed on the
+ * way uploads again on a tap anywhere on its card.
  */
-export function DraftFiles({ files, onRemove }: { files: FileDraft[]; onRemove: (id: string) => void }) {
+export function DraftFiles({
+  files,
+  onRemove,
+  onRetry,
+}: {
+  files: FileDraft[]
+  onRemove: (id: string) => void
+  onRetry?: (id: string) => void
+}) {
   if (files.length === 0) return null
   return (
     <div
@@ -40,6 +49,8 @@ export function DraftFiles({ files, onRemove }: { files: FileDraft[]; onRemove: 
           <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-card ring-1 ring-ink/6">
             {file.state === 'uploading' ? (
               <Spinner className="size-3.5 text-foreground/70" aria-hidden="true" />
+            ) : onRetry && canRetryFile(file) ? (
+              <RotateCw className="size-4 text-foreground/70" aria-hidden="true" />
             ) : file.state === 'error' ? (
               <CircleAlert className="size-4 text-destructive" aria-hidden="true" />
             ) : (
@@ -50,14 +61,25 @@ export function DraftFiles({ files, onRemove }: { files: FileDraft[]; onRemove: 
             <span className="truncate text-[13px] text-foreground">{file.name}</span>
             <span
               role={file.state === 'error' ? 'alert' : file.state === 'uploading' ? 'status' : undefined}
+              // Said when it starts and when it waits, not at every percent.
+              aria-live={file.state === 'uploading' && file.progress && !file.waiting ? 'off' : undefined}
               className={cn(
-                'truncate text-[12px]',
+                'truncate text-[12px] tabular-nums',
                 file.state === 'error' ? 'text-destructive' : 'text-muted-foreground',
               )}
             >
               {fileDraftDetail(file)}
             </span>
           </span>
+          {onRetry && canRetryFile(file) ? (
+            <button
+              type="button"
+              aria-label={`Try uploading ${file.name} again`}
+              title={file.error ?? undefined}
+              onClick={() => onRetry(file.id)}
+              className="absolute inset-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          ) : null}
           <button
             type="button"
             aria-label={`Remove ${file.name}`}

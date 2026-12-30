@@ -62,7 +62,7 @@ import { PHONE_MESSAGE_CLASS, phoneMessageA11y } from './phone-composer'
 import { PhoneComposerSurface, PhonePlusButton } from './PhoneComposerSurface'
 import { ComposerContext, ProjectLabel } from './ComposerContext'
 import { ContextMeter } from './ContextMeter'
-import { draftOfUpload, useFileDrafts } from './file-drafts'
+import { canRetryFile, draftOfUpload, useFileDrafts } from './file-drafts'
 import { canRetryImage, draftOfPicture, MAX_IMAGES, useImageDrafts } from './image-drafts'
 import { MessageQueue } from './QueuedMessages'
 import { WorktreeLabel, WorktreeMissing } from './WorktreeChoice'
@@ -545,6 +545,10 @@ const ComposerBox = memo(function ComposerBox({
       setErrorFor(targetKey, 'An image did not upload. Try it again or remove it.')
       return
     }
+    if (fileDrafts.files.some(canRetryFile)) {
+      setErrorFor(targetKey, 'A file did not upload. Try it again or remove it.')
+      return
+    }
     if (keyboard) markMessagePinFromKeyboard()
     else clearMessagePinKeyboard()
     const clearedImages = images
@@ -950,7 +954,7 @@ const ComposerBox = memo(function ComposerBox({
                 ) : null}
                 {fileDrafts.files.length ? (
                   <div className="pb-2">
-                    <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} />
+                    <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} onRetry={fileDrafts.retry} />
                   </div>
                 ) : null}
               </>
@@ -1102,7 +1106,7 @@ const ComposerBox = memo(function ComposerBox({
             message={
               <>
                 <DraftAttachments images={images} onRemove={imageDrafts.remove} onRetry={imageDrafts.retry} />
-                <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} />
+                <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} onRetry={fileDrafts.retry} />
 
                 <textarea
                   // Remounted per chat, so switching puts the cursor here on fine pointers without an effect.

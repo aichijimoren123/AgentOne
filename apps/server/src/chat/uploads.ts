@@ -1,5 +1,15 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import type { Database } from 'bun:sqlite'
 import { HttpError } from '../agent/agent.ts'
@@ -13,7 +23,16 @@ export type UploadDTO = { id: string; name: string; size: number; mimeType: stri
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 /** An upload never sent in a message is removed this long after it arrived. */
 export const UPLOAD_DRAFT_TTL_MS = 24 * 60 * 60 * 1000
+/** The most one part of a file may carry. Browsers send less; see `PART_BYTES` in the web app. */
+export const MAX_PART_BYTES = 8 * 1024 * 1024
 const ID = /^att_[A-Za-z0-9_-]+$/
+/** A file still arriving in parts: its bytes so far, and what it will be. No upload's name starts with a dot. */
+const PART_FILE = '.part'
+const PART_INFO = '.part.json'
+
+/** How much of a file sent in parts is here. `upload` once all of it is. */
+export type PartStatus = { id: string; received: number; upload: UploadDTO | null }
+type PartInfo = { name: string; mimeType: string; size: number }
 
 type UploadRow = {
   id: string
@@ -91,6 +110,75 @@ export function createUploadStore(db: Database, dataDir: string, now: () => numb
     return toDTO(upload)
   }
 
+  /** Parts being put together, by id, so a repeated last part waits for the same result. */
+  const finishing = new Map<string, Promise<UploadDTO>>()
+
+  /** Starts a file that comes in parts, so a dropped connection costs one part and not the whole file. */
+  function begin(input: { name: string; mimeType: string | null | undefined; size: number }): PartStatus {
+    if (!Number.isSafeInteger(input.size) || input.size < 0) throw new HttpError(400, 'The file size is missing.')
+    if (input.size === 0) throw new HttpError(400, 'The file is empty.')
+    if (input.size > MAX_UPLOAD_BYTES) throw tooLarge()
+    const id = createId('att')
+    const folder = join(dir, id)
+    mkdirSync(folder, { recursive: true })
+    const info: PartInfo = {
+      name: sanitizeAttachmentName(input.name),
+      mimeType: normalizeMimeType(input.mimeType),
+      size: input.size,
+    }
+    writeFileSync(join(folder, PART_INFO), JSON.stringify(info))
+    writeFileSync(join(folder, PART_FILE), '')
+    return { id, received: 0, upload: null }
+  }
+
+  function readPart(id: string) {
+    const folder = join(dir, id)
+    if (!ID.test(id) || !existsSync(join(folder, PART_INFO)) || !existsSync(join(folder, PART_FILE))) return null
+    const info = JSON.parse(readFileSync(join(folder, PART_INFO), 'utf8')) as PartInfo
+    return { info, received: statSync(join(folder, PART_FILE)).size }
+  }
+
+  /**
+   * Adds bytes that start at `offset`, and answers with how much is here. Bytes for anywhere but the end are left
+   * out: they are a repeat of a part that arrived although its answer was lost, and the sender goes on from
+   * `received`. No bytes at all only asks. Nothing is awaited between the check and the write, so two requests
+   * cannot both add the same part.
+   */
+  async function append(id: string, offset: number, bytes: Uint8Array): Promise<PartStatus> {
+    const running = finishing.get(id)
+    if (running) return whole(await running)
+    const done = get(id)
+    if (done) return whole(done)
+    const part = readPart(id)
+    if (!part) throw new HttpError(404, 'Upload not found.')
+    let { received } = part
+    if (bytes.byteLength > 0 && offset === received) {
+      if (received + bytes.byteLength > part.info.size) throw new HttpError(400, 'The file is larger than it said.')
+      appendFileSync(join(dir, id, PART_FILE), bytes)
+      received += bytes.byteLength
+    }
+    if (received < part.info.size) return { id, received, upload: null }
+    const finish = finishPart(id, part.info).finally(() => finishing.delete(id))
+    finishing.set(id, finish)
+    return whole(await finish)
+  }
+
+  async function finishPart(id: string, info: PartInfo): Promise<UploadDTO> {
+    const folder = join(dir, id)
+    const hash = createHash('sha256')
+    for await (const chunk of Bun.file(join(folder, PART_FILE)).stream()) hash.update(chunk)
+    // Removed while it was read.
+    if (!existsSync(join(folder, PART_FILE))) throw new HttpError(404, 'Upload not found.')
+    renameSync(join(folder, PART_FILE), join(folder, info.name))
+    rmSync(join(folder, PART_INFO), { force: true })
+    db.query(
+      'INSERT INTO uploads (id, name, mime_type, size, sha256, created_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).run(id, info.name, info.mimeType, info.size, hash.digest('hex'), now(), null)
+    return { id, name: info.name, size: info.size, mimeType: info.mimeType }
+  }
+
+  const whole = (upload: UploadDTO): PartStatus => ({ id: upload.id, received: upload.size, upload })
+
   function get(id: string): UploadDTO | null {
     const found = row(id)
     return found ? toDTO(found) : null
@@ -110,9 +198,10 @@ export function createUploadStore(db: Database, dataDir: string, now: () => numb
     return found ? join(dir, found.id, found.name) : null
   }
 
-  /** Removes an upload no message has sent. A sent one stays: 409. Unknown: 404. */
+  /** Removes an upload no message has sent, whole or still arriving. A sent one stays: 409. Unknown: 404. */
   function discard(id: string) {
     const found = row(id)
+    if (!found && readPart(id)) return remove(id)
     if (!found) throw new HttpError(404, 'Upload not found.')
     if (found.sent_at !== null) throw new HttpError(409, 'That file was already sent.')
     remove(found.id)
@@ -189,7 +278,20 @@ export function createUploadStore(db: Database, dataDir: string, now: () => numb
     db.query('DELETE FROM upload_refs WHERE session_id = ?').run(sessionId)
   }
 
-  return { save, get, file, source, discard, prune, addRefs, dropMessageRefs, dropSessionRefs, removeUnheld }
+  return {
+    save,
+    begin,
+    append,
+    get,
+    file,
+    source,
+    discard,
+    prune,
+    addRefs,
+    dropMessageRefs,
+    dropSessionRefs,
+    removeUnheld,
+  }
 }
 
 export type UploadStore = ReturnType<typeof createUploadStore>
