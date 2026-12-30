@@ -1,19 +1,23 @@
-import { memo, useEffect, useLayoutEffect, useRef } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, type FormEvent, type MouseEvent } from 'react'
 import { MessageCircleQuestion, Quote, X } from 'lucide-react'
 import { Markdown } from '@/components/chat/Markdown'
 import { IconButton } from '@/components/common/IconButton'
+import { COMPOSER_ACTION_CLASS, COMPOSER_MESSAGE_CLASS, focusFromGap } from '@/components/composer/composer-card'
 import { enterSends, TOUCH_KEYBOARD_QUERY } from '@/components/composer/composer-keys'
+import { ComposerCard } from '@/components/composer/ComposerCard'
+import { PHONE_MESSAGE_CLASS } from '@/components/composer/phone-composer'
+import { PhoneComposerSurface } from '@/components/composer/PhoneComposerSurface'
 import { SendStopButton } from '@/components/composer/SendStopButton'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
+import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { useKeyboardDismissed, useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { plainText } from '@/lib/plain-text'
-import { useChat } from '@/state/chat-context'
 import { composerDraftKey } from '@/state/composer-draft-store'
 import { usePrefs } from '@/state/prefs'
-import type { SideQuote } from '@/state/side-chat'
+import { useSideDrafts, type SideQuote } from '@/state/side-chat'
 import type { Session } from '@/types'
-import { useSideChat, type SideTurn } from './side-chat-data'
+import { useSideComposer, useSideThread, type SideTurn } from './side-chat-data'
 
 /** Quoted text is a snapshot: a live reply can grow or be folded away after the question is sent. */
 function QuotedMessage({ quote, remove }: { quote: SideQuote; remove?: () => void }) {
@@ -62,31 +66,32 @@ const Exchange = memo(function Exchange({ turn }: { turn: SideTurn }) {
   )
 })
 
-/** The active chat owns the thread, including in a panel shared by several chats in the same project. */
-export function SideChatTab({
+/**
+ * The active chat owns the thread, including in a panel shared by several chats in the same project. The thread and
+ * the box are drawn apart: a letter typed leaves the answers alone, and an answer being written leaves the box alone.
+ */
+export const SideChatTab = memo(function SideChatTab({
   session,
   terminalId,
   isDesktop,
+  model,
 }: {
   session: Session
   terminalId: string | null
   isDesktop: boolean
+  /** The main chat's model, which answers here too. */
+  model: string | null
 }) {
-  const { model } = useChat()
-  const chat = useSideChat(session.id, composerDraftKey(terminalId, session.id), model)
-  const { draft, turns, current } = chat
-  const input = useRef<HTMLTextAreaElement>(null)
+  const { turns, connected } = useSideThread(session.id)
+  const last = turns?.at(-1)
+  const draftKey = composerDraftKey(terminalId, session.id)
   const viewport = useRef<HTMLDivElement>(null)
   const feed = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
-  const sendKey = usePrefs((state) => state.sendKey)
-  const touch = useMediaQuery(TOUCH_KEYBOARD_QUERY)
   const keyboard = useKeyboardInset(!isDesktop)
-  useKeyboardDismissed(!isDesktop, () => input.current?.blur())
-
-  useEffect(() => {
-    if (isDesktop) input.current?.focus({ preventScroll: true })
-  }, [isDesktop, draft.quote])
+  const followEnd = useCallback(() => {
+    follow.current = true
+  }, [])
 
   // Markdown grows after the tokens arrive. Leave someone reading earlier answers alone.
   useLayoutEffect(() => {
@@ -99,7 +104,6 @@ export function SideChatTab({
     return () => observer.disconnect()
   }, [])
 
-  const problem = chat.error ?? (!model ? 'Select a model in the main chat first.' : null)
   return (
     <section
       aria-label="Side Chat"
@@ -120,76 +124,142 @@ export function SideChatTab({
               Connecting…
             </p>
           ) : turns.length ? (
-            <div role="log" aria-label="Side conversation" className="flex flex-col gap-7" aria-busy={!!current}>
+            <div role="log" aria-label="Side conversation" className="flex flex-col gap-7" aria-busy={last?.running}>
               {turns.map((turn) => (
                 <Exchange key={turn.id} turn={turn} />
               ))}
             </div>
           ) : (
-            <div className="m-auto flex max-w-72 flex-col items-center gap-2 text-center text-sm text-muted-foreground max-md:text-subhead">
-              <MessageCircleQuestion aria-hidden="true" className="mb-1 size-6" strokeWidth={1.6} />
-              <h2 className="text-base font-medium text-foreground max-md:text-headline">
-                {draft.quote ? 'What would you like to clarify?' : 'Ask a side question'}
-              </h2>
-              <p>Side Chat can see recent messages. It won’t interrupt the main chat or change your files.</p>
-            </div>
+            <EmptyThread draftKey={draftKey} />
           )}
         </div>
       </div>
-      <div className="mx-auto w-full max-w-chat px-3 pb-3">
-        {problem && (
-          <p role="alert" className="mb-2 px-1 text-sm text-destructive max-md:text-subhead">
-            {problem}
-          </p>
-        )}
-        <form
-          aria-label="Side question"
-          className="rounded-[22px] border border-border-strong bg-card px-3 py-2 focus-within:border-ring"
-          onSubmit={(event) => {
-            event.preventDefault()
-            event.stopPropagation()
-            if (!chat.canSend) return
-            follow.current = true
-            input.current?.focus({ preventScroll: true })
-            void chat.send()
-          }}
-        >
-          {draft.quote && (
-            <div className="mb-1 border-b border-border-subtle pb-1">
-              <QuotedMessage quote={draft.quote} remove={chat.removeQuote} />
-            </div>
-          )}
-          <div className="flex items-end gap-2">
-            <textarea
-              data-slot="composer-input"
-              ref={input}
-              aria-label="Side Chat message"
-              placeholder={draft.quote ? 'Ask about this message…' : 'Ask in Side Chat…'}
-              value={draft.text}
-              onChange={(e) => chat.setText(e.target.value)}
-              rows={1}
-              maxLength={8000}
-              enterKeyHint={touch ? 'enter' : 'send'}
-              onKeyDown={(e) => {
-                if (enterSends(e.nativeEvent, touch, sendKey)) {
-                  e.preventDefault()
-                  e.currentTarget.form?.requestSubmit()
-                }
-              }}
-              className="field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none bg-transparent py-1 pl-1 text-(length:--prose-size) leading-6 outline-none placeholder:text-muted-foreground max-md:min-h-11 max-md:py-2.5 max-md:text-body"
-            />
-            <SendStopButton
-              className="size-8 rounded-full touch:size-11"
-              canSend={chat.canSend}
-              showStop={!!current}
-              stopping={chat.pending}
-              onStop={() => void chat.stop()}
-              sendLabel="Send side question"
-              stopLabel="Stop Side Chat"
-            />
-          </div>
-        </form>
-      </div>
+      <SideComposer
+        sessionId={session.id}
+        draftKey={draftKey}
+        model={model}
+        isDesktop={isDesktop}
+        ready={turns !== null}
+        connected={connected}
+        runningId={last?.running ? last.id : null}
+        onSend={followEnd}
+      />
     </section>
   )
+})
+
+function EmptyThread({ draftKey }: { draftKey: string }) {
+  const quoting = useSideDrafts((state) => state.drafts[draftKey]?.quote !== undefined)
+  return (
+    <div className="m-auto flex max-w-72 flex-col items-center gap-2 text-center text-sm text-muted-foreground max-md:text-subhead">
+      <MessageCircleQuestion aria-hidden="true" className="mb-1 size-6" strokeWidth={1.6} />
+      <h2 className="text-base font-medium text-foreground max-md:text-headline">
+        {quoting ? 'What would you like to clarify?' : 'Ask a side question'}
+      </h2>
+      <p>Side Chat can see recent messages. It won’t interrupt the main chat or change your files.</p>
+    </div>
+  )
 }
+
+/** The chat's own composer card, with only what a side question has: the message, a quote, and send or stop. */
+const SideComposer = memo(function SideComposer({
+  isDesktop,
+  onSend,
+  ...thread
+}: Parameters<typeof useSideComposer>[0] & { isDesktop: boolean; onSend: () => void }) {
+  const { draft, problem, busy, canSend, send, stop, setText, removeQuote } = useSideComposer(thread)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const sendKey = usePrefs((state) => state.sendKey)
+  const touch = useMediaQuery(TOUCH_KEYBOARD_QUERY)
+  useAutosizeTextarea(input, draft.text)
+  useKeyboardDismissed(!isDesktop, () => input.current?.blur())
+
+  useEffect(() => {
+    if (isDesktop) input.current?.focus({ preventScroll: true })
+  }, [isDesktop, draft.quote])
+
+  const placeholder = draft.quote ? 'Ask about this message…' : 'Ask in Side Chat…'
+  const quote = draft.quote ? (
+    <div className="mb-2 border-b border-border-subtle pb-1">
+      <QuotedMessage quote={draft.quote} remove={removeQuote} />
+    </div>
+  ) : null
+  const field = (
+    <textarea
+      data-slot="composer-input"
+      ref={input}
+      aria-label="Side Chat message"
+      placeholder={placeholder}
+      value={draft.text}
+      onChange={(e) => setText(e.target.value)}
+      rows={2}
+      maxLength={8000}
+      enterKeyHint={touch ? 'enter' : 'send'}
+      onKeyDown={(e) => {
+        if (enterSends(e.nativeEvent, touch, sendKey)) {
+          e.preventDefault()
+          e.currentTarget.form?.requestSubmit()
+        }
+      }}
+      className={isDesktop ? COMPOSER_MESSAGE_CLASS : PHONE_MESSAGE_CLASS}
+    />
+  )
+  const button = (
+    <SendStopButton
+      className={isDesktop ? COMPOSER_ACTION_CLASS : 'size-8 rounded-full border-0'}
+      canSend={canSend}
+      showStop={thread.runningId !== null}
+      stopping={busy}
+      onStop={() => void stop()}
+      sendLabel="Send side question"
+      stopLabel="Stop Side Chat"
+    />
+  )
+  const form = {
+    'aria-label': 'Side question',
+    onClick: (event: MouseEvent<HTMLFormElement>) => focusFromGap(event, input.current),
+    onSubmit: (event: FormEvent) => {
+      event.preventDefault()
+      if (!canSend) return
+      onSend()
+      input.current?.focus({ preventScroll: true })
+      void send()
+    },
+  }
+  return (
+    <div className="mx-auto w-full max-w-chat px-3 pb-3">
+      {problem && (
+        <p role="alert" className="mb-2 px-1 text-sm text-destructive max-md:text-subhead">
+          {problem}
+        </p>
+      )}
+      {isDesktop ? (
+        <ComposerCard
+          {...form}
+          message={
+            <>
+              {quote}
+              {field}
+            </>
+          }
+          toolbar={
+            <>
+              <div data-focus-text className="min-w-0 flex-1" />
+              {button}
+            </>
+          }
+        />
+      ) : (
+        <PhoneComposerSurface
+          {...form}
+          expanded
+          placeholder={placeholder}
+          onOpen={() => input.current?.focus({ preventScroll: true })}
+          top={quote}
+          message={field}
+          sendButton={button}
+        />
+      )}
+    </div>
+  )
+})

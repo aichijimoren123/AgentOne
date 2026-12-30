@@ -1,7 +1,10 @@
+import { memo, useState } from 'react'
 import { ArrowUp, Trash2 } from 'lucide-react'
+import { errorMessage } from '@/api/client'
 import { Sheet } from '@/components/common/Sheet'
 import { isFileAttachment } from '@/lib/attachments'
 import { cn } from '@/lib/utils'
+import { useChat } from '@/state/chat-context'
 import type { Message, QueueDelivery } from '@/types'
 
 /**
@@ -44,6 +47,68 @@ function labelOf(message: QueuedMessage) {
   if (message.files) parts.push(message.files === 1 ? '1 file' : `${message.files} files`)
   return parts.join(', ')
 }
+
+const NONE: Message[] = []
+
+/** The button and its sheet, for the chat on screen. Give it the chat's id as its key: another chat starts shut. */
+export function MessageQueue({ onError }: { onError: (message: string) => void }) {
+  const { messages, withdrawQueued, sendQueuedNow } = useChat()
+  const queued = messages.filter((message) => message.queued)
+  // The transcript changes with every token. With nothing waiting, which is nearly always, that stops here.
+  return (
+    <Queue
+      messages={queued.length ? queued : NONE}
+      onSendNow={sendQueuedNow}
+      onWithdraw={withdrawQueued}
+      onError={onError}
+    />
+  )
+}
+
+const Queue = memo(function Queue({
+  messages,
+  onSendNow,
+  onWithdraw,
+  onError,
+}: {
+  messages: readonly Message[]
+  onSendNow: (messageId: string) => Promise<unknown>
+  onWithdraw: (messageId: string) => Promise<unknown>
+  onError: (message: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+
+  /** The up arrow: it goes in once the running step's tools finish. */
+  async function sendNow(messageId: string) {
+    try {
+      await onSendNow(messageId)
+    } catch (reason) {
+      onError(errorMessage(reason, 'Could not send that message now.'))
+    }
+  }
+
+  /** The trash: the message is deleted, not put back in the box. */
+  async function remove(messageId: string) {
+    try {
+      await onWithdraw(messageId)
+    } catch (reason) {
+      onError(errorMessage(reason, 'Could not delete that message.'))
+    }
+  }
+
+  return (
+    <>
+      <QueuedButton messages={messages} onOpen={() => setOpen(true)} />
+      <QueueSheet
+        open={open}
+        onOpenChange={setOpen}
+        messages={messages}
+        onSendNow={(id) => void sendNow(id)}
+        onDelete={(id) => void remove(id)}
+      />
+    </>
+  )
+})
 
 /** Above the composer while anything waits. Nothing is drawn when the queue is empty. */
 export function QueuedButton({ messages, onOpen }: { messages: readonly Message[]; onOpen: () => void }) {

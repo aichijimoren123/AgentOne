@@ -157,3 +157,33 @@ test('refused sends retain the question and quote, and a fresh stream snapshot r
   source.emit('snapshot', { turns: [] })
   expect(send().disabled).toBe(false)
 })
+
+test('a token in the main chat does not redraw the panel or Side Chat', () => {
+  let reads = 0
+  // The panel reads its project's folder each time it draws.
+  const counted = {
+    id: project.id,
+    get workspacePath() {
+      reads += 1
+      return '/test'
+    },
+  } as Project
+  const collapse = () => {}
+  const chat = { activeSession: session, model: 'demo/offline', messages: [] } as unknown as ChatContextValue
+  const at = (value: ChatContextValue) => (
+    <TooltipProvider>
+      <TerminalContext.Provider value={terminal}>
+        <ChatContext.Provider value={value}>
+          <SidePanel project={counted} isDesktop onCollapse={collapse} />
+        </ChatContext.Provider>
+      </TerminalContext.Provider>
+    </TooltipProvider>
+  )
+  const app = render(at(chat))
+  const drawn = reads
+  expect(drawn).toBeGreaterThan(0)
+  app.rerender(at({ ...chat, messages: [{ id: 'm', content: 'token' } as Message] }))
+  expect(reads).toBe(drawn)
+  app.rerender(at({ ...chat, activeSession: { ...session, title: 'Renamed' } as Session }))
+  expect(reads).toBeGreaterThan(drawn)
+})

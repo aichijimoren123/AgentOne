@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useContext,
   useLayoutEffect,
@@ -9,7 +10,6 @@ import {
   type FocusEvent,
   type FormEvent,
   type KeyboardEvent,
-  type MouseEvent,
 } from 'react'
 import { flushSync } from 'react-dom'
 import {
@@ -40,7 +40,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { isComposerImage, MAX_FILES } from '@/lib/attachments'
 import { keepSentImage } from '@/lib/sent-images'
 import { cn } from '@/lib/utils'
-import { FirstMessageError, useChat } from '@/state/chat-context'
+import { FirstMessageError, useChat, type ChatContextValue } from '@/state/chat-context'
 import { composerDraftKey, useComposerDrafts } from '@/state/composer-draft-store'
 import { usePrefs } from '@/state/prefs'
 import { TerminalContext } from '@/state/terminal-context'
@@ -55,6 +55,8 @@ import { SendStopButton } from './SendStopButton'
 import { approvalModeTitle } from './approval-modes'
 import { ContextSheet, type ContextPage, type ContextSkill } from './ContextSheet'
 import { enterSends, midTurnDelivery, TOUCH_KEYBOARD_QUERY } from './composer-keys'
+import { ComposerCard } from './ComposerCard'
+import { COMPOSER_ACTION_CLASS, COMPOSER_MESSAGE_CLASS, focusFromGap } from './composer-card'
 import { ModelPicker } from './ModelPicker'
 import { PHONE_MESSAGE_CLASS, phoneMessageA11y } from './phone-composer'
 import { PhoneComposerSurface, PhonePlusButton } from './PhoneComposerSurface'
@@ -62,7 +64,7 @@ import { ComposerContext, ProjectLabel } from './ComposerContext'
 import { ContextMeter } from './ContextMeter'
 import { draftOfUpload, useFileDrafts } from './file-drafts'
 import { canRetryImage, draftOfPicture, MAX_IMAGES, useImageDrafts } from './image-drafts'
-import { QueuedButton, QueueSheet } from './QueuedMessages'
+import { MessageQueue } from './QueuedMessages'
 import { WorktreeLabel, WorktreeMissing } from './WorktreeChoice'
 import { BranchLabel, ProjectContext } from './ProjectPicker'
 import { SlashMenu } from './SlashMenu'
@@ -91,31 +93,84 @@ type NewChatPage = {
  * the New Chat page around it, and only that page closes it again, draft or not (`shown` while it is leaving).
  */
 export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
-  const {
-    activeSessionId,
-    activeSession,
-    projects,
-    newChatProject,
-    isWorking,
-    pendingToolCall,
-    messages,
-    models,
-    modelsLoaded,
-    model,
-    setModel,
-    thinkingLevel,
-    setThinkingLevel,
-    approvalMode,
-    setApprovalMode,
-    sendMessage,
-    stop,
-    withdrawQueued,
-    sendQueuedNow,
-    restoreWorktree,
-    compact,
-    startNewChat,
-    notify,
-  } = useChat()
+  const chat = useChat()
+  return (
+    <ComposerBox
+      newChatPage={newChatPage}
+      approvalWaiting={chat.pendingToolCall !== null}
+      activeSessionId={chat.activeSessionId}
+      activeSession={chat.activeSession}
+      projects={chat.projects}
+      newChatProject={chat.newChatProject}
+      isWorking={chat.isWorking}
+      models={chat.models}
+      modelsLoaded={chat.modelsLoaded}
+      model={chat.model}
+      setModel={chat.setModel}
+      thinkingLevel={chat.thinkingLevel}
+      setThinkingLevel={chat.setThinkingLevel}
+      approvalMode={chat.approvalMode}
+      setApprovalMode={chat.setApprovalMode}
+      sendMessage={chat.sendMessage}
+      stop={chat.stop}
+      restoreWorktree={chat.restoreWorktree}
+      compact={chat.compact}
+      startNewChat={chat.startNewChat}
+      notify={chat.notify}
+    />
+  )
+}
+
+type ComposerBoxProps = Pick<
+  ChatContextValue,
+  | 'activeSessionId'
+  | 'activeSession'
+  | 'projects'
+  | 'newChatProject'
+  | 'isWorking'
+  | 'models'
+  | 'modelsLoaded'
+  | 'model'
+  | 'setModel'
+  | 'thinkingLevel'
+  | 'setThinkingLevel'
+  | 'approvalMode'
+  | 'setApprovalMode'
+  | 'sendMessage'
+  | 'stop'
+  | 'restoreWorktree'
+  | 'compact'
+  | 'startNewChat'
+  | 'notify'
+> & { newChatPage?: NewChatPage; approvalWaiting: boolean }
+
+/**
+ * The chat's context changes with every token of a reply, and nothing here shows one. Taking only what the box uses
+ * leaves it alone while the agent writes; the queue, which is in the transcript, reads it for itself.
+ */
+const ComposerBox = memo(function ComposerBox({
+  newChatPage,
+  approvalWaiting,
+  activeSessionId,
+  activeSession,
+  projects,
+  newChatProject,
+  isWorking,
+  models,
+  modelsLoaded,
+  model,
+  setModel,
+  thinkingLevel,
+  setThinkingLevel,
+  approvalMode,
+  setApprovalMode,
+  sendMessage,
+  stop,
+  restoreWorktree,
+  compact,
+  startNewChat,
+  notify,
+}: ComposerBoxProps) {
   const terminalId = useContext(TerminalContext)?.current?.id ?? null
   const draftKey = composerDraftKey(terminalId, activeSessionId)
   const draft = useComposerDrafts((state) => state.texts[draftKey] ?? '')
@@ -172,24 +227,16 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
   const setSheetOpen = useCallback((open: boolean) => {
     setSheet((current) => ({ ...current, open }))
   }, [])
-  /** Which chat the Queue sheet was opened in; switching chats closes it without an effect. */
-  const [queueOpenFor, setQueueOpenFor] = useState<string | null>(null)
-  const queueOpen = queueOpenFor !== null && queueOpenFor === activeSessionId
   const [modelOpen, setModelOpen] = useState(false)
-  const [approvalOpenIn, setApprovalOpenIn] = useState<object | null>(null)
+  const [approvalOpen, setApprovalOpen] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const lastCaretKeyRef = useRef<string | null>(null)
-  const submitKind = useRef<'keyboard' | 'pointer'>('pointer')
   const fileRef = useRef<HTMLInputElement>(null)
   // State, not a ref: the slash menu's items hold the picker, and they are built during render.
   const [anyFileInputNode, setAnyFileInputNode] = useState<HTMLInputElement | null>(null)
   const isPhone = useMediaQuery('(max-width: 767px)')
-  /**
-   * The permissions menu remembers the layout token it was opened in: a breakpoint flip mints a new token,
-   * so the menu closes and does not reopen when the width comes back.
-   */
-  const layoutToken = useMemo(() => ({ phone: isPhone }), [isPhone])
-  const approvalOpen = approvalOpenIn !== null && approvalOpenIn === layoutToken
+  // Phones have no permissions menu: narrowing the window closes it for good.
+  if (isPhone && approvalOpen) setApprovalOpen(false)
   const sendKey = usePrefs((state) => state.sendKey)
   const midTurn = usePrefs((state) => state.midTurn)
   const touchKeyboard = useMediaQuery(TOUCH_KEYBOARD_QUERY)
@@ -211,7 +258,6 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
 
   // A working chat takes a message: it joins the turn (docs/plan/lody-m1.md, L1). A tool waiting for
   // approval does not: answering that cancels a command the user may still want.
-  const approvalWaiting = pendingToolCall !== null
   const busy = sending || (isWorking && approvalWaiting)
   const noModels = modelsLoaded && models.length === 0
   const ready = images.filter((image) => image.state === 'done')
@@ -381,7 +427,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
         group: 'Commands',
         action: {
           type: 'run',
-          run: () => (isPhone ? openSheet('permissions') : setApprovalOpenIn(layoutToken)),
+          run: () => (isPhone ? openSheet('permissions') : setApprovalOpen(true)),
         },
       },
       {
@@ -448,7 +494,6 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     isNew,
     isPhone,
     isWorking,
-    layoutToken,
     models.length,
     openSheet,
     piCommands,
@@ -491,9 +536,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     return midTurn === 'steer' ? 'steer' : 'followUp'
   }
 
-  async function submit(delivery?: QueueDelivery) {
-    const keyboard = submitKind.current === 'keyboard'
-    submitKind.current = 'pointer'
+  async function submit(delivery?: QueueDelivery, keyboard = false) {
     const targetKey = draftKey
     const content = draft.trim()
     if (!hasContent || busy || preparing) return
@@ -543,25 +586,6 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     }
   }
 
-  /** Takes one queued message back; its text returns to the box, after whatever is already there. */
-  /** The Queue sheet's trash: the message is deleted, not put back in the box. */
-  async function deleteQueued(messageId: string) {
-    try {
-      await withdrawQueued(messageId)
-    } catch (reason) {
-      setError(errorMessage(reason, 'Could not delete that message.'))
-    }
-  }
-
-  /** The Queue sheet's up arrow: it goes in once the running step's tools finish. */
-  async function sendNow(messageId: string) {
-    try {
-      await sendQueuedNow(messageId)
-    } catch (reason) {
-      setError(errorMessage(reason, 'Could not send that message now.'))
-    }
-  }
-
   const [restoring, setRestoring] = useState(false)
   const missingBar = activeSession?.worktree?.missing ? (
     <WorktreeMissing
@@ -581,16 +605,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     />
   ) : null
 
-  const queueButton = <QueuedButton messages={messages} onOpen={() => setQueueOpenFor(activeSessionId)} />
-  const queueSheet = (
-    <QueueSheet
-      open={queueOpen}
-      onOpenChange={(open) => setQueueOpenFor(open ? activeSessionId : null)}
-      messages={messages}
-      onSendNow={(id) => void sendNow(id)}
-      onDelete={(id) => void deleteQueued(id)}
-    />
-  )
+  const queue = <MessageQueue key={activeSessionId} onError={setError} />
 
   async function changeApprovalMode(next: ApprovalMode) {
     setError(null)
@@ -634,11 +649,8 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     }
   }
 
+  /** The desktop + menu's Commands. */
   function openCommands() {
-    if (isPhone) {
-      openSheet()
-      return
-    }
     setSlashDismissed(null)
     setSlashIndex(0)
     setDraft((current) => (current.trim() ? current : '/'))
@@ -678,9 +690,8 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     }
     if (enterSends(keys, touchKeyboard, sendKey)) {
       event.preventDefault()
-      submitKind.current = 'keyboard'
       // Working: the Queued messages setting picks the usual delivery, and ⌘/Ctrl+Enter the other. Idle, both send.
-      void submit(isWorking ? midTurnDelivery(keys, midTurn, sendKey) : undefined)
+      void submit(isWorking ? midTurnDelivery(keys, midTurn, sendKey) : undefined, true)
     }
   }
 
@@ -790,14 +801,6 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     settlePhone()
   }
 
-  // Clicking the padding or the row's gaps should still focus the text.
-  function onBoxClick(event: MouseEvent<HTMLFormElement>) {
-    const target = event.target as HTMLElement
-    if (target === event.currentTarget || target.dataset.focusText !== undefined) {
-      textareaRef.current?.focus({ preventScroll: true })
-    }
-  }
-
   const fileInput = (
     <input
       ref={fileRef}
@@ -826,7 +829,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     />
   )
 
-  const commandSheet = isPhone ? (
+  const commandSheet = (
     <ContextSheet
       open={sheet.open}
       onOpenChange={setSheetOpen}
@@ -851,7 +854,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
       approvalMode={approvalMode}
       onApprovalModeChange={(mode) => void changeApprovalMode(mode)}
     />
-  ) : null
+  )
 
   if (isPhone) {
     const placeholder = isNew ? 'Ask, plan, or build something' : 'Follow up…'
@@ -885,7 +888,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
           ) : null}
           {missingBar}
           {/* Sent while working, not delivered yet. The transcript leaves them out, so this is where they show. */}
-          <div className="mb-2 flex empty:hidden">{queueButton}</div>
+          <div className="mb-2 flex empty:hidden">{queue}</div>
           {/* Where a new chat works: the project and its branch. The computer is in the page's top bar. */}
           {isNew && (newChatPage?.open ?? true) ? (
             <div
@@ -928,7 +931,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
             // tap's click lands, so a tap on the empty end of the row opened the model sheet. The stand-in's
             // click (onOpen) and the message's focus open the card instead.
             onPointerDown={onPhonePointerDown}
-            onClick={onBoxClick}
+            onClick={(event) => focusFromGap(event, textareaRef.current)}
             onSubmit={(event: FormEvent) => {
               event.preventDefault()
               void submit(pointerDelivery())
@@ -1027,7 +1030,6 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
         {fileInput}
         {anyFileInput}
         {commandSheet}
-        {queueSheet}
       </div>
     )
   }
@@ -1052,7 +1054,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
 
         {missingBar}
         {/* Sent while working, not delivered yet: they wait here rather than in the transcript. */}
-        <div className="mb-2 flex empty:hidden">{queueButton}</div>
+        <div className="mb-2 flex empty:hidden">{queue}</div>
 
         {/* One object: the tab tucked behind the card's top edge, and the card. The dock measures this frame. */}
         <div
@@ -1091,77 +1093,57 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
           ) : null}
 
           {/* The white card: attachments, the message, and the controls. */}
-          <form
-            onClick={onBoxClick}
+          <ComposerCard
+            onClick={(event) => focusFromGap(event, textareaRef.current)}
             onSubmit={(event: FormEvent) => {
               event.preventDefault()
               void submit(pointerDelivery())
             }}
-            // The card is only an edge: two blocks inside it own their own padding.
-            className="smooth-surface z-1 rounded-(--radius-composer) shadow-(--shadow-composer) [--smooth-r:var(--radius-composer)] [--smooth-fill:var(--composer)] [--smooth-edge:var(--hairline-composer)] [--smooth-outset:1px] focus-within:[--smooth-edge:var(--border-strong)]"
-          >
-            {/* Block one, the text: 12px above and on the sides, 8px down to the controls. */}
-            <div data-slot="composer-input-block" data-focus-text className="px-3 pt-3 mb-2">
-              <DraftAttachments images={images} onRemove={imageDrafts.remove} onRetry={imageDrafts.retry} />
-              <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} />
+            message={
+              <>
+                <DraftAttachments images={images} onRemove={imageDrafts.remove} onRetry={imageDrafts.retry} />
+                <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} />
 
-              <textarea
-                // Remounted per chat, so switching puts the cursor here on fine pointers without an effect.
-                key={activeSessionId ?? 'new'}
-                autoFocus={finePointer}
-                ref={textareaRef}
-                rows={2}
-                value={draft}
-                placeholder={isNew ? 'Ask, plan, or build. Type / for commands' : 'Send follow-up'}
-                aria-label="Message"
-                name="message"
-                // 15px on every screen; index.css leaves it out of the 16px phone floor (iOS zoom is handled in index.html).
-                data-slot="composer-input"
-                role="combobox"
-                aria-expanded={slashOpen}
-                aria-controls={slashOpen ? 'slash-menu' : undefined}
-                aria-activedescendant={
-                  slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined
-                }
-                aria-autocomplete="list"
-                enterKeyHint={touchKeyboard ? 'enter' : 'send'}
-                // A new chat and a thread both rest at two 24px lines, so the card stays the same height when the
-                // first message docks it. The field still grows with the draft up to 240px.
-                className={cn(
-                  'block field-sizing-content max-h-[240px] min-h-[48px]',
-                  'w-full resize-none overflow-y-auto bg-transparent px-0 py-0 text-(length:--prose-size) leading-[1.6] outline-none placeholder:text-muted-foreground/80',
-                )}
-                onChange={(event) => {
-                  setDraft(event.target.value)
-                  setSlashIndex(0)
-                  // Escape closes the menu for the draft as it was; any edit opens it again, so deleting
-                  // back to an empty box and typing "/" always brings it up.
-                  if (slashDismissed !== null) setSlashDismissed(null)
-                  if (error) setError(null)
-                }}
-                onKeyDown={onKeyDown}
-                onPaste={onPaste}
-              />
-            </div>
-
-            {/* Block two, the controls: 12px from the card's sides and bottom, the same inset as the text. */}
-            <div data-slot="composer-toolbar" data-focus-text className="flex items-center gap-1.5 px-3 pb-3">
-              {fileInput}
-              {anyFileInput}
-              {isPhone ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="icon-xs"
-                  aria-label="Attach images or run a command"
-                  aria-haspopup="dialog"
-                  aria-expanded={sheet.open}
-                  onClick={() => openSheet()}
-                  className={plusClass}
-                >
-                  <PlusLarge className="size-4" strokeWidth={2} />
-                </Button>
-              ) : (
+                <textarea
+                  // Remounted per chat, so switching puts the cursor here on fine pointers without an effect.
+                  key={activeSessionId ?? 'new'}
+                  autoFocus={finePointer}
+                  ref={textareaRef}
+                  rows={2}
+                  value={draft}
+                  placeholder={isNew ? 'Ask, plan, or build. Type / for commands' : 'Send follow-up'}
+                  aria-label="Message"
+                  name="message"
+                  // 15px on every screen; index.css leaves it out of the 16px phone floor (iOS zoom is handled in index.html).
+                  data-slot="composer-input"
+                  role="combobox"
+                  aria-expanded={slashOpen}
+                  aria-controls={slashOpen ? 'slash-menu' : undefined}
+                  aria-activedescendant={
+                    slashOpen && visibleSlash[activeSlash] ? `slash-${visibleSlash[activeSlash].id}` : undefined
+                  }
+                  aria-autocomplete="list"
+                  enterKeyHint={touchKeyboard ? 'enter' : 'send'}
+                  // A new chat and a thread both rest at two lines, so the card stays the same height when the first
+                  // message docks it.
+                  className={COMPOSER_MESSAGE_CLASS}
+                  onChange={(event) => {
+                    setDraft(event.target.value)
+                    setSlashIndex(0)
+                    // Escape closes the menu for the draft as it was; any edit opens it again, so deleting
+                    // back to an empty box and typing "/" always brings it up.
+                    if (slashDismissed !== null) setSlashDismissed(null)
+                    if (error) setError(null)
+                  }}
+                  onKeyDown={onKeyDown}
+                  onPaste={onPaste}
+                />
+              </>
+            }
+            toolbar={
+              <>
+                {fileInput}
+                {anyFileInput}
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={
@@ -1216,51 +1198,47 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-              )}
 
-              <ApprovalModePicker
-                value={approvalMode}
-                onChange={changeApprovalMode}
-                returnFocus={textareaRef}
-                open={approvalOpen}
-                onOpenChange={(open) => setApprovalOpenIn(open ? layoutToken : null)}
-              />
+                <ApprovalModePicker
+                  value={approvalMode}
+                  onChange={changeApprovalMode}
+                  returnFocus={textareaRef}
+                  open={approvalOpen}
+                  onOpenChange={setApprovalOpen}
+                />
 
-              <div data-focus-text className="min-w-0 flex-1" />
+                <div data-focus-text className="min-w-0 flex-1" />
 
-              {contextMeter}
+                {contextMeter}
 
-              <ModelPicker
-                models={models}
-                value={model}
-                onChange={setModel}
-                thinkingLevel={thinkingLevel}
-                onThinkingLevelChange={setThinkingLevel}
-                open={modelOpen}
-                onOpenChange={setModelOpen}
-              />
+                <ModelPicker
+                  models={models}
+                  value={model}
+                  onChange={setModel}
+                  thinkingLevel={thinkingLevel}
+                  onThinkingLevelChange={setThinkingLevel}
+                  open={modelOpen}
+                  onOpenChange={setModelOpen}
+                />
 
-              <SendStopButton
-                showStop={showStop}
-                canSend={canSend}
-                stopping={stopping}
-                onStop={() => void onStop()}
-                className={actionClass}
-              />
-            </div>
-          </form>
+                <SendStopButton
+                  showStop={showStop}
+                  canSend={canSend}
+                  stopping={stopping}
+                  onStop={() => void onStop()}
+                  className={COMPOSER_ACTION_CLASS}
+                />
+              </>
+            }
+          />
         </div>
       </div>
-
-      {commandSheet}
-      {queueSheet}
     </div>
   )
-}
+})
 
-const actionClass = 'size-8 rounded-full border-0 md:size-6'
 const plusClass = cn(
-  actionClass,
+  COMPOSER_ACTION_CLASS,
   'bg-secondary text-foreground/65 hover:bg-surface-active hover:text-foreground aria-expanded:bg-surface-active aria-expanded:text-foreground',
   // Dark: Secondary Fill is nearly the composer's own fill, so the circle takes the Control Fill wash instead.
   'dark:bg-control-fill dark:hover:bg-foreground/15 dark:aria-expanded:bg-foreground/15',

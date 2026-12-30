@@ -13,7 +13,7 @@ type PhoneComposerSurfaceProps = Omit<ComponentProps<'form'>, 'children'> & {
   /** The message field. The caller owns it; give it `PHONE_MESSAGE_CLASS` and `phoneMessageA11y(expanded)` from `phone-composer.ts`. */
   message: ReactNode
   /** The row's leading circle (`PhonePlusButton`). */
-  plus: ReactNode
+  plus?: ReactNode
   /** Slides in beside the send button once open (the model picker). */
   picker?: ReactNode
   /** The row's trailing circle: send, or stop. */

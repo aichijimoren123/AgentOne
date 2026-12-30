@@ -24,17 +24,10 @@ function update(turns: SideTurn[], event: Update) {
   return [...(last?.id === event.turn.id ? turns.slice(0, -1) : turns), event.turn]
 }
 
-/** The server sends a full snapshot at each (re)connect, then only the active turn changes. */
-export function useSideChat(sessionId: string, key: string, model: string | null) {
+/** The thread as the host has it: a full snapshot at each (re)connect, then only the active turn changes. */
+export function useSideThread(sessionId: string) {
   const [turns, setTurns] = useState<SideTurn[] | null>(null)
-  const [pending, setPending] = useState(false)
-  const [disconnected, setDisconnected] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const draft = useSideDrafts((state) => state.drafts[key]) ?? EMPTY_SIDE_DRAFT
-  const edit = useSideDrafts((state) => state.edit)
-  const last = turns?.at(-1)
-  const current = last?.running ? last : null
-  const canSend = !disconnected && !!turns && !!model && !!draft.text.trim() && !current && !pending
+  const [connected, setConnected] = useState(true)
 
   useEffect(
     () =>
@@ -43,58 +36,76 @@ export function useSideChat(sessionId: string, key: string, model: string | null
         ['snapshot', 'turn', 'delta'],
         (type, data) => {
           if (type === 'snapshot') {
-            setDisconnected(false)
+            setConnected(true)
             setTurns((data as { turns: SideTurn[] }).turns)
           } else setTurns((before) => update(before ?? [], data as Update))
         },
-        () => setDisconnected(true),
+        () => setConnected(false),
       ),
     [sessionId],
   )
+  return { turns, connected }
+}
 
-  async function send() {
-    if (!canSend || !model) return
-    setPending(true)
+/** The unsent question, and sending or stopping. What the host is doing comes from the thread, never from here. */
+export function useSideComposer({
+  sessionId,
+  draftKey,
+  model,
+  ready,
+  connected,
+  runningId,
+}: {
+  sessionId: string
+  draftKey: string
+  model: string | null
+  /** The first snapshot is in. */
+  ready: boolean
+  connected: boolean
+  /** The question being answered: the button stops it. */
+  runningId: string | null
+}) {
+  /** A send or a stop is on its way to the host. */
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const draft = useSideDrafts((state) => state.drafts[draftKey]) ?? EMPTY_SIDE_DRAFT
+  const edit = useSideDrafts((state) => state.edit)
+  const canSend = ready && connected && !busy && runningId === null && model !== null && draft.text.trim() !== ''
+
+  async function request(run: () => Promise<unknown>, failed: string) {
+    setBusy(true)
     setError(null)
     try {
-      await api.askSideChat(sessionId, draft.text.trim(), model, draft.quote?.id)
-      // Another message may have been quoted while the host was answering.
-      const now = useSideDrafts.getState().drafts[key]
+      await run()
+    } catch (reason) {
+      setError(errorMessage(reason, failed))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const send = () =>
+    request(async () => {
+      await api.askSideChat(sessionId, draft.text.trim(), model!, draft.quote?.id)
+      // Another message may have been quoted, or more typed, while the host was answering.
+      const now = useSideDrafts.getState().drafts[draftKey]
       if (now)
-        edit(key, {
+        edit(draftKey, {
           text: now.text === draft.text ? '' : now.text,
           quote: now.quote === draft.quote ? undefined : now.quote,
         })
-    } catch (reason) {
-      setError(errorMessage(reason, 'Could not send your question.'))
-    } finally {
-      setPending(false)
-    }
-  }
-
-  async function stop() {
-    if (!current || pending) return
-    setPending(true)
-    setError(null)
-    try {
-      await api.stopSideChat(sessionId, current.id)
-    } catch (reason) {
-      setError(errorMessage(reason, 'Could not stop Side Chat.'))
-    } finally {
-      setPending(false)
-    }
-  }
+    }, 'Could not send your question.')
 
   return {
-    turns,
-    current,
-    error: disconnected ? 'Side Chat disconnected. Reconnecting…' : error,
     draft,
-    pending,
+    busy,
     canSend,
+    problem: !connected
+      ? 'Side Chat disconnected. Reconnecting…'
+      : (error ?? (model ? null : 'Select a model in the main chat first.')),
     send,
-    stop,
-    setText: (text: string) => edit(key, { text }),
-    removeQuote: () => edit(key, { quote: undefined }),
+    stop: () => request(() => api.stopSideChat(sessionId, runningId!), 'Could not stop Side Chat.'),
+    setText: (text: string) => edit(draftKey, { text }),
+    removeQuote: () => edit(draftKey, { quote: undefined }),
   }
 }

@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useState, type Ref, type RefObject } from 'react'
+import { memo, Suspense, useMemo, useState, type Ref, type RefObject } from 'react'
 import { ArrowLeft, FolderOpen, PanelRight } from 'lucide-react'
 import * as api from '@/api/endpoints'
 import { IconButton } from '@/components/common/IconButton'
@@ -9,7 +9,7 @@ import { useChat } from '@/state/chat-context'
 import { panelKey, panelScopeOf, emptyPanel, useSidePanel, type PanelTool } from '@/state/side-panel-store'
 import { useShells } from '@/state/shell-store'
 import { useTerminals } from '@/state/terminal-context'
-import type { Project } from '@/types'
+import type { Project, Session } from '@/types'
 import { CloseTerminalDialog } from './CloseTerminalDialog'
 import { FilesTab } from './FilesTab'
 import { PanelTabs } from './PanelTabs'
@@ -44,7 +44,13 @@ const CONTENT = 'flex min-h-0 flex-1 flex-col overflow-hidden bg-background'
  * tabs, so switching chats to another project switches the tabs too. Closing the last tab closes the
  * panel.
  */
-export function SidePanel({
+export function SidePanel(props: SidePanelProps) {
+  const { activeSession, model } = useChat()
+  return <PanelContent {...props} activeSession={activeSession} model={model} />
+}
+
+/** Apart from the chat's context, which changes with every token of a reply: nothing in the panel shows one. */
+const PanelContent = memo(function PanelContent({
   ref,
   className,
   project,
@@ -53,11 +59,12 @@ export function SidePanel({
   onToggleMaximize,
   closeButtonRef,
   onCollapse,
-}: SidePanelProps) {
+  activeSession,
+  model,
+}: SidePanelProps & { activeSession: Session | null; model: string | null }) {
   const { hub, current: terminal } = useTerminals()
   const hostOffline = hub && terminal !== null && !terminal.online
   // A chat in its own worktree has a panel of its own; other chats share the project folder's.
-  const { activeSession } = useChat()
   const projectId = project?.id ?? ''
   const chatId = project ? panelScopeOf(project, activeSession).chatId : null
   const scope = useMemo<api.PanelScope>(() => ({ projectId, chatId }), [projectId, chatId])
@@ -178,6 +185,7 @@ export function SidePanel({
                   key={`${key}:${activeSession.id}`}
                   session={activeSession}
                   terminalId={terminal?.id ?? null}
+                  model={model}
                   isDesktop={isDesktop}
                 />
               ) : activeTab.tool === 'terminal' && activeTab.shellId ? (
@@ -254,7 +262,7 @@ export function SidePanel({
       />
     </aside>
   )
-}
+})
 
 /**
  * The top row when there are no tabs. On desktop: the close toggle at the right, only when maximized.
