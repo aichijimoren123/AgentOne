@@ -558,7 +558,8 @@ test('the chat page bar has circular Back and More, and More opens New chat and 
 
   fireEvent.click(within(bar as HTMLElement).getByRole('button', { name: 'More' }))
   expect(await screen.findByRole('menuitem', { name: 'New chat' })).toBeTruthy()
-  expect(screen.getByRole('menuitem', { name: 'Side Chat' })).toBeTruthy()
+  // Side Chat is one of the Tools.
+  expect(screen.queryByRole('menuitem', { name: 'Side Chat' })).toBeNull()
   // Permissions moved to the composer's "+" sheet.
   expect(screen.queryByRole('menuitem', { name: /Permissions/ })).toBeNull()
   fireEvent.click(screen.getByRole('menuitem', { name: 'Tools' }))
@@ -594,8 +595,7 @@ test('the chat page composer’s + sheet sets this chat’s permissions', async 
   }
 })
 
-test('the chat page More menu copies a worktree chat’s branch and merge command', async () => {
-  // docs/plan/lody-m2.md §4.2: on a phone the worktree's copies live in More, beside New chat and Tools.
+test('a worktree chat’s branch and merge command are copied from its details, not from the More menu', async () => {
   window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/s/s1')
   const writes: string[] = []
   Object.defineProperty(navigator, 'clipboard', {
@@ -612,10 +612,13 @@ test('the chat page More menu copies a worktree chat’s branch and merge comman
   const bar = document.querySelector('[data-phone-chat-bar]') as HTMLElement
 
   fireEvent.click(within(bar).getByRole('button', { name: 'More' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy branch name' }))
+  const details = await screen.findByRole('menuitem', { name: 'View details' })
+  expect(screen.queryByRole('menuitem', { name: /^Copy/ })).toBeNull()
+  fireEvent.click(details)
+  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Copy branch' }))
   await act(async () => {})
-  fireEvent.click(within(bar).getByRole('button', { name: 'More' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy merge command' }))
+  fireEvent.click(within(sheet).getByRole('button', { name: /^Copy merge command/ }))
   await act(async () => {})
   expect(writes).toEqual(['desk/abcdef12', 'cd /work/app && git merge --squash desk/abcdef12'])
 })

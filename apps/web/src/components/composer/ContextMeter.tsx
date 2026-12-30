@@ -239,7 +239,7 @@ export function ContextMeter({ usage, modelName, compactDisabledReason, onCompac
         <PopoverPrimitive.Positioner side="top" align="end" sideOffset={8} className="isolate z-50 outline-none">
           <PopoverPrimitive.Popup
             aria-label="Context"
-            className="w-64 origin-(--transform-origin) rounded-(--radius-popover) bg-popover p-3 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-border duration-150 ease-(--ease-continuity) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+            className="popup-motion popup-motion-soft w-64 rounded-(--radius-popover) bg-popover p-3 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-border outline-none"
           >
             {details}
           </PopoverPrimitive.Popup>

@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react'
-import { Bell, BellOff, Pencil, Trash2 } from 'lucide-react'
+import { Bell, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -13,20 +13,23 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import type { Session } from '@/types'
 
 export const sessionActionPopupClass =
-  'z-50 max-h-(--available-height) w-52 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-(--radius-popover) bg-popover p-1.5 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-hairline-popover outline-none duration-240 ease-(--ease-continuity) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95'
+  'popup-motion z-50 max-h-(--available-height) w-52 overflow-x-hidden overflow-y-auto rounded-(--radius-popover) bg-popover p-1.5 text-popover-foreground shadow-(--shadow-popover) ring-1 ring-hairline-popover outline-none data-closed:overflow-hidden'
 
-/** Rename, mute, and delete. Desktop and the phone session list both render this. */
+/**
+ * Rename and delete. Desktop and the phone session list both render this. Chats are no longer muted from here; one
+ * muted earlier keeps the way to undo it, which is nowhere else.
+ */
 export function SessionActionItems({
   session,
   itemClassName,
   onRename,
-  onToggleWake,
+  onAllowWake,
   onDelete,
 }: {
   session: Session
   itemClassName?: string
   onRename: () => void
-  onToggleWake: () => void
+  onAllowWake: () => void
   onDelete: () => void
 }) {
   return (
@@ -35,10 +38,12 @@ export function SessionActionItems({
         <Pencil />
         Rename
       </DropdownMenuItem>
-      <DropdownMenuItem className={itemClassName} onClick={onToggleWake}>
-        {session.wakeEnabled ? <BellOff /> : <Bell />}
-        {session.wakeEnabled ? 'Mute background updates' : 'Allow background updates'}
-      </DropdownMenuItem>
+      {session.wakeEnabled ? null : (
+        <DropdownMenuItem className={itemClassName} onClick={onAllowWake}>
+          <Bell />
+          Allow background updates
+        </DropdownMenuItem>
+      )}
       <DropdownMenuItem className={itemClassName} variant="destructive" onClick={onDelete}>
         <Trash2 />
         Delete chat

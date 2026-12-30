@@ -23,7 +23,7 @@ type PhoneSessionRowProps = {
 
 /**
  * One chat on the phone session list: a status dot, the title, and a subtitle of the workspace
- * and the updated time. Blue means working or unread. Long-press still renames, mutes, or deletes.
+ * and the updated time. Blue means working or unread. Long-press still renames or deletes.
  * Its side padding is `--row-inset` (16px), so the Search sheet can line it up with its own margin.
  */
 export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSelect }: PhoneSessionRowProps) {
@@ -60,8 +60,8 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
     await renameSession(session.id, next).catch(() => {})
   }
 
-  function toggleWake() {
-    void setSessionWake(session.id, !session.wakeEnabled).catch(() => {})
+  function allowWake() {
+    void setSessionWake(session.id, true).catch(() => {})
   }
 
   if (editing) {
@@ -148,7 +148,7 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
                 session={session}
                 itemClassName="min-h-11"
                 onRename={startRename}
-                onToggleWake={toggleWake}
+                onAllowWake={allowWake}
                 onDelete={() => setConfirmDelete(true)}
               />
             </ContextMenu.Popup>

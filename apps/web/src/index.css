@@ -238,6 +238,15 @@
   /* Shared continuity motion tokens. */
   --ease-continuity: cubic-bezier(0.32, 0.72, 0, 1);
   --duration-reduced: 150ms;
+  /* How menus and dialogs open (DESIGN.md → Menus, Pickers & Dialogs → Motion). The bounce curves run past the
+     end by 6.6% and 2% of the change; `--ease-dialog` is a spring (damping 0.68, about 5% over) where linear()
+     is supported. Every surface leaves on `--ease-leave`, with no bounce. */
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-bounce: cubic-bezier(0.2, 1.45, 0.35, 1);
+  --ease-bounce-soft: cubic-bezier(0.2, 1.25, 0.35, 1);
+  --ease-dialog: cubic-bezier(0.18, 1.32, 0.32, 1);
+  --ease-leave: cubic-bezier(0.4, 0, 1, 1);
+  --duration-leave: 150ms;
 
   /* "The Quiet Workbench": a flat #fafafa tray holding white vessels. Every neutral that sits over more than one
      surface is an alpha step of the ink rgb(10 10 12). */
@@ -994,100 +1003,131 @@ html[data-contrast='more'] .phone-composer-glass {
   }
 }
 
-@keyframes menu-item-in {
-  from {
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-dialog: linear(
+      0,
+      0.0617,
+      0.2047,
+      0.3798,
+      0.5541,
+      0.708,
+      0.8325,
+      0.9253,
+      0.9888,
+      1.0278,
+      1.0478,
+      1.0542,
+      1.0518,
+      1.0446,
+      1.0352,
+      1.0256,
+      1.0171,
+      1.01,
+      1.0047,
+      1.0011,
+      1
+    );
+  }
+}
+
+/*
+ * Menus and pickers grow out of their trigger: squashed along the way they open and a few pixels back toward it.
+ * `data-side` is the side Base UI settled on, so a popup that flips turns its squash and offset with it, and
+ * `--transform-origin` is the point nearest the trigger. Rows come with the surface, never one by one: a menu is
+ * ready to click as soon as it shows. These are transitions, not keyframes, so closing halfway (or reopening
+ * while it closes) carries on from the frame on screen. Unlayered, so they win over utilities.
+ */
+.popup-motion {
+  --popup-from: translateY(-6px) scale(0.96, 0.86);
+  --popup-to: translateY(-2px) scale(0.98, 0.95);
+  --popup-ease: var(--ease-bounce);
+  transform-origin: var(--transform-origin);
+  transition:
+    transform 360ms var(--popup-ease),
+    opacity 170ms ease;
+}
+.popup-motion-soft {
+  --popup-ease: var(--ease-bounce-soft);
+}
+.popup-motion[data-side='top'] {
+  --popup-from: translateY(6px) scale(0.96, 0.86);
+  --popup-to: translateY(2px) scale(0.98, 0.95);
+}
+.popup-motion:is([data-side='right'], [data-side='inline-end']) {
+  --popup-from: translateX(-8px) scale(0.88, 0.98);
+  --popup-to: translateX(-3px) scale(0.96, 0.99);
+}
+.popup-motion:is([data-side='left'], [data-side='inline-start']) {
+  --popup-from: translateX(8px) scale(0.88, 0.98);
+  --popup-to: translateX(3px) scale(0.96, 0.99);
+}
+.popup-motion[data-starting-style] {
+  opacity: 0;
+  transform: var(--popup-from);
+}
+.popup-motion[data-ending-style] {
+  opacity: 0;
+  transform: var(--popup-to);
+  transition:
+    transform var(--duration-leave) var(--ease-leave),
+    opacity var(--duration-leave) var(--ease-leave);
+}
+
+/*
+ * Dialogs have no trigger to grow from, so they scale evenly from the middle. `data-motion='window'` is for one that
+ * fills most of the screen (Settings): the larger the surface, the less it moves, so it has no bounce. Dialogs are
+ * centred with the `translate` property, which leaves `transform` free. @starting-style covers a dialog that mounts
+ * already open (Settings from its URL), where Base UI sets no `data-starting-style`.
+ */
+.dialog-motion {
+  --dialog-from: translateY(8px) scale(0.94);
+  --dialog-to: scale(0.97);
+  transition:
+    transform var(--dialog-duration, 180ms) var(--ease-dialog),
+    opacity 80ms ease-out;
+}
+.dialog-motion[data-motion='window'] {
+  --dialog-from: scale(0.98);
+  --dialog-to: scale(0.99);
+  transition:
+    transform 240ms var(--ease-enter),
+    opacity 120ms ease-out;
+}
+.dialog-backdrop-motion {
+  transition: opacity 180ms ease-out;
+}
+.dialog-motion[data-starting-style] {
+  opacity: 0;
+  transform: var(--dialog-from);
+}
+.dialog-backdrop-motion[data-starting-style] {
+  opacity: 0;
+}
+@starting-style {
+  .dialog-motion {
+    opacity: 0;
+    transform: var(--dialog-from);
+  }
+  .dialog-backdrop-motion {
     opacity: 0;
   }
-  to {
-    opacity: 1;
+}
+.dialog-motion[data-ending-style] {
+  opacity: 0;
+  transform: var(--dialog-to);
+  transition:
+    transform var(--duration-leave) var(--ease-leave),
+    opacity var(--duration-leave) var(--ease-leave);
+}
+.dialog-backdrop-motion[data-ending-style] {
+  opacity: 0;
+  transition: opacity var(--duration-leave) var(--ease-leave);
+}
+@media (max-width: 767px) {
+  .dialog-motion {
+    --dialog-duration: 240ms;
   }
-}
-
-/* First eight rows of a menu stagger in; the panel itself grows from its anchor corner. */
-[data-slot='dropdown-menu-content']
-  :is(
-    [data-slot='dropdown-menu-item'],
-    [data-slot='dropdown-menu-checkbox-item'],
-    [data-slot='dropdown-menu-radio-item'],
-    [data-slot='dropdown-menu-sub-trigger']
-  ) {
-  animation: menu-item-in 180ms var(--ease-continuity) both;
-}
-[data-slot='dropdown-menu-content']
-  :is(
-    [data-slot='dropdown-menu-item'],
-    [data-slot='dropdown-menu-checkbox-item'],
-    [data-slot='dropdown-menu-radio-item'],
-    [data-slot='dropdown-menu-sub-trigger']
-  ):nth-child(2) {
-  animation-delay: 25ms;
-}
-[data-slot='dropdown-menu-content']
-  :is(
-    [data-slot='dropdown-menu-item'],
-    [data-slot='dropdown-menu-checkbox-item'],
-    [data-slot='dropdown-menu-radio-item'],
-    [data-slot='dropdown-menu-sub-trigger']
-  ):nth-child(3) {
-  animation-delay: 50ms;
-}
-[data-slot='dropdown-menu-content']
-  :is(
-    [data-slot='dropdown-menu-item'],
-    [data-slot='dropdown-menu-checkbox-item'],
-    [data-slot='dropdown-menu-radio-item'],
-    [data-slot='dropdown-menu-sub-trigger']
-  ):nth-child(4) {
-  animation-delay: 75ms;
-}
-[data-slot='dropdown-menu-content']
-  :is(
-    [data-slot='dropdown-menu-item'],
-    [data-slot='dropdown-menu-checkbox-item'],
-    [data-slot='dropdown-menu-radio-item'],
-    [data-slot='dropdown-menu-sub-trigger']
-  ):nth-child(5) {
-  animation-delay: 100ms;
-}
-[data-slot='dropdown-menu-content']
-  :is(
-    [data-slot='dropdown-menu-item'],
-    [data-slot='dropdown-menu-checkbox-item'],
-    [data-slot='dropdown-menu-radio-item'],
-    [data-slot='dropdown-menu-sub-trigger']
-  ):nth-child(6) {
-  animation-delay: 125ms;
-}
-[data-slot='dropdown-menu-content']
-  :is(
-    [data-slot='dropdown-menu-item'],
-    [data-slot='dropdown-menu-checkbox-item'],
-    [data-slot='dropdown-menu-radio-item'],
-    [data-slot='dropdown-menu-sub-trigger']
-  ):nth-child(7) {
-  animation-delay: 150ms;
-}
-[data-slot='dropdown-menu-content']
-  :is(
-    [data-slot='dropdown-menu-item'],
-    [data-slot='dropdown-menu-checkbox-item'],
-    [data-slot='dropdown-menu-radio-item'],
-    [data-slot='dropdown-menu-sub-trigger']
-  ):nth-child(8) {
-  animation-delay: 175ms;
-}
-[data-slot='dropdown-menu-content']
-  :is(
-    [data-slot='dropdown-menu-item'],
-    [data-slot='dropdown-menu-checkbox-item'],
-    [data-slot='dropdown-menu-radio-item'],
-    [data-slot='dropdown-menu-sub-trigger']
-  ):nth-child(n + 9) {
-  animation: none;
-}
-
-.menu-item-in {
-  animation: menu-item-in 180ms var(--ease-continuity) both;
 }
 
 /* Route changes: the shared sidebar and account card hold still. Only the vessel shifts. */
@@ -1268,8 +1308,8 @@ html[data-nav='back']::view-transition-new(vessel) {
   }
 }
 
-/* Respect the OS "Reduce motion" setting: strip displacement and scale from tw-animate-css
-   overlays (menus, popovers, dialogs, tooltips, slash menu, toast) while keeping a 150ms fade. */
+/* Respect the OS "Reduce motion" setting: strip displacement and scale from menus, pickers, dialogs, and the
+   tw-animate-css overlays (tooltips, hover cards, toast) while keeping a 150ms fade. */
 @media (prefers-reduced-motion: reduce) {
   .sidebar-push-desktop {
     transition:
@@ -1294,16 +1334,11 @@ html[data-nav='back']::view-transition-new(vessel) {
   .side-panel-reduced-fade[data-closing='true'] {
     opacity: 0;
   }
-  [data-slot='dropdown-menu-content']
-    :is(
-      [data-slot='dropdown-menu-item'],
-      [data-slot='dropdown-menu-checkbox-item'],
-      [data-slot='dropdown-menu-radio-item'],
-      [data-slot='dropdown-menu-sub-trigger']
-    ),
-  .menu-item-in {
-    animation-duration: var(--duration-reduced);
-    animation-delay: 0s !important;
+  .popup-motion,
+  .dialog-motion,
+  .dialog-backdrop-motion {
+    transform: none !important;
+    transition: opacity var(--duration-reduced) ease !important;
   }
   ::view-transition-old(vessel),
   ::view-transition-new(vessel) {

@@ -12,7 +12,7 @@ export function mergeCommand(projectPath: string, branch: string) {
   return `cd ${shellWord(projectPath)} && git merge --squash ${shellWord(branch)}`
 }
 
-/** What a chat in its own worktree offers to copy: on a desktop in its branch's menu, on a phone in More. */
+/** What a chat in its own worktree offers to copy, in its branch's menu. A phone has these in the chat's details. */
 export function worktreeCopies(session: Session) {
   const branch = session.worktree?.branch ?? ''
   return [

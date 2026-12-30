@@ -5,7 +5,7 @@ import type { Session } from '@/types'
 import { PhoneChatBar } from '@/components/mobile/PhoneChatBar'
 import { ChatHeader } from './ChatHeader'
 
-/** Fork chat in a chat's More menu: the desktop header and the phone bar. It forks up to the latest finished turn. */
+/** Fork chat in the phone bar's More menu. It forks up to the latest finished turn. The desktop header has no menu. */
 
 const session = {
   id: 's1',
@@ -42,14 +42,25 @@ afterEach(() => {
 })
 
 describe('Fork chat in the More menu', () => {
-  test('desktop header: forks the whole chat', async () => {
-    window.location.hash = '#/chat/s1'
+  test('phone bar: forks the whole chat', async () => {
     const forkChat = mock(async (_messageId?: string) => {})
-    renderWith(<ChatHeader sidebarOpen panelOpen={false} onOpenSidebar={() => {}} onTogglePanel={() => {}} />, forkChat)
+    renderWith(<PhoneChatBar onBack={() => {}} onOpenTools={() => {}} />, forkChat)
     fireEvent.click(screen.getByRole('button', { name: 'More' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Fork chat' }))
     expect(forkChat).toHaveBeenCalledTimes(1)
     expect(forkChat.mock.calls[0]).toEqual([])
+  })
+
+  test('desktop header: the title and the panel toggle, no More and no Side Chat', () => {
+    window.location.hash = '#/chat/s1'
+    renderWith(
+      <ChatHeader sidebarOpen panelOpen={false} onOpenSidebar={() => {}} onTogglePanel={() => {}} />,
+      async () => {},
+    )
+    expect(screen.getByRole('heading', { name: 'Fix it' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Open side panel' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Side Chat' })).toBeNull()
   })
 
   test('phone bar: a refusal shows in the toast', async () => {

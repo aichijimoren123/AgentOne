@@ -1,10 +1,8 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
 import { HighlightFollower } from '@/components/ui/highlight-follower'
-import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
+import { animateSurface, EASE_ENTER } from '@/lib/animate-surface'
 import { cn } from '@/lib/utils'
 import { groupSlashItems, type SlashItem } from './slash-commands'
-
-const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
 
 type SlashMenuProps = {
   open: boolean
@@ -40,38 +38,23 @@ export function SlashMenu({
   onExited,
 }: SlashMenuProps) {
   const listRef = useRef<HTMLDivElement>(null)
-  const motion = useRef<Animation | null>(null)
   const groups = groupSlashItems(items)
   const showHeadings = groups.length > 1
 
   useLayoutEffect(() => {
     const node = listRef.current
     if (!node) return
-    motion.current?.cancel()
-    const reduced = prefersReducedMotion()
-    const shift = side === 'top' ? 'translateY(8px)' : 'translateY(-8px)'
-    const animation = node.animate(
-      open
-        ? reduced
-          ? [{ opacity: 0 }, { opacity: 1 }]
-          : [
-              { opacity: 0, transform: shift },
-              { opacity: 1, transform: 'none' },
-            ]
-        : reduced
-          ? [{ opacity: 1 }, { opacity: 0 }]
-          : [
-              { opacity: 1, transform: 'none' },
-              { opacity: 0, transform: shift },
-            ],
-      { duration: reduced ? 150 : open ? 180 : 160, easing: reduced ? 'ease' : EASE, fill: 'both' },
-    )
-    motion.current = animation
-    animation.onfinish = () => {
-      if (motion.current !== animation) return
-      if (open) animation.cancel()
-      else onExited()
-    }
+    const back = side === 'top' ? 1 : -1
+    animateSurface(node, {
+      open,
+      // As wide as the composer, so it only grows along the way it opens, and does not bounce.
+      from: `translateY(${back * 6}px) scale(1, 0.94)`,
+      to: `translateY(${back * 3}px) scale(1, 0.98)`,
+      duration: 220,
+      opacityDuration: 110,
+      easing: EASE_ENTER,
+      onClosed: onExited,
+    })
     // `onExited` closes over setState; re-running this effect would replay the open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, side])
@@ -126,10 +109,9 @@ export function SlashMenu({
                 }}
                 onClick={() => onChoose(item)}
                 className={cn(
-                  'menu-item-in relative z-1 flex h-8 cursor-default items-center gap-2 rounded-[calc(var(--radius-composer)-6px)] px-2.5 text-sm select-none',
+                  'relative z-1 flex h-8 cursor-default items-center gap-2 rounded-[calc(var(--radius-composer)-6px)] px-2.5 text-sm select-none',
                   item.disabledReason ? 'opacity-45' : undefined,
                 )}
-                style={current < 8 ? { animationDelay: `${current * 25}ms` } : undefined}
               >
                 <Icon className="size-[15px] shrink-0 text-foreground/70" aria-hidden="true" />
                 <span className="flex min-w-0 flex-1 items-baseline gap-2">

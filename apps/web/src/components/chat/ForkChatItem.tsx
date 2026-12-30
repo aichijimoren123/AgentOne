@@ -4,7 +4,7 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { useChat } from '@/state/chat-context'
 
 /**
- * "Fork chat" in a chat's More menu (the desktop header and the phone bar): a new chat with this one's history up
+ * "Fork chat" in the phone chat bar's More menu (a desktop forks from under a reply): a new chat with this one's history up
  * to its latest finished turn, opened at once. A refusal (nothing to fork yet) shows in the toast.
  */
 export function ForkChatItem({ className }: { className?: string }) {

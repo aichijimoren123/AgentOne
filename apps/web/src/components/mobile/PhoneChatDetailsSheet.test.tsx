@@ -102,16 +102,14 @@ function systemBackTo(state: Record<string, unknown> | null) {
   })
 }
 
-test('More lists View details first, then Rename, Fork chat, New chat, Side Chat, Tools, and Delete chat', async () => {
+test('More lists View details first, then Fork chat, New chat, Tools, and Delete chat', async () => {
   renderBar(inFolder)
   fireEvent.click(screen.getByRole('button', { name: 'More' }))
   await screen.findByRole('menuitem', { name: 'View details' })
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
     'View details',
-    'Rename',
     'Fork chat',
     'New chat',
-    'Side Chat',
     'Tools',
     'Delete chat',
   ])
@@ -182,12 +180,13 @@ test('Rename from the details is a page with Back; Save renames and returns to t
   expect(await screen.findByRole('dialog', { name: 'Details' })).toBeTruthy()
 })
 
-test('Rename straight from More is the sheet’s only page; an empty name is refused under the field', async () => {
+test('Rename is reached through the details, not More; an empty name is refused under the field', async () => {
   const { renameSession } = renderBar(inFolder)
-  await openMore('Rename')
+  await openMore('View details')
+  expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull()
+  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Rename' }))
   const page = await screen.findByRole('dialog', { name: 'Rename' })
-  expect(within(page).queryByRole('button', { name: 'Back' })).toBeNull()
-  expect(within(page).getByRole('button', { name: 'Close' })).toBeTruthy()
   fireEvent.change(within(page).getByRole('textbox', { name: 'Chat name' }), { target: { value: '   ' } })
   fireEvent.click(within(page).getByRole('button', { name: 'Save' }))
   expect(await within(page).findByText('Give the chat a name.')).toBeTruthy()

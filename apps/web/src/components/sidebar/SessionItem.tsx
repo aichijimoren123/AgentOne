@@ -175,7 +175,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
             <SessionActionItems
               session={session}
               onRename={startRename}
-              onToggleWake={() => void setSessionWake(session.id, !session.wakeEnabled).catch(() => {})}
+              onAllowWake={() => void setSessionWake(session.id, true).catch(() => {})}
               onDelete={() => setConfirmDelete(true)}
             />
           </DropdownMenuContent>
@@ -213,7 +213,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
                   session={session}
                   itemClassName="min-h-11"
                   onRename={startRename}
-                  onToggleWake={() => void setSessionWake(session.id, !session.wakeEnabled).catch(() => {})}
+                  onAllowWake={() => void setSessionWake(session.id, true).catch(() => {})}
                   onDelete={() => setConfirmDelete(true)}
                 />
               </ContextMenu.Popup>
