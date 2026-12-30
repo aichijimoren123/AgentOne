@@ -600,6 +600,42 @@ test('a link lost in the middle of an upload fails it at once', async () => {
   }
 }, 20_000)
 
+test('a link lost in the middle of a file sent in parts costs one part: the rest goes on once it is back', async () => {
+  const cookie = await pair()
+  const id = await joinAndConnect(cookie)
+  const base = `/api/terminals/${id}/uploads/parts`
+  const bytes = randomBytes(5 * 1024 * 1024)
+  const half = 2 * 1024 * 1024
+  const send = (path: string, offset: number, end: number) =>
+    fetch(`${hubUrl}${path}?offset=${offset}`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/octet-stream' },
+      body: bytes.subarray(offset, end),
+    })
+  const started = await call(base, cookie, { body: { name: 'demo.mp4', mimeType: 'video/mp4', size: bytes.length } })
+  expect(started.status).toBe(201)
+  const path = `${base}/${(await json(started)).id}`
+  expect(await json(await send(path, 0, half))).toMatchObject({ received: half, upload: null })
+
+  // The hub loses the terminal and comes back, as on a line that drops.
+  const port = server.port!
+  server.stop(true)
+  await until(
+    () => gateway.online(id),
+    (online) => !online,
+    'the hub to notice',
+  )
+  server = serve(port)
+  await until(() => gateway.online(id), Boolean, 'the link to come back')
+
+  expect(await json(await call(path, cookie))).toMatchObject({ received: half, upload: null })
+  const last = await json(await send(path, half, bytes.length))
+  expect(last).toMatchObject({ received: bytes.length, upload: { name: 'demo.mp4', mimeType: 'video/mp4' } })
+  const download = await call(`/api/terminals/${id}/attachments/${last.upload.id}`, cookie)
+  expect(Buffer.from(await download.arrayBuffer()).equals(bytes)).toBe(true)
+  expect((await call(`${path}?offset=x`, cookie, { method: 'POST' })).status).toBe(400)
+})
+
 test('an offline terminal answers 503, and the link comes back on its own when the hub returns', async () => {
   const cookie = await pair()
   const id = await joinAndConnect(cookie)

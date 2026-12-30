@@ -186,3 +186,54 @@ test('deleting a chat keeps the files it sent', async () => {
   expect(store.get(a.id)).toEqual(a)
   expect(existsSync(onDisk(a.id, 'a.txt'))).toBe(true)
 })
+
+test('a file in parts comes together whole, whatever is sent twice', async () => {
+  const started = store.begin({ name: '../旅行.mp4', mimeType: 'video/mp4', size: 10 })
+  expect(started).toEqual({ id: expect.stringMatching(/^att_/), received: 0, upload: null })
+  const { id } = started
+  const bytes = (text: string) => new TextEncoder().encode(text)
+  expect(await store.append(id, 0, bytes('0123'))).toEqual({ id, received: 4, upload: null })
+  // Its answer was lost, so it came again: left out, and the sender hears where to go on.
+  expect(await store.append(id, 0, bytes('0123'))).toEqual({ id, received: 4, upload: null })
+  // From past the end: something is missing in between.
+  expect(await store.append(id, 6, bytes('67'))).toEqual({ id, received: 4, upload: null })
+  expect(store.get(id)).toBeNull()
+
+  // The last part, twice at the same moment: one file, one row, the same answer.
+  const upload = { id, name: '旅行.mp4', size: 10, mimeType: 'video/mp4' }
+  const last = await Promise.all([store.append(id, 4, bytes('456789')), store.append(id, 4, bytes('456789'))])
+  expect(last).toEqual([
+    { id, received: 10, upload },
+    { id, received: 10, upload },
+  ])
+  expect(await store.append(id, 0, bytes(''))).toEqual({ id, received: 10, upload })
+  expect(readdirSync(join(dir, 'data', 'attachments', id))).toEqual(['旅行.mp4'])
+  expect(readFileSync(onDisk(id, '旅行.mp4'), 'utf8')).toBe('0123456789')
+  expect(db.query('SELECT sha256 FROM uploads').all()).toEqual([
+    { sha256: createHash('sha256').update('0123456789').digest('hex') },
+  ])
+})
+
+test('a file in parts goes on after the host restarts, and can be dropped on the way', async () => {
+  const { id } = store.begin({ name: 'a.mov', mimeType: 'video/quicktime', size: 4 })
+  await store.append(id, 0, new Uint8Array(3))
+  const restarted = createUploadStore(db, join(dir, 'data'), () => clock)
+  expect(await restarted.append(id, 0, new Uint8Array())).toEqual({ id, received: 3, upload: null })
+  expect((await restarted.append(id, 3, new Uint8Array(1))).upload).toMatchObject({ id, size: 4 })
+
+  const dropped = store.begin({ name: 'b.mov', mimeType: null, size: 4 })
+  store.discard(dropped.id)
+  expect(existsSync(join(dir, 'data', 'attachments', dropped.id))).toBe(false)
+  expect((await rejection(store.append(dropped.id, 0, new Uint8Array(1)))).status).toBe(404)
+  expect((await rejection(store.append('../etc', 0, new Uint8Array(1)))).status).toBe(404)
+})
+
+test('a file in parts keeps to its size and the limit', async () => {
+  const begin = (size: number) => rejection((async () => store.begin({ name: 'a', mimeType: null, size }))())
+  expect((await begin(MAX_UPLOAD_BYTES + 1)).status).toBe(413)
+  expect((await begin(0)).message).toBe('The file is empty.')
+  expect((await begin(Number.NaN)).status).toBe(400)
+  const { id } = store.begin({ name: 'a', mimeType: null, size: 2 })
+  expect((await rejection(store.append(id, 0, new Uint8Array(3)))).status).toBe(400)
+  expect(await store.append(id, 0, new Uint8Array())).toEqual({ id, received: 0, upload: null })
+})
