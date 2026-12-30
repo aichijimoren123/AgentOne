@@ -161,9 +161,7 @@ function DetailsPage({
       </PhoneGroup>
       {copied ? <PhoneFormNote tone="success">Copied the {copied}.</PhoneFormNote> : null}
       {worktree?.missing ? (
-        <PhoneFormNote tone="error">
-          The worktree folder is gone. Restore it from the notice above the composer.
-        </PhoneFormNote>
+        <PhoneFormNote tone="error">The worktree folder is gone. Your next message checks it out again.</PhoneFormNote>
       ) : null}
 
       <PhoneGroup title="Info">

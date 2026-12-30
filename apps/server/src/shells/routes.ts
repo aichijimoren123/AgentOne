@@ -12,7 +12,7 @@ const MAX_INPUT = 64 * 1024
  * Terminals in a project folder. Output streams as SSE and keystrokes come as small POSTs, so this
  * works through a hub's link unchanged. Named "shells" here because a hub's "terminals" are machines.
  */
-export function mountShellRoutes(app: App, { db, shells, streams }: Services) {
+export function mountShellRoutes(app: App, { db, hub, shells, streams }: Services) {
   app.get('/api/shells', (c) => c.json({ shells: shells.list(c.req.query('projectId') || undefined) }))
 
   app.post('/api/projects/:id/shells', async (c) => {
@@ -56,7 +56,12 @@ export function mountShellRoutes(app: App, { db, shells, streams }: Services) {
         try {
           const watch = shells.attach(id, since, (event) => send(event.type, event))
           snapshot = watch.replay
-          return watch.detach
+          // A worktree is in use while a browser shows a terminal in it.
+          hub.broadcast({ type: 'worktrees' })
+          return () => {
+            watch.detach()
+            hub.broadcast({ type: 'worktrees' })
+          }
         } catch {
           return () => {}
         }

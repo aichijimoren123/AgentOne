@@ -165,11 +165,13 @@ export type WorktreeEntry = {
   branch: string | null
   projectName: string | null
   sessions: { id: string; title: string }[]
-  /** On disk; null when it could not be measured. */
+  /** On disk; null until it is measured (a `worktrees` event follows). */
   bytes: number | null
   lastActiveAt: number
   /** A chat there is working, or one of its terminals is open: it cannot be released now. */
   inUse: boolean
+  /** Why the files of an already released folder could not be deleted. Absent for a worktree. */
+  stuck?: string
 }
 
 export type WorktreeOverview = {
@@ -670,7 +672,7 @@ export type GlobalEvent =
   | { type: 'terminals' }
   /** A terminal (shell) in a project opened, exited, or closed. */
   | { type: 'shells' }
-  /** A worktree was released (Settings → Worktrees). */
+  /** A worktree was released or measured, or a browser opened or left a terminal (Settings → Worktrees). */
   | { type: 'worktrees' }
 
 /** A chat's pull request on GitHub, read through GitHub's API with the token in Settings → GitHub (D18). */

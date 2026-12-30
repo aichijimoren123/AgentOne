@@ -1,7 +1,9 @@
 import type { Database } from 'bun:sqlite'
+import type { Hub } from '../events/hub.ts'
 import { getProject } from '../projects/project-store.ts'
+import { restoreWorktree } from '../projects/worktrees.ts'
 import type { ProjectDTO, SessionDTO } from '../types.ts'
-import { getSession } from './session-store.ts'
+import { getSession, getSessionWorktree, otherSessionsOnWorktree } from './session-store.ts'
 
 /**
  * Where a request about a project's files works: the project folder, or — when it names a chat — the
@@ -21,4 +23,19 @@ export function locateRoot(db: Database, projectId: string, sessionId: string | 
   const session = getSession(db, sessionId)
   if (!session || session.projectId !== project.id) return null
   return { project, session, root: session.workspacePath }
+}
+
+/**
+ * Checks a chat's worktree out again when its folder is gone (released, or removed by hand), so the chat can go on
+ * in it. Nothing happens to a chat whose folder is there. Throws a WorktreeError when it cannot come back.
+ */
+export function bringBackWorktree(db: Database, hub: Hub, session: SessionDTO): SessionDTO {
+  const worktree = session.worktree?.missing ? getSessionWorktree(db, session.id) : null
+  if (!worktree) return session
+  restoreWorktree({ ...worktree, projectPath: session.projectPath })
+  for (const id of [session.id, ...otherSessionsOnWorktree(db, worktree.root, session.id)]) {
+    const restored = getSession(db, id)
+    if (restored) hub.publish(id, { type: 'session', session: restored })
+  }
+  return getSession(db, session.id) ?? session
 }
