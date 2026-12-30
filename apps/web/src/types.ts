@@ -338,7 +338,8 @@ export type Attachment = {
 export type Upload = { id: string; name: string; size: number; mimeType: string }
 
 /**
- * A file picked in the composer. It uploads at once: `uploading`, then `done` (with `upload`) or `error`.
+ * A file picked in the composer. It uploads at once: `uploading`, then `done` (with `upload`) or `error`. One that
+ * failed on the way still has its `blob` and can be tried again.
  */
 export type FileDraft = {
   id: string
@@ -348,6 +349,12 @@ export type FileDraft = {
   state: 'uploading' | 'done' | 'error'
   upload: Upload | null
   error: string | null
+  /** The picked file, while it may still have to be sent. */
+  blob?: Blob | null
+  /** How much has gone out, 0 to 1. */
+  progress?: number
+  /** The connection is down; the upload goes on by itself when it is back. */
+  waiting?: boolean
 }
 
 /**

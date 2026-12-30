@@ -60,7 +60,7 @@ import { PHONE_MESSAGE_CLASS, phoneMessageA11y } from './phone-composer'
 import { PhoneComposerSurface, PhonePlusButton } from './PhoneComposerSurface'
 import { ComposerContext, ProjectLabel } from './ComposerContext'
 import { ContextMeter } from './ContextMeter'
-import { draftOfUpload, useFileDrafts } from './file-drafts'
+import { canRetryFile, draftOfUpload, useFileDrafts } from './file-drafts'
 import { canRetryImage, draftOfPicture, MAX_IMAGES, useImageDrafts } from './image-drafts'
 import { QueuedButton, QueueSheet } from './QueuedMessages'
 import { WorktreeLabel, WorktreeMissing } from './WorktreeChoice'
@@ -500,6 +500,10 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
     // Going without it would send a message that is missing a picture, with nothing to say so.
     if (images.some(canRetryImage)) {
       setErrorFor(targetKey, 'An image did not upload. Try it again or remove it.')
+      return
+    }
+    if (fileDrafts.files.some(canRetryFile)) {
+      setErrorFor(targetKey, 'A file did not upload. Try it again or remove it.')
       return
     }
     if (keyboard) markMessagePinFromKeyboard()
@@ -947,7 +951,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
                 ) : null}
                 {fileDrafts.files.length ? (
                   <div className="pb-2">
-                    <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} />
+                    <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} onRetry={fileDrafts.retry} />
                   </div>
                 ) : null}
               </>
@@ -1103,7 +1107,7 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
             {/* Block one, the text: 12px above and on the sides, 8px down to the controls. */}
             <div data-slot="composer-input-block" data-focus-text className="px-3 pt-3 mb-2">
               <DraftAttachments images={images} onRemove={imageDrafts.remove} onRetry={imageDrafts.retry} />
-              <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} />
+              <DraftFiles files={fileDrafts.files} onRemove={fileDrafts.remove} onRetry={fileDrafts.retry} />
 
               <textarea
                 // Remounted per chat, so switching puts the cursor here on fine pointers without an effect.

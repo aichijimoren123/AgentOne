@@ -59,6 +59,7 @@ import type {
 } from '@/types'
 import { deviceLabel } from '@/lib/device-label'
 import { ApiError, request, uploadBody } from './client'
+import { PART_BYTES, persist, readBytes, uploadInParts, type UploadOptions } from './resumable-upload'
 
 const json = (body: unknown) => JSON.stringify(body)
 
@@ -761,31 +762,59 @@ export function sendMessage(
   )
 }
 
-/** Uploads one file for a message: the raw bytes, its name in a header. It belongs to no chat until sent. */
-export async function uploadFile(file: Blob & { name?: string }) {
-  const payload = await request<{ upload: Upload }>(node('/api/uploads'), {
-    method: 'POST',
-    headers: {
-      'content-type': file.type || 'application/octet-stream',
-      'x-file-name': encodeURIComponent(file.name ?? ''),
-    },
-    body: file,
-  })
+/**
+ * Uploads one file for a message. It belongs to no chat until sent. A big one goes in parts, so a connection that
+ * drops costs little; a small one, or any for a host that takes no parts, is one request: the raw bytes, its name
+ * in a header. Either way it is tried again when the connection drops.
+ */
+export async function uploadFile(file: Blob, name: string, options: UploadOptions = {}): Promise<Upload> {
+  const base = node('/api/uploads')
+  if (file.size > PART_BYTES) {
+    const upload = await uploadInParts(base, file, name, options)
+    if (upload) return upload
+  }
+  const whole = () =>
+    request<{ upload: Upload }>(base, {
+      method: 'POST',
+      headers: {
+        'content-type': file.type || 'application/octet-stream',
+        'x-file-name': encodeURIComponent(name),
+      },
+      body: file,
+      signal: options.signal,
+    })
+  const payload = await persist(async () => {
+    try {
+      return await whole()
+    } catch (error) {
+      // It may be the file that is gone, not the connection: this says so.
+      if (error instanceof ApiError && error.status === 0) await readBytes(file)
+      throw error
+    }
+  }, options)
   return payload.upload
 }
 
 /**
  * Uploads one image for a message, with its progress. `upload` is null when this host cannot take an image by id
- * (it runs a version from before that): the caller sends the bytes inside the message instead.
+ * (it runs a version from before that): the caller sends the bytes inside the message instead. A big one goes in
+ * parts, like a file.
  */
 export async function uploadImage(
   image: Blob,
   name: string,
-  options: { signal?: AbortSignal; onProgress?: (fraction: number) => void } = {},
+  options: UploadOptions = {},
 ): Promise<{ upload: Upload | null; timing: string | null }> {
+  const base = node('/api/uploads')
+  if (image.size > PART_BYTES) {
+    // A host that takes parts takes images by id: that came first.
+    const upload = await uploadInParts(base, image, name, options)
+    if (upload) return { upload, timing: null }
+  }
   try {
-    const { data, timing } = await uploadBody<{ upload: Upload; images?: boolean }>(node('/api/uploads'), image, {
-      ...options,
+    const { data, timing } = await uploadBody<{ upload: Upload; images?: boolean }>(base, image, {
+      signal: options.signal,
+      onProgress: options.onProgress,
       headers: { 'content-type': image.type, 'x-file-name': encodeURIComponent(name) },
     })
     if (data.images) return { upload: data.upload, timing }

@@ -222,3 +222,24 @@ test('too many or too big files are stopped before they upload', async () => {
   expect(calls.filter((call) => call.url === '/api/uploads')).toHaveLength(7)
   expect(document.body.textContent).toContain('Attach at most 8 files.')
 })
+
+test('a file that did not upload holds the message until it is tried again', async () => {
+  const { sendMessage } = renderComposer()
+  fireEvent.change(message(), { target: { value: 'Look' } })
+  failUploads = true
+  pick('files', [new File(['v'], 'v.mp4', { type: 'video/mp4' })])
+  await settle()
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+  await settle()
+  expect(sendMessage).not.toHaveBeenCalled()
+  expect(document.body.textContent).toContain('A file did not upload. Try it again or remove it.')
+
+  failUploads = false
+  fireEvent.click(screen.getByRole('button', { name: 'Try uploading v.mp4 again' }))
+  await settle()
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+  await settle()
+  expect((sendMessage.mock.calls[0] as unknown[])[3]).toEqual([
+    { id: 'att_1', name: 'v.mp4', size: 1, mimeType: 'video/mp4' },
+  ])
+})

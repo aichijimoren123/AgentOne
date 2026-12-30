@@ -12,7 +12,7 @@ import type { ApprovalMode, AttachmentDTO } from '../types.ts'
 import { formatFooter, type FooterEntry } from './attachment-footer.ts'
 import { isImageType, MAX_IMAGES } from './attachments.ts'
 import { createUploadedImages, type ShownImage } from './uploaded-images.ts'
-import type { UploadDTO } from './uploads.ts'
+import { MAX_PART_BYTES, type UploadDTO } from './uploads.ts'
 import { placeInWorkspace } from './workspace-attachments.ts'
 import {
   HistoryCursorError,
@@ -402,7 +402,40 @@ export function mountChatRoutes(
     return c.json({ upload, images: true }, 201)
   })
 
-  /** Removes a file from the composer before it was sent. A sent file stays: 409. */
+  /**
+   * A file in parts (docs/plan/file-attachments.md §11): this starts it, `parts/:id?offset=` takes the bytes from
+   * there on and answers with how much is here, and `GET parts/:id` only asks, to go on after a dropped connection.
+   * The part that completes the file answers with its `upload`, the same as `POST /api/uploads`.
+   */
+  app.post('/api/uploads/parts', async (c) => {
+    const body = await readJson(c)
+    const started = uploads.begin({
+      name: typeof body?.name === 'string' ? body.name : '',
+      mimeType: typeof body?.mimeType === 'string' ? body.mimeType : null,
+      size: typeof body?.size === 'number' ? body.size : NaN,
+    })
+    return c.json(started, 201)
+  })
+
+  app.get('/api/uploads/parts/:id', async (c) => takePart(c.req.param('id'), 0, new Uint8Array()))
+
+  app.post('/api/uploads/parts/:id', async (c) => {
+    const offset = c.req.query('offset') ?? ''
+    if (!/^\d+$/.test(offset)) return c.json({ error: 'offset must be a number of bytes.' }, 400)
+    const tooBig = () => c.json({ error: 'That part is too large.' }, 413)
+    if (Number(c.req.header('content-length') ?? 0) > MAX_PART_BYTES) return tooBig()
+    const bytes = new Uint8Array(await c.req.arrayBuffer())
+    if (bytes.byteLength > MAX_PART_BYTES) return tooBig()
+    return takePart(c.req.param('id'), Number(offset), bytes)
+  })
+
+  async function takePart(id: string, offset: number, bytes: Uint8Array) {
+    const status = await uploads.append(id, offset, bytes)
+    if (status.upload) uploadedImages.prepare(id)
+    return Response.json({ ...status, images: true })
+  }
+
+  /** Removes a file from the composer before it was sent, or while it is on its way. A sent file stays: 409. */
   app.delete('/api/uploads/:id', (c) => {
     uploads.discard(c.req.param('id'))
     return c.json({ ok: true })
