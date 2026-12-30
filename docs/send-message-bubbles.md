@@ -152,7 +152,7 @@ bun run dev
 
 规则预检（`apps/server/src/wake-policy.ts`）已实装。规则只能拦下或推迟事件，不能替模型决定发言，在判断前和发言前各检查一次：
 
-- **总开关**（设置页“Background updates”）和**按会话静音**（侧边栏会话菜单，`sessions.wake_enabled`）：关闭时事件照常记录，直接标为 `suppressed`，不调用模型。
+- **总开关**（设置页“Background updates”）和**按会话静音**（`sessions.wake_enabled`；侧边栏会话菜单不再提供静音，只给已静音的会话留了 “Allow background updates”）：关闭时事件照常记录，直接标为 `suppressed`，不调用模型。
 - **免打扰时段**：按 IANA 时区的 `HH:MM` 区间，可跨午夜，默认关闭。时段内事件回到 `pending`，带 `hold = 'quiet-hours'`，`available_at` 推到时段结束，结束后合并成一批处理；过期的照常过期。
 - **频率预算**：每会话滚动 1 小时（默认 3 次）、全部会话滚动 24 小时（默认 20 次），按批次计数，计入已通知和正在发言的批次。超出时推迟到最早一次移出窗口，`hold` 为 `chat-limit` 或 `daily-limit`。
 - 推迟不算重试次数。修改规则或会话开关后立即重新检查被推迟的事件。

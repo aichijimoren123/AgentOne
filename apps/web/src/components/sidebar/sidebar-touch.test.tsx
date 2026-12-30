@@ -114,7 +114,7 @@ test('touch hides the overflow menu and a long-press opens the same actions with
   dispatchTouch(row, 'touchstart', 8, 12)
   await actWait(560)
   expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeTruthy()
-  expect(screen.getByRole('menuitem', { name: 'Mute background updates' })).toBeTruthy()
+  expect(screen.queryByRole('menuitem', { name: /background updates/ })).toBeNull()
   expect(screen.getByRole('menuitem', { name: 'Delete chat' })).toBeTruthy()
 
   const select = row.querySelector('button')

@@ -70,5 +70,23 @@ test('a phone session row keeps a 44px actions button and still opens on long-pr
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 560))
   })
-  expect(screen.getByRole('menuitem', { name: 'Mute background updates' })).toBeTruthy()
+  expect(screen.getByRole('menuitem', { name: 'Delete chat' })).toBeTruthy()
+  expect(screen.queryByRole('menuitem', { name: /background updates/ })).toBeNull()
+})
+
+test('a chat muted earlier can still allow background updates', async () => {
+  const setSessionWake = mock(async (_id: string, _enabled: boolean) => {})
+  render(
+    <ChatContext.Provider value={{ unreadIds: new Set<string>(), setSessionWake } as unknown as ChatContextValue}>
+      <MobileSessionRow
+        session={{ ...session, wakeEnabled: false }}
+        now={session.updatedAt + 60_000}
+        active={false}
+        onSelect={() => {}}
+      />
+    </ChatContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Rename me' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Allow background updates' }))
+  expect(setSessionWake).toHaveBeenCalledWith('s1', true)
 })

@@ -55,8 +55,8 @@ export function MobileSessionRow({ session, now, active, inset = false, onSelect
     await renameSession(session.id, next).catch(() => {})
   }
 
-  function toggleWake() {
-    void setSessionWake(session.id, !session.wakeEnabled).catch(() => {})
+  function allowWake() {
+    void setSessionWake(session.id, true).catch(() => {})
   }
 
   if (editing) {
@@ -94,7 +94,7 @@ export function MobileSessionRow({ session, now, active, inset = false, onSelect
         session={session}
         itemClassName="min-h-11"
         onRename={startRename}
-        onToggleWake={toggleWake}
+        onAllowWake={allowWake}
         onDelete={() => setConfirmDelete(true)}
       />
     )
