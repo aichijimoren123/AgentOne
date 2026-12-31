@@ -88,8 +88,10 @@ export function SendStopButton({
         className,
         // Clip the slide to the circle. The travel is 8px, inside the 32px / 24px button.
         'overflow-hidden',
-        // Phones: X's blue, and the same blue at half with nothing to send. Desktop keeps the ink.
-        phone && 'bg-send text-white hover:bg-send active:bg-send/70 active:duration-0',
+        // Phones: X's blue, and the same blue at half with nothing to send. It grows under a finger, so it does not
+        // also drop the button's 1px. Desktop keeps the ink.
+        phone &&
+          'press-grow bg-send text-white hover:bg-send active:bg-send/70 active:not-aria-[haspopup]:translate-y-0',
         showStop
           ? 'disabled:opacity-40'
           : phone

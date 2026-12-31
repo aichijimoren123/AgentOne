@@ -30,10 +30,10 @@ type ModelPickerProps = {
 
 // Let the model name give up space before the permission state or send action does.
 const triggerClass = cn(pickerClass, 'min-w-0 max-w-72 shrink')
-/** On a phone it takes the press wash, and keeps it while its sheet is open. */
+/** On a phone it grows a little and takes the press wash, and keeps the wash while its sheet is open. */
 const phoneTriggerClass = cn(
   triggerClass,
-  'active:bg-foreground/12 active:text-foreground active:duration-0 aria-expanded:bg-foreground/12',
+  'press-grow [--press-scale:1.05] active:bg-foreground/12 active:text-foreground aria-expanded:bg-foreground/12',
 )
 
 type ModelDisplay = {
