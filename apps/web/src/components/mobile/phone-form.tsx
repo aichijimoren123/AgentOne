@@ -379,7 +379,7 @@ export function PhoneConfirmSheet({
           className="fixed inset-0 z-50 bg-black/35 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0"
         />
         <AlertDialog.Popup className="fixed inset-x-2 bottom-[max(0.5rem,env(safe-area-inset-bottom,0px))] z-50 flex flex-col gap-2 outline-none transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:translate-y-[110%] data-starting-style:translate-y-[110%] motion-reduce:transition-none">
-          <div className="overflow-hidden rounded-[14px] bg-card">
+          <div className="overflow-hidden rounded-[14px] bg-popover">
             <AlertDialog.Description className="border-b border-border-subtle px-4 py-3.5 text-center text-footnote text-muted-foreground">
               {message}
             </AlertDialog.Description>
@@ -392,7 +392,7 @@ export function PhoneConfirmSheet({
               {action}
             </button>
           </div>
-          <AlertDialog.Close className="flex h-14 w-full items-center justify-center rounded-[14px] bg-card text-title-3 font-semibold text-accent-blue transition-colors active:bg-foreground/12 active:duration-0">
+          <AlertDialog.Close className="flex h-14 w-full items-center justify-center rounded-[14px] bg-popover text-title-3 font-semibold text-accent-blue transition-colors active:bg-foreground/12 active:duration-0">
             Cancel
           </AlertDialog.Close>
         </AlertDialog.Popup>

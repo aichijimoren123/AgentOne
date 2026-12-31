@@ -415,6 +415,12 @@
   --faint: rgb(237 237 239 / 0.28);
   --status-offline: #f0628a;
 }
+/* A dark sheet floats over a dimmed page, so on the page's own near-black it had no edge. The grouped background
+   and the cards on it each go up a step, as iOS raises its grouped colors inside a sheet. */
+.dark [data-phone-sheet][data-surface='grouped'] {
+  --grouped: #161618;
+  --card: #242427;
+}
 
 /* Phones: the whole ladder one step lighter (400 / 500 / 600), the way iOS sets body text. Phone sizes are
    already larger (15px rows, 16px fields), so the desktop's 450 read heavy there. The gaps between steps stay
@@ -694,6 +700,22 @@ html.dark[data-contrast='more'] {
 .phone-composer-glass[data-expanded='false'] {
   border-color: var(--composer-glass-edge);
   background-color: var(--composer-glass);
+}
+/* The press wash over the whole card, under its content: a finger on the shut row, or on the message of an open card
+   that is not being typed in. Once it is, a tap only moves the caret. The circles and pickers have their own. */
+.phone-composer-glass > [data-composer-press] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--foreground) 12%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+.phone-composer-glass:is(:has([data-new-chat-bar]:active), :has([data-slot='composer-input']:active):not(:focus-within))
+  > [data-composer-press] {
+  opacity: 1;
+  transition-duration: 0ms;
 }
 html[data-contrast='more'] .phone-composer-glass {
   --composer-glass: var(--composer);

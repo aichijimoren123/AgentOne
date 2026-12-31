@@ -280,6 +280,8 @@ export function AppShell() {
     [clearPanelTimers, computeTargetPanelWidth],
   )
 
+  const collapsePanel = useCallback(() => setDesktopPanelOpen(false, 'pointer'), [setDesktopPanelOpen])
+
   const toggleMaximizePanel = useCallback(() => {
     if (!desktopPanelRef.current) return
     clearPanelTimers()
@@ -554,7 +556,7 @@ export function AppShell() {
                   isDesktop
                   maximized={maximized}
                   onToggleMaximize={toggleMaximizePanel}
-                  onCollapse={() => setDesktopPanelOpen(false, 'pointer')}
+                  onCollapse={collapsePanel}
                 />
               </div>
             ) : null}

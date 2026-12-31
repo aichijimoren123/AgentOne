@@ -30,6 +30,11 @@ type ModelPickerProps = {
 
 // Let the model name give up space before the permission state or send action does.
 const triggerClass = cn(pickerClass, 'min-w-0 max-w-72 shrink')
+/** On a phone it takes the press wash, and keeps it while its sheet is open. */
+const phoneTriggerClass = cn(
+  triggerClass,
+  'active:bg-foreground/12 active:text-foreground active:duration-0 aria-expanded:bg-foreground/12',
+)
 
 type ModelDisplay = {
   /** Base model title, rendered dark (e.g. "Claude Opus 4.7", "Grok 4.7", "GPT-5.6 Sol"). */
@@ -647,7 +652,7 @@ function ModelSheet({
         aria-label={`Model: ${current.name}${effort ? `, effort ${thinkingLabel(effort)}` : ''}${fullAccess ? ', Full access' : ''}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className={triggerClass}
+        className={phoneTriggerClass}
         onClick={() => onOpenChange(true)}
       >
         {fullAccess ? <ShieldAlert className="size-3.5 shrink-0 text-destructive" aria-hidden="true" /> : null}

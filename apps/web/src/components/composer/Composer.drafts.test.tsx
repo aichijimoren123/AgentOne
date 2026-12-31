@@ -343,3 +343,24 @@ test('a chat whose worktree was released takes a message: sending it brings the 
   await settle()
   expect(sendMessage).toHaveBeenCalledTimes(1)
 })
+
+test('a token in the reply does not redraw the box, and a queued message still shows', () => {
+  let reads = 0
+  const models: ChatContextValue['models'] = [{ id: 'm1', name: 'Model One', provider: 'p', images: true }]
+  // The box looks its model up each time it draws.
+  models.find = ((...args: Parameters<typeof models.find>) => {
+    reads += 1
+    return Array.prototype.find.apply(models, args)
+  }) as typeof models.find
+  const chat = makeChat('s1', { models, isWorking: true })
+  const app = render(wrap(chat))
+  const drawn = reads
+  expect(drawn).toBeGreaterThan(0)
+  const reply = { id: 'r', role: 'assistant', content: 'token', status: 'streaming', attachments: [] }
+  app.rerender(wrap({ ...chat, messages: [reply] as unknown as ChatContextValue['messages'] }))
+  expect(reads).toBe(drawn)
+  const waiting = { id: 'q', role: 'user', content: 'Next', status: 'pending', queued: 'followUp', attachments: [] }
+  app.rerender(wrap({ ...chat, messages: [reply, waiting] as unknown as ChatContextValue['messages'] }))
+  expect(reads).toBe(drawn)
+  expect(screen.getByRole('button', { name: 'Queued, 1 message' })).toBeTruthy()
+})

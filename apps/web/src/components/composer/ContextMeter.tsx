@@ -191,7 +191,7 @@ export function ContextMeter({ usage, modelName, compactDisabledReason, onCompac
   )
   const trigger = cn(
     'relative inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-(--radius-control) px-1.5 text-subhead text-foreground/75 transition-colors md:h-6 md:min-w-6 md:text-[13px]',
-    'hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground',
+    'hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground max-md:aria-expanded:bg-foreground/12',
     'active:bg-foreground/12 active:duration-0 after:absolute after:-inset-1.5 md:after:hidden',
     level === 'high' && 'text-warning-strong',
     level === 'full' && 'text-destructive',
