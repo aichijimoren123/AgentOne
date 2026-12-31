@@ -246,6 +246,8 @@
   --ease-bounce-soft: cubic-bezier(0.2, 1.25, 0.35, 1);
   --ease-dialog: cubic-bezier(0.18, 1.32, 0.32, 1);
   --ease-leave: cubic-bezier(0.4, 0, 1, 1);
+  /* A pressed control letting go: past its size by a quarter of the change, which is a pixel or less. */
+  --ease-release: cubic-bezier(0.2, 2, 0.35, 1);
   --duration-leave: 150ms;
 
   /* "The Quiet Workbench": a flat #fafafa tray holding white vessels. Every neutral that sits over more than one
@@ -701,6 +703,49 @@ html.dark[data-contrast='more'] {
   border-color: var(--composer-glass-edge);
   background-color: var(--composer-glass);
 }
+/* A phone control that grows a little under the finger and springs back, as iOS controls do (DESIGN.md → Touch). The
+   larger it is, the less it grows: set `--press-scale`. `scale` leaves `transform` and the layout alone, and a quick tap
+   turns back from wherever it got to. The color still lands at once. Unlayered, so it wins over `transition-colors`. */
+.press-grow {
+  transition:
+    scale 320ms var(--ease-release),
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.press-grow:active {
+  scale: var(--press-scale, 1.1);
+  transition:
+    scale 120ms var(--ease-enter),
+    background-color 0ms,
+    color 0ms;
+}
+/* The shut row is nearly as wide as the screen, so it only just grows. Open, the card holds text and stays put. */
+.phone-composer-glass {
+  transition:
+    border-radius var(--composer-expand-ms, 300ms) var(--ease-continuity),
+    box-shadow var(--composer-expand-ms, 300ms) var(--ease-continuity),
+    scale 320ms var(--ease-release);
+}
+.phone-composer-glass:has([data-new-chat-bar]:active) {
+  scale: 1.015;
+  transition: scale 120ms var(--ease-enter);
+}
+@media (prefers-reduced-motion: reduce) {
+  .press-grow {
+    transition:
+      background-color 150ms ease,
+      color 150ms ease;
+  }
+  .phone-composer-glass {
+    transition: none;
+  }
+  .press-grow:active,
+  .phone-composer-glass:has([data-new-chat-bar]:active) {
+    scale: none;
+    transition: none;
+  }
+}
+
 /* The press wash over the whole card, under its content: a finger on the shut row, or on the message of an open card
    that is not being typed in. Once it is, a tap only moves the caret. The circles and pickers have their own. */
 .phone-composer-glass > [data-composer-press] {

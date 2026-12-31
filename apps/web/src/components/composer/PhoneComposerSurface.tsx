@@ -49,8 +49,9 @@ export function PhoneComposerSurface({
       className={cn(
         // Shut, the radius is half the 50px pill; open, 24px, concentric with the 32px circles 8px in (16 + 8).
         // No panning from the card: with the keyboard up, iOS would drag the whole page by it.
-        // Frosted glass in both states (index.css): what scrolls under the card shows through it, blurred.
-        'phone-composer-glass relative isolate touch-pinch-zoom overflow-hidden transition-[border-radius,box-shadow] duration-(--composer-expand-ms,300ms) ease-(--ease-continuity) motion-reduce:transition-none',
+        // Frosted glass in both states (index.css): what scrolls under the card shows through it, blurred. Its
+        // transitions are there too, with the shut row's growth under a finger.
+        'phone-composer-glass relative isolate touch-pinch-zoom overflow-hidden',
         expanded
           ? 'smooth-surface p-px rounded-[24px] shadow-(--shadow-composer) [--smooth-r:24px]'
           : 'rounded-[25px] border',
@@ -132,7 +133,7 @@ export function PhonePlusButton({
       aria-label={label}
       {...props}
       className={cn(
-        'relative flex size-8 shrink-0 items-center justify-center rounded-full bg-control-fill text-muted-foreground transition-colors after:absolute after:-inset-1.5 active:bg-foreground/20 active:duration-0 aria-expanded:bg-foreground/20',
+        'press-grow relative flex size-8 shrink-0 items-center justify-center rounded-full bg-control-fill text-muted-foreground after:absolute after:-inset-1.5 active:bg-foreground/20 aria-expanded:bg-foreground/20',
         className,
       )}
     >
