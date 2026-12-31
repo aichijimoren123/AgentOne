@@ -17,6 +17,8 @@ export const CLOSE_REPLACED = 4409
 
 /** Bytes per body chunk frame. */
 export const CHUNK_BYTES = 256 * 1024
+/** The same for a request's body: small enough that the progress of a screenshot still moves (`upload-progress`). */
+export const BODY_CHUNK_BYTES = 64 * 1024
 /** Minimum buffered response size before gzip compression over the link. */
 export const GZIP_MIN_BYTES = 1024
 /** Maximum concurrent requests in flight per terminal link (overload backpressure). */
@@ -29,7 +31,7 @@ export const BODY_WINDOW_BYTES = 1024 * 1024
 /** Maximum forwarded request body size. */
 export const MAX_REQUEST_BODY = 64 * 1024 * 1024
 
-export const LINK_CAPS = ['bin', 'gzip'] as const
+export const LINK_CAPS = ['bin', 'gzip', 'upload-progress'] as const
 export type LinkCap = (typeof LINK_CAPS)[number]
 
 /** Binary frame tags. */
@@ -49,6 +51,7 @@ export const FORWARDED_REQUEST_HEADERS = [
   'x-github-event',
   'x-github-delivery',
   'x-file-name',
+  'x-upload-progress-id',
   'user-agent',
 ]
 
@@ -75,6 +78,8 @@ export type HubFrame =
 
 export type TerminalFrame =
   | { t: 'hello'; label: string; platform: string; version: string; caps?: LinkCap[] }
+  /** How much of a request's body has arrived. Only for a request with an `x-upload-progress-id`. */
+  | { t: 'upload-progress'; id: string; received: number }
   | { t: 'res'; id: string; status: number; headers: Headers_; enc?: 'gzip' }
   | { t: 'chunk'; id: string; data: string }
   | { t: 'end'; id: string; error?: string }
@@ -127,13 +132,6 @@ export function decodeBinaryFrame(
   if (bytes.length < 2 + idLen) return null
   const id = Buffer.from(bytes.buffer, bytes.byteOffset + 2, idLen).toString('ascii')
   return { kind, id, payload: bytes.subarray(2 + idLen) }
-}
-
-/** Splits bytes into base64 chunks of at most CHUNK_BYTES each (legacy fallback). */
-export function* base64Chunks(bytes: Uint8Array) {
-  for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
-    yield Buffer.from(bytes.subarray(offset, offset + CHUNK_BYTES)).toString('base64')
-  }
 }
 
 /** True for non-streaming text/JSON responses that shrink dramatically under gzip over WAN links. */

@@ -1,3 +1,5 @@
+import { localId } from '@/lib/id'
+
 export class ApiError extends Error {
   readonly status: number
 
@@ -72,11 +74,22 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
+/** Bodies a terminal reports on, by the id each was sent with. */
+const reported = new Map<string, (received: number) => void>()
+
+/** The hub's `upload-progress` event: how many bytes of a body the terminal has. */
+export function uploadReceived({ id, received }: { id: string; received: number }) {
+  reported.get(id)?.(received)
+}
+
 /**
  * Sends one body and reports how much of it has gone out, which `fetch` cannot. Failures read like `request`'s;
- * aborting `signal` rejects with an `AbortError`. `onProgress` covers the way to the server this page came from:
- * behind a hub, 1 means the hub has it, not yet the host. `timing` is the response's `Server-Timing`. With `stallMs`,
- * a request that nothing happens on for that long fails as if its connection had dropped.
+ * aborting `signal` rejects with an `AbortError`. `timing` is the response's `Server-Timing`. With `stallMs`, a
+ * request that nothing happens on for that long fails as if its connection had dropped.
+ *
+ * `onProgress` covers the way to the server this page came from. Behind a hub the bytes cross two lines at once,
+ * browser to hub and hub to terminal: with `reports`, the terminal says what it has, and each line is half of the
+ * progress. Its last report is left out, since only the answer says that the bytes are saved.
  */
 export function uploadBody<T>(
   path: string,
@@ -86,9 +99,11 @@ export function uploadBody<T>(
     signal?: AbortSignal
     onProgress?: (fraction: number) => void
     stallMs?: number
+    reports?: boolean
   } = {},
 ): Promise<{ data: T; timing: string | null }> {
-  const { headers = {}, signal, onProgress, stallMs } = options
+  const { headers = {}, signal, onProgress, stallMs, reports } = options
+  const id = reports ? localId('up') : null
   return new Promise((resolve, reject) => {
     const aborted = () => reject(new DOMException('The upload was cancelled.', 'AbortError'))
     if (signal?.aborted) return aborted()
@@ -108,9 +123,22 @@ export function uploadBody<T>(
     xhr.open('POST', path)
     xhr.withCredentials = true
     for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value)
-    xhr.upload.onprogress = (event) => {
+    let sent = 0
+    let received = 0
+    const report = () => {
       moving()
-      if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total)
+      onProgress?.(id ? (sent + received) / 2 : sent)
+    }
+    if (id) {
+      xhr.setRequestHeader('x-upload-progress-id', id)
+      reported.set(id, (bytes) => {
+        if (bytes < body.size) received = bytes / body.size
+        report()
+      })
+    }
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) sent = event.loaded / event.total
+      report()
     }
     xhr.onload = () => {
       const data = parseJson(xhr.responseText)
@@ -125,6 +153,7 @@ export function uploadBody<T>(
     xhr.onabort = aborted
     xhr.onloadend = () => {
       clearTimeout(stall)
+      if (id) reported.delete(id)
       signal?.removeEventListener('abort', abort)
     }
     signal?.addEventListener('abort', abort, { once: true })

@@ -14,12 +14,11 @@ import { hashesEqual, sha256 } from '../db/ids.ts'
 import { openHubDatabase } from '../db/database.ts'
 import { readJsonBody } from '../http/body.ts'
 import { allowedOrigins } from '../http/ports.ts'
-import { createHub } from '../events/hub.ts'
+import { createHub, createRooms } from '../events/hub.ts'
 import {
-  base64Chunks,
   BIN_BODY,
   BIN_CHUNK,
-  CHUNK_BYTES,
+  BODY_CHUNK_BYTES,
   CLOSE_REMOVED,
   CLOSE_REPLACED,
   decodeBinaryFrame,
@@ -121,6 +120,8 @@ type LinkData = { terminalId: string }
 type Pending = {
   /** Resolves the browser's response (the head). Later calls do nothing. */
   head: (response: Response) => void
+  /** The terminal has this much of the body: tells the browser session that sent it, if it asked. */
+  received: (bytes: number) => void
   /** The response body, once the head arrived. */
   controller: ReadableStreamDefaultController<Uint8Array> | null
   /** The browser went away (or the hub gave up): tell the terminal to stop. */
@@ -149,7 +150,7 @@ type JoinRequest = {
   approved: { terminalId: string; token: string } | null
 }
 
-export type TerminalDTO = TerminalRecord & { online: boolean }
+export type TerminalDTO = TerminalRecord & { online: boolean; uploadProgress?: boolean }
 
 /** The terminal route the provider's redirect after an MCP sign-in reaches (`MCP_OAUTH_CALLBACK_PATH` there). */
 const MCP_CALLBACK_REST = '/plugins/mcp/oauth/callback'
@@ -164,6 +165,8 @@ function isPublicTerminalPath(path: string) {
 export function createGateway(options: GatewayOptions) {
   const db = openHubDatabase(options.dataDir)
   const events = createHub()
+  /** Per browser session: how much of its uploads the terminals have. */
+  const uploads = createRooms<{ type: 'upload-progress'; id: string; received: number }>()
   const pusher = createPusher({ db, subject: deskEnv().AGENT_DESK_PUSH_SUBJECT })
   // Accounts live here, so their GitHub links do; hosts get the token on the requests that read GitHub.
   const githubAccounts = createGitHubAccounts({
@@ -181,7 +184,10 @@ export function createGateway(options: GatewayOptions) {
 
   const terminalsChanged = () => events.broadcast({ type: 'terminals' })
   const terminals = (userId: string): TerminalDTO[] =>
-    listTerminals(db, userId).map((terminal) => ({ ...terminal, online: links.has(terminal.id) }))
+    listTerminals(db, userId).map((terminal) => {
+      const link = links.get(terminal.id)
+      return { ...terminal, online: Boolean(link), uploadProgress: link?.caps.has('upload-progress') }
+    })
 
   function trackStream(sessionId: string | null, close: () => void) {
     if (!sessionId) return () => {}
@@ -209,16 +215,19 @@ export function createGateway(options: GatewayOptions) {
   }
 
   /**
-   * Sends a request body no faster than the terminal takes it. False when it could not all be sent. Stops when the
-   * request is over early (cancelled, or refused by the terminal).
+   * Passes a request body on while it comes in, no faster than the terminal takes it. False when it could not all be
+   * sent. Stops when the request is over early (cancelled, or refused by the terminal). Throws when the browser goes
+   * away halfway: the terminal must not take what it has for the whole.
    */
-  async function sendBody(link: Link, id: string, bytes: Uint8Array): Promise<boolean> {
-    const frames = link.caps.has('bin') ? binaryBody(id, bytes) : legacyBody(id, bytes)
-    for (const frame of frames) {
+  async function sendBody(link: Link, id: string, body: ReadableStream<Uint8Array>): Promise<boolean> {
+    for await (const block of blocks(body)) {
       while (link.ws.readyState === WebSocket.OPEN && link.ws.getBufferedAmount() > BODY_WINDOW_BYTES) {
         await new Promise<void>((resume) => link.waiting.add(resume))
       }
       if (!link.pending.has(id)) return true
+      const frame = link.caps.has('bin')
+        ? encodeBinaryFrame(BIN_BODY, id, block)
+        : encodeFrame({ t: 'body', id, data: Buffer.from(block).toString('base64') })
       try {
         if (link.ws.send(frame) === 0) return false
       } catch {
@@ -266,19 +275,18 @@ export function createGateway(options: GatewayOptions) {
     if (!links.has(terminalId)) return Response.json({ error: `${terminal.label} is offline.` }, 503)
 
     const startedAt = performance.now()
-    let body: Uint8Array | null = null
-    if (request.method !== 'GET' && request.method !== 'HEAD') {
-      body = new Uint8Array(await request.arrayBuffer())
-      if (body.length > MAX_REQUEST_BODY) return Response.json({ error: 'That request is too large.' }, 413)
-      if (body.length === 0) body = null
+    let receivedAt = startedAt
+    const { body } = request
+    // One that does not say its size is counted, and refused, by the terminal.
+    if (Number(request.headers.get('content-length')) > MAX_REQUEST_BODY) {
+      return Response.json({ error: 'That request is too large.' }, 413)
     }
-    const receivedAt = performance.now()
-    if (request.signal.aborted) return Response.json({ error: 'The request was cancelled.' }, 499)
     // The account's GitHub token, only on requests that read GitHub and never kept by the host
     // (docs/plan/github.md §4.4). Read before the link is checked again: renewing it may wait on GitHub.
     const account = userId && readsGitHub(path) ? await githubAccounts.token(userId).catch(() => null) : null
+    if (request.signal.aborted) return Response.json({ error: 'The request was cancelled.' }, 499)
 
-    // Re-read after awaiting request body: the terminal may have disconnected or reconnected meanwhile.
+    // Re-read after waiting for the token: the terminal may have disconnected or reconnected meanwhile.
     const link = links.get(terminalId)
     if (!link) return Response.json({ error: `${terminal.label} is offline.` }, 503)
     if (link.pending.size >= MAX_INFLIGHT) {
@@ -298,6 +306,7 @@ export function createGateway(options: GatewayOptions) {
     if (device) headers[DEVICE_HEADER] = encodeDevice(device)
     if (account) headers[GITHUB_HEADER] = encodeAccountToken({ ...account, installUrl: githubAccounts.installUrl() })
 
+    const progressId = request.headers.get('x-upload-progress-id')
     const id = randomBytes(9).toString('base64url')
     const response = await new Promise<Response>((resolveResponse) => {
       let answered = false
@@ -320,6 +329,10 @@ export function createGateway(options: GatewayOptions) {
           clearTimeout(timer)
           resolveResponse(response)
         },
+        received: (bytes) => {
+          if (device && progressId)
+            uploads.publish(device.id, { type: 'upload-progress', id: progressId, received: bytes })
+        },
         settle: () => {
           if (!link.pending.delete(id)) return false
           clearTimeout(timer)
@@ -340,10 +353,16 @@ export function createGateway(options: GatewayOptions) {
       const offline = () => finish(pending, { message: `${terminal.label} went offline.`, status: 502 })
       if (!send(link, { t: 'req', id, method: request.method, path, headers, hasBody: body !== null })) offline()
       else if (!body) awaitHead()
-      else void sendBody(link, id, body).then((sent) => (sent ? awaitHead() : offline()))
+      else {
+        void sendBody(link, id, body).then((sent) => {
+          receivedAt = performance.now()
+          if (sent) awaitHead()
+          else offline()
+        }, pending.cancel)
+      }
     })
-    // An upload crosses two lines, browser to hub and hub to terminal. The browser sees only their sum, so say
-    // how long each took: DevTools shows it, and `uploadImage` logs it.
+    // An upload crosses two lines at once, browser to hub and hub to terminal. Say when the first was done and how
+    // much longer the second took: DevTools shows it, and `uploadImage` logs it.
     if (path === UPLOAD_PATH && body) {
       const receive = Math.round(receivedAt - startedAt)
       const relay = Math.round(performance.now() - receivedAt)
@@ -393,6 +412,9 @@ export function createGateway(options: GatewayOptions) {
         }
         return
       }
+      case 'upload-progress':
+        link.pending.get(frame.id)?.received(frame.received)
+        return
       case 'res': {
         const pending = link.pending.get(frame.id)
         if (!pending || pending.controller) return
@@ -704,7 +726,7 @@ export function createGateway(options: GatewayOptions) {
     return forward(id, c.req.raw, path, isHook ? null : c.get('device'), isHook ? undefined : c.get('user').id)
   })
 
-  /** Sessions and hosts changing; chats come from each terminal's own stream. */
+  /** Sessions and hosts changing, and this session's uploads; chats come from each terminal's own stream. */
   app.get('/api/events', (c) => {
     const sessionId = c.get('session').id
     return streamSSE(c, async (stream) => {
@@ -721,9 +743,9 @@ export function createGateway(options: GatewayOptions) {
         return chain
       }
       const firstWrite = write('hello', '{}')
-      const unsubscribe = events.subscribeGlobal((event) => {
-        void write(event.type, JSON.stringify(event))
-      })
+      const emit = (event: { type: string }) => void write(event.type, JSON.stringify(event))
+      const unsubscribe = events.subscribeGlobal(emit)
+      const unsubscribeUploads = uploads.subscribe(sessionId, emit)
       try {
         await firstWrite
         while (open) {
@@ -732,6 +754,7 @@ export function createGateway(options: GatewayOptions) {
         }
       } finally {
         unsubscribe()
+        unsubscribeUploads()
         untrack()
       }
     })
@@ -852,13 +875,23 @@ function cleanText(value: unknown, max: number) {
   return text || null
 }
 
-function* binaryBody(id: string, bytes: Uint8Array) {
-  for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
-    yield encodeBinaryFrame(BIN_BODY, id, bytes.subarray(offset, offset + CHUNK_BYTES))
+/**
+ * A body in blocks of `BODY_CHUNK_BYTES`, whatever sizes it comes in: a phone's may be a kilobyte each. Every block is
+ * the same memory, so be done with one before asking for the next.
+ */
+async function* blocks(body: ReadableStream<Uint8Array>) {
+  const block = new Uint8Array(BODY_CHUNK_BYTES)
+  let filled = 0
+  for await (let bytes of body) {
+    while (bytes.length > 0) {
+      const part = bytes.subarray(0, block.length - filled)
+      block.set(part, filled)
+      filled += part.length
+      bytes = bytes.subarray(part.length)
+      if (filled < block.length) continue
+      yield block
+      filled = 0
+    }
   }
-}
-
-/** For a terminal too old to take binary frames. */
-function* legacyBody(id: string, bytes: Uint8Array) {
-  for (const data of base64Chunks(bytes)) yield encodeFrame({ t: 'body', id, data })
+  if (filled > 0) yield block.subarray(0, filled)
 }

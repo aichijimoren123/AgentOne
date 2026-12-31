@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { uploadReceived } from '@/api/client'
+import { setTerminal } from '@/api/endpoints'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ChatContext, type ChatContextValue } from '@/state/chat-context'
 import { useComposerDrafts } from '@/state/composer-draft-store'
@@ -111,6 +113,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  setTerminal(null)
   useComposerDrafts.getState().resetAll()
   Object.assign(globalThis, real)
 })
@@ -189,6 +192,92 @@ test('picked images upload at once, side by side, and sending waits for them and
     ['att_2', ''],
   ])
   expect(screen.queryByRole('group', { name: 'Attached images' })).toBeNull()
+})
+
+const rings = () =>
+  [...document.querySelectorAll('[data-progress]')].map((ring) => Number(ring.getAttribute('data-progress')))
+/** The hub's event: the terminal has this much of what `xhr` sent. */
+const receive = (xhr: FakeXhr, received: number) =>
+  uploadReceived({ id: xhr.headers['x-upload-progress-id']!, received })
+
+test('each image fills half its ring to the hub and half on terminal receipts, never finishing before save', async () => {
+  setTerminal('host', true)
+  renderComposer()
+  await pick('a.png', 'b.png')
+  const [a, b] = FakeXhr.all as [FakeXhr, FakeXhr]
+  expect(a.url).toBe('/api/terminals/host/uploads')
+  expect(a.headers['x-upload-progress-id']).toBeTruthy()
+  expect(a.headers['x-upload-progress-id']).not.toBe(b.headers['x-upload-progress-id'])
+  await settle(() => {
+    a.progress(0.5)
+    b.progress(1)
+  })
+  expect(rings()).toEqual([0.25, 0.5])
+  await settle(() => receive(b, b.body!.size / 2))
+  expect(rings()).toEqual([0.25, 0.75])
+  await settle(() => {
+    b.progress(1) // The two come over different connections: a late one never turns the ring back.
+    receive(b, 1)
+    receive(b, b.body!.size) // All there, not saved yet.
+    a.progress(1)
+  })
+  expect(rings()).toEqual([0.5, 0.75])
+  await settle(() => a.done('att_a'))
+  expect(send().disabled).toBe(true)
+  await settle(() => b.done('att_b'))
+  expect(send().disabled).toBe(false)
+  expect(states()).toEqual(['done', 'done'])
+})
+
+test('the way to the hub and the way on to the terminal fill the ring together, half each', async () => {
+  setTerminal('host', true)
+  renderComposer()
+  await pick('a.png')
+  const xhr = FakeXhr.all[0]!
+  const size = xhr.body!.size
+  await settle(() => xhr.progress(0.5))
+  expect(rings()).toEqual([0.25])
+  await settle(() => receive(xhr, size / 4))
+  expect(rings()).toEqual([0.375])
+  await settle(() => xhr.progress(1))
+  expect(rings()).toEqual([0.625])
+  await settle(() => receive(xhr, size * 0.75))
+  expect(rings()).toEqual([0.875])
+  await settle(() => xhr.done('att_1'))
+  expect(states()).toEqual(['done'])
+})
+
+test('a retry ignores receipts for the old attempt, and a removed image ignores its own', async () => {
+  setTerminal('host', true)
+  renderComposer()
+  await pick('a.png')
+  const old = FakeXhr.all[0]!
+  await settle(() => old.fail())
+  await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Try uploading a.png again' })))
+  const retry = FakeXhr.all[1]!
+  await settle(() => receive(old, 7))
+  expect(rings()).toEqual([0])
+  await settle(() => {
+    retry.progress(1)
+    receive(retry, 7)
+  })
+  expect(rings()).toEqual([0.75])
+  await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Remove a.png' })))
+  expect(retry.aborted).toBe(true)
+  await settle(() => receive(retry, 10))
+  expect(states()).toEqual([])
+})
+
+test('without terminal receipts an older link still shows the full browser upload', async () => {
+  setTerminal('host')
+  renderComposer()
+  await pick('a.png')
+  const xhr = FakeXhr.all[0]!
+  expect(xhr.headers['x-upload-progress-id']).toBeUndefined()
+  await settle(() => xhr.progress(0.8))
+  expect(rings()).toEqual([0.8])
+  await settle(() => xhr.done('att_1'))
+  expect(send().disabled).toBe(false)
 })
 
 test('removing an image stops its upload, or discards it once it is there', async () => {

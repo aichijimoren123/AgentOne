@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { uploadReceived } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { MOBILE_HOST_STATE, navigate, useHashRoute } from '@/hooks/use-hash-route'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -10,7 +11,7 @@ import { landingPath, rememberDevice } from './device-choice'
 import type { StreamEvent } from './events-context'
 import { TerminalContext, type TerminalContextValue } from './terminal-context'
 
-const HUB_TYPES: StreamEvent['type'][] = ['hello', 'devices', 'terminals']
+const HUB_TYPES = ['hello', 'devices', 'terminals', 'upload-progress']
 
 /**
  * On a hub, owns the user's host list, tracks which host (if any) is open via the URL hash,
@@ -61,6 +62,7 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hub) return
     return openEventStream(api.HUB_EVENTS_URL, HUB_TYPES, (type, data) => {
+      if (type === 'upload-progress') return uploadReceived(data as { id: string; received: number })
       const event = (type === 'hello' ? { type } : data) as StreamEvent
       if (event.type === 'terminals' || event.type === 'hello') void refresh().catch(() => {})
       for (const listener of listeners.current) listener(event)
@@ -69,7 +71,7 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
 
   const current = hub && activeRouteHost ? (terminals.find((item) => item.id === activeRouteHost) ?? null) : null
   // Set before children render, so their first requests already go to this terminal.
-  api.setTerminal(current?.id ?? null)
+  api.setTerminal(current?.id ?? null, current?.uploadProgress)
 
   const currentId = current?.id ?? null
   const online = current?.online ?? false

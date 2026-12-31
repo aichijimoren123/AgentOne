@@ -26,6 +26,8 @@ export type UploadOptions = {
   onProgress?: (fraction: number) => void
   /** True while the connection is down and the upload waits to go on, false once it does. */
   onWaiting?: (waiting: boolean) => void
+  /** The host is behind a hub and says how much it has (`uploadBody`). */
+  reports?: boolean
 }
 
 /** Uploads that gave up, by file, so trying again goes on from what the host already has. */
@@ -47,7 +49,7 @@ export async function uploadInParts(
   name: string,
   options: UploadOptions = {},
 ): Promise<Upload | null> {
-  const { signal, onProgress } = options
+  const { signal, onProgress, reports } = options
   const known = started.get(file)
   let id = known?.base === base ? known.id : null
   let status: PartStatus | null = null
@@ -101,6 +103,7 @@ export async function uploadInParts(
             {
               signal,
               stallMs: STALL_MS,
+              reports,
               headers: { 'content-type': 'application/octet-stream' },
               onProgress: (fraction) => onProgress?.((offset + fraction * Math.min(size, part.size)) / file.size),
             },

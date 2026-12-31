@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -551,6 +551,119 @@ test('large bodies cross the link in chunks both ways', async () => {
   expect(download.status).toBe(200)
   expect(download.headers.get('content-type')).toBe('image/png')
   expect(Buffer.from(await download.arrayBuffer()).equals(bytes)).toBe(true)
+})
+
+test('only the uploading session sees the bytes the terminal has received, before the upload finishes', async () => {
+  const phone = await pair('Phone')
+  const laptop = await pair('Laptop')
+  const slow = await slowLine(1024 * 1024)
+  try {
+    const id = await joinAndConnect(phone, { through: slow.url })
+    const base = `/api/terminals/${id}`
+    // online is set at WebSocket open; the terminal advertises its capabilities in the following hello.
+    await until(
+      async () => (await json(await call('/api/terminals', phone))).terminals[0].uploadProgress,
+      (enabled) => enabled === true,
+      'the terminal to advertise upload receipts',
+    )
+    // A rename after the upload marks the end of the events on both streams.
+    const watch = async (cookie: string) =>
+      readStream(await call('/api/events', cookie), (text) => text.includes('event: terminals'))
+    const mine = await watch(phone)
+    const other = await watch(laptop)
+    try {
+      let finished = false
+      // This whole body fits in the hub's socket buffer. Enqueueing it isn't progress on the slow line.
+      const body = randomBytes(1024 * 1024)
+      const sending = fetch(`${hubUrl}${base}/uploads`, {
+        method: 'POST',
+        headers: { cookie: phone, 'x-file-name': 'photo.bin', 'x-upload-progress-id': 'attempt-1' },
+        body,
+      }).finally(() => (finished = true))
+      await until(mine.text, (text) => text.includes('event: upload-progress'), 'a receipt from the terminal')
+      expect(finished).toBe(false)
+      const response = await sending
+      expect(response.status).toBe(201)
+      expect((await json(response)).upload.size).toBe(body.length)
+      // An ordinary upload on the same link opts out.
+      expect((await upload(base, phone, randomBytes(64 * 1024))).status).toBe(201)
+      await call(base, phone, { method: 'PATCH', body: { label: 'Renamed' } })
+      const { text } = await mine.finished
+      const receipts = [...text.matchAll(/event: upload-progress\ndata: (.+)/g)].map((match) => JSON.parse(match[1]!))
+      expect(receipts.length).toBeGreaterThan(1)
+      let previous = 0
+      for (const receipt of receipts) {
+        expect(receipt).toEqual({ type: 'upload-progress', id: 'attempt-1', received: expect.any(Number) })
+        expect(receipt.received).toBeGreaterThan(previous)
+        previous = receipt.received
+      }
+      expect(previous).toBe(body.length)
+      expect((await other.finished).text).not.toContain('upload-progress')
+    } finally {
+      await mine.reader.cancel()
+      await other.reader.cancel()
+    }
+  } finally {
+    slow.close()
+  }
+}, 15_000)
+
+/** An upload the test feeds by hand: what is sent so far, then `rest` for the remaining bytes. */
+function uploadInTwo(
+  base: string,
+  cookie: string,
+  bytes: Uint8Array<ArrayBuffer>,
+  first: number,
+  signal?: AbortSignal,
+) {
+  let rest = () => {}
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(bytes.subarray(0, first))
+      rest = () => {
+        controller.enqueue(bytes.subarray(first))
+        controller.close()
+      }
+    },
+  })
+  const response = fetch(`${hubUrl}${base}/uploads`, {
+    method: 'POST',
+    headers: { cookie, 'x-file-name': 'photo.bin', 'x-upload-progress-id': 'attempt-1' },
+    body,
+    signal,
+  })
+  return { response, rest: () => rest() }
+}
+
+test('an upload reaches the terminal while the browser is still sending it', async () => {
+  const cookie = await pair()
+  const base = `/api/terminals/${await joinAndConnect(cookie)}`
+  const events = await readStream(await call('/api/events', cookie), () => false)
+  const bytes = randomBytes(1024 * 1024)
+  const sending = uploadInTwo(base, cookie, bytes, 512 * 1024)
+  await until(events.text, (text) => text.includes('"received":524288'), 'the terminal to have the first half')
+  sending.rest()
+  const { upload: saved } = await json(await sending.response)
+  const download = await call(`${base}/attachments/${saved.id}`, cookie)
+  expect(Buffer.from(await download.arrayBuffer()).equals(bytes)).toBe(true)
+  await events.reader.cancel()
+})
+
+test('an upload the browser drops halfway is never saved as if it were whole', async () => {
+  const cookie = await pair()
+  const base = `/api/terminals/${await joinAndConnect(cookie)}`
+  const events = await readStream(await call('/api/events', cookie), () => false)
+  const gone = new AbortController()
+  const sending = uploadInTwo(base, cookie, randomBytes(1024 * 1024), 512 * 1024, gone.signal)
+  await until(events.text, (text) => text.includes('"received":524288'), 'the terminal to have the first half')
+  gone.abort()
+  await expect(sending.response).rejects.toThrow()
+  // The link goes on, and frames keep their order: anything saved of the first would be there before this one.
+  const { upload: saved } = await json(await upload(base, cookie, randomBytes(64 * 1024)))
+  expect(readdirSync(join(dir, 'terminal', 'attachments')).filter((name) => name.startsWith('att_'))).toEqual([
+    saved.id,
+  ])
+  await events.reader.cancel()
 })
 
 test('a file far bigger than the socket buffers arrives whole through the hub', async () => {

@@ -242,6 +242,7 @@ export function connectToHub(options: ConnectOptions) {
       return
     }
     item.body.push(chunk)
+    if (item.head.headers['x-upload-progress-id']) send({ t: 'upload-progress', id, received: item.bodyBytes })
     awaitBody(id, item)
   }
 
