@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { uploadReceived } from './client'
 import * as api from './endpoints'
 import { CUT_OFF, PART_BYTES, setFirstWait } from './resumable-upload'
 
@@ -36,7 +37,10 @@ class Xhr {
   open(_method: string, url: string) {
     this.url = url
   }
-  setRequestHeader() {}
+  headers: Record<string, string> = {}
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value
+  }
   getResponseHeader() {
     return null
   }
@@ -52,6 +56,9 @@ class Xhr {
       if (this.gone) return
       const fate = line.shift() ?? 'ok'
       this.upload.onprogress?.({ lengthComputable: true, loaded: body.size / 2, total: body.size })
+      // What a terminal behind a hub says, when it is asked to: it has half of that, then all of the part.
+      const id = this.headers['x-upload-progress-id']
+      if (id) for (const received of [body.size / 4, body.size]) uploadReceived({ id, received })
       if (fate === 'ok' || fate === 'answer lost') {
         if (offset === host.bytes.length) host.bytes = Buffer.concat([host.bytes, new Uint8Array(buffer)])
       }
@@ -74,7 +81,7 @@ beforeEach(() => {
   setFirstWait(1)
   globalThis.XMLHttpRequest = Xhr as unknown as typeof XMLHttpRequest
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input)
+    const url = String(input).replace('/api/terminals/host/', '/api/')
     const method = init?.method ?? 'GET'
     requests.push(`${method} ${url}`)
     if (url === '/api/uploads/parts') {
@@ -177,4 +184,17 @@ test('a file the phone took away again says so, not that the connection dropped'
     throw new DOMException('gone', 'NotReadableError')
   }
   await expect(api.uploadFile(file, 'v.mp4')).rejects.toThrow('can no longer be read')
+})
+
+test('behind a hub a part counts by what has gone out and what the terminal has, half each', async () => {
+  api.setTerminal('host', true)
+  try {
+    const file = new Blob([new Uint8Array(PART_BYTES * 2)], { type: 'video/mp4' })
+    const seen: number[] = []
+    await api.uploadFile(file, 'v.mp4', { onProgress: (fraction) => seen.push(fraction) })
+    // Per part: half out, then a quarter there too. All of it there is not saved yet, so that adds nothing.
+    expect(seen).toEqual([0, 0.125, 0.1875, 0.1875, 0.5, 0.625, 0.6875, 0.6875, 1])
+  } finally {
+    api.setTerminal(null)
+  }
 })

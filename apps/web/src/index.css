@@ -283,9 +283,10 @@
   --composer: #ffffff;
   --composer-tab: #fafafa;
   /* Phones: the composer is frosted glass over whatever scrolls under it (DESIGN.md → Phone → Composer), a gray
-     that still reads as a card on a white page. Its send circle is X's blue; off, the same blue at half. */
-  --composer-glass: rgb(238 238 240 / 0.7);
-  --composer-glass-edge: rgb(10 10 12 / 0.1);
+     that still reads as a card on a white page. The gray has no blue in it, unlike the ink's other neutrals, and
+     the edge is barely there: the fill draws the card. Its send circle is X's blue; off, the same blue at half. */
+  --composer-glass: rgb(240 240 240 / 0.84);
+  --composer-glass-edge: rgb(0 0 0 / 0.045);
   --send: #1d9bf0;
   --input: rgb(10 10 12 / 0.12);
   --ring: #2563eb;
@@ -380,8 +381,8 @@
   --hairline-composer-card: rgb(237 237 239 / 0.09);
   --composer: #2a2a2d;
   --composer-tab: #212124;
-  --composer-glass: rgb(36 36 39 / 0.66);
-  --composer-glass-edge: rgb(237 237 239 / 0.14);
+  --composer-glass: rgb(38 38 38 / 0.8);
+  --composer-glass-edge: rgb(255 255 255 / 0.07);
   --input: rgb(237 237 239 / 0.14);
   --ring: #5b93f7;
 
@@ -694,8 +695,8 @@ html.dark[data-contrast='more'] {
 .phone-composer-glass {
   --smooth-fill: var(--composer-glass);
   --smooth-edge: var(--composer-glass-edge);
-  -webkit-backdrop-filter: blur(24px) saturate(1.8);
-  backdrop-filter: blur(24px) saturate(1.8);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
 }
 .phone-composer-glass[data-expanded='false'] {
   border-color: var(--composer-glass-edge);

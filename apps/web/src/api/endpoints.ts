@@ -68,9 +68,12 @@ const json = (body: unknown) => JSON.stringify(body)
  * Accounts, sessions, push, and terminals themselves stay at the hub. A standalone desk has no terminal.
  */
 let terminalId: string | null = null
+/** That terminal says how much of an upload it has (`Terminal.uploadProgress`). */
+let terminalReports = false
 
-export function setTerminal(id: string | null) {
+export function setTerminal(id: string | null, uploadProgress = false) {
   terminalId = id
+  terminalReports = uploadProgress
 }
 
 export function currentTerminal() {
@@ -770,7 +773,7 @@ export function sendMessage(
 export async function uploadFile(file: Blob, name: string, options: UploadOptions = {}): Promise<Upload> {
   const base = node('/api/uploads')
   if (file.size > PART_BYTES) {
-    const upload = await uploadInParts(base, file, name, options)
+    const upload = await uploadInParts(base, file, name, { ...options, reports: terminalReports })
     if (upload) return upload
   }
   const whole = () =>
@@ -806,15 +809,17 @@ export async function uploadImage(
   options: UploadOptions = {},
 ): Promise<{ upload: Upload | null; timing: string | null }> {
   const base = node('/api/uploads')
+  const reports = terminalReports
   if (image.size > PART_BYTES) {
     // A host that takes parts takes images by id: that came first.
-    const upload = await uploadInParts(base, image, name, options)
+    const upload = await uploadInParts(base, image, name, { ...options, reports })
     if (upload) return { upload, timing: null }
   }
   try {
     const { data, timing } = await uploadBody<{ upload: Upload; images?: boolean }>(base, image, {
       signal: options.signal,
       onProgress: options.onProgress,
+      reports,
       headers: { 'content-type': image.type, 'x-file-name': encodeURIComponent(name) },
     })
     if (data.images) return { upload: data.upload, timing }

@@ -379,7 +379,7 @@ export type ImageDraft = {
   data: string
   /** What is uploaded: the picked file. */
   blob?: Blob | null
-  /** How much has gone out, 0 to 1. At 1 the host has yet to confirm it. */
+  /** How far it is on its way, 0 to 1. At 1 the host has yet to confirm it. */
   progress?: number
   upload?: Upload | null
   /** Size of what will be sent, once ready; the original file's size before that. */
@@ -563,6 +563,8 @@ export type Terminal = {
   createdAt: number
   lastSeenAt: number | null
   online: boolean
+  /** It says how much of an upload it has, so progress covers the way from the hub too. Not from an older one. */
+  uploadProgress?: boolean
 }
 
 /** A terminal's own `/api/me`, through the hub. */
