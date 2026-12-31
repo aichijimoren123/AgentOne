@@ -446,3 +446,15 @@ test('tapping + keeps the sheet mounted so it enters with data-starting-style an
   fireEvent.click(screen.getByRole('button', { name: 'Add photos, skills, and more' }))
   expect(document.querySelector('[data-phone-sheet="Context"]')).toBeTruthy()
 })
+
+test('coming back to a chat with a draft, a tap on its open message does not let the page scroll', () => {
+  renderComposer()
+  fireEvent.change(message(), { target: { value: 'Half a thought' } })
+  expect(frame().dataset.expanded).toBe('true')
+  expect(document.activeElement).not.toBe(message())
+  const at = [{ clientX: 40, clientY: 40 }]
+  fireEvent.touchStart(message(), { touches: at })
+  // Prevented: Safari's own focus scrolls the document under the keyboard.
+  expect(fireEvent.touchEnd(message(), { touches: [], changedTouches: at })).toBe(false)
+  expect(document.activeElement).toBe(message())
+})
