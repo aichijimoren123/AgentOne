@@ -34,7 +34,7 @@ const triggerClass = cn(pickerClass, 'min-w-0 max-w-72 shrink')
     while its sheet is open. */
 const phoneTriggerClass = cn(
   triggerClass,
-  'press-grow rounded-full bg-control-fill px-2.5 font-semibold text-foreground [--press-scale:1.05] hover:bg-control-fill active:bg-foreground/20 aria-expanded:bg-foreground/20',
+  'press-grow rounded-full bg-control-fill px-2.5 text-foreground [--press-scale:1.05] hover:bg-control-fill active:bg-foreground/20 aria-expanded:bg-foreground/20',
 )
 
 type ModelDisplay = {

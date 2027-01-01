@@ -307,6 +307,7 @@ test('the stand-in is one piece of text that goes from the row to the message, a
   const send = screen.getByRole('button', { name: 'Send message' })
   expect(plus.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(model.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(plus.querySelector('svg')?.getAttribute('stroke-width')).toBe('2')
   // One fill for both.
   expect(plus.className).toContain('bg-control-fill')
   expect(model.className.split(/\s+/)).toContain('bg-control-fill')

@@ -164,7 +164,7 @@ test('the trigger names the effort at the model name’s size, and says nothing 
   )
   const { rerender } = render(picker('high'))
   const button = screen.getByRole('button', { name: 'Model: Helium, effort High' })
-  expect(button.className).toContain('font-semibold')
+  expect(button.className).toContain('font-normal')
   expect(screen.getByText('High').className).not.toContain('text-xs')
 
   rerender(picker('off'))
