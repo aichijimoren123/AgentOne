@@ -9,13 +9,16 @@ export function ChatColumn({
   className,
   children,
   ref,
+  'data-keyboard-dock': keyboardDock,
 }: {
   className?: string
   children: ReactNode
   ref?: Ref<HTMLDivElement>
+  /** What the phone composer moves with the keyboard (`useKeyboardLift`). */
+  'data-keyboard-dock'?: string
 }) {
   return (
-    <div ref={ref} className={cn('mx-auto w-full max-w-chat px-4', className)}>
+    <div ref={ref} data-keyboard-dock={keyboardDock} className={cn('mx-auto w-full max-w-chat px-4', className)}>
       {children}
     </div>
   )

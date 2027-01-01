@@ -148,3 +148,27 @@ test('Effort steps aside while a search is on', () => {
   fireEvent.change(search, { target: { value: '' } })
   expect(effortRow()).toBeTruthy()
 })
+
+test('the trigger names the effort at the model name’s size, and says nothing of it when it is off', () => {
+  const model = { ...helium, thinkingLevels: ['off', 'low', 'high'] } as ModelOption
+  const picker = (level: ThinkingLevel) => (
+    <ModelPicker
+      models={[model]}
+      value={model.id}
+      onChange={() => {}}
+      thinkingLevel={level}
+      onThinkingLevelChange={() => {}}
+      open={false}
+      onOpenChange={() => {}}
+    />
+  )
+  const { rerender } = render(picker('high'))
+  const button = screen.getByRole('button', { name: 'Model: Helium, effort High' })
+  expect(button.className).toContain('font-semibold')
+  expect(screen.getByText('High').className).not.toContain('text-xs')
+
+  rerender(picker('off'))
+  expect(screen.queryByText('Off')).toBeNull()
+  expect(button.textContent).toBe('Helium')
+  expect(button.getAttribute('aria-label')).toBe('Model: Helium, effort Off')
+})
