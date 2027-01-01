@@ -211,6 +211,17 @@ test('stopping gives back what was not delivered', async () => {
   expect((await t.messages(chat.id)).at(-1)!.content).toBe('_Stopped._')
 })
 
+test('stopping ends the command the turn was running, and no other', async () => {
+  const chat = await newChat()
+  await send(chat, 'hang')
+  await t.waitFor(async () => (await t.messages(chat.id)).at(-1)?.toolStatus === 'running', 'the command did not start')
+  await t.json(t.post(`/api/sessions/${chat.id}/abort`))
+  await t.settled(chat.id)
+  await t.waitFor(() => sent('thread/backgroundTerminals/terminate').length > 0, 'the command was left running')
+  expect(sent('thread/backgroundTerminals/terminate').map((params) => params.processId)).toEqual(['2'])
+  expect((await t.messages(chat.id)).at(-2)).toMatchObject({ toolName: 'bash', toolStatus: 'error' })
+})
+
 test('a failed turn and a Codex that dies are said in the chat, and the next message resumes the thread', async () => {
   const chat = await newChat()
   await send(chat, 'hello')

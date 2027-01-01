@@ -178,8 +178,31 @@ export type WorktreeOverview = {
   worktrees: WorktreeEntry[]
 }
 
+/** Which agent a chat runs on. */
+export type RuntimeId = 'pi' | 'codex'
+
+export type RuntimeSupport = {
+  fork: boolean
+  compact: boolean
+  wake: boolean
+  commands: boolean
+  sideChat: boolean
+}
+
+/** An agent the host could run chats on; `reason` says why it is not available. */
+export type AgentRuntime = {
+  id: RuntimeId
+  name: string
+  available: boolean
+  version: string | null
+  reason: string | null
+  supports: RuntimeSupport
+}
+
 export type Session = {
   id: string
+  /** Absent from a host older than Codex chats: pi. */
+  runtime?: RuntimeId
   projectId: string
   projectName: string
   projectSlug: string

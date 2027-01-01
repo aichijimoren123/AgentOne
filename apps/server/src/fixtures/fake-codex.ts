@@ -105,6 +105,11 @@ async function play(text: string, turn: NonNullable<typeof running>, stopped: Pr
     })
     end({ ...item, status: 'completed', result: { content: [{ type: 'text', text: action }] } })
   }
+  if (text.includes('hang')) {
+    start({ type: 'commandExecution', id: 'hanging', command: 'sleep 99', status: 'inProgress' })
+    await stopped
+    return { status: 'interrupted' }
+  }
   if (text.includes('wait')) {
     await say('Working on it.', 'commentary')
     const ended = await Promise.race([stopped, pause(text.includes('briefly') ? 400 : 30_000)])
@@ -180,6 +185,14 @@ function handle(method: string, params: Params): unknown {
       if (running?.id !== params.expectedTurnId) throw new Error('no active turn')
       running!.steered.push(params.input[0].text)
       return { turnId: running!.id }
+    case 'thread/backgroundTerminals/list':
+      return {
+        data: [
+          { itemId: 'dev-server', processId: '1' },
+          { itemId: 'hanging', processId: '2' },
+        ],
+        nextCursor: null,
+      }
     case 'turn/interrupt':
       running?.stop()
       return {}

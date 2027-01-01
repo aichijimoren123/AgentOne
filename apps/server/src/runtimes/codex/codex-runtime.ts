@@ -364,7 +364,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
       keys.push(...rowsOf(known ?? item).map((row) => row.key))
     }
     // A patch whose files Codex never named: ask about it all the same.
-    if (!keys.length) return askRow(chat, `${item.id}:patch`, 'edit', { ...(reason ? { reason } : {}) })
+    if (!keys.length) return askRow(chat, `${item.id}:patch`, 'edit', reason ? { reason } : {})
     return askRows(
       chat,
       keys.map((key) => chat.rows.get(key)!.id),
@@ -439,7 +439,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
   }
 
   function denyAll(sessionId: string) {
-    for (const waiter of [...waiters.values()]) if (waiter.sessionId === sessionId) waiter.resolve('deny')
+    for (const waiter of waiters.values()) if (waiter.sessionId === sessionId) waiter.resolve('deny')
   }
 
   // Turns
@@ -453,6 +453,26 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     setTimeout(() => {
       if (chat.turnId === turnId) chat.finish?.({ id: turnId, status: 'interrupted' })
     }, STOP_TIMEOUT_MS).unref?.()
+  }
+
+  /**
+   * Codex leaves a stopped turn's commands running, as terminals it could come back to. The user pressed Stop, so the
+   * ones this turn was still waiting for end; a dev server an earlier turn left running stays.
+   */
+  function endCommands(chat: Chat) {
+    const { threadId, loadedIn } = chat
+    const unfinished = new Set([...chat.rows].filter(([, row]) => row.role === 'tool' && !row.done).map(([key]) => key))
+    if (!threadId || !loadedIn || !unfinished.size) return
+    loadedIn
+      .request<{ data: { itemId: string; processId: string }[] }>('thread/backgroundTerminals/list', { threadId })
+      .then(({ data }) =>
+        Promise.all(
+          data
+            .filter((terminal) => unfinished.has(terminal.itemId))
+            .map(({ processId }) => loadedIn.request('thread/backgroundTerminals/terminate', { threadId, processId })),
+        ),
+      )
+      .catch((error) => console.error('could not end the commands of a stopped codex turn', error))
   }
 
   /** The chat's thread, open in the running app-server: made, or resumed from Codex's own history. */
@@ -535,6 +555,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
   async function endTurn(chat: Chat, { failed, startedAt }: { failed: boolean; startedAt: number }) {
     const { sessionId } = chat
     denyAll(sessionId)
+    if (chat.stopped) endCommands(chat)
     for (const row of chat.rows.values()) {
       if (row.done) continue
       row.done = true
@@ -707,7 +728,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
       const session = getSession(db, sessionId)
       if (!session) return
       const mode = approvalModeOf(session)
-      for (const waiter of [...waiters.values()]) {
+      for (const waiter of waiters.values()) {
         if (waiter.sessionId !== sessionId) continue
         const allowed =
           mode === 'full' ||
@@ -790,7 +811,11 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
       interrupt(chat)
       chat.finish?.({ id: chat.turnId ?? '', status: 'interrupted' })
       const { threadId, loadedIn } = chat
-      if (threadId && loadedIn) loadedIn.request('thread/unsubscribe', { threadId }).catch(() => {})
+      if (threadId && loadedIn) {
+        // Nothing it started outlives it: its folder may be going too.
+        loadedIn.request('thread/backgroundTerminals/clean', { threadId }).catch(() => {})
+        loadedIn.request('thread/unsubscribe', { threadId }).catch(() => {})
+      }
       for (const [id, owner] of threads) if (owner.chat === chat) threads.delete(id)
       chats.delete(sessionId)
       running.delete(sessionId)
@@ -809,7 +834,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     async dispose() {
       disposed = true
       host.close()
-      for (const waiter of [...waiters.values()]) waiter.resolve('deny')
+      for (const waiter of waiters.values()) waiter.resolve('deny')
       for (const chat of chats.values()) {
         if (chat.flushTimer) clearTimeout(chat.flushTimer)
         chat.closed = true

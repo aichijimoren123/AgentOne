@@ -43,6 +43,7 @@ import { cn } from '@/lib/utils'
 import { FirstMessageError, useChat, type ChatContextValue } from '@/state/chat-context'
 import { composerDraftKey, useComposerDrafts } from '@/state/composer-draft-store'
 import { usePrefs } from '@/state/prefs'
+import { runtimeName, useCan } from '@/state/runtimes'
 import { TerminalContext } from '@/state/terminal-context'
 import * as api from '@/api/endpoints'
 import { navigate } from '@/hooks/use-hash-route'
@@ -105,6 +106,8 @@ export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
       isWorking={chat.isWorking}
       models={chat.models}
       modelsLoaded={chat.modelsLoaded}
+      runtime={chat.runtime}
+      modelsError={chat.modelsError}
       model={chat.model}
       setModel={chat.setModel}
       thinkingLevel={chat.thinkingLevel}
@@ -130,6 +133,8 @@ type ComposerBoxProps = Pick<
   | 'isWorking'
   | 'models'
   | 'modelsLoaded'
+  | 'runtime'
+  | 'modelsError'
   | 'model'
   | 'setModel'
   | 'thinkingLevel'
@@ -158,6 +163,8 @@ const ComposerBox = memo(function ComposerBox({
   isWorking,
   models,
   modelsLoaded,
+  runtime,
+  modelsError,
   model,
   setModel,
   thinkingLevel,
@@ -253,13 +260,16 @@ const ComposerBox = memo(function ComposerBox({
   }, [draftKey, finePointer, isPhone])
 
   const isNew = activeSessionId === null
+  const canCompact = useCan(activeSession, 'compact')
   const selected = models.find((item) => item.id === model)
   const canAttach = Boolean(selected?.images)
 
   // A working chat takes a message: it joins the turn (docs/plan/lody-m1.md, L1). A tool waiting for
   // approval does not: answering that cancels a command the user may still want.
   const busy = sending || (isWorking && approvalWaiting)
-  const noModels = modelsLoaded && models.length === 0
+  // pi's own list. Another agent says for itself why it has none (`modelsError`).
+  const onPi = (runtime ?? 'pi') === 'pi'
+  const noModels = onPi && modelsLoaded && models.length === 0
   const ready = images.filter((image) => image.state === 'done')
   const preparing = images.some((image) => image.state === 'uploading') || fileDrafts.uploading
   const hasContent = draft.trim().length > 0 || ready.length > 0 || fileDrafts.ready.length > 0
@@ -270,6 +280,7 @@ const ComposerBox = memo(function ComposerBox({
   const project = isNew ? null : projects.find((item) => item.id === activeSession?.projectId)
   const notice =
     error ??
+    modelsError ??
     (noModels
       ? 'No models yet. Add an API key in Settings → Models.'
       : approvalWaiting
@@ -306,7 +317,7 @@ const ComposerBox = memo(function ComposerBox({
   if (slashOpen && !slashShown) setSlashShown(true)
   const catalogOpen = slashOpen || sheet.open
   const projectId = activeSession?.projectId ?? newChatProject?.id ?? null
-  const { commands: piCommands, loading: commandsLoading } = usePiCommands(projectId, catalogOpen)
+  const { commands: piCommands, loading: commandsLoading } = usePiCommands(onPi ? projectId : null, catalogOpen)
   // The "+" sheet's Skills page: every skill pi would expand for this project.
   const contextSkills = useMemo<ContextSkill[]>(
     () =>
@@ -320,8 +331,9 @@ const ComposerBox = memo(function ComposerBox({
     [piCommands],
   )
   const loadMcpServers = useCallback(
-    async () => (projectId ? (await api.listMcpServers(projectId)).servers : []),
-    [projectId],
+    // pi's servers: Codex has its own, in its own settings.
+    async () => (projectId && onPi ? (await api.listMcpServers(projectId)).servers : []),
+    [onPi, projectId],
   )
   const setMcpServerEnabled = useCallback(
     async (server: McpServer, enabled: boolean) => {
@@ -349,7 +361,13 @@ const ComposerBox = memo(function ComposerBox({
       <ContextMeter
         usage={usage}
         modelName={usage.model && usage.model !== model ? null : (selected?.name ?? null)}
-        compactDisabledReason={isWorking ? 'Wait for the agent to finish' : null}
+        compactDisabledReason={
+          !canCompact
+            ? `${runtimeName(runtime)} compacts by itself when it needs to`
+            : isWorking
+              ? 'Wait for the agent to finish'
+              : null
+        }
         onCompact={() => void runCompact()}
         onOpen={() => setUsageLook((count) => count + 1)}
         phone={isPhone}
@@ -395,7 +413,7 @@ const ComposerBox = memo(function ComposerBox({
     const percent = usage?.percent != null ? Math.round(usage.percent) : null
     const items: SlashItem[] = []
     // A new chat has nothing to compact yet.
-    if (!isNew) {
+    if (!isNew && canCompact) {
       items.push({
         id: 'compact',
         trigger: 'compact',
@@ -490,6 +508,7 @@ const ComposerBox = memo(function ComposerBox({
     approvalMode,
     attachDisabledReason,
     busy,
+    canCompact,
     compact,
     isNew,
     isPhone,
@@ -1090,6 +1109,7 @@ const ComposerBox = memo(function ComposerBox({
                     ) : project.branch ? (
                       <BranchLabel branch={project.branch} />
                     ) : null}
+                    {onPi ? null : <ProjectLabel name={runtimeName(runtime)} />}
                   </>
                 ) : null}
               </ComposerContext>
