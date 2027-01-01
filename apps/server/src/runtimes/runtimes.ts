@@ -1,56 +1,41 @@
 import type { Database } from 'bun:sqlite'
 import { getMessage, getSessionRuntime } from '../chat/session-store.ts'
 import { HttpError } from '../http/errors.ts'
-import type { RuntimeDTO, RuntimeId } from '../types.ts'
+import type { Decision } from '../types.ts'
 import type { AgentRuntime } from './runtime.ts'
-
-export const RUNTIME_IDS: readonly RuntimeId[] = ['pi', 'codex']
-
-export function isRuntimeId(value: unknown): value is RuntimeId {
-  return RUNTIME_IDS.includes(value as RuntimeId)
-}
 
 /** Every runtime behind one door: a call about a chat goes to the runtime that chat was created with. */
 export function createRuntimes(db: Database, list: AgentRuntime[]) {
-  const byId = new Map(list.map((runtime) => [runtime.id, runtime]))
-
-  function runtime(id: RuntimeId): AgentRuntime {
-    const found = byId.get(id)
-    if (!found) throw new HttpError(400, `This machine cannot run ${id} chats.`)
+  function runtime(id: unknown): AgentRuntime {
+    const found = list.find((item) => item.id === id)
+    if (!found) throw new HttpError(400, 'Unknown agent runtime.')
     return found
   }
 
-  /** A chat that is gone has nothing running anywhere; pi answers for it, with its usual 404. */
-  const of = (sessionId: string) => runtime(getSessionRuntime(db, sessionId) ?? 'pi')
-
-  const forward =
-    <K extends SessionMethod>(name: K) =>
-    (sessionId: string, ...rest: Tail<Parameters<AgentRuntime[K]>>) =>
-      (of(sessionId)[name] as (...args: unknown[]) => unknown)(sessionId, ...rest) as ReturnType<AgentRuntime[K]>
+  function of(sessionId: string) {
+    const id = getSessionRuntime(db, sessionId)
+    if (!id) throw new HttpError(404, 'Session not found.')
+    return runtime(id)
+  }
 
   return {
     runtime,
     of,
-    describe: (): Promise<RuntimeDTO[]> => Promise.all(list.map((item) => item.describe())),
+    describe: () => Promise.all(list.map((item) => item.describe())),
     loadedSessionIds: () => list.flatMap((item) => item.loadedSessionIds()),
+    isBusy: (id: string) => list.some((item) => item.isBusy(id)),
+    closeSession: (id: string) => of(id).closeSession(id),
+    async abort(id: string) {
+      return of(id).abort(id)
+    },
+    contextUsage: (id: string, model?: string | null) => of(id).contextUsage(id, model),
+    promote: (id: string, message: string) => of(id).promote(id, message),
+    withdraw: (id: string, message: string) => of(id).withdraw(id, message),
+    forkSession: (id: string, message?: string | null) => of(id).forkSession(id, message),
+    startCompaction: (id: string, model: string) => of(id).startCompaction(id, model),
+    runWake: (id: string, input: Parameters<AgentRuntime['runWake']>[1]) => of(id).runWake(id, input),
 
-    isBusy: forward('isBusy'),
-    startTurn: forward('startTurn'),
-    abort: forward('abort'),
-    recheckApprovals: forward('recheckApprovals'),
-    promote: forward('promote'),
-    withdraw: forward('withdraw'),
-    contextUsage: forward('contextUsage'),
-    forkSession: forward('forkSession'),
-    startCompaction: forward('startCompaction'),
-    runWake: forward('runWake'),
-    wakeDelivered: forward('wakeDelivered'),
-    rename: forward('rename'),
-    tell: forward('tell'),
-    closeSession: forward('closeSession'),
-    discardTranscript: forward('discardTranscript'),
-
-    decide(toolId: string, decision: Parameters<AgentRuntime['decide']>[1]) {
+    decide(toolId: string, decision: Decision) {
       const message = getMessage(db, toolId)
       if (!message || message.role !== 'tool') throw new HttpError(404, 'Tool call not found.')
       return of(message.sessionId).decide(toolId, decision)
@@ -63,22 +48,3 @@ export function createRuntimes(db: Database, list: AgentRuntime[]) {
 }
 
 export type Runtimes = ReturnType<typeof createRuntimes>
-
-type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never
-/** The methods whose first argument is the chat. */
-type SessionMethod =
-  | 'isBusy'
-  | 'startTurn'
-  | 'abort'
-  | 'recheckApprovals'
-  | 'promote'
-  | 'withdraw'
-  | 'contextUsage'
-  | 'forkSession'
-  | 'startCompaction'
-  | 'runWake'
-  | 'wakeDelivered'
-  | 'rename'
-  | 'tell'
-  | 'closeSession'
-  | 'discardTranscript'

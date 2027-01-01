@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /**
@@ -8,17 +8,16 @@ import { join } from 'node:path'
  */
 
 const log = process.env.FAKE_CODEX_LOG
-const received: string[] = []
+if (log && !process.argv.includes('--version')) writeFileSync(log, '')
 const send = (message: unknown) => process.stdout.write(`${JSON.stringify(message)}\n`)
 const notify = (method: string, params: unknown) => send({ method, params })
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
 type Params = Record<string, any> // oxlint-disable-line typescript/no-explicit-any
 const answers = new Map<string, (result: Params) => void>()
 let asked = 0
 let turns = 0
 let items = 0
-let running: { id: string; threadId: string; cwd: string; stop: () => void; steered: string[] } | null = null
+type Turn = { id: string; threadId: string; cwd: string; finish: (result: string | null) => void }
+let running: Turn | null = null
 
 function ask(method: string, params: unknown) {
   const id = `ask-${++asked}`
@@ -26,7 +25,7 @@ function ask(method: string, params: unknown) {
   return new Promise<Params>((resolve) => answers.set(id, resolve))
 }
 
-async function play(text: string, turn: NonNullable<typeof running>, stopped: Promise<'stopped'>) {
+async function play(text: string, turn: Turn, stopped: Promise<string | null>) {
   const at = { threadId: turn.threadId, turnId: turn.id }
   const start = (item: Params) => notify('item/started', { ...at, item })
   const end = (item: Params) => notify('item/completed', { ...at, item })
@@ -112,10 +111,10 @@ async function play(text: string, turn: NonNullable<typeof running>, stopped: Pr
   }
   if (text.includes('wait')) {
     await say('Working on it.', 'commentary')
-    const ended = await Promise.race([stopped, pause(text.includes('briefly') ? 400 : 30_000)])
-    if (ended === 'stopped') return { status: 'interrupted' }
-  }
-  await say(turn.steered.length ? `Also heard: ${turn.steered.join(', ')}` : `You said: ${text}`)
+    const steer = await stopped
+    if (!steer) return { status: 'interrupted' }
+    await say(`Also heard: ${steer}`)
+  } else await say(`You said: ${text}`)
   notify('thread/tokenUsage/updated', {
     ...at,
     tokenUsage: {
@@ -168,23 +167,22 @@ function handle(method: string, params: Params): unknown {
       return { thread: { id: params.threadId } }
     case 'turn/start': {
       if (!threads.has(params.threadId)) throw new Error('thread not found')
-      let stop = () => {}
-      const stopped = new Promise<'stopped'>((resolve) => (stop = () => resolve('stopped')))
-      const turn = { id: `turn-${++turns}`, threadId: params.threadId, cwd: params.cwd, stop, steered: [] as string[] }
+      const { promise: stopped, resolve: finish } = Promise.withResolvers<string | null>()
+      const turn = { id: `turn-${++turns}`, threadId: params.threadId, cwd: params.cwd, finish }
       running = turn
       const text = params.input.map((part: Params) => part.text ?? '').join('\n')
-      setTimeout(async () => {
+      queueMicrotask(async () => {
         notify('turn/started', { threadId: turn.threadId, turn: { id: turn.id, status: 'inProgress' } })
         const result = await play(text, turn, stopped)
         if (running === turn) running = null
         notify('turn/completed', { threadId: turn.threadId, turn: { id: turn.id, error: null, ...result } })
-      }, 5)
+      })
       return { turn: { id: turn.id, status: 'inProgress' } }
     }
     case 'turn/steer':
-      if (running?.id !== params.expectedTurnId) throw new Error('no active turn')
-      running!.steered.push(params.input[0].text)
-      return { turnId: running!.id }
+      if (!running || running.id !== params.expectedTurnId) throw new Error('no active turn')
+      running.finish(params.input[0].text)
+      return { turnId: running.id }
     case 'thread/backgroundTerminals/list':
       return {
         data: [
@@ -194,7 +192,7 @@ function handle(method: string, params: Params): unknown {
         nextCursor: null,
       }
     case 'turn/interrupt':
-      running?.stop()
+      running?.finish(null)
       return {}
     default:
       return {}
@@ -206,24 +204,19 @@ if (process.argv.includes('--version')) {
   process.exit(0)
 }
 
-let rest = ''
-for await (const chunk of Bun.stdin.stream()) {
-  rest += new TextDecoder().decode(chunk)
-  const lines = rest.split('\n')
-  rest = lines.pop() ?? ''
-  for (const line of lines.filter(Boolean)) {
-    const message = JSON.parse(line) as { id?: number | string; method?: string; params?: Params; result?: Params }
-    received.push(line)
-    if (log) writeFileSync(log, `${received.join('\n')}\n`)
-    if (!message.method) {
-      answers.get(String(message.id))?.(message.result ?? {})
-      continue
-    }
-    if (message.id === undefined) continue
-    try {
-      send({ id: message.id, result: handle(message.method, message.params ?? {}) })
-    } catch (error) {
-      send({ id: message.id, error: { code: -32600, message: (error as Error).message } })
-    }
+for await (const line of console) {
+  if (!line) continue
+  const message = JSON.parse(line) as { id?: number | string; method?: string; params?: Params; result?: Params }
+  if (log) appendFileSync(log, line + '\n')
+  if (!message.method) {
+    answers.get(String(message.id))?.(message.result ?? {})
+    answers.delete(String(message.id))
+    continue
+  }
+  if (message.id === undefined) continue
+  try {
+    send({ id: message.id, result: handle(message.method, message.params ?? {}) })
+  } catch (error) {
+    send({ id: message.id, error: { code: -32600, message: (error as Error).message } })
   }
 }

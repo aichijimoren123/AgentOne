@@ -124,7 +124,7 @@ export function createWaker({
       }
       let delivered = true
       try {
-        delivered = agent.wakeDelivered(batch.sessionId, batch.batchId)
+        delivered = agent.of(batch.sessionId).wakeDelivered(batch.sessionId, batch.batchId)
       } catch (error) {
         console.error('could not check a wake against the pi transcript', error)
       }

@@ -113,10 +113,14 @@ test('a refusal stops the turn', async () => {
 
 test('a patch over several files goes ahead once every file is approved', async () => {
   const chat = await newChat()
+  const db = t.desk.db
+  db.exec(`CREATE TEMP TABLE recorded(path_list TEXT);
+    CREATE TEMP TRIGGER count_rollups AFTER INSERT ON turn_changes
+      BEGIN INSERT INTO recorded VALUES (NEW.paths); END;`)
   await send(chat, 'patch')
   const [first, second] = await pending(chat, 2)
   await decide(first!, 'approve')
-  await Bun.sleep(50)
+  expect((await pending(chat))[0]?.id).toBe(second!.id)
   expect(existsSync(join(t.workspace, 'b.txt'))).toBe(false)
   await decide(second!, 'approve')
   await t.settled(chat.id)
@@ -125,6 +129,10 @@ test('a patch over several files goes ahead once every file is approved', async 
     paths: string
   }
   expect(JSON.parse(stored.paths)).toEqual(['b.txt', 't.txt'])
+  await send(chat, 'hello')
+  await t.settled(chat.id)
+  // No partial lists for individual files or rewrites on a text-only turn.
+  expect(db.query('SELECT path_list FROM recorded').all()).toEqual([{ path_list: stored.paths }])
 })
 
 test('refusing one file refuses the whole patch', async () => {
@@ -183,11 +191,12 @@ test('messages sent mid-turn: one goes in now, one waits, one is taken back', as
   const chat = await newChat()
   await send(chat, 'wait briefly')
   await t.waitFor(async () => (await t.messages(chat.id)).length === 2, 'the turn did not start')
-  await send(chat, 'sooner', { delivery: 'steer' })
   await send(chat, 'later')
   const { userMessage } = await send(chat, 'never')
   const response = await t.json(t.del(`/api/sessions/${chat.id}/queued/${userMessage.id}`))
   expect(response.text).toBe('never')
+  // The fake finishes on steer, not after a fixed delay.
+  await send(chat, 'sooner', { delivery: 'steer' })
   await t.waitFor(async () => (await t.messages(chat.id)).length === 6, 'the waiting message did not run')
   await t.settled(chat.id)
   expect(shape(await t.messages(chat.id)).map(([, text]) => text)).toEqual([

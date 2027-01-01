@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite'
-import { recordTurnRollup } from '../changes/turn-rollup.ts'
+import { recordTurnRollup, turnRollupMissing } from '../changes/turn-rollup.ts'
 import type { AttachmentStore } from '../chat/attachments.ts'
-import { deleteMessage, getMessage, getSession, insertMessage, setSessionStatus } from '../chat/session-store.ts'
+import { deleteMessage, getSession, insertMessage, setSessionStatus } from '../chat/session-store.ts'
 import type { UploadDTO, UploadStore } from '../chat/uploads.ts'
 import type { Hub } from '../events/hub.ts'
 import type { TurnSignal } from '../push/turn-notify.ts'
@@ -52,17 +52,19 @@ export function createTurnHost({ db, hub, attachments, uploads, onTurnSignal = (
     }
   }
 
-  /** Writes the turn's file list before browsers hear that the turn ended, so the card does not race git. */
-  function rememberTurnFiles(sessionId: string) {
-    const current = getSession(db, sessionId)
-    if (current) recordTurnRollup(db, sessionId, current.workspacePath)
+  /** A patch can touch many files. Refresh once, on the next read or before publishing settled. */
+  function invalidateTurnFiles(sessionId: string) {
+    db.query('UPDATE sessions SET turn_rollup_at = NULL WHERE id = ? AND turn_rollup_at IS NOT NULL').run(sessionId)
   }
 
   /** Marks the chat settled, retrying a few times: a chat left `working` in the database looks stuck to every browser. */
   function settle(sessionId: string, attempt = 0) {
     if (closed || running.has(sessionId)) return
     const done = safely('mark the chat settled', () => {
-      rememberTurnFiles(sessionId)
+      if (turnRollupMissing(db, sessionId)) {
+        const session = getSession(db, sessionId)
+        if (session) recordTurnRollup(db, sessionId, session.workspacePath)
+      }
       publishSession(setSessionStatus(db, sessionId, 'settled'))
     })
     if (!done && attempt < SETTLE_RETRIES) {
@@ -121,12 +123,11 @@ export function createTurnHost({ db, hub, attachments, uploads, onTurnSignal = (
    * sent inside the message are not kept) and its uploads, drafts again, go to whoever stopped the turn.
    */
   function takeBack(messageId: string): Unsent | null {
-    const row = getMessage(db, messageId)
+    const row = deleteMessage(db, messageId)
     if (!row) return null
     const held = takeUploads(row)
     const images = row.attachments.filter((item) => !item.path).length - (held.pictures?.length ?? 0)
     attachments?.remove(row.attachments)
-    deleteMessage(db, messageId)
     hub.publish(row.sessionId, { type: 'message-removed', messageId })
     return { text: row.content, images, ...held }
   }
@@ -134,14 +135,12 @@ export function createTurnHost({ db, hub, attachments, uploads, onTurnSignal = (
   return {
     running,
     publishMessage,
-    publishSession,
     safely,
-    rememberTurnFiles,
+    invalidateTurnFiles,
     settle,
     claim,
     failTurn,
     lastReplyText,
-    takeUploads,
     takeBack,
     /** The desk is closing: turns still finishing write nothing more. */
     close() {
@@ -149,5 +148,3 @@ export function createTurnHost({ db, hub, attachments, uploads, onTurnSignal = (
     },
   }
 }
-
-export type TurnHost = ReturnType<typeof createTurnHost>

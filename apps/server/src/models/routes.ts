@@ -1,13 +1,11 @@
 import { readJsonBody as readJson } from '../http/body.ts'
 import type { App, Services } from '../http/context.ts'
-import { isRuntimeId } from '../runtimes/runtimes.ts'
 
 /** Models the picker offers, the default one, and provider credentials. */
 export function mountModelRoutes(app: App, { hub, agent, models, videoModels }: Services) {
   // `?runtime=codex`: the models that agent offers, in the same shape.
   app.get('/api/models', async (c) => {
     const runtime = c.req.query('runtime') ?? 'pi'
-    if (!isRuntimeId(runtime)) return c.json({ error: 'runtime must be pi or codex.' }, 400)
     return c.json(await agent.runtime(runtime).listModels())
   })
 

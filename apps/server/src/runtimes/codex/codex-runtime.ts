@@ -6,6 +6,7 @@ import {
   getSession,
   insertMessage,
   moveMessageToEnd,
+  nextDisplayOrder,
   setMessageQueued,
   setRuntimeRef,
   setSessionModel,
@@ -20,7 +21,9 @@ import type {
   ApprovalMode,
   ContextUsageDTO,
   Decision,
+  MessageDTO,
   QueueDelivery,
+  RuntimeDTO,
   SessionDTO,
   ToolInput,
   ToolStatus,
@@ -34,6 +37,7 @@ import { createCodexModels, effortOf, modelOf } from './models.ts'
 import type {
   ApprovalParams,
   ApprovalPolicy,
+  FileChange,
   SandboxMode,
   SandboxPolicy,
   ThreadItem,
@@ -74,9 +78,9 @@ const sandboxPolicy = (mode: SandboxMode): SandboxPolicy =>
       }
 
 /** A transcript row an item of the running turn made. `text` may be ahead of what is written. */
-type Row = { id: string; role: ItemRow['role']; text: string; answer: boolean; done: boolean; dirty: boolean }
+type Row = { id: string; role: ItemRow['role']; text: string; answer: boolean; done: boolean }
 
-type Queued = { id: string; text: string; images: TurnImage[]; model: string; thinkingLevel?: string }
+type Queued = { id: string; steer?: boolean; text: string; images: TurnImage[]; model: string; thinkingLevel?: string }
 
 type Chat = {
   sessionId: string
@@ -89,6 +93,7 @@ type Chat = {
   /** The chat was closed or deleted: whatever still arrives is dropped. */
   closed: boolean
   rows: Map<string, Row>
+  dirty: Set<Row>
   /** What a sub-agent's thread is doing. Shown only when it needs an approval. */
   childItems: Map<string, ThreadItem>
   flushTimer: ReturnType<typeof setTimeout> | null
@@ -119,7 +124,7 @@ export type CodexRuntimeOptions = TurnHostOptions & {
 export function createCodexRuntime(options: CodexRuntimeOptions) {
   const { db, hub, onTurnSignal = () => {} } = options
   const host = createTurnHost(options)
-  const { running, publishMessage, safely, rememberTurnFiles, settle, claim, takeBack } = host
+  const { running, publishMessage, safely, invalidateTurnFiles, settle, claim, takeBack } = host
   const chats = new Map<string, Chat>()
   /** Codex thread → chat. A sub-agent's thread belongs to the chat that started it. */
   const threads = new Map<string, { chat: Chat; child: boolean }>()
@@ -145,6 +150,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
       stopped: false,
       closed: false,
       rows: new Map(),
+      dirty: new Set(),
       childItems: new Map(),
       flushTimer: null,
       finish: null,
@@ -168,6 +174,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     }
     const owner = threads.get(String(params.threadId))
     if (!owner || owner.chat.closed) return
+    if (!owner.chat.finish && method !== 'thread/tokenUsage/updated') return
     const { chat, child } = owner
     if (child) {
       const item = params.item as ThreadItem | undefined
@@ -175,7 +182,8 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
       if (method === 'item/completed' && item) {
         chat.childItems.delete(item.id)
         // Shown because it needed an approval: it ends like any other.
-        if (rowsOf(item).some((row) => chat.rows.has(row.key))) applyItem(chat, item, true)
+        const rows = rowsOf(item)
+        if (rows.some((row) => chat.rows.has(row.key))) applyRows(chat, rows, true)
       }
       return
     }
@@ -189,22 +197,23 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
         if (!chat.turnId || chat.turnId === (params.turn as Turn).id) chat.finish?.(params.turn as Turn)
         return
       case 'item/started':
-        return applyItem(chat, params.item as ThreadItem, false)
       case 'item/completed':
-        return applyItem(chat, params.item as ThreadItem, true)
-      case 'item/fileChange/patchUpdated':
-        return applyItem(
+        return applyRows(chat, rowsOf(params.item as ThreadItem), method === 'item/completed')
+      case 'item/fileChange/patchUpdated': {
+        const changes = params.changes as FileChange[]
+        return applyRows(
           chat,
-          { id: String(params.itemId), type: 'fileChange', status: 'inProgress', changes: params.changes as never },
+          rowsOf({ id: String(params.itemId), type: 'fileChange', status: 'inProgress', changes }),
           false,
         )
+      }
       case 'item/agentMessage/delta':
       case 'item/plan/delta':
       case 'item/commandExecution/outputDelta': {
         const row = chat.rows.get(String(params.itemId))
         if (!row || row.done) return
         row.text += String(params.delta ?? '')
-        row.dirty = true
+        chat.dirty.add(row)
         flushSoon(chat)
         return
       }
@@ -214,61 +223,82 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     }
   }
 
-  function applyItem(chat: Chat, item: ThreadItem, completed: boolean) {
-    for (const next of rowsOf(item)) {
-      const row = chat.rows.get(next.key)
-      if (next.role === 'assistant') {
-        // An empty message that is only starting has nothing to show; the working line covers it.
-        const target = row ?? addRow(chat, next, completed)
-        target.text = next.content || target.text
-        target.answer = next.answer
-        target.done = completed
-        target.dirty = true
-        if (completed) flush(chat)
-        continue
+  // A patch shares one transaction and one display-order lookup. Publish only after commit.
+  const writeItems = db.transaction((chat: Chat, items: ItemRow[], completed: boolean) => {
+    const saved: { key: string; message: MessageDTO }[] = []
+    let order: number | undefined
+    let wroteFiles = false
+    for (const item of items) {
+      const row = chat.rows.get(item.key)
+      if (row?.done) continue
+      const content = item.content || row?.text || ''
+      const status = completed ? 'complete' : 'streaming'
+      let message: MessageDTO | null
+      if (item.role === 'assistant') {
+        message = insertMessage(db, { sessionId: chat.sessionId, role: 'assistant', content, status })
+        if (item.answer) message.answer = true
+      } else {
+        const previous = row && toolStatusOf(row.id)
+        if (previous === 'denied') continue
+        const toolStatus = completed
+          ? item.toolStatus === 'running'
+            ? 'done'
+            : item.toolStatus
+          : (previous ?? 'running')
+        const { toolName, toolInput } = item
+        if (row) message = updateToolMessage(db, row.id, toolStatus, completed ? content : undefined, toolInput)
+        else {
+          order ??= nextDisplayOrder(db, chat.sessionId)
+          message = insertMessage(db, {
+            sessionId: chat.sessionId,
+            role: 'tool',
+            toolName,
+            toolInput,
+            content,
+            toolStatus,
+            status,
+            order: { group: order++, position: 0 },
+          })
+        }
+        if (toolStatus === 'done' && (toolName === 'edit' || toolName === 'write')) wroteFiles = true
       }
-      const target = row ?? addRow(chat, next, completed)
-      // Only an update to what it will do: the row keeps saying running, or waiting for the user.
-      if (!completed) {
-        if (row)
-          publishMessage(updateToolMessage(db, row.id, toolStatusOf(row.id) ?? 'running', undefined, next.toolInput))
-        continue
-      }
-      target.done = true
-      target.dirty = false
-      if (toolStatusOf(target.id) === 'denied') continue
-      const status = next.toolStatus === 'running' ? 'done' : next.toolStatus
-      publishMessage(updateToolMessage(db, target.id, status, next.content || target.text, next.toolInput))
-      if (status === 'done' && (next.toolName === 'edit' || next.toolName === 'write')) {
-        safely('record the files this turn wrote', () => rememberTurnFiles(chat.sessionId))
-      }
+      if (message) saved.push({ key: item.key, message })
     }
-  }
+    if (wroteFiles) invalidateTurnFiles(chat.sessionId)
+    return saved
+  })
 
-  function addRow(chat: Chat, next: ItemRow, completed: boolean): Row {
-    // What came before it is written first, so rows land in the order Codex made them.
+  function applyRows(chat: Chat, rows: ItemRow[], completed: boolean) {
+    if (!rows.length) return
+    // The final text replaces the last delta. Use the same retryable write, not two upserts.
+    const first = rows[0]!
+    const reply = chat.rows.get(first.key)
+    if (first.role === 'assistant' && reply) {
+      reply.text = first.content || reply.text
+      reply.answer = first.answer
+      reply.done = completed
+      chat.dirty.add(reply)
+      flush(chat)
+      return
+    }
     flush(chat)
-    const message = insertMessage(db, {
-      sessionId: chat.sessionId,
-      role: next.role,
-      content: next.content,
-      status: completed && next.role === 'assistant' ? 'complete' : 'streaming',
-      ...(next.role === 'tool' ? { toolName: next.toolName, toolInput: next.toolInput, toolStatus: 'running' } : {}),
-    })
-    publishMessage(message)
-    const row: Row = {
-      id: message.id,
-      role: next.role,
-      text: next.content,
-      answer: next.role === 'assistant' && next.answer,
-      done: false,
-      dirty: false,
+    for (const { key, message } of writeItems(chat, rows, completed)) {
+      const { id, content, answer = false } = message
+      const old = chat.rows.get(key)
+      if (old) chat.dirty.delete(old)
+      chat.rows.set(key, {
+        id,
+        role: message.role === 'tool' ? 'tool' : 'assistant',
+        text: completed ? '' : content,
+        answer,
+        done: completed,
+      })
+      publishMessage(message)
     }
-    chat.rows.set(next.key, row)
-    return row
   }
 
-  const toolStatusOf = (rowId: string): ToolStatus | null => getMessage(db, rowId)?.toolStatus ?? null
+  const statusQuery = db.query<{ tool_status: ToolStatus }, [string]>('SELECT tool_status FROM messages WHERE id = ?')
+  const toolStatusOf = (id: string) => statusQuery.get(id)?.tool_status
 
   function flushSoon(chat: Chat) {
     chat.flushTimer ??= setTimeout(() => {
@@ -282,9 +312,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     if (chat.flushTimer) clearTimeout(chat.flushTimer)
     chat.flushTimer = null
     if (disposed || chat.closed) return true
-    let clean = true
-    for (const row of chat.rows.values()) {
-      if (!row.dirty) continue
+    for (const row of chat.dirty) {
       const written = safely('write a reply', () => {
         if (row.role === 'assistant') {
           const message = updateAssistantMessage(db, row.id, row.text, row.done ? 'complete' : 'streaming')
@@ -293,10 +321,9 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
           publishMessage(updateToolMessage(db, row.id, 'running', row.text))
         }
       })
-      if (written) row.dirty = false
-      else clean = false
+      if (written) chat.dirty.delete(row)
     }
-    return clean
+    return chat.dirty.size === 0
   }
 
   // Approvals
@@ -306,23 +333,16 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     const chat = threads.get(String(params.threadId))?.chat
     const reachable = chat && !chat.closed && !disposed && running.has(chat.sessionId) ? chat : null
     switch (method) {
-      case 'item/commandExecution/requestApproval': {
-        const item = {
-          id: params.itemId ?? '',
-          type: 'commandExecution',
-          command: params.command ?? '',
-          status: 'inProgress',
-        } as const
-        const ok = reachable && (await ask(reachable, item, params.reason))
-        return { decision: ok ? 'accept' : 'cancel' }
-      }
+      case 'item/commandExecution/requestApproval':
       case 'item/fileChange/requestApproval': {
         const ok =
           reachable &&
+          params.itemId &&
           (await ask(
             reachable,
-            { id: params.itemId ?? '', type: 'fileChange', changes: [], status: 'inProgress' },
+            params.itemId,
             params.reason,
+            method === 'item/commandExecution/requestApproval' ? params.command : null,
           ))
         return { decision: ok ? 'accept' : 'cancel' }
       }
@@ -356,20 +376,23 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
    * Waits for the user on an item's rows. A patch has a card for each file and goes ahead once every one is approved;
    * the first refusal refuses it whole, as Codex applies a patch or does not.
    */
-  async function ask(chat: Chat, item: ThreadItem, reason?: string | null) {
-    const known = chat.childItems.get(item.id)
-    const keys = [...chat.rows.keys()].filter((key) => key === item.id || key.startsWith(`${item.id}:`))
-    if (!keys.length) {
-      applyItem(chat, known ?? item, false)
-      keys.push(...rowsOf(known ?? item).map((row) => row.key))
+  async function ask(chat: Chat, id: string, reason?: string | null, command?: string | null) {
+    const child = chat.childItems.get(id)
+    if (child) applyRows(chat, rowsOf(child), false)
+    const call = chat.rows.get(id)
+    if (call) return askRows(chat, [call.id], reason)
+    const files: string[] = []
+    for (let i = 0; ; i++) {
+      const file = chat.rows.get(`${id}:${i}`)
+      if (!file) break
+      files.push(file.id)
     }
-    // A patch whose files Codex never named: ask about it all the same.
-    if (!keys.length) return askRow(chat, `${item.id}:patch`, 'edit', reason ? { reason } : {})
-    return askRows(
-      chat,
-      keys.map((key) => chat.rows.get(key)!.id),
-      reason,
-    )
+    if (files.length) return askRows(chat, files, reason)
+    if (command) {
+      applyRows(chat, rowsOf({ id, type: 'commandExecution', command, status: 'inProgress' }), false)
+      return askRows(chat, [chat.rows.get(id)!.id], reason)
+    }
+    return askRow(chat, `${id}:patch`, 'edit', reason ? { reason } : {})
   }
 
   /** The approval of a server's tool goes on the call's own row, when it has one. */
@@ -386,7 +409,8 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
   }
 
   async function askRow(chat: Chat, key: string, toolName: string, toolInput: ToolInput) {
-    const row = addRow(chat, { key, role: 'tool', toolName, toolInput, toolStatus: 'running', content: '' }, false)
+    applyRows(chat, [{ key, role: 'tool', toolName, toolInput, toolStatus: 'running', content: '' }], false)
+    const row = chat.rows.get(key)!
     const ok = await askRows(chat, [row.id], null, true)
     row.done = true
     if (ok && !chat.closed) publishMessage(updateToolMessage(db, row.id, 'done'))
@@ -398,44 +422,44 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     flush(chat)
     const mode = approvalModeOf(getSession(db, chat.sessionId))
     if (mode === 'full') return true
-    const answers = rowIds.map((id, index) => {
-      const message = getMessage(db, id)
-      const input = reason ? { ...message?.toolInput, reason } : (message?.toolInput ?? null)
-      publishMessage(updateToolMessage(db, id, 'pending', undefined, input))
-      const toolName = message?.toolName ?? 'tool'
-      if (index === 0) {
-        safely('notify that an approval is waiting', () =>
-          onTurnSignal({ kind: 'approval', sessionId: chat.sessionId, toolName, input }),
-        )
+    // One Codex request, one answer. Declining a single file cancels the entire patch.
+    return new Promise<boolean>((resolve) => {
+      let remaining = rowIds.length
+      const refuse = () => {
+        for (const id of rowIds) {
+          waiters.delete(id)
+          if (!chat.closed) publishMessage(updateToolMessage(db, id, 'denied', ''))
+        }
+        if (!chat.stopped && !chat.closed) {
+          chat.stopped = true
+          interrupt(chat)
+        }
+        resolve(false)
       }
-      return new Promise<Decision>((resolve) => {
+      for (const id of rowIds) {
+        const input = reason ? { ...getMessage(db, id)?.toolInput, reason } : undefined
+        const message = updateToolMessage(db, id, 'pending', undefined, input)
+        if (!message) return refuse()
+        const toolName = message.toolName ?? 'tool'
         waiters.set(id, {
           sessionId: chat.sessionId,
           toolName,
-          input,
+          input: message.toolInput,
           special,
-          resolve: (decision) => {
+          resolve(decision) {
+            if (decision === 'deny') return refuse()
             waiters.delete(id)
-            if (!chat.closed) {
-              publishMessage(
-                decision === 'deny' ? updateToolMessage(db, id, 'denied', '') : updateToolMessage(db, id, 'running'),
-              )
-            }
-            resolve(decision)
+            publishMessage(updateToolMessage(db, id, 'running'))
+            if (--remaining === 0) resolve(true)
           },
         })
-      }).then((decision) => {
-        if (decision === 'deny') for (const other of rowIds) waiters.get(other)?.resolve('deny')
-        return decision
-      })
+        publishMessage(message)
+        if (id === rowIds[0])
+          safely('notify that an approval is waiting', () =>
+            onTurnSignal({ kind: 'approval', sessionId: chat.sessionId, toolName, input: message.toolInput }),
+          )
+      }
     })
-    if ((await Promise.all(answers)).every((decision) => decision === 'approve')) return true
-    // Files approved before another was refused were not written either.
-    if (!chat.closed) for (const id of rowIds) publishMessage(updateToolMessage(db, id, 'denied', ''))
-    // As with pi, a refusal ends the turn: the user says what to do instead.
-    chat.stopped = true
-    interrupt(chat)
-    return false
   }
 
   function denyAll(sessionId: string) {
@@ -500,8 +524,6 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     let failed = false
     chat.stopped = false
     chat.turnId = null
-    chat.rows.clear()
-    chat.childItems.clear()
     try {
       const session = getSession(db, sessionId)
       if (!session) return
@@ -510,11 +532,12 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
       if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
         throw new HttpError(400, `The workspace folder ${session.workspacePath} does not exist on this machine.`)
       }
-      const model = modelOf(input.model)
+      const { model } = input
       const fresh = !chat.threadId
       const connection = await openThread(chat, session, cwd, model)
       if (chat.stopped || chat.closed) return
-      const ended = new Promise<Turn>((resolve) => (chat.finish = resolve))
+      const { promise: ended, resolve } = Promise.withResolvers<Turn>()
+      chat.finish = resolve
       const mode = POLICIES[approvalModeOf(getSession(db, sessionId))]
       const effort = effortOf(input.thinkingLevel)
       const { turn } = await connection.request<{ turn: Turn }>('turn/start', {
@@ -559,7 +582,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     for (const row of chat.rows.values()) {
       if (row.done) continue
       row.done = true
-      if (row.role === 'assistant') row.dirty = true
+      if (row.role === 'assistant') chat.dirty.add(row)
       else {
         safely('end a tool call', () => {
           if (toolStatusOf(row.id) === 'running') {
@@ -571,6 +594,10 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     for (let round = 0; !flush(chat) && round < DRAIN_RETRIES; round++) {
       await new Promise((resolve) => setTimeout(resolve, DRAIN_RETRY_MS))
     }
+    if (chat.closed || disposed) return
+    chat.rows.clear()
+    chat.dirty.clear()
+    chat.childItems.clear()
     const stopped = chat.stopped
     if (stopped && !failed) {
       safely('say that the turn was stopped', () =>
@@ -602,12 +629,13 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     return session
   }
 
-  /** Puts the messages meant for the running turn into it. One Codex will not take waits for the turn's end. */
+  /** Steer the current turn. If Codex refuses, keep the input for the next turn. */
   function deliverSteers(chat: Chat) {
     const { turnId, threadId, loadedIn } = chat
     if (!turnId || !threadId || !loadedIn || chat.stopped) return
-    const steers = chat.held.filter((input) => getMessage(db, input.id)?.queued === 'steer')
-    chat.held = chat.held.filter((input) => !steers.includes(input))
+    const steers = chat.held.filter((input) => input.steer)
+    if (!steers.length) return
+    chat.held = chat.held.filter((input) => !input.steer)
     for (const input of steers) {
       loadedIn.request('turn/steer', { threadId, expectedTurnId: turnId, input: toUserInput(input, []) }).then(
         () => {
@@ -619,11 +647,13 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
           // The turn ended first, or takes no messages (a review).
           if (chat.closed || !getMessage(db, input.id)?.queued) return
           safely('keep a message for the next turn', () => publishMessage(setMessageQueued(db, input.id, 'followUp')))
-          chat.held.unshift(input)
-          if (running.has(chat.sessionId)) return
-          const next = chat.held.shift()!
-          publishMessage(moveMessageToEnd(db, next.id, 'complete'))
-          begin(chat, next)
+          if (running.has(chat.sessionId)) {
+            input.steer = false
+            chat.held.unshift(input)
+          } else {
+            publishMessage(moveMessageToEnd(db, input.id, 'complete'))
+            begin(chat, input)
+          }
         },
       )
     }
@@ -635,26 +665,34 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
       .catch((error) => console.error('could not name the codex thread', error))
   }
 
-  function requireQueued(sessionId: string, messageId: string, ...also: 'dropped'[]) {
+  function requireQueued(sessionId: string, messageId: string, allowDropped = false) {
     const message = getMessage(db, messageId)
     if (!message || message.sessionId !== sessionId) throw new HttpError(404, 'Message not found.')
-    const waiting = message.queued && (message.queued !== 'dropped' || also.includes('dropped'))
+    const waiting = message.queued && (message.queued !== 'dropped' || allowDropped)
     if (!waiting) throw new HttpError(409, 'That message was already delivered.')
     return message
   }
 
+  // The picker and first send share the same probe, including concurrent requests.
+  let probe: Promise<RuntimeDTO> | undefined
+  let expires = 0
   return {
     id: 'codex' as const,
     supports: SUPPORTS,
 
-    async describe() {
-      const { installed, version } = await server.version()
-      const reason = !installed
-        ? 'Codex is not installed on this machine.'
-        : version
-          ? null
-          : 'Codex is installed but does not start. Run `codex --version` on this machine.'
-      return { id: 'codex' as const, name: 'Codex', available: !reason, version, reason, supports: SUPPORTS }
+    describe() {
+      if (probe && Date.now() < expires) return probe
+      expires = Date.now() + 60_000
+      probe = server.version().then(({ installed, version }) => {
+        const reason = !installed
+          ? 'Codex is not installed on this machine.'
+          : version
+            ? null
+            : 'Codex is installed but does not start. Run `codex --version` on this machine.'
+        if (!version) probe = undefined
+        return { id: 'codex' as const, name: 'Codex', available: !reason, version, reason, supports: SUPPORTS }
+      })
+      return probe
     },
 
     listModels: () => models.list(),
@@ -668,36 +706,32 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     startTurn(sessionId, { text, prompt = text, model, images = [], attachments = [], thinkingLevel, delivery }) {
       const session = getSession(db, sessionId)
       if (!session) throw new HttpError(404, 'Session not found.')
-      modelOf(model)
+      const codexModel = modelOf(model)
       const chat = chatOf(sessionId)
-      const message = { text: prompt, images, model, thinkingLevel }
-      if (running.has(sessionId)) {
-        if ([...waiters.values()].some((waiter) => waiter.sessionId === sessionId)) {
-          throw new HttpError(409, 'A tool is waiting for your approval. Answer it, or stop the turn.')
-        }
-        const how: QueueDelivery = delivery === 'steer' ? 'steer' : 'followUp'
-        setSessionModel(db, sessionId, model)
-        const waiting = insertMessage(db, {
-          sessionId,
-          role: 'user',
-          content: text,
-          attachments,
-          status: 'pending',
-          queued: how,
-        })
-        publishMessage(waiting)
-        chat.held.push({ id: waiting.id, ...message })
-        // After this returns: the caller still has to tie the message's uploads to its row.
-        queueMicrotask(() => deliverSteers(chat))
-        return { session, userMessage: waiting, queued: true, delivery: how }
+      const queued: QueueDelivery | undefined = running.has(sessionId) ? (delivery ?? 'followUp') : undefined
+      if (queued && [...waiters.values()].some((waiter) => waiter.sessionId === sessionId)) {
+        throw new HttpError(409, 'A tool is waiting for your approval. Answer it, or stop the turn.')
       }
       setSessionModel(db, sessionId, model)
-      const userMessage = insertMessage(db, { sessionId, role: 'user', content: text, attachments, status: 'complete' })
+      const userMessage = insertMessage(db, {
+        sessionId,
+        role: 'user',
+        content: text,
+        attachments,
+        status: queued ? 'pending' : 'complete',
+        queued,
+      })
       publishMessage(userMessage)
+      const message = { id: userMessage.id, text: prompt, images, model: codexModel, thinkingLevel }
+      if (queued) {
+        chat.held.push({ ...message, steer: queued === 'steer' })
+        if (queued === 'steer') queueMicrotask(() => deliverSteers(chat))
+        return { session, userMessage, queued: true, delivery: queued }
+      }
       const firstFile = attachments.find((item) => item.path)?.name
       const title =
         session.title === 'New chat' ? shortenTitle(text || (images.length ? 'Image' : (firstFile ?? ''))) : undefined
-      const next = begin(chat, { id: userMessage.id, ...message }, title)
+      const next = begin(chat, message, title)
       return { session: next ?? session, userMessage }
     },
 
@@ -740,17 +774,19 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     async promote(sessionId, messageId) {
       const message = requireQueued(sessionId, messageId)
       if (message.queued === 'steer') return { ok: true as const, message }
-      const updated = setMessageQueued(db, messageId, 'steer')
-      publishMessage(updated)
       const chat = chatOf(sessionId)
+      const input = chat.held.find((item) => item.id === messageId)
+      if (!input) throw new HttpError(409, 'That message is already on its way.')
+      const updated = setMessageQueued(db, messageId, 'steer')
+      input.steer = true
+      publishMessage(updated)
       deliverSteers(chat)
       return { ok: true as const, message: updated ?? message }
     },
 
     async withdraw(sessionId, messageId) {
-      requireQueued(sessionId, messageId, 'dropped')
+      const message = requireQueued(sessionId, messageId, true)
       const chat = chatOf(sessionId)
-      const message = getMessage(db, messageId)!
       if (message.queued !== 'dropped' && !chat.held.some((input) => input.id === messageId)) {
         throw new HttpError(409, 'That message is already on its way.')
       }
@@ -834,11 +870,11 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
     async dispose() {
       disposed = true
       host.close()
-      for (const waiter of waiters.values()) waiter.resolve('deny')
       for (const chat of chats.values()) {
         if (chat.flushTimer) clearTimeout(chat.flushTimer)
         chat.closed = true
       }
+      for (const waiter of waiters.values()) waiter.resolve('deny')
       server.stop()
     },
   } satisfies AgentRuntime

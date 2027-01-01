@@ -273,7 +273,7 @@ export function syncSessionFromPiFile(deps: SyncDeps, sessionId: string): boolea
   piSyncCalls += 1
   if (deps.isBusy?.(sessionId)) return false
   const session = getSession(deps.db, sessionId)
-  if (!session) return false
+  if (!session || session.runtime !== 'pi') return false
   let changed = false
   try {
     changed = syncPiFile(deps, session)

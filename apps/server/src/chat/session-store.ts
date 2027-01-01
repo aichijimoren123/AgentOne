@@ -24,7 +24,7 @@ import type {
 
 type SessionRow = {
   id: string
-  runtime: string | null
+  runtime: RuntimeId
   project_id: string
   title: string
   status: SessionStatus
@@ -158,12 +158,13 @@ export function createSession(
   title: string,
   approvalMode: ApprovalMode = 'ask',
   runtime: RuntimeId = 'pi',
+  wakeEnabled = runtime === 'pi',
 ): SessionDTO {
   const now = Date.now()
   const id = createId('sess')
   db.query(
-    `INSERT INTO sessions (id, project_id, title, status, approval_mode, runtime, created_at, updated_at) VALUES (?, ?, ?, 'settled', ?, ?, ?, ?)`,
-  ).run(id, projectId, title, approvalMode, runtime, now, now)
+    `INSERT INTO sessions (id, project_id, title, status, approval_mode, runtime, wake_enabled, created_at, updated_at) VALUES (?, ?, ?, 'settled', ?, ?, ?, ?, ?)`,
+  ).run(id, projectId, title, approvalMode, runtime, Number(wakeEnabled), now, now)
   const session = getSession(db, id)
   if (!session) throw new Error('Session insert did not persist.')
   return session
@@ -560,38 +561,24 @@ export function updateToolMessage(
 ): MessageDTO | null {
   const status: MessageStatus =
     toolStatus === 'pending' ? 'pending' : toolStatus === 'running' ? 'streaming' : 'complete'
-  if (toolInput !== undefined) {
-    const serialized = toolInput === null ? null : JSON.stringify(toolInput)
-    if (content === undefined)
-      db.query('UPDATE messages SET tool_status = ?, status = ?, tool_input = ? WHERE id = ?').run(
-        toolStatus,
-        status,
-        serialized,
-        id,
-      )
-    else
-      db.query('UPDATE messages SET tool_status = ?, status = ?, content = ?, tool_input = ? WHERE id = ?').run(
-        toolStatus,
-        status,
-        content,
-        serialized,
-        id,
-      )
-  } else if (content === undefined)
-    db.query('UPDATE messages SET tool_status = ?, status = ? WHERE id = ?').run(toolStatus, status, id)
-  else
-    db.query('UPDATE messages SET tool_status = ?, status = ?, content = ? WHERE id = ?').run(
-      toolStatus,
-      status,
-      content,
-      id,
-    )
+  db.query(
+    `UPDATE messages SET tool_status = ?, status = ?, content = COALESCE(?, content),
+      tool_input = CASE WHEN ? THEN ? ELSE tool_input END WHERE id = ?`,
+  ).run(
+    toolStatus,
+    status,
+    content ?? null,
+    Number(toolInput !== undefined),
+    toolInput ? JSON.stringify(toolInput) : null,
+    id,
+  )
   return getMessage(db, id)
 }
 
 export function getSessionRuntime(db: Database, id: string): RuntimeId | null {
-  const row = db.query<{ runtime: string }, [string]>('SELECT runtime FROM sessions WHERE id = ?').get(id)
-  return row ? (row.runtime === 'codex' ? 'codex' : 'pi') : null
+  return (
+    db.query<{ runtime: RuntimeId }, [string]>('SELECT runtime FROM sessions WHERE id = ?').get(id)?.runtime ?? null
+  )
 }
 
 /** What the chat is called on its agent's side: a Codex thread id. pi chats keep a file instead. */
@@ -666,7 +653,6 @@ export function moveMessageToEnd(db: Database, id: string, status: MessageStatus
 }
 
 /** Changes how a queued message will be delivered, while it still waits (a follow-up sent now). */
-/** Changes how a queued message will be delivered, while it still waits (a follow-up sent now). */
 export function setMessageQueued(db: Database, id: string, queued: QueueDelivery) {
   db.query(`UPDATE messages SET queued = ? WHERE id = ? AND queued IN ('steer', 'followUp')`).run(queued, id)
   return getMessage(db, id)
@@ -683,10 +669,10 @@ export function setMessageBlocked(db: Database, id: string, blocked: MessageBloc
 
 /** Takes a row away: a queued message its sender withdrew, or one a stop left unsent. */
 export function deleteMessage(db: Database, id: string) {
-  const message = getMessage(db, id)
-  if (!message) return null
-  db.query('DELETE FROM messages WHERE id = ?').run(id)
-  return message
+  const row = db
+    .query<MessageRow, [string]>('DELETE FROM messages WHERE id = ? AND queued IS NOT NULL RETURNING *')
+    .get(id)
+  return row ? toMessageDTO(row) : null
 }
 
 /** The user messages that have not been delivered into a turn yet, oldest first. */
@@ -720,7 +706,7 @@ export function clipPreview(value: string | null): string | null {
 function toSessionDTO(row: SessionRow): SessionDTO {
   return {
     id: row.id,
-    runtime: row.runtime === 'codex' ? 'codex' : 'pi',
+    runtime: row.runtime,
     projectId: row.project_id,
     projectName: row.project_name,
     projectSlug: row.project_slug,

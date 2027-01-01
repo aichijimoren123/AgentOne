@@ -183,7 +183,8 @@ export function mountSideChatRoutes(app: App, { db, agent, sideChat, streams }: 
   function parent(id: string) {
     const session = getSession(db, id)
     if (!session) throw new HttpError(404, 'Session not found.')
-    if (!agent.of(id).supports.sideChat) throw new HttpError(409, 'This chat’s agent has no Side Chat yet.')
+    if (!agent.runtime(session.runtime).supports.sideChat)
+      throw new HttpError(409, 'This chat’s agent has no Side Chat yet.')
     return id
   }
   app.get(`${path}/stream`, (c) => {

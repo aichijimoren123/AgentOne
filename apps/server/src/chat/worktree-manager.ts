@@ -175,7 +175,7 @@ export function createWorktreeManager(deps: {
       for (const id of sessionIds) {
         // The branch it was on, not the one it was made with: that is where the chat goes on.
         setSessionWorktree(db, id, { ...getSessionWorktree(db, id)!, branch: outcome.branch })
-        agent.tell(id, releasedNote(outcome.branch, outcome.saved))
+        agent.of(id).tell(id, releasedNote(outcome.branch, outcome.saved))
       }
     }
     const sessions = sessionIds.map((id) => getSession(db, id)).filter((item) => item !== null)

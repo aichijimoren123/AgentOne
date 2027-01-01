@@ -25,7 +25,6 @@ import { createHookMonitor, type HookMonitor } from '../../agent-plugins/monitor
 import { pluginsHome } from '../../agent-plugins/paths.ts'
 import { createPluginRegistry, type PluginRegistry } from '../../agent-plugins/registry.ts'
 import {
-  deleteMessage,
   setMessageBlocked,
   setMessageQueued,
   getMaxDisplayOrder,
@@ -361,8 +360,8 @@ export function createPiRuntime({
 }: PiRuntimeOptions) {
   recoverDisplaySources(db)
   const host = createTurnHost({ db, hub, attachments: attachmentStore, uploads: uploadStore, onTurnSignal })
-  const { running, publishMessage, safely, rememberTurnFiles, settle, claim } = host
-  const { failTurn, lastReplyText, takeUploads, takeBack } = host
+  const { running, publishMessage, safely, invalidateTurnFiles, settle, claim } = host
+  const { failTurn, lastReplyText, takeBack } = host
   const lives = new Map<string, Promise<Live>>()
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>()
   /** Per-session serial queue for UserPromptSubmit hooks so queued messages never reorder. */
@@ -767,7 +766,7 @@ export function createPiRuntime({
         if (getMessage(db, id)?.toolStatus === 'denied') return
         publishMessage(updateToolMessage(db, id, event.isError ? 'error' : 'done', resultText(event.result)))
         if (!event.isError && (event.toolName === 'edit' || event.toolName === 'write')) {
-          safely('record the files this turn wrote', () => rememberTurnFiles(sessionId))
+          safely('mark the file list stale', () => invalidateTurnFiles(sessionId))
         }
         return
       }
@@ -1882,12 +1881,10 @@ export function createPiRuntime({
             list.filter((input) => input.id !== messageId),
           )
       }
-      const uploads = takeUploads(message)
-      if (attachmentStore) attachmentStore.remove(message.attachments)
-      const removed = deleteMessage(db, messageId)
-      hub.publish(sessionId, { type: 'message-removed', messageId })
-      const text = removed?.content ?? message.content
-      return { ok: true as const, text, ...uploads }
+      const returned = takeBack(messageId)
+      if (!returned) throw new HttpError(409, 'That message was already delivered.')
+      const { images: _images, ...unsent } = returned
+      return { ok: true as const, ...unsent }
     },
 
     discardTranscript(sessionId: string) {

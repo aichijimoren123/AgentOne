@@ -99,28 +99,28 @@ export function createAppServer(command: string[] | null | undefined, handlers: 
     }
 
     function request<T>(method: string, params: Params, timeoutMs = REQUEST_TIMEOUT_MS) {
-      return new Promise<T>((resolve, reject) => {
-        if (gone) return reject(gone)
-        const id = ++nextId
-        const timer = setTimeout(() => {
-          waiting.delete(id)
-          reject(new Error(`Codex did not answer ${method}.`))
-        }, timeoutMs)
-        waiting.set(id, {
-          resolve: (value) => {
-            clearTimeout(timer)
-            resolve(value as T)
-          },
-          reject: (error) => {
-            clearTimeout(timer)
-            reject(error)
-          },
-        })
-        send({ id, method, params })
+      if (gone) return Promise.reject<T>(gone)
+      const id = ++nextId
+      const { promise, resolve, reject } = Promise.withResolvers<unknown>()
+      const timer = setTimeout(() => {
+        waiting.delete(id)
+        reject(new Error(`Codex did not answer ${method}.`))
+      }, timeoutMs)
+      waiting.set(id, {
+        resolve(value) {
+          clearTimeout(timer)
+          resolve(value)
+        },
+        reject(error) {
+          clearTimeout(timer)
+          reject(error)
+        },
       })
+      send({ id, method, params })
+      return promise as Promise<T>
     }
 
-    function receive(line: string) {
+    function receive(line: string): true | undefined {
       let message: {
         id?: number | string
         method?: string
@@ -151,6 +151,7 @@ export function createAppServer(command: string[] | null | undefined, handlers: 
         waiting.delete(id)
         if (message.error) waiter?.reject(new Error(message.error.message || 'Codex refused the request.'))
         else waiter?.resolve(message.result)
+        return true
       }
     }
 
@@ -225,12 +226,15 @@ async function readText(stream: ReadableStream<Uint8Array>, onText: (text: strin
   for await (const chunk of stream) onText(decoder.decode(chunk, { stream: true }))
 }
 
-async function readLines(stream: ReadableStream<Uint8Array>, onLine: (line: string) => void) {
+async function readLines(stream: ReadableStream<Uint8Array>, onLine: (line: string) => true | undefined) {
   let rest = ''
-  await readText(stream, (text) => {
-    const lines = (rest + text).split('\n')
+  const decoder = new TextDecoder()
+  for await (const chunk of stream) {
+    const lines = (rest + decoder.decode(chunk, { stream: true })).split('\n')
     rest = lines.pop() ?? ''
-    for (const line of lines) if (line.trim()) onLine(line)
-  })
+    // A steer acknowledgement and the next reply can share a chunk. Let the RPC caller
+    // place the user message before processing that reply, without yielding on every token.
+    for (const line of lines) if (line && onLine(line)) await Promise.resolve()
+  }
   if (rest.trim()) onLine(rest)
 }

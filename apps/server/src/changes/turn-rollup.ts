@@ -17,14 +17,10 @@ export type TurnRollup = {
   files: TurnRollupFile[]
 }
 
-const WRITING_TOOLS = new Set(['edit', 'write'])
-
 type RollupRow = {
   id: string
-  role: 'user' | 'assistant' | 'tool'
+  role: 'user' | 'tool'
   content: string
-  tool_name: string | null
-  tool_status: string | null
   created_at: number
   path: string | null
 }
@@ -49,29 +45,29 @@ export function recordTurnRollup(db: Database, sessionId: string, workspacePath:
     .query<RollupRow, [string]>(
       `SELECT id, role,
               CASE WHEN role = 'user' THEN substr(content, 1, 200) ELSE '' END AS content,
-              tool_name, tool_status, created_at,
+              created_at,
               CASE WHEN role = 'tool' THEN json_extract(tool_input, '$.path') ELSE NULL END AS path
        FROM messages
        WHERE session_id = ?
-         AND (role = 'user' OR (role = 'tool' AND tool_name IN ('edit', 'write') AND tool_status = 'done'))
+         AND ((role = 'user' AND queued IS NULL) OR (role = 'tool' AND tool_name IN ('edit', 'write') AND tool_status = 'done'))
        ORDER BY display_order ASC, item_order ASC, rowid ASC`,
     )
     .all(sessionId)
 
   const cwd = expandHome(workspacePath)
   const turns: TurnRollup[] = []
-  let current: TurnRollup | null = null
+  const seen = new Set<string>()
   for (const row of rows) {
     if (row.role === 'user') {
-      current = { id: row.id, prompt: turnPrompt(row.content), createdAt: row.created_at, files: [] }
-      turns.push(current)
+      seen.clear()
+      turns.push({ id: row.id, prompt: turnPrompt(row.content), createdAt: row.created_at, files: [] })
       continue
     }
-    if (!current || row.role !== 'tool' || !row.tool_name || !WRITING_TOOLS.has(row.tool_name)) continue
-    if (row.tool_status !== 'done') continue
-    if (typeof row.path !== 'string' || !row.path.trim()) continue
+    const current = turns.at(-1)
+    if (!current || typeof row.path !== 'string') continue
     const path = cardPath(cwd, row.path)
-    if (!path || current.files.some((file) => file.path === path)) continue
+    if (!path || seen.has(path)) continue
+    seen.add(path)
     current.files.push({ path })
   }
   const written = turns.filter((turn) => turn.files.length > 0)
