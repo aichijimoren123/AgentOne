@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import type { Database, SQLQueryBindings } from 'bun:sqlite'
-import { isApprovalMode } from '../agent/permissions.ts'
+import { isApprovalMode } from '../runtimes/permissions.ts'
 import { createId } from '../db/ids.ts'
 import { expandHome } from '../projects/folders.ts'
 import type {
@@ -12,6 +12,7 @@ import type {
   MessageStatus,
   QueueDelivery,
   RunKind,
+  RuntimeId,
   SessionDTO,
   SessionStatus,
   ToolInput,
@@ -23,6 +24,7 @@ import type {
 
 type SessionRow = {
   id: string
+  runtime: string | null
   project_id: string
   title: string
   status: SessionStatus
@@ -80,7 +82,7 @@ export type PiIndexedSession = {
  * `workspace_path` is where the chat works: its worktree when it has one (docs/plan/lody-m2.md §2).
  * Everything that reads a chat's folder — the agent's cwd, approvals, turn files, tasks — follows it.
  */
-const SESSION_SELECT = `SELECT s.id, s.project_id, s.title, s.status, s.created_at, s.updated_at,
+const SESSION_SELECT = `SELECT s.id, s.runtime, s.project_id, s.title, s.status, s.created_at, s.updated_at,
   p.name AS project_name, p.slug AS project_slug,
   COALESCE(s.worktree_path, p.workspace_path) AS workspace_path, p.workspace_path AS project_path,
   s.worktree_root, s.branch, s.base_ref, s.base_commit,
@@ -155,12 +157,13 @@ export function createSession(
   projectId: string,
   title: string,
   approvalMode: ApprovalMode = 'ask',
+  runtime: RuntimeId = 'pi',
 ): SessionDTO {
   const now = Date.now()
   const id = createId('sess')
   db.query(
-    `INSERT INTO sessions (id, project_id, title, status, approval_mode, created_at, updated_at) VALUES (?, ?, ?, 'settled', ?, ?, ?)`,
-  ).run(id, projectId, title, approvalMode, now, now)
+    `INSERT INTO sessions (id, project_id, title, status, approval_mode, runtime, created_at, updated_at) VALUES (?, ?, ?, 'settled', ?, ?, ?, ?)`,
+  ).run(id, projectId, title, approvalMode, runtime, now, now)
   const session = getSession(db, id)
   if (!session) throw new Error('Session insert did not persist.')
   return session
@@ -586,6 +589,27 @@ export function updateToolMessage(
   return getMessage(db, id)
 }
 
+export function getSessionRuntime(db: Database, id: string): RuntimeId | null {
+  const row = db.query<{ runtime: string }, [string]>('SELECT runtime FROM sessions WHERE id = ?').get(id)
+  return row ? (row.runtime === 'codex' ? 'codex' : 'pi') : null
+}
+
+/** What the chat is called on its agent's side: a Codex thread id. pi chats keep a file instead. */
+export const getRuntimeRef = (db: Database, id: string) =>
+  db.query<{ runtime_ref: string | null }, [string]>('SELECT runtime_ref FROM sessions WHERE id = ?').get(id)
+    ?.runtime_ref ?? null
+export const setRuntimeRef = (db: Database, id: string, ref: string | null) => {
+  db.query('UPDATE sessions SET runtime_ref = ? WHERE id = ?').run(ref, id)
+}
+
+/** Writes an assistant row's text as it grows. */
+export function updateAssistantMessage(db: Database, id: string, content: string, status: MessageStatus) {
+  db.query("UPDATE messages SET content = ?, status = ? WHERE id = ? AND role = 'assistant'").run(content, status, id)
+  const message = getMessage(db, id)
+  if (message && status === 'complete') setSessionPreview(db, message.sessionId, content)
+  return message
+}
+
 export const setPiSessionFile = (db: Database, id: string, file: string) => {
   db.query('UPDATE sessions SET pi_session_file = ? WHERE id = ?').run(file, id)
 }
@@ -696,6 +720,7 @@ export function clipPreview(value: string | null): string | null {
 function toSessionDTO(row: SessionRow): SessionDTO {
   return {
     id: row.id,
+    runtime: row.runtime === 'codex' ? 'codex' : 'pi',
     projectId: row.project_id,
     projectName: row.project_name,
     projectSlug: row.project_slug,

@@ -5,6 +5,7 @@ import { locateRoot } from '../chat/session-root.ts'
 import { clipText, readJsonBody as readJson } from '../http/body.ts'
 import type { Context } from 'hono'
 import type { App, AppEnv, Services } from '../http/context.ts'
+import { isRuntimeId } from '../runtimes/runtimes.ts'
 import { expandHome, listFolders } from './folders.ts'
 import { FileAccessError, listProjectFiles, readProjectFile, refreshProjectFiles, searchProjectFiles } from './files.ts'
 import { gitBranch } from './git.ts'
@@ -59,7 +60,9 @@ export function mountProjectRoutes(app: App, { db, hub, agent, piSync }: Service
   app.get('/api/projects/:id/commands', async (c) => {
     const project = getProject(db, c.req.param('id'))
     if (!project) return c.json({ error: 'Project not found.' }, 404)
-    return c.json({ commands: await agent.listCommands(project.workspacePath) })
+    const runtime = c.req.query('runtime') ?? 'pi'
+    if (!isRuntimeId(runtime)) return c.json({ error: 'runtime must be pi or codex.' }, 400)
+    return c.json({ commands: await agent.runtime(runtime).listCommands(project.workspacePath) })
   })
 
   // The side panel's Files: read-only browsing inside a project folder, or the folder of the chat that

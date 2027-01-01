@@ -30,7 +30,7 @@ import {
   type MessageRow,
 } from './session-store.ts'
 import type { Hub } from '../events/hub.ts'
-import { messageToolNames } from '../agent/message-tools.ts'
+import { messageToolNames } from '../runtimes/pi/message-tools.ts'
 import { sourceSnapshot } from './message-projection.ts'
 import { insertFinalAssistantSource } from './projection-store.ts'
 import type { AttachmentDTO, SessionDTO, WakeTag } from '../types.ts'

@@ -12,7 +12,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import type { Database } from 'bun:sqlite'
-import { HttpError } from '../agent/agent.ts'
+import { HttpError } from '../http/errors.ts'
 import { createId } from '../db/ids.ts'
 import { normalizeMimeType, sanitizeAttachmentName } from './attachment-footer.ts'
 

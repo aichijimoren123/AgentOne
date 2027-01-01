@@ -1,7 +1,7 @@
 import { basename } from 'node:path'
 import { createId } from '../db/ids.ts'
 import { deskEnv } from '../desk-env.ts'
-import { HttpError } from '../agent/agent.ts'
+import { HttpError } from '../http/errors.ts'
 import type { ShellDTO } from '../types.ts'
 import { killTree, killTreeNow, type KillResult } from './process-tree.ts'
 

@@ -7,6 +7,28 @@ export { VERSION } from './version.ts'
 export type SessionStatus = 'working' | 'settled'
 /** How mutating tool calls in a user-driven turn are gated. `wake` turns ignore this and stay read-only. */
 export type ApprovalMode = 'ask' | 'auto' | 'full'
+/** Which agent a chat runs on. Set when the chat is made, and never changed (docs/plan/codex-runtime.md). */
+export type RuntimeId = 'pi' | 'codex'
+/** What a runtime can do beyond a plain turn; browsers hide what it cannot. */
+export type RuntimeSupportDTO = {
+  fork: boolean
+  compact: boolean
+  /** Background updates: schedules, webhooks and finished tasks may start a turn. */
+  wake: boolean
+  /** Skills and prompt templates in the slash menu. */
+  commands: boolean
+  sideChat: boolean
+}
+export type RuntimeDTO = {
+  id: RuntimeId
+  name: string
+  /** Installed here. `reason` says why not. */
+  available: boolean
+  version: string | null
+  reason: string | null
+  supports: RuntimeSupportDTO
+}
+
 /** What a `working` chat is busy with. A message sent during a `wake` turn waits for it instead of being refused. */
 export type RunKind = 'turn' | 'wake' | 'compaction'
 export type MessageRole = 'user' | 'assistant' | 'tool'
@@ -71,6 +93,7 @@ export type WorktreeOverviewDTO = {
 
 export type SessionDTO = {
   id: string
+  runtime: RuntimeId
   projectId: string
   projectName: string
   projectSlug: string

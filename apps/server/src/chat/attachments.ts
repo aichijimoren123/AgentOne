@@ -1,7 +1,8 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createId } from '../db/ids.ts'
-import { HttpError, type TurnImage } from '../agent/agent.ts'
+import { HttpError } from '../http/errors.ts'
+import type { TurnImage } from '../runtimes/runtime.ts'
 import type { AttachmentDTO } from '../types.ts'
 
 const TYPES: Record<string, string> = {

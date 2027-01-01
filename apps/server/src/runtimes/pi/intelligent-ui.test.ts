@@ -9,7 +9,7 @@ import {
   type FauxResponseFactory,
 } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
-import { createApp } from '../app.ts'
+import { createApp } from '../../app.ts'
 import { INTELLIGENT_UI_SKILL, richRepliesEnabled } from './intelligent-ui.ts'
 
 const MODEL = 'faux/faux-1'

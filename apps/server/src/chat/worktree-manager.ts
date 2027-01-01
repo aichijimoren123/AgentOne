@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Database } from 'bun:sqlite'
-import type { Agent } from '../agent/agent.ts'
+import type { Runtimes } from '../runtimes/runtimes.ts'
 import type { Hub } from '../events/hub.ts'
 import { gitBranch } from '../projects/git.ts'
 import {
@@ -37,7 +37,7 @@ export type ReleaseResult = {
 export function createWorktreeManager(deps: {
   db: Database
   hub: Hub
-  agent: Agent
+  agent: Runtimes
   shells: ShellManager
   dataDir: string
 }) {
@@ -175,7 +175,7 @@ export function createWorktreeManager(deps: {
       for (const id of sessionIds) {
         // The branch it was on, not the one it was made with: that is where the chat goes on.
         setSessionWorktree(db, id, { ...getSessionWorktree(db, id)!, branch: outcome.branch })
-        agent.tellInPi(id, releasedNote(outcome.branch, outcome.saved))
+        agent.tell(id, releasedNote(outcome.branch, outcome.saved))
       }
     }
     const sessions = sessionIds.map((id) => getSession(db, id)).filter((item) => item !== null)

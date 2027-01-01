@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { displayItems, parseDisplaySource, preparingTool, sourceSnapshot } from './message-projection.ts'
-import { isMessageTool } from '../agent/message-tools.ts'
+import { isMessageTool } from '../runtimes/pi/message-tools.ts'
 
 test('presentation comes from local registrations, not arbitrary tools with text input', () => {
   expect(isMessageTool('send_message')).toBe(true)
