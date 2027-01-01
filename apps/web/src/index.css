@@ -140,6 +140,7 @@
   --color-composer: var(--composer);
   --color-composer-tab: var(--composer-tab);
   --color-send: var(--send);
+  --color-send-foreground: var(--send-foreground);
   --color-input: var(--input);
   --color-ring: var(--ring);
 
@@ -237,6 +238,9 @@
 
   /* Shared continuity motion tokens. */
   --ease-continuity: cubic-bezier(0.32, 0.72, 0, 1);
+  /* The phone composer opening and closing: a spring with no bounce that lets go softly (stiffness 400, damping 40
+     over 400ms), where linear() is supported. */
+  --ease-settle: var(--ease-continuity);
   --duration-reduced: 150ms;
   /* How menus and dialogs open (DESIGN.md → Menus, Pickers & Dialogs → Motion). The bounce curves run past the
      end by 6.6% and 2% of the change; `--ease-dialog` is a spring (damping 0.68, about 5% over) where linear()
@@ -286,10 +290,11 @@
   --composer-tab: #fafafa;
   /* Phones: the composer is frosted glass over whatever scrolls under it (DESIGN.md → Phone → Composer), a gray
      that still reads as a card on a white page. The gray has no blue in it, unlike the ink's other neutrals, and
-     the edge is barely there: the fill draws the card. Its send circle is X's blue; off, the same blue at half. */
+     the edge is barely there: the fill draws the card. Its send circle is the ink; off, a quarter of it. */
   --composer-glass: rgb(240 240 240 / 0.84);
   --composer-glass-edge: rgb(0 0 0 / 0.045);
-  --send: #1d9bf0;
+  --send: var(--foreground);
+  --send-foreground: var(--background);
   --input: rgb(10 10 12 / 0.12);
   --ring: #2563eb;
 
@@ -723,8 +728,8 @@ html.dark[data-contrast='more'] {
 /* The shut row is nearly as wide as the screen, so it only just grows. Open, the card holds text and stays put. */
 .phone-composer-glass {
   transition:
-    border-radius var(--composer-expand-ms, 300ms) var(--ease-continuity),
-    box-shadow var(--composer-expand-ms, 300ms) var(--ease-continuity),
+    border-radius var(--composer-expand-ms, 400ms) var(--ease-settle),
+    box-shadow var(--composer-expand-ms, 400ms) var(--ease-settle),
     scale 320ms var(--ease-release);
 }
 .phone-composer-glass:has([data-new-chat-bar]:active) {
@@ -745,6 +750,16 @@ html.dark[data-contrast='more'] {
     scale: none;
     transition: none;
   }
+}
+
+/* The stand-in is the message's placeholder in both states, so the field's own stays in the DOM and is not drawn. Open,
+   the stand-in is there only while the field is empty; shut, it is there over a kept draft as well. */
+.phone-composer-glass [data-slot='composer-input']::placeholder {
+  color: transparent;
+}
+.phone-composer-glass[data-expanded='true']:has([data-slot='composer-input']:not(:placeholder-shown))
+  [data-composer-stand-in] {
+  visibility: hidden;
 }
 
 /* The press wash over the whole card, under its content: a finger on the shut row, or on the message of an open card
@@ -1073,6 +1088,25 @@ html[data-contrast='more'] .phone-composer-glass {
 
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
+    --ease-settle: linear(
+      0,
+      0.0905,
+      0.265,
+      0.4435,
+      0.5958,
+      0.7149,
+      0.8033,
+      0.8667,
+      0.9112,
+      0.9417,
+      0.9625,
+      0.9764,
+      0.9856,
+      0.9917,
+      0.9957,
+      0.9983,
+      1
+    );
     --ease-dialog: linear(
       0,
       0.0617,

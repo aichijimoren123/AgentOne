@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { AllDevicesPage } from './AllDevicesPage'
 import { DeviceSheet } from './DeviceSheet'
 import { DevicePicker } from './DevicePicker'
+import { setTerminal } from '@/api/endpoints'
 import { useHashRoute } from '@/hooks/use-hash-route'
 import { AuthContext, type AuthContextValue } from '@/state/auth-context'
 import { landingPath, rememberDevice, useDeviceSheet } from '@/state/device-choice'
@@ -63,6 +64,8 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup()
   useDeviceSheet.setState({ open: false, page: 'list' })
+  // The picked device is module state: left set, the next file's requests would go to it.
+  setTerminal(null)
   await new Promise((resolve) => setTimeout(resolve, 20))
   window.matchMedia = realMatchMedia
   globalThis.fetch = realFetch

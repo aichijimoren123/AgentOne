@@ -36,6 +36,7 @@ import {
 import { clearMessagePinKeyboard, markMessagePinFromKeyboard } from '@/components/ui/pin-scroll'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { useKeyboardDismissed, useKeyboardInset } from '@/hooks/use-keyboard-inset'
+import { useKeyboardLift } from '@/hooks/use-keyboard-lift'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { isComposerImage, MAX_FILES } from '@/lib/attachments'
 import { keepSentImage } from '@/lib/sent-images'
@@ -293,6 +294,9 @@ const ComposerBox = memo(function ComposerBox({
   // The page closed under an open picker (the system Back): the picker goes with it.
   if (newChatPage && !newChatPage.open && modelOpen) setModelOpen(false)
   const keyboardInset = useKeyboardInset(isPhone && phoneExpanded)
+  // The New Chat page on a list has its own way out after the keyboard (PhoneNewChat), and copies the page as it is.
+  const phoneRootRef = useRef<HTMLDivElement>(null)
+  useKeyboardLift(phoneRootRef, isPhone && !newChatPage, keyboardInset)
   // With the keyboard up, iOS drags the whole page by a field that has nothing to scroll. Only a long draft pans.
   useLayoutEffect(() => {
     const node = textareaRef.current
@@ -782,7 +786,10 @@ const ComposerBox = memo(function ComposerBox({
   // message kept focus after the keyboard was gone, and Back took two taps: one to leave the field, one to go
   // back. When the keyboard goes, so does focus: the card keeps a draft, and an empty one settles shut.
   useKeyboardDismissed(isPhone && phoneOpen, () => {
-    if (document.activeElement === textareaRef.current) textareaRef.current?.blur()
+    if (document.activeElement !== textareaRef.current) return
+    textareaRef.current?.blur()
+    // At once, not after the blur's wait, so the card shuts while it goes down with the keyboard.
+    settlePhone(0)
   })
 
   function onPhonePointerDown() {
@@ -864,6 +871,7 @@ const ComposerBox = memo(function ComposerBox({
     const placeholder = isNew ? 'Ask, plan, or build something' : 'Follow up…'
     return (
       <div
+        ref={phoneRootRef}
         data-keyboard-open={keyboardInset > 0 ? '' : undefined}
         style={keyboardInset ? { paddingBottom: keyboardInset } : undefined}
       >
@@ -900,7 +908,7 @@ const ComposerBox = memo(function ComposerBox({
               className={cn(
                 'grid transition-[grid-template-rows,opacity] ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:delay-0 motion-reduce:duration-150',
                 phoneExpanded
-                  ? 'grid-rows-[1fr] opacity-100 delay-50 duration-(--composer-expand-ms,300ms)'
+                  ? 'grid-rows-[1fr] opacity-100 delay-50 duration-300'
                   : 'grid-rows-[0fr] opacity-0 duration-180',
               )}
             >
@@ -921,7 +929,7 @@ const ComposerBox = memo(function ComposerBox({
             data-phone-composer=""
             data-phone-composer-card={newChatPage?.open ? '' : undefined}
             expanded={phoneExpanded}
-            placeholder={newChatPage ? 'Plan, ask, build...' : placeholder}
+            placeholder={newChatPage && !newChatPage.open ? 'Plan, ask, build...' : placeholder}
             onOpen={() => {
               cancelSettle()
               flushSync(() => {
@@ -1007,7 +1015,6 @@ const ComposerBox = memo(function ComposerBox({
             }
             picker={
               <>
-                {contextMeter}
                 <ModelPicker
                   models={models}
                   value={model}
@@ -1018,6 +1025,7 @@ const ComposerBox = memo(function ComposerBox({
                   onOpenChange={setModelOpen}
                   fullAccess={approvalMode === 'full'}
                 />
+                {contextMeter}
               </>
             }
             sendButton={

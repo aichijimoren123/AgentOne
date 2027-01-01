@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Composer } from '@/components/composer/Composer'
 import { PhoneNewChatGreeting } from '@/components/mobile/PhoneNewChat'
 import { ViewPrButton } from '@/components/pull-request/ViewPrButton'
+import { liftOffset } from '@/hooks/use-keyboard-lift'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { cn } from '@/lib/utils'
@@ -140,6 +141,7 @@ export function ChatView() {
         /* Same column in both states, so the composer keeps its width when the first message docks it. */
         <ChatColumn
           ref={columnRef}
+          data-keyboard-dock=""
           className={cn(
             // Phones: 12px either side, the same as the list pages' composer; the messages keep the column's 16px.
             // Drop safe-area bottom padding while the software keyboard is open so it does not stack above keyboardInset.
@@ -323,5 +325,6 @@ function dockMs() {
 /** The composer frame the eye follows: on desktop the tab and the card, on phones the card. */
 function frameTop(column: HTMLElement) {
   const frame = column.querySelector<HTMLElement>('[data-slot="composer-frame"]')
-  return (frame ?? column).getBoundingClientRect().top
+  // Where it rests: not where a lift with the keyboard has it on the way.
+  return (frame ?? column).getBoundingClientRect().top - liftOffset(column)
 }
