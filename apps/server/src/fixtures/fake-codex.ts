@@ -1,4 +1,4 @@
-import { appendFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /**
@@ -128,10 +128,15 @@ async function play(text: string, turn: Turn, stopped: Promise<string | null>) {
 
 // Synthetic replay of a thread held open by another app-server (codex-probe.ts).
 // The reader sees neither the live approval nor the writer's actual state.
+const profile = process.argv.find((arg) => arg.startsWith('--profile='))?.slice(10)
+const revision = process.argv.find((arg) => arg.startsWith('--revision='))?.slice(11)
 const external = {
   id: 'external',
   sessionId: 'external',
-  cwd: '/fixture/work',
+  cwd: process.argv.find((arg) => arg.startsWith('--cwd='))?.slice(6) ?? '/fixture/work',
+  createdAt: 1700000000,
+  updatedAt: 1700000002,
+  ephemeral: false,
   source: 'cli',
   status: { type: 'notLoaded' },
   canAcceptDirectInput: null,
@@ -154,7 +159,7 @@ const nativeTurns = [
           diff: name + '\n',
         })),
       },
-      { id: 'm1', type: 'agentMessage', text: 'reply' },
+      { id: 'm1', type: 'agentMessage', text: 'reply '.repeat(121) },
     ],
   },
   {
@@ -171,6 +176,10 @@ function handle(method: string, params: Params): unknown {
     case 'initialize':
       return { userAgent: 'fake' }
     case 'account/read':
+      if (process.argv.includes('--native')) {
+        const userId = profile ? readFileSync(profile, 'utf8') : 'fixture'
+        return { account: userId ? { type: 'chatgpt' } : null, userId, workspaceRouting: { chatgptAccountId: 'demo' } }
+      }
       return process.env.FAKE_CODEX_SIGNED_OUT
         ? { account: null, requiresOpenaiAuth: true }
         : { account: { type: 'chatgpt' }, requiresOpenaiAuth: true }
@@ -198,18 +207,27 @@ function handle(method: string, params: Params): unknown {
       const paths = Array.isArray(params.cwd) ? params.cwd : [params.cwd]
       const visible =
         process.argv.includes('--native') && !params.archived && (!params.cwd || paths.includes(external.cwd))
-      return { data: visible ? [external] : [], nextCursor: null }
+      return {
+        data:
+          visible && (!params.includedThreadIds || params.includedThreadIds.includes(external.id)) ? [external] : [],
+        nextCursor: null,
+      }
     }
     case 'thread/read':
     case 'thread/turns/list':
+    case 'thread/items/read':
     case 'thread/items/list': {
       if (params.threadId !== external.id || !process.argv.includes('--native')) throw new Error('thread not found')
       if (method === 'thread/read') return { thread: external }
-      if (method === 'thread/items/list') {
+      if (method === 'thread/items/list' || method === 'thread/items/read') {
         const data = nativeTurns
           .filter((t) => !params.turnId || t.id === params.turnId)
           .flatMap((t) => t.items.map((item) => ({ turnId: t.id, item })))
-        return { data, nextCursor: null }
+        if (params.itemIds) return { data: data.filter((v) => params.itemIds.includes(v.item.id)) }
+        if (params.sortDirection === 'desc') data.reverse()
+        const start = Number(params.cursor ?? 0)
+        const end = start + (params.limit ?? data.length)
+        return { data: data.slice(start, end), nextCursor: end < data.length ? String(end) : null }
       }
       const itemsView = params.itemsView ?? 'summary'
       const start = Number(params.cursor ?? 0)
@@ -225,7 +243,7 @@ function handle(method: string, params: Params): unknown {
       return {
         data,
         nextCursor: next < nativeTurns.length ? String(next) : null,
-        itemsRevision: itemsView === 'full' ? null : 'rev1',
+        itemsRevision: itemsView === 'full' ? null : revision ? readFileSync(revision, 'utf8') : 'rev1',
       }
     }
     case 'thread/start': {

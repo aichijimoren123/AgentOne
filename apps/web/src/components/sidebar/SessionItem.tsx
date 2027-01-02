@@ -139,6 +139,11 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
         <span className={cn('min-w-0 flex-1 truncate', unread && 'font-medium text-foreground md:font-normal')}>
           {session.title}
         </span>
+        {session.external ? (
+          <span className="text-xs text-muted-foreground" title="Codex · Read-only">
+            Read-only
+          </span>
+        ) : null}
         {session.wakeEnabled || !canWake ? null : (
           <>
             <BellOff aria-hidden="true" className="size-3 shrink-0 text-muted-foreground/70" />

@@ -33,6 +33,7 @@ import { approvalModeOf, type AgentRuntime, type TurnImage, type Unsent } from '
 import { createTurnHost, type TurnHostOptions } from '../turn-host.ts'
 import { createAppServer, type Connection, type Params } from './app-server.ts'
 import { rowsOf, type ItemRow } from './items.ts'
+import { createNativeSessions } from './sessions.ts'
 import { createCodexModels, effortOf, modelOf } from './models.ts'
 import type {
   ApprovalParams,
@@ -118,6 +119,7 @@ type Waiter = {
 export type CodexRuntimeOptions = TurnHostOptions & {
   /** How to start Codex; null for none, absent to look for it. */
   command?: string[] | null
+  history?: boolean
 }
 
 /** Runs chats on the machine's own Codex, through `codex app-server` (docs/plan/codex-runtime.md). */
@@ -679,6 +681,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
   return {
     id: 'codex' as const,
     supports: SUPPORTS,
+    nativeSessions: options.history ? createNativeSessions(server) : undefined,
 
     describe() {
       if (probe && Date.now() < expires) return probe
@@ -690,7 +693,15 @@ export function createCodexRuntime(options: CodexRuntimeOptions) {
             ? null
             : 'Codex is installed but does not start. Run `codex --version` on this machine.'
         if (!version) probe = undefined
-        return { id: 'codex' as const, name: 'Codex', available: !reason, version, reason, supports: SUPPORTS }
+        return {
+          id: 'codex' as const,
+          name: 'Codex',
+          available: !reason,
+          version,
+          reason,
+          supports: SUPPORTS,
+          ...(options.history && !reason ? { nativeSessions: true } : {}),
+        }
       })
       return probe
     },

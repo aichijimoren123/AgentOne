@@ -68,7 +68,7 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
     [messages, inTurn, run, ended],
   )
   const outline = useMemo(() => buildOutline(rows), [rows])
-  const turnChanges = useTurnChanges(activeSessionId)
+  const turnChanges = useTurnChanges(activeSession?.external ? null : activeSessionId)
   const changesByTurn = useMemo(() => new Map(turnChanges.map((turn) => [turn.id, turn])), [turnChanges])
   const { current: terminal } = useTerminals()
   // A phone opens a turn's changes in a sheet over the chat, not the side panel.
@@ -91,7 +91,7 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
   const terminalId = terminal?.id ?? null
   const ownFolder = activeSession?.worktree ? activeSession.id : null
   const projectId = activeSession?.projectId
-  const workspace = activeSession?.workspacePath
+  const workspace = activeSession?.external ? undefined : activeSession?.workspacePath
   const files = useMemo<ReplyFiles | null>(
     () =>
       projectId && workspace
@@ -107,7 +107,7 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
   function choiceFor(index: number): ReplyChoice {
     const next = rows[index + 1]
     return {
-      open: index === rows.length - 1 && !isWorking,
+      open: !activeSession?.external && index === rows.length - 1 && !isWorking,
       answer: next?.kind === 'user' ? next.message.content : null,
       send: (text) => sendMessage(text),
     }
@@ -180,7 +180,7 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
                             changes={row.turn.userMessageId ? changesByTurn.get(row.turn.userMessageId) : undefined}
                             onReview={(path) => row.turn.userMessageId && review(row.turn.userMessageId, path)}
                             phoneTurn={
-                              isPhone && activeSession && row.turn.userMessageId
+                              isPhone && activeSession && !activeSession.external && row.turn.userMessageId
                                 ? {
                                     projectId: activeSession.projectId,
                                     sessionId: activeSession.id,

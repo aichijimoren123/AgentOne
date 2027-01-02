@@ -191,6 +191,7 @@ export type RuntimeSupport = {
 
 /** An agent the host could run chats on; `reason` says why it is not available. */
 export type AgentRuntime = {
+  nativeSessions?: boolean
   id: RuntimeId
   name: string
   available: boolean
@@ -200,6 +201,7 @@ export type AgentRuntime = {
 }
 
 export type Session = {
+  external?: true
   id: string
   /** Absent from a host older than Codex chats: pi. */
   runtime?: RuntimeId

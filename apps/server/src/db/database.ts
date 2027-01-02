@@ -209,6 +209,17 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
     );
     CREATE INDEX IF NOT EXISTS idx_side_chat_session ON side_chat_turns(session_id);
 
+    -- External thread handles are deliberately NOT sessions: never run, delete, or own a worktree.
+    CREATE TABLE IF NOT EXISTS native_sessions (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      runtime TEXT NOT NULL,
+      runtime_ref TEXT NOT NULL,
+      scope TEXT NOT NULL,
+      hidden INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (runtime, scope, runtime_ref)
+    );
+
     CREATE TABLE IF NOT EXISTS messages (
       id TEXT PRIMARY KEY,
       session_id TEXT NOT NULL REFERENCES sessions(id),
@@ -301,6 +312,9 @@ function migrateRuntimes(db: Database) {
     ['runtime', "TEXT NOT NULL DEFAULT 'pi'"],
     ['runtime_ref', 'TEXT'],
   ])
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_sessions_runtime_ref ON sessions(runtime, runtime_ref) WHERE runtime_ref IS NOT NULL',
+  )
 }
 
 function migrateMessageBlocked(db: Database) {

@@ -71,7 +71,7 @@ export function PhoneChatBar({
               <PanelRight aria-hidden="true" />
               Tools
             </DropdownMenuItem>
-            {activeSession ? (
+            {activeSession && !activeSession.external ? (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem

@@ -31,7 +31,8 @@ export function PhoneSessionRow({ session, now, showWorkspace, showUpdated, onSe
   const working = session.status === 'working'
   const unread = !working && unreadIds.has(session.id)
   const tone = working ? 'working' : unread ? 'unread' : 'settled'
-  const subtitle = sessionSubtitle(session, now, showWorkspace, showUpdated)
+  const details = sessionSubtitle(session, now, showWorkspace, showUpdated)
+  const subtitle = session.external ? ['Codex · Read-only', details].filter(Boolean).join(' · ') : details
   const [editing, setEditing] = useState(false)
   const [draftTitle, setDraftTitle] = useState(session.title)
   const [confirmDelete, setConfirmDelete] = useState(false)

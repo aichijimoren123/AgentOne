@@ -25,7 +25,18 @@ const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
  * The first message rides that same motion up to the pin, instead of fading in and jumping afterward.
  */
 export function ChatView() {
-  const { activeSessionId, openingSessionId, finishOpening, messages, messagesLoaded } = useChat()
+  const {
+    activeSessionId,
+    activeSession,
+    native,
+    nativeReadError,
+    openingSessionId,
+    finishOpening,
+    messages,
+    messagesLoaded,
+  } = useChat()
+  const readOnly = activeSessionId?.startsWith('native_')
+  const unavailable = readOnly && (nativeReadError || (!activeSession && !native?.loading))
   const { hub, current } = useTerminals()
   const hostOffline = hub && current !== null && !current.online
   const isEmpty = messagesLoaded && messages.length === 0
@@ -109,7 +120,7 @@ export function ChatView() {
       observer.disconnect()
       window.removeEventListener('resize', onWindowResize)
     }
-  }, [])
+  }, [readOnly])
 
   if (hostOffline && messages.length === 0) {
     return <HostOfflineNotice />
@@ -117,7 +128,19 @@ export function ChatView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {isEmpty ? (
+      {readOnly && (unavailable || isEmpty || !messagesLoaded) ? (
+        <div
+          role="status"
+          className="flex flex-1 flex-col items-center justify-center px-5 text-center text-subhead text-muted-foreground"
+        >
+          {unavailable ? 'Codex history is unavailable.' : isEmpty ? 'No messages in this chat.' : 'Loading history…'}
+          {unavailable && native ? (
+            <button type="button" className="min-h-11 text-accent-blue" onClick={native.refresh}>
+              Try again
+            </button>
+          ) : null}
+        </div>
+      ) : isEmpty ? (
         !isPhone ? (
           <NewChatGreeting />
         ) : activeSessionId === null ? (
@@ -129,7 +152,7 @@ export function ChatView() {
         // Phones: the list runs on under the composer's glass (index.css). An offline host has a notice there instead.
         <div
           ref={listRef}
-          data-under-composer={isPhone && !hostOffline ? '' : undefined}
+          data-under-composer={isPhone && !readOnly && !hostOffline ? '' : undefined}
           className="flex min-h-0 flex-1 flex-col"
         >
           <MessageList key={activeSessionId ?? 'new'} openingSettle={openingSettle} />
@@ -137,6 +160,10 @@ export function ChatView() {
       )}
       {hostOffline ? (
         <HostOfflineNotice compact />
+      ) : readOnly ? (
+        <div className="shrink-0 border-t border-border-subtle px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] text-center text-subhead text-muted-foreground">
+          Codex · Read-only
+        </div>
       ) : (
         /* Same column in both states, so the composer keeps its width when the first message docks it. */
         <ChatColumn

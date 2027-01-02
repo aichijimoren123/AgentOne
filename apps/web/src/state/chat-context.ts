@@ -26,6 +26,15 @@ export type ChatContextValue = {
   /** All chats, most recently updated first. */
   sessions: Session[]
   sessionsLoaded: boolean
+  nativeReadError?: boolean
+  native?: {
+    loading: boolean
+    error: boolean
+    hidden: number
+    hide: (id: string) => void
+    restore: () => void
+    refresh: () => void
+  }
   /**
    * Whether a new chat in `newChatProject` starts in a git worktree of its own (docs/plan/lody-m2.md).
    * Remembered per project in this browser.

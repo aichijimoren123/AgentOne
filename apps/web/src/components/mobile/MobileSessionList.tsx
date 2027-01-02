@@ -27,7 +27,7 @@ type MobileSessionListProps = {
 
 /** Search the whole workspace without changing the agent chosen for New Chat. */
 export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSessionListProps) {
-  const { projects, sessions, sessionsLoaded, openSession, setNewChatProject } = useChat()
+  const { projects, sessions, sessionsLoaded, openSession, setNewChatProject, native } = useChat()
   const route = useHashRoute()
   const now = useNow()
   const { prefs, update } = usePhoneSessionPrefs()
@@ -101,7 +101,11 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
           <div className="min-w-0 flex-1 px-2 py-1">
             <h1 className="truncate text-headline font-medium text-foreground">{title}</h1>
             <p className="truncate text-footnote text-muted-foreground" aria-live="polite">
-              {sessionsLoaded ? count + (count === 1 ? ' chat' : ' chats') : 'Loading…'}
+              {native?.loading
+                ? 'Updating chats…'
+                : sessionsLoaded
+                  ? count + (count === 1 ? ' chat' : ' chats')
+                  : 'Loading…'}
             </p>
           </div>
           <PhoneCircleButton label="Customize" onClick={() => setCustomizeOpen(true)}>
@@ -113,7 +117,12 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
           {!sessionsLoaded && listed.length === 0 ? (
             <p className="px-4 py-6 text-subhead text-muted-foreground">Loading…</p>
           ) : null}
-          {sessionsLoaded && count === 0 ? (
+          {native?.error ? (
+            <button type="button" className="min-h-11 px-4 text-subhead text-muted-foreground" onClick={native.refresh}>
+              Codex history unavailable · Retry
+            </button>
+          ) : null}
+          {sessionsLoaded && !native?.loading && !native?.error && count === 0 ? (
             <p className="px-4 py-6 text-center text-subhead text-muted-foreground">
               {needle ? 'No matching sessions' : 'No chats in this workspace yet.'}
             </p>

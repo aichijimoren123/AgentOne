@@ -63,6 +63,29 @@ function tokens(className: string | null | undefined) {
   return new Set((className ?? '').split(/\s+/).filter(Boolean))
 }
 
+test('read-only history exposes hide and restore, never rename or delete', async () => {
+  installMedia(false)
+  const hide = mock(() => {}),
+    restore = mock(() => {})
+  const native = { loading: false, error: false, hidden: 1, hide, restore, refresh: () => {} }
+  const external: Session = { ...session, id: 'native_one', runtime: 'codex', external: true }
+  render(
+    <ChatContext.Provider value={{ unreadIds: new Set<string>(), native } as ChatContextValue}>
+      <SessionListHeader native={native} />
+      <SessionItem session={external} now={session.updatedAt} active={false} onSelect={() => {}} />
+    </ChatContext.Provider>,
+  )
+  fireEvent.click(screen.getByLabelText('Actions for Rename me'))
+  const action = await screen.findByRole('menuitem', { name: 'Hide from AgentOne' })
+  expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull()
+  expect(screen.queryByRole('menuitem', { name: 'Delete chat' })).toBeNull()
+  fireEvent.click(action)
+  expect(hide).toHaveBeenCalledWith(external.id)
+  fireEvent.click(screen.getByLabelText('View options'))
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Restore hidden chats/ }))
+  expect(restore).toHaveBeenCalledTimes(1)
+})
+
 function renderSession(touch: boolean) {
   installMedia(touch)
   const onSelect = mock(() => {})

@@ -27,7 +27,7 @@ export type FileChange = {
 }
 
 export type ThreadItem = { id: string } & (
-  | { type: 'userMessage' }
+  | { type: 'userMessage'; content?: Array<{ type: string; text?: string }> }
   | { type: 'agentMessage'; text: string; phase?: 'commentary' | 'partial_answer' | 'final_answer' | null }
   | { type: 'plan'; text: string }
   | { type: 'reasoning' }

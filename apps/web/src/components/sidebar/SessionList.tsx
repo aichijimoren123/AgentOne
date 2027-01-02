@@ -30,7 +30,7 @@ const PROJECT_PREVIEW = 5
 
 /** Chat history, either by date (Today / Last 7 Days / Last 30 Days / Older) or nested under projects. */
 export function SessionList({ query, showActive = true, onSelect, onNewChat }: SessionListProps) {
-  const { sessions, sessionsLoaded, projects, activeSessionId: openSessionId } = useChat()
+  const { sessions, sessionsLoaded, projects, activeSessionId: openSessionId, native } = useChat()
   const activeSessionId = showActive ? openSessionId : null
   const grouping = useSidebarPrefs((state) => state.grouping)
   const now = useNow()
@@ -42,7 +42,7 @@ export function SessionList({ query, showActive = true, onSelect, onNewChat }: S
   const rootRef = useRef<HTMLDivElement>(null)
   const ghosts = useSessionFilterMotion(rootRef, query, visible, grouping === 'project')
 
-  if (!sessionsLoaded) return null
+  if (!sessionsLoaded || (!visible.length && (native?.loading || native?.error))) return null
 
   if (grouping === 'project') {
     const groups = groupByProject(visible, projects, !needle)

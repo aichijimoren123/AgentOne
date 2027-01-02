@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createAppServer, type Params } from '../apps/server/src/runtimes/codex/app-server.ts'
+import { createNativeHistory, readNativeMessage } from '../apps/server/src/runtimes/codex/history.ts'
 
 // Opt-in: bun scripts/codex-probe.ts [other-codex-binary]. See docs/plan/codex-native-sessions.md.
 // Only the Responses endpoint is simulated. Use real processes and never touch the user's Codex home.
@@ -223,6 +224,31 @@ stream_max_retries = 0
     'Patch summary:',
     summary.data.find((t) => t.id === patchTurn)?.items.map((i) => i.type),
   )
+  // Test the same history projection used by the read-only routes, including a split file patch.
+  const session = { id: 'native_probe', createdAt: Date.now() }
+  const readPage = createNativeHistory()
+  const connection = await c.server.connect()
+  let cursor: string | null = null
+  const messages = []
+  do {
+    const page = await readPage(connection, session, threadId, {
+      limit: 2,
+      view: 'summary',
+      cursor,
+      direction: 'before',
+    })
+    messages.unshift(...page.messages)
+    cursor = page.page.nextCursor
+    assert.ok(messages.length <= saved.length + 1)
+  } while (cursor)
+  assert.equal(messages.length, saved.length + 1)
+  assert.equal(new Set(messages.map((m) => m.id)).size, messages.length)
+  const writes = messages.filter((m) => m.toolName === 'write')
+  assert.equal(writes.length, 2)
+  const detail = await readNativeMessage(connection, session, threadId, writes[0]!.id)
+  assert.equal(detail.toolStatus, 'denied')
+  assert.equal(detail.id, writes[0]!.id)
+  console.log('Read-only history: replayed all rows and expanded the first file of a two-file patch.')
   const d = await client(codex)
   const race = await Promise.allSettled([c.resume(threadId), d.resume(threadId)])
   assert.equal(race.filter((v) => v.status === 'fulfilled').length, 1)

@@ -22,6 +22,7 @@ import type { GitHubFetch } from './github/github-api.ts'
 import { createGitHubAccounts, mountGitHubAccountRoutes, type GitHubAppConfig } from './github/account.ts'
 import { mountGitHubRoutes } from './github/routes.ts'
 import { createSecretBox } from './github/secret-box.ts'
+import { mountNativeSessions } from './chat/native-sessions.ts'
 import { mountChatRoutes } from './chat/routes.ts'
 import { createSideChat, mountSideChatRoutes, type SideChat } from './chat/side-chat.ts'
 import { findWakeReply, getSession } from './chat/session-store.ts'
@@ -128,6 +129,8 @@ export type CreateAppOptions = {
   shells?: Omit<ShellOptions, 'onChange'>
   /** How to start Codex. Default: `AGENT_DESK_CODEX_BIN`, or the `codex` on this machine; tests pass a fake. */
   codexCommand?: string[] | null
+  /** Isolated protocol fixtures only until real account switching is verified. */
+  codexHistory?: boolean
   /** Grace period before unloading idle in-memory Pi sessions with no subscribers. Default 60s. */
   idleUnloadMs?: number
   /** Turns shorter than this do not notify when they finish. Default 10s; tests shorten it. */
@@ -193,6 +196,11 @@ export function createApp(options: CreateAppOptions) {
     attachments,
     uploads,
     command: options.codexCommand,
+    history:
+      options.codexHistory ??
+      (deskEnv().AGENT_DESK_DEMO === '1' &&
+        deskEnv().AGENT_DESK_CODEX_HISTORY === '1' &&
+        Boolean(deskEnv().AGENT_DESK_CODEX_BIN?.trim())),
     onTurnSignal: (signal) => turnNotifier.signal(signal),
   })
   const agent = createRuntimes(db, [pi, codex])
@@ -445,6 +453,7 @@ export function buildApp(options: BuildOptions) {
   mountPluginRoutes(app, services)
   mountAgentPluginRoutes(app, services)
   mountProjectRoutes(app, services)
+  mountNativeSessions(app, services)
   mountChatRoutes(app, services)
   mountSideChatRoutes(app, services)
   mountWakeRoutes(app, services)
