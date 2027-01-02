@@ -258,9 +258,11 @@ test('workspace search filters in place and stays separate from the new chat dra
   expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('draft')
 })
 
-test('agent filters scope the workspace, search and new chat without adding a Back step', async () => {
+test('workspace search spans agents without changing New Chat or adding a Back step', () => {
   installPhone()
-  window.history.pushState({ mobileStack: 'sessions' }, '', '/#/hosts/host-1/w/p1')
+  // An entry from the old list must not keep an invisible agent filter.
+  const entry = { mobileStack: 'sessions', agentFilter: 'codex' }
+  window.history.pushState(entry, '', '/#/hosts/host-1/w/p1')
   const supports = { fork: false, compact: false, wake: false, commands: false, sideChat: false }
   const agent = { available: true, version: null, reason: null, supports }
   useRuntimes.setState({
@@ -271,37 +273,39 @@ test('agent filters scope the workspace, search and new chat without adding a Ba
   })
   const codex = { ...session, id: 's2', runtime: 'codex' as const, title: 'Check the queue' }
   renderShell({ sessions: [session, codex, { ...codex, id: 's3', projectId: 'other', title: 'Elsewhere' }] })
-  const filters = screen.getByRole('group', { name: 'Filter chats by agent' })
-  const button = (name: string) => within(filters).getByRole('button', { name })
-  const list = filters.parentElement!
+  expect(screen.queryByRole('group', { name: 'Filter chats by agent' })).toBeNull()
+  const field = screen.getByRole('searchbox', { name: 'Search sessions' })
+  const list = screen.getByRole('region', { name: 'Settled' }).parentElement!
   const depth = history.length
-  expect(button('All').getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByText('2 chats')).toBeTruthy()
   expect(screen.getByText(session.title)).toBeTruthy()
   expect(screen.getByText(codex.title)).toBeTruthy()
+  expect(screen.queryByText('Elsewhere')).toBeNull()
   list.scrollTop = 120
-  fireEvent.click(button('Default'))
+  fireEvent.change(field, { target: { value: 'login' } })
   expect(screen.getByText(session.title)).toBeTruthy()
   expect(screen.queryByText(codex.title)).toBeNull()
-  fireEvent.click(button('All'))
+  expect(list.scrollTop).toBe(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
   expect(list.scrollTop).toBe(120)
-  fireEvent.click(button('Codex'))
+  fireEvent.change(field, { target: { value: 'queue' } })
   expect(screen.queryByText(session.title)).toBeNull()
-  expect(screen.queryByText('Elsewhere')).toBeNull()
   expect(screen.getByText(codex.title)).toBeTruthy()
+  expect(screen.getByText('1 chat')).toBeTruthy()
   expect(history.length).toBe(depth)
   expect(useRuntimes.getState().chosen).toBe('pi')
   fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
-  expect(screen.getByLabelText('Agent: Codex')).toBeTruthy()
-  systemBackTo({ mobileStack: 'sessions', agentFilter: 'codex' })
-  const field = screen.getByRole('searchbox', { name: 'Search sessions' })
-  fireEvent.change(field, { target: { value: 'the' } })
+  expect(screen.getByLabelText('Agent: Default')).toBeTruthy()
+  systemBackTo({ ...entry, sessionSearch: 'queue', sessionOffset: 120 })
+  const restored = screen.getByRole('searchbox', { name: 'Search sessions' })
+  expect((restored as HTMLInputElement).value).toBe('queue')
+  fireEvent.change(restored, { target: { value: 'the' } })
   expect(screen.getByText(codex.title)).toBeTruthy()
-  expect(screen.queryByText(session.title)).toBeNull()
-  expect(screen.getByText('Codex · 1 chat')).toBeTruthy()
-  fireEvent.click(button('Default'))
   expect(screen.getByText(session.title)).toBeTruthy()
-  expect(screen.queryByText(codex.title)).toBeNull()
-  expect((field as HTMLInputElement).value).toBe('the')
+  expect(screen.getByText('2 chats')).toBeTruthy()
+  useRuntimes.setState({ chosen: 'codex' })
+  fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
+  expect(screen.getByLabelText('Agent: Codex')).toBeTruthy()
 })
 
 test('the session-list composer expands in place into one card and sends from there', async () => {
