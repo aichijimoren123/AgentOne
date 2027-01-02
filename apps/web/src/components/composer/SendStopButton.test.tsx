@@ -154,7 +154,7 @@ test('reduced motion fades the same button without a slide', () => {
   expect(flights[0]?.element.tagName).toBe('svg')
 })
 
-test('on a phone the circle is blue in every state, and the same blue at half with nothing to send', () => {
+test('on a phone the circle is the ink in every state, and a quarter of it with nothing to send', () => {
   installFlight()
   window.matchMedia = ((query: string) => ({
     matches: query === '(max-width: 767px)',
@@ -166,7 +166,7 @@ test('on a phone the circle is blue in every state, and the same blue at half wi
   const button = screen.getByRole('button', { name: 'Send message' })
   expect(button.className.split(/\s+/)).toContain('bg-send')
   expect(button.className).not.toContain('bg-primary')
-  expect(button.className).toContain('disabled:bg-send/50')
+  expect(button.className).toContain('disabled:bg-send/25')
   expect(button.className).not.toContain('disabled:bg-ink/15')
   rerender(<SendStopButton showStop canSend={false} stopping={false} onStop={() => {}} />)
   expect(button.getAttribute('aria-label')).toBe('Stop the agent')

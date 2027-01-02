@@ -286,6 +286,32 @@ test('pressing the shut row does not open it, so a tap on its empty end cannot l
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
+test('the stand-in is one piece of text that goes from the row to the message, and the picker sits beside +', () => {
+  renderComposer()
+  const standIn = frame().querySelector('[data-composer-stand-in]') as HTMLElement
+  expect(standIn.textContent).toBe('Follow up…')
+  expect(standIn.getAttribute('aria-hidden')).toBe('true')
+  const mover = standIn.parentElement as HTMLElement
+  expect(mover.className).toContain('translate-x-9')
+  // Shut, the message area lies over the row; it must not take the taps meant for + and send.
+  expect(mover.closest('.pointer-events-none')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))
+  expect(frame().querySelector('[data-composer-stand-in]')).toBe(standIn)
+  expect(mover.className).not.toContain('translate-x-9')
+  expect(mover.contains(message())).toBe(true)
+  expect(mover.closest('.pointer-events-none')).toBeNull()
+
+  const plus = screen.getByRole('button', { name: 'Add photos, skills, and more' })
+  const model = screen.getByRole('button', { name: /^Model: Model One/ })
+  const send = screen.getByRole('button', { name: 'Send message' })
+  expect(plus.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(model.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  // One fill for both.
+  expect(plus.className).toContain('bg-control-fill')
+  expect(model.className.split(/\s+/)).toContain('bg-control-fill')
+})
+
 function queuedRow(id: string, content: string) {
   return {
     id,
