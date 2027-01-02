@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronLeft, Layers, Search, SlidersHorizontal } from 'lucide-react'
+import { ChevronDown, ChevronLeft, Layers, SlidersHorizontal } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
 import { runtimeIcons } from '@/components/composer/runtime-icons'
 import { runtimeName, runtimeOf, useRuntimes } from '@/state/runtimes'
@@ -20,7 +20,7 @@ import { PhoneNewChat } from './PhoneNewChat'
 import { usePhoneSessionPrefs } from './phone-session-prefs'
 import { PhoneSessionCustomize } from './PhoneSessionCustomize'
 import { PhoneSessionRow } from './PhoneSessionRow'
-import { PhoneSessionSearch } from './PhoneSessionSearch'
+import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { groupPhoneSessions } from './session-list-view'
 
 type Filter = 'all' | RuntimeId
@@ -30,10 +30,7 @@ type MobileSessionListProps = {
   onSearchOpenChange: (open: boolean) => void
 }
 
-/**
- * One workspace's chats. The large title is the workspace name. Back returns to the workspaces
- * page. Search and Customize are sheets. The composer is the single card at the bottom.
- */
+/** Search and agent filters share one workspace list. Only the pencil opens the New Chat page. */
 export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSessionListProps) {
   const { projects, sessions, sessionsLoaded, openSession, setNewChatProject } = useChat()
   const route = useHashRoute()
@@ -41,25 +38,15 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
   const { prefs, update } = usePhoneSessionPrefs()
   const [customizeOpen, setCustomizeOpen] = useState(false)
   const [newChatOpen, setNewChatOpen] = useState(newChatEntryOpen)
-  // The shell can open search (⌘K). The sheet also opens from the button, so this page keeps the
-  // open flag and tells the shell when it changes.
-  const [searching, setSearching] = useState(searchOpen)
-  const [openedFromShell, setOpenedFromShell] = useState(searchOpen)
-  if (searchOpen !== openedFromShell) {
-    setOpenedFromShell(searchOpen)
-    if (searchOpen) setSearching(true)
-  }
-
+  const [query, setQuery] = useState<string>(() => history.state?.sessionSearch ?? '')
+  const needle = query.trim()
+  const inset = useKeyboardInset(true)
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
   const projectId = route.name === 'chat' ? route.projectId : undefined
   useEffect(() => {
     if (projectId) setNewChatProject(projectId)
   }, [projectId, setNewChatProject])
 
-  function setSearchOpen(open: boolean) {
-    setSearching(open)
-    onSearchOpenChange(open)
-  }
   const terminalId = route.name === 'chat' ? (route.hostId ?? currentTerminal()) : currentTerminal()
   const project = projectId ? projects.find((item) => item.id === projectId) : undefined
   const agents = useRuntimes((state) => state.runtimes)
@@ -71,20 +58,30 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
     (session) => (!projectId || session.projectId === projectId) && (filter === 'all' || runtimeOf(session) === filter),
   )
   const title = project?.name ?? listed[0]?.projectName ?? 'Chats'
-  const groups = groupPhoneSessions(listed, prefs.groupBy, now)
+  const groups = groupPhoneSessions(listed, prefs.groupBy, now, needle)
+  const count = groups.reduce((total, group) => total + group.sessions.length, 0)
+  const category = filter === 'all' ? 'All' : runtimeName(filter)
 
   // Keep each list's offset on this history entry. Back from a chat restores it, but a new
   // visit to the workspace starts in All. Selecting an agent never pushes a page.
   const scroller = useRef<HTMLDivElement>(null)
   const offsets = useRef<Partial<Record<Filter, number>>>(history.state?.agentOffsets ?? {})
   useLayoutEffect(() => {
-    if (scroller.current && sessionsLoaded) scroller.current.scrollTop = offsets.current[filter] ?? 0
-  }, [filter, sessionsLoaded])
+    if (scroller.current && sessionsLoaded) scroller.current.scrollTop = needle ? 0 : (offsets.current[filter] ?? 0)
+  }, [filter, sessionsLoaded, needle])
 
   function remember(next: Filter) {
-    if (agents.length < 2) return
-    offsets.current[filter] = scroller.current?.scrollTop ?? 0
-    history.replaceState({ ...history.state, agentFilter: next, agentOffsets: offsets.current }, '')
+    if (!needle) offsets.current[filter] = scroller.current?.scrollTop ?? 0
+    if (agents.length < 2 && !query && !history.state?.sessionSearch) return
+    history.replaceState(
+      { ...history.state, agentFilter: next, agentOffsets: offsets.current, sessionSearch: query },
+      '',
+    )
+  }
+
+  function search(value: string) {
+    if (!needle && value.trim()) offsets.current[filter] = scroller.current?.scrollTop ?? 0
+    setQuery(value)
   }
 
   function changeComposer(open: boolean) {
@@ -98,7 +95,6 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
 
   function openChat(id: string) {
     remember(filter)
-    setSearchOpen(false)
     openSession(id)
     navigate(sessionRoutePath(id, terminalId, projectId), { state: MOBILE_STACK_STATE })
   }
@@ -114,25 +110,29 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
 
   return (
     <div data-phone-screen="sessions" className="relative flex h-full min-h-0 flex-col bg-grouped text-foreground">
-      <div data-phone-list-behind="" inert={newChatOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
+      <div
+        data-phone-list-behind=""
+        style={{ marginBottom: newChatOpen ? 0 : inset }}
+        inert={newChatOpen ? true : undefined}
+        className="flex min-h-0 flex-1 flex-col"
+      >
         <header className="flex items-center px-2 pt-[max(0.25rem,env(safe-area-inset-top,0px))]">
           <PhoneCircleButton label="Back" onClick={backToWorkspaces}>
             <ChevronLeft className="size-5" aria-hidden="true" />
           </PhoneCircleButton>
-          <div className="ml-auto flex items-center">
-            <PhoneCircleButton label="Search" onClick={() => setSearchOpen(true)}>
-              <Search className="size-[18px]" aria-hidden="true" />
-            </PhoneCircleButton>
-            <PhoneCircleButton label="Customize" onClick={() => setCustomizeOpen(true)}>
-              <SlidersHorizontal className="size-[18px]" aria-hidden="true" />
-            </PhoneCircleButton>
+          <div className="min-w-0 flex-1 px-2 py-1">
+            <h1 className="truncate text-headline font-medium text-foreground">{title}</h1>
+            <p className="truncate text-footnote text-muted-foreground" aria-live="polite">
+              {agents.length > 1 ? category + ' · ' : ''}
+              {sessionsLoaded ? count + (count === 1 ? ' chat' : ' chats') : 'Loading…'}
+            </p>
           </div>
+          <PhoneCircleButton label="Customize" onClick={() => setCustomizeOpen(true)}>
+            <SlidersHorizontal className="size-[18px]" aria-hidden="true" />
+          </PhoneCircleButton>
         </header>
 
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto pb-32">
-          <h1 className="px-4 pt-2 pb-3 text-large-title font-medium tracking-tight font-stretch-normal text-foreground">
-            {title}
-          </h1>
           {agents.length > 1 ? (
             <AgentFilters
               options={['all', ...agents]}
@@ -146,22 +146,25 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
           {!sessionsLoaded && listed.length === 0 ? (
             <p className="px-4 py-6 text-subhead text-muted-foreground">Loading…</p>
           ) : null}
-          {sessionsLoaded && listed.length === 0 ? (
-            <p className="px-4 py-6 text-subhead text-muted-foreground">
-              {filter === 'all'
-                ? 'No chats in this workspace yet.'
-                : `No ${runtimeName(filter)} chats in this workspace yet.`}
+          {sessionsLoaded && count === 0 ? (
+            <p className="px-4 py-6 text-center text-subhead text-muted-foreground">
+              {needle
+                ? 'No matching sessions'
+                : filter === 'all'
+                  ? 'No chats in this workspace yet.'
+                  : `No ${category} chats in this workspace yet.`}
             </p>
           ) : null}
           {groups.map((group) => {
-            const shut = collapsed.has(group.id)
+            const key = needle ? 'search:' + group.id : group.id
+            const shut = collapsed.has(key)
             return (
               <section key={group.id} aria-label={group.label || undefined}>
                 {group.label ? (
                   <button
                     type="button"
                     aria-expanded={!shut}
-                    onClick={() => toggleGroup(group.id)}
+                    onClick={() => toggleGroup(key)}
                     className="flex min-h-11 w-full items-center gap-1 px-4 text-left"
                   >
                     <span className="text-subhead text-muted-foreground">{group.label}</span>
@@ -195,15 +198,10 @@ export function MobileSessionList({ searchOpen, onSearchOpenChange }: MobileSess
         </div>
       </div>
 
-      <PhoneNewChat open={newChatOpen} onOpenChange={changeComposer} />
-      <PhoneSessionSearch
-        open={searching}
-        onOpenChange={setSearchOpen}
-        sessions={listed}
-        now={now}
-        showWorkspace={prefs.showWorkspace}
-        showUpdated={prefs.showUpdated}
-        onSelect={openChat}
+      <PhoneNewChat
+        open={newChatOpen}
+        onOpenChange={changeComposer}
+        search={{ label: 'Search sessions', query, onChange: search, inset, searchOpen, onSearchOpenChange }}
       />
       <PhoneSessionCustomize open={customizeOpen} onOpenChange={setCustomizeOpen} prefs={prefs} onChange={update} />
     </div>

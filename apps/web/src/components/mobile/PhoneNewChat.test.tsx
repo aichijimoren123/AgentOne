@@ -67,7 +67,18 @@ function List() {
   return (
     <div data-phone-screen="sessions">
       <div data-phone-list-behind="" />
-      <PhoneNewChat open={open} onOpenChange={setOpen} />
+      <PhoneNewChat
+        open={open}
+        onOpenChange={setOpen}
+        search={{
+          label: 'Search sessions',
+          query: '',
+          onChange: () => {},
+          inset: 0,
+          searchOpen: false,
+          onSearchOpenChange: () => {},
+        }}
+      />
     </div>
   )
 }

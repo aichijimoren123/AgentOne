@@ -233,6 +233,31 @@ test('a host opens workspaces, a workspace opens its sessions, and Back walks ba
   expect(window.location.hash).toBe('#/hosts/host-1')
 })
 
+test('workspace search filters in place and stays separate from the new chat draft', () => {
+  installPhone()
+  window.history.pushState(null, '', '/#/hosts/host-1')
+  const { startNewChat, sendMessage } = renderShell({ model: 'm1' })
+  const search = screen.getByRole('searchbox', { name: 'Search workspaces' })
+  const depth = history.length
+  fireEvent.change(search, { target: { value: 'other' } })
+  expect(screen.getByText('No matching workspaces')).toBeTruthy()
+  expect(screen.queryByText(project.name)).toBeNull()
+  fireEvent.change(search, { target: { value: ' APP ' } })
+  expect(screen.getByText(project.name)).toBeTruthy()
+  fireEvent.keyDown(search, { key: 'Enter' })
+  expect(startNewChat).not.toHaveBeenCalled()
+  expect(sendMessage).not.toHaveBeenCalled()
+  expect(history.length).toBe(depth)
+  fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
+  expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('')
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'draft' } })
+  systemBackTo(null)
+  expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe(' APP ')
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+  fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
+  expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('draft')
+})
+
 test('agent filters scope the workspace, search and new chat without adding a Back step', async () => {
   installPhone()
   window.history.pushState({ mobileStack: 'sessions' }, '', '/#/hosts/host-1/w/p1')
@@ -265,21 +290,26 @@ test('agent filters scope the workspace, search and new chat without adding a Ba
   expect(screen.getByText(codex.title)).toBeTruthy()
   expect(history.length).toBe(depth)
   expect(useRuntimes.getState().chosen).toBe('pi')
-  fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
+  fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
   expect(screen.getByLabelText('Agent: Codex')).toBeTruthy()
   systemBackTo({ mobileStack: 'sessions', agentFilter: 'codex' })
-  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-  const dialog = within(await screen.findByRole('dialog', { name: 'Search' }))
-  expect(dialog.getByText(codex.title)).toBeTruthy()
-  expect(dialog.queryByText(session.title)).toBeNull()
+  const field = screen.getByRole('searchbox', { name: 'Search sessions' })
+  fireEvent.change(field, { target: { value: 'the' } })
+  expect(screen.getByText(codex.title)).toBeTruthy()
+  expect(screen.queryByText(session.title)).toBeNull()
+  expect(screen.getByText('Codex · 1 chat')).toBeTruthy()
+  fireEvent.click(button('Default'))
+  expect(screen.getByText(session.title)).toBeTruthy()
+  expect(screen.queryByText(codex.title)).toBeNull()
+  expect((field as HTMLInputElement).value).toBe('the')
 })
 
 test('the session-list composer expands in place into one card and sends from there', async () => {
   installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   const { startNewChat, sendMessage } = renderShell({ model: 'm1' })
-  const bar = screen.getByRole('button', { name: 'Plan, ask, build...' })
-  const shell = bar.closest('[data-phone-composer]')
+  const bar = screen.getByRole('button', { name: 'New chat' })
+  const shell = screen.getByRole('searchbox').closest('[data-list-search]')
   expect(bar.tagName).toBe('BUTTON')
   // Same surface as the chat page: the pill's radius is half its 50px height, not rounded-full.
   expect(shell?.className).toContain('rounded-[25px]')
@@ -308,7 +338,7 @@ test('the session-list composer expands in place into one card and sends from th
   expect(window.location.hash).toBe('#/hosts/host-1/w/p1')
 
   fireEvent.click(screen.getByRole('button', { name: 'Close composer' }))
-  expect(screen.getByRole('button', { name: 'Plan, ask, build...' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy()
   expect(document.querySelector('[data-phone-composer-card]')).toBeNull()
 })
 
@@ -331,6 +361,7 @@ test('the session-list composer’s + opens the card from the shut row, so the c
   installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   const { startNewChat } = renderShell({ model: 'm1', models: imageModel })
+  fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
   const input = document.querySelector<HTMLInputElement>('input[type="file"][name="images"]')!
   const picked = mock(() => {})
   input.click = picked
@@ -349,9 +380,9 @@ test('a stray click on the dimmed list as the photo picker closes keeps the card
   installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   renderShell({ model: 'm1', models: imageModel })
+  fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
   const input = document.querySelector<HTMLInputElement>('input[type="file"][name="images"]')!
   input.click = () => {}
-  fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
   pickPhotos()
 
   // While the picker is up, and just after it closes, a click that lands on the page does not shut it.
@@ -372,9 +403,9 @@ test('a real press on the backdrop shuts the card even when the picker never rep
   installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   renderShell({ model: 'm1', models: imageModel })
+  fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
   const input = document.querySelector<HTMLInputElement>('input[type="file"][name="images"]')!
   input.click = () => {}
-  fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
   pickPhotos()
 
   const backdrop = screen.getByRole('button', { name: 'Close composer' })
@@ -387,7 +418,7 @@ test('tapping the open card outside the field still focuses the message', () => 
   installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   renderShell({ model: 'm1' })
-  fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
+  fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
   const message = screen.getByLabelText('Message')
   const card = document.querySelector<HTMLElement>('[data-phone-composer-card]')!
 
@@ -417,10 +448,9 @@ test('New Chat opens over the list with the keyboard’s field focused, and the 
   renderShell({ model: 'm1' })
   // Shut, the page's parts are not in the list at all.
   expect(screen.queryByText('What should we work on?')).toBeNull()
-  const field = document.querySelector('textarea[name="message"]')
-
-  fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
-  // The same element, focused inside the tap: that is what lets iOS open the keyboard.
+  expect(screen.queryByLabelText('Message')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
+  const field = screen.getByLabelText('Message')
   expect(document.activeElement).toBe(field)
   expect(screen.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/ })).toBeTruthy()
   const place = document.querySelector<HTMLElement>('[data-slot="new-chat-place"]')!
@@ -434,7 +464,7 @@ test('New Chat opens over the list with the keyboard’s field focused, and the 
   systemBackTo({ mobileStack: 'sessions' })
   expect(document.querySelector('[data-phone-composer-card]')).toBeNull()
   expect(document.activeElement).not.toBe(field)
-  const trigger = screen.getByRole('button', { name: 'Plan, ask, build...' })
+  const trigger = screen.getByRole('button', { name: 'New chat' })
   expect(document.activeElement).toBe(trigger)
   fireEvent.click(trigger)
   expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('Half a thought')
@@ -444,6 +474,7 @@ test('+ on the list opens New Chat under its sheet, so Back closes the sheet fir
   installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   renderShell({ model: 'm1' })
+  fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
   fireEvent.click(screen.getByRole('button', { name: 'Add photos, skills, and more' }))
   expect(screen.getByRole('dialog', { name: 'Context' })).toBeTruthy()
   expect(window.history.state).toEqual({ newChat: 1, contextSheet: 1 })
@@ -469,12 +500,18 @@ test('search filters this host by title and opens the matching session', async (
   const other: Session = { ...session, id: 's2', title: 'Write the docs' }
   const { openSession } = renderShell({ sessions: [session, other] })
 
-  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-  const dialog = await screen.findByRole('dialog', { name: 'Search' })
-  const field = within(dialog).getByRole('searchbox', { name: 'Search sessions' })
+  const field = screen.getByRole('searchbox', { name: 'Search sessions' })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByLabelText('Send message')).toBeNull()
+  expect(screen.queryByLabelText('Add photos, skills, and more')).toBeNull()
+  fireEvent.change(field, { target: { value: 'not found' } })
+  expect(screen.getByText('No matching sessions')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+  expect(document.activeElement).toBe(field)
+  expect(screen.getByText('Fix the login')).toBeTruthy()
   fireEvent.change(field, { target: { value: 'docs' } })
-  expect(within(dialog).queryByRole('button', { name: /Fix the login/ })).toBeNull()
-  fireEvent.click(within(dialog).getByRole('button', { name: /Write the docs/ }))
+  expect(screen.queryByRole('button', { name: /Fix the login/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Write the docs/ }))
   expect(openSession).toHaveBeenCalledWith('s2')
   expect(window.location.hash).toBe('#/hosts/host-1/w/p1/s/s2')
 })
@@ -573,9 +610,8 @@ test('the session-list composer does not animate its radius from rounded-full', 
   installPhone()
   window.history.pushState(null, '', '/#/hosts/host-1/w/p1')
   renderShell()
-  const shell = screen.getByRole('button', { name: 'Plan, ask, build...' }).closest('[data-phone-composer]')
-  // A rounded-full radius interpolated to 20px draws the expanding card as an ellipse. Any radius it eases
-  // between must be a real length.
+  const shell = screen.getByRole('searchbox').closest('[data-list-search]')
+  // The outgoing dock keeps a real 25px radius, just like the original glass pill.
   expect(shell?.className).not.toContain('rounded-full')
   expect(shell?.className).toContain('rounded-[25px]')
 })

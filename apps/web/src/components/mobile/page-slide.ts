@@ -21,9 +21,9 @@ function canMove(page: HTMLElement | null) {
 type Layers = {
   /** The page being covered. */
   list: HTMLElement | null
-  /** The New Chat page. Shut, only its composer's row is left in it, at the bottom of the list. */
+  /** The New Chat page. Shut, only the list dock is visible. */
   page: HTMLElement
-  /** The composer inside the page. */
+  /** The list controls or the composer, depending on the page. */
   dock: HTMLElement
   /** Empty layers under and over the page, for the picture of what is leaving. */
   under: HTMLElement
@@ -34,10 +34,9 @@ type Layers = {
 type Before = { layers: Layers; opening: boolean; pageX: number; listX: number }
 
 /**
- * Slides the New Chat page over a list and back. The page and the list share one composer element, which has to be
- * in both while they move, so a still copy stands in for the one that is leaving: the row on the list as the page
- * comes in, the page as it goes. `before` takes the copy ahead of the change, `play` moves everything after it. A
- * slide that is interrupted goes on from the frame it was at.
+ * Slides the New Chat page over a list and back. A still copy stands in for what is leaving:
+ * the search dock as the page comes in, the page as it goes. An interrupted slide
+ * continues from its current frame.
  */
 export function createPageSlide() {
   let running: Animation[] = []

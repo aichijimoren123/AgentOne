@@ -1,14 +1,17 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { ChevronLeft, Monitor } from 'lucide-react'
 import { Composer } from '@/components/composer/Composer'
 import { browserAnimated, NEW_CHAT_STATE } from '@/hooks/use-hash-route'
 import { useSheetHistory } from '@/hooks/use-sheet-history'
+import { smallViewportHeight } from '@/hooks/use-keyboard-inset'
 import { greetingFor } from '@/lib/greeting'
 import { AuthContext } from '@/state/auth-context'
 import { ChatContext, useChat } from '@/state/chat-context'
 import { TerminalContext } from '@/state/terminal-context'
 import { ARRIVED_MS, createPageSlide, pageSlides } from './page-slide'
 import { PhoneCircleButton } from './phone-controls'
+import { PhoneListDock, type ListSearch } from './PhoneListDock'
 
 /** A viewport this much shorter than it was at rest has a keyboard on it. */
 const KEYBOARD_MIN = 80
@@ -20,22 +23,23 @@ function viewportHeight() {
 }
 
 type PhoneNewChatProps = {
+  search: ListSearch
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
 /**
- * New Chat on the list pages (DESIGN.md → Phone → New Chat). Shut, it is only the composer's row at the bottom of
+ * New Chat on the list pages (DESIGN.md → Phone → New Chat). Shut, it shows the search and new-chat controls at the bottom of
  * the list. A tap slides the page in from the right, as every chat comes in (`createPageSlide`), and once it has
  * arrived the message takes focus and the keyboard rises: one movement after the other. Closing is the reverse:
  * the keyboard goes, then the page. It is not a route of its own because iOS opens the keyboard only for a focus
- * that comes from a tap, at once or on a timer the tap set; the message here is one element throughout.
+ * that comes from a tap, at once or on a timer the tap set.
  *
  * The page takes a history entry, so the system Back closes it. Sending opens the chat in that entry's place
  * (`useSessionRoute`), so Back from the chat is the list. `#/new` (More → New chat) shows the same page through
  * `ChatView`, from the same parts.
  */
-export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
+export function PhoneNewChat({ open, onOpenChange, search }: PhoneNewChatProps) {
   const chat = useChat()
   const { startNewChat } = chat
   // The list can still have a chat active behind it; this composer is always the new chat's.
@@ -73,7 +77,7 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
     else closePage()
   })
 
-  /** Takes the picture of what is leaving. The composer changes shape under it at once, out of sight. */
+  /** Snapshot the outgoing dock before swapping search and compose. */
   function prepare(opening: boolean) {
     const root = rootRef.current
     if (!root || !pageRef.current || !dockRef.current || !underRef.current || !overRef.current) return
@@ -107,10 +111,14 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
 
   function openPage() {
     stopWaiting.current?.()
-    restHeight.current = viewportHeight()
+    // A search can still have the keyboard up when the pencil is tapped.
+    restHeight.current = search.inset ? Math.max(smallViewportHeight(), viewportHeight()) : viewportHeight()
     prepare(true)
-    startNewChat()
-    onOpenChange(true)
+    flushSync(() => {
+      startNewChat()
+      onOpenChange(true)
+    })
+    focusMessage(dockRef.current?.querySelector('textarea[name="message"]') ?? null)
   }
 
   /**
@@ -166,8 +174,7 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
     }
   }
 
-  // Closed by Close, Back, or Escape: drop textarea focus (and the iOS keyboard), and return focus to the shut
-  // pill trigger so keyboard / screen-reader users land back on the control they opened from.
+  // Restore focus to the pencil on Close, Back or Escape.
   useEffect(() => {
     if (open || !wasOpenedRef.current) return
     const root = rootRef.current
@@ -176,7 +183,7 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
     const inside = active instanceof HTMLElement && root.contains(active)
     if (active instanceof HTMLTextAreaElement && inside) active.blur()
     if (inside || active === document.body) {
-      root.querySelector<HTMLButtonElement>('[data-new-chat-bar]')?.focus({ preventScroll: true })
+      dockRef.current?.querySelector<HTMLButtonElement>('[data-new-chat-bar]')?.focus({ preventScroll: true })
     }
   }, [open])
 
@@ -224,9 +231,13 @@ export function PhoneNewChat({ open, onOpenChange }: PhoneNewChatProps) {
           data-phone-new-chat-dock=""
           className="pointer-events-auto relative shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] has-data-keyboard-open:pb-2"
         >
-          <ChatContext.Provider value={newChat}>
-            <Composer newChatPage={{ open, onOpen: openPage, focusMessage }} />
-          </ChatContext.Provider>
+          {open ? (
+            <ChatContext.Provider value={newChat}>
+              <Composer newChatPage />
+            </ChatContext.Provider>
+          ) : (
+            <PhoneListDock search={search} onCompose={openPage} />
+          )}
         </div>
       </div>
       <div ref={overRef} className="absolute inset-0" />
