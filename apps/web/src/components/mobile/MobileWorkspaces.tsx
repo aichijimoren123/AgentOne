@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { FolderPlus, Plus, Search, ServerOff } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { FolderPlus, Plus, ServerOff } from 'lucide-react'
 import { currentTerminal } from '@/api/endpoints'
 import {
   MOBILE_SESSIONS_STATE,
@@ -18,7 +18,7 @@ import { DevicePicker } from './DevicePicker'
 import { PhoneAvatar } from './PhoneToolbar'
 import { PhoneNewChat } from './PhoneNewChat'
 import { WorkspaceRow } from './WorkspaceRow'
-import { Sheet } from '@/components/common/Sheet'
+import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 
 type MobileWorkspacesProps = {
   searchOpen: boolean
@@ -37,32 +37,38 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
   const route = useHashRoute()
   const [adding, setAdding] = useState(false)
   const [newChatOpen, setNewChatOpen] = useState(newChatEntryOpen)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState<string>(() => history.state?.workspaceSearch ?? '')
+  const inset = useKeyboardInset(!offline)
   const terminalId = route.name === 'chat' ? (route.hostId ?? currentTerminal()) : currentTerminal()
   const needle = query.trim().toLowerCase()
   const matches = needle ? projects.filter((project) => project.name.toLowerCase().includes(needle)) : projects
 
+  const counts = useMemo(() => {
+    const result = new Map<string, number>()
+    for (const { projectId } of sessions) result.set(projectId, (result.get(projectId) ?? 0) + 1)
+    return result
+  }, [sessions])
+
   function openWorkspace(projectId: string) {
-    onSearchOpenChange(false)
-    setQuery('')
+    if (query || history.state?.workspaceSearch) history.replaceState({ ...history.state, workspaceSearch: query }, '')
     navigate(workspaceSessionsPath(projectId, terminalId), { state: MOBILE_SESSIONS_STATE })
   }
 
   return (
     <div data-phone-screen="workspaces" className="relative flex h-full min-h-0 flex-col bg-grouped text-foreground">
-      <div data-phone-list-behind="" inert={newChatOpen ? true : undefined} className="flex min-h-0 flex-1 flex-col">
+      <div
+        data-phone-list-behind=""
+        style={{ marginBottom: newChatOpen ? 0 : inset }}
+        inert={newChatOpen ? true : undefined}
+        className="flex min-h-0 flex-1 flex-col"
+      >
         <header className="flex items-center gap-2 px-4 pt-[max(0.375rem,env(safe-area-inset-top,0px))] pb-2">
           <PhoneAvatar />
           <DevicePicker />
           {offline ? null : (
-            <div className="ml-auto flex shrink-0 items-center gap-1">
-              <PhoneCircleButton label="Search" onClick={() => onSearchOpenChange(true)}>
-                <Search className="size-[18px]" aria-hidden="true" />
-              </PhoneCircleButton>
-              <PhoneCircleButton label="Add workspace" onClick={() => setAdding(true)}>
-                <Plus className="size-5" aria-hidden="true" strokeWidth={2} />
-              </PhoneCircleButton>
-            </div>
+            <PhoneCircleButton className="ml-auto" label="Add workspace" onClick={() => setAdding(true)}>
+              <Plus className="size-5" aria-hidden="true" strokeWidth={2} />
+            </PhoneCircleButton>
           )}
         </header>
 
@@ -86,15 +92,15 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
           <div className="min-h-0 flex-1 overflow-y-auto pb-32">
             <h1 className="px-5 pt-[22px] pb-2 text-subhead font-normal text-muted-foreground">Workspaces</h1>
             <ul>
-              {projects.map((project) => (
+              {matches.map((project) => (
                 <WorkspaceRow
                   key={project.id}
                   project={project}
-                  count={sessions.filter((session) => session.projectId === project.id).length}
+                  count={counts.get(project.id) ?? 0}
                   onOpen={() => openWorkspace(project.id)}
                 />
               ))}
-              {loading ? null : (
+              {loading || needle ? null : (
                 <li>
                   <button
                     type="button"
@@ -107,9 +113,9 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
                 </li>
               )}
             </ul>
-            {projects.length === 0 ? (
-              <p className="px-5 py-6 text-subhead text-muted-foreground">
-                {loading ? 'Loading…' : 'No workspaces on this host yet.'}
+            {matches.length === 0 ? (
+              <p role="status" className="px-5 py-6 text-center text-subhead text-muted-foreground">
+                {loading ? 'Loading…' : needle ? 'No matching workspaces' : 'No workspaces on this host yet.'}
               </p>
             ) : null}
           </div>
@@ -117,48 +123,13 @@ export function MobileWorkspaces({ searchOpen, onSearchOpenChange }: MobileWorks
       </div>
 
       {/* An offline device cannot start a chat; one already being written stays. */}
-      {offline && !newChatOpen ? null : <PhoneNewChat open={newChatOpen} onOpenChange={setNewChatOpen} />}
-      <Sheet
-        open={searchOpen}
-        onOpenChange={(open) => {
-          onSearchOpenChange(open)
-          if (!open) setQuery('')
-        }}
-        title="Search"
-        header={
-          <label className="flex h-11 items-center gap-2 rounded-xl bg-muted px-3">
-            <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <input
-              type="search"
-              value={query}
-              placeholder="Workspaces..."
-              aria-label="Search workspaces"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              className="min-w-0 flex-1 bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
-        }
-      >
-        <ul>
-          {matches.map((project) => (
-            <li key={project.id}>
-              <button
-                type="button"
-                onClick={() => openWorkspace(project.id)}
-                className="flex min-h-14 w-full items-center px-sheet text-left text-body text-foreground transition-colors active:bg-foreground/12 active:duration-0"
-              >
-                <span className="truncate">{project.name}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        {matches.length === 0 ? (
-          <p className="px-sheet py-6 text-center text-subhead text-muted-foreground">No matching workspaces</p>
-        ) : null}
-      </Sheet>
+      {offline && !newChatOpen ? null : (
+        <PhoneNewChat
+          open={newChatOpen}
+          onOpenChange={setNewChatOpen}
+          search={{ label: 'Search workspaces', query, onChange: setQuery, inset, searchOpen, onSearchOpenChange }}
+        />
+      )}
       <NewWorkspaceSheet open={adding} onOpenChange={setAdding} onAdded={openWorkspace} />
     </div>
   )

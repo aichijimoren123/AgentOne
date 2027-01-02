@@ -1359,8 +1359,7 @@ html[data-nav='back']::view-transition-new(vessel) {
     animation-duration: 260ms;
   }
 
-  /* The one composer is a row on the list and a card on the page: it takes the new shape at once, while the slide
-     shows a still copy of the old one. */
+  /* The list dock and composer swap at once while the slide shows a still copy of the old one. */
   [data-phone-new-chat][data-instant] * {
     transition: none !important;
   }

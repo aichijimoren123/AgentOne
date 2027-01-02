@@ -15,12 +15,12 @@ const LONG_PRESS_MS = 450
 export function useStillFocus() {
   const press = useRef<{ x: number; y: number; at: number } | null>(null)
   return {
-    onTouchStart(event: TouchEvent<HTMLTextAreaElement>) {
+    onTouchStart(event: TouchEvent<HTMLTextAreaElement | HTMLInputElement>) {
       const touch = event.touches[0]
       const tapping = event.touches.length === 1 && touch && document.activeElement !== event.currentTarget
       press.current = tapping ? { x: touch.clientX, y: touch.clientY, at: performance.now() } : null
     },
-    onTouchEnd(event: TouchEvent<HTMLTextAreaElement>) {
+    onTouchEnd(event: TouchEvent<HTMLTextAreaElement | HTMLInputElement>) {
       const start = press.current
       const touch = event.changedTouches[0]
       press.current = null

@@ -24,9 +24,9 @@ export function sortSessionsByUpdated(sessions: Session[]) {
 /** This host's sessions whose title contains the query. An empty query keeps every session. */
 export function filterSessionsByTitle(sessions: Session[], query: string) {
   const needle = query.trim().toLowerCase()
-  const sorted = sortSessionsByUpdated(sessions)
-  if (!needle) return sorted
-  return sorted.filter((session) => session.title.toLowerCase().includes(needle))
+  return sortSessionsByUpdated(
+    needle ? sessions.filter((session) => session.title.toLowerCase().includes(needle)) : sessions,
+  )
 }
 
 /**
@@ -38,8 +38,9 @@ export function groupPhoneSessions(
   sessions: Session[],
   groupBy: PhoneGroupBy,
   now: number = Date.now(),
+  query = '',
 ): PhoneSessionGroup[] {
-  const sorted = sortSessionsByUpdated(sessions)
+  const sorted = filterSessionsByTitle(sessions, query)
   if (groupBy === 'none') return sorted.length ? [{ id: 'all', label: '', sessions: sorted }] : []
   if (groupBy === 'date') {
     return groupByRecency(sorted, now).map((group) => ({ id: group.key, label: group.label, sessions: group.items }))

@@ -77,14 +77,6 @@ import { filterSlashItems, slashQuery, useContextUsage, usePiCommands, type Slas
 /** A finger that moved further than this was dragging, not tapping. */
 const TAP_SLOP_PX = 10
 
-/** The list pages' New Chat page, as its composer sees it (`PhoneNewChat`). */
-type NewChatPage = {
-  open: boolean
-  onOpen: () => void
-  /** Called in the tap that opened the page: focuses the message when the page is ready for the keyboard. */
-  focusMessage: (field: HTMLTextAreaElement | null) => void
-}
-
 /**
  * Desktop: a white card with a tinted tab tucked behind its top edge. The tab holds the project and branch
  * (switchable before the first message, read-only after) with any notice at its right; the card holds attached
@@ -92,10 +84,9 @@ type NewChatPage = {
  * and a round button on the right that turns from send into stop. It sits at the bottom of the vessel in a new
  * chat and a thread alike, so typing "/" opens the command menu above it.
  *
- * Phones: `newChatPage` is the list pages' composer (`PhoneNewChat`). There it rests as one row until a tap opens
- * the New Chat page around it, and only that page closes it again, draft or not (`shown` while it is leaving).
+ * Phones: the list's New Chat page owns closing and focusing its composer.
  */
-export function Composer({ newChatPage }: { newChatPage?: NewChatPage }) {
+export function Composer({ newChatPage }: { newChatPage?: boolean }) {
   const chat = useChat()
   return (
     <ComposerBox
@@ -149,7 +140,7 @@ type ComposerBoxProps = Pick<
   | 'compact'
   | 'startNewChat'
   | 'notify'
-> & { newChatPage?: NewChatPage; approvalWaiting: boolean }
+> & { newChatPage?: boolean; approvalWaiting: boolean }
 
 /**
  * The chat's context changes with every token of a reply, and nothing here shows one. Taking only what the box uses
@@ -298,11 +289,7 @@ const ComposerBox = memo(function ComposerBox({
   const formRef = useRef<HTMLFormElement | null>(null)
   const pressingInside = useRef(false)
   const settleTimer = useRef<number | null>(null)
-  const phoneExpanded = newChatPage
-    ? newChatPage.open
-    : isNew || phoneOpen || hasContent || hasAttachments || error !== null
-  // The page closed under an open picker (the system Back): the picker goes with it.
-  if (newChatPage && !newChatPage.open && modelOpen) setModelOpen(false)
+  const phoneExpanded = isNew || phoneOpen || hasContent || hasAttachments || error !== null
   const keyboardInset = useKeyboardInset(isPhone && phoneExpanded)
   // The New Chat page on a list has its own way out after the keyboard (PhoneNewChat), and copies the page as it is.
   const phoneRootRef = useRef<HTMLDivElement>(null)
@@ -756,7 +743,7 @@ const ComposerBox = memo(function ComposerBox({
     [cancelSettle],
   )
 
-  const pageOwnsClosing = newChatPage !== undefined
+  const pageOwnsClosing = Boolean(newChatPage)
   /**
    * React 19 ref callback for the phone form: subscribes to outside taps only while the card is open,
    * with automatic cleanup and zero `useEffect` state chains. On `newChatPage` the whole page owns closing
@@ -918,23 +905,13 @@ const ComposerBox = memo(function ComposerBox({
           {/* Sent while working, not delivered yet. The transcript leaves them out, so this is where they show. */}
           <div className="mb-2 flex empty:hidden">{queue}</div>
           {/* Where a new chat works: the project and its branch. The computer is in the page's top bar. */}
-          {isNew && (newChatPage?.open ?? true) ? (
-            <div
-              inert={phoneExpanded ? undefined : true}
-              className={cn(
-                'grid transition-[grid-template-rows,opacity] ease-(--ease-continuity) motion-reduce:transition-opacity motion-reduce:delay-0 motion-reduce:duration-150',
-                phoneExpanded
-                  ? 'grid-rows-[1fr] opacity-100 delay-50 duration-300'
-                  : 'grid-rows-[0fr] opacity-0 duration-180',
-              )}
-            >
-              <div className="-mx-3 min-h-0 overflow-hidden">
-                <div
-                  data-slot="new-chat-place"
-                  className="flex scrollbar-none items-center gap-2 overflow-x-auto px-3 pt-1 pb-3 [&>button]:h-9 [&>button]:border [&>button]:border-border [&>button]:bg-card [&>button]:px-3 [&>button]:text-subhead"
-                >
-                  <ProjectContext />
-                </div>
+          {isNew ? (
+            <div className="-mx-3">
+              <div
+                data-slot="new-chat-place"
+                className="flex scrollbar-none items-center gap-2 overflow-x-auto px-3 pt-1 pb-3 [&>button]:h-9 [&>button]:border [&>button]:border-border [&>button]:bg-card [&>button]:px-3 [&>button]:text-subhead"
+              >
+                <ProjectContext />
               </div>
             </div>
           ) : null}
@@ -943,17 +920,13 @@ const ComposerBox = memo(function ComposerBox({
             // The dock (ChatView) measures the chat page's frame; a list page has none.
             data-slot={newChatPage ? undefined : 'composer-frame'}
             data-phone-composer=""
-            data-phone-composer-card={newChatPage?.open ? '' : undefined}
+            data-phone-composer-card={newChatPage ? '' : undefined}
             expanded={phoneExpanded}
-            placeholder={newChatPage && !newChatPage.open ? 'Plan, ask, build...' : placeholder}
+            placeholder={placeholder}
             onOpen={() => {
               cancelSettle()
-              flushSync(() => {
-                setPhoneOpen(true)
-                newChatPage?.onOpen()
-              })
-              if (newChatPage) newChatPage.focusMessage(textareaRef.current)
-              else textareaRef.current?.focus({ preventScroll: true })
+              flushSync(() => setPhoneOpen(true))
+              textareaRef.current?.focus({ preventScroll: true })
             }}
             // Only remember the press. Opening here would slide the model picker in under the finger before the
             // tap's click lands, so a tap on the empty end of the row opened the model sheet. The stand-in's
@@ -1023,11 +996,7 @@ const ComposerBox = memo(function ComposerBox({
                 label="Add photos, skills, and more"
                 aria-haspopup="dialog"
                 aria-expanded={contextOpen}
-                onClick={() => {
-                  // From the list's shut row the page opens first: its history entry goes under the sheet's.
-                  if (newChatPage && !newChatPage.open) flushSync(newChatPage.onOpen)
-                  setContextOpen(true)
-                }}
+                onClick={() => setContextOpen(true)}
               />
             }
             picker={
