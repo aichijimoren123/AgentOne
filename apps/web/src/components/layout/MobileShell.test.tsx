@@ -8,6 +8,7 @@ import { TerminalContext, type TerminalContextValue } from '@/state/terminal-con
 import type { Me, Project, Session, Terminal } from '@/types'
 import { useComposerDrafts } from '@/state/composer-draft-store'
 import { useSettingsSheet } from '@/state/settings-sheet'
+import { useRuntimes } from '@/state/runtimes'
 import { MobileShell } from './MobileShell'
 
 const project: Project = {
@@ -181,6 +182,8 @@ afterEach(() => {
   cleanup()
   window.matchMedia = realMatchMedia
   useComposerDrafts.getState().resetAll()
+  useRuntimes.setState({ runtimes: [], chosen: 'pi' })
+  localStorage.removeItem('agent-desk.runtime')
   window.history.pushState(null, '', '/')
   localStorage.removeItem(PHONE_SESSION_PREFS_KEY)
 })
@@ -205,6 +208,7 @@ test('a host opens workspaces, a workspace opens its sessions, and Back walks ba
   expect(title.className.split(/\s+/)).toContain('font-medium')
   expect(title.className.split(/\s+/)).not.toContain('font-semibold')
   expect(screen.queryByRole('heading', { name: 'Workspaces' })).toBeNull()
+  expect(screen.queryByRole('group', { name: 'Filter chats by agent' })).toBeNull()
   const row = screen.getByRole('button', { name: /Fix the login/ })
   expect(row.closest('[data-status]')?.getAttribute('data-status')).toBe('settled')
   expect(document.querySelector('[data-mobile-screen="sessions"]')).toBeTruthy()
@@ -227,6 +231,47 @@ test('a host opens workspaces, a workspace opens its sessions, and Back walks ba
   })
   expect(await screen.findByRole('heading', { name: 'Workspaces' })).toBeTruthy()
   expect(window.location.hash).toBe('#/hosts/host-1')
+})
+
+test('agent filters scope the workspace, search and new chat without adding a Back step', async () => {
+  installPhone()
+  window.history.pushState({ mobileStack: 'sessions' }, '', '/#/hosts/host-1/w/p1')
+  const supports = { fork: false, compact: false, wake: false, commands: false, sideChat: false }
+  const agent = { available: true, version: null, reason: null, supports }
+  useRuntimes.setState({
+    runtimes: [
+      { ...agent, id: 'pi', name: 'pi' },
+      { ...agent, id: 'codex', name: 'Codex' },
+    ],
+  })
+  const codex = { ...session, id: 's2', runtime: 'codex' as const, title: 'Check the queue' }
+  renderShell({ sessions: [session, codex, { ...codex, id: 's3', projectId: 'other', title: 'Elsewhere' }] })
+  const filters = screen.getByRole('group', { name: 'Filter chats by agent' })
+  const button = (name: string) => within(filters).getByRole('button', { name })
+  const list = filters.parentElement!
+  const depth = history.length
+  expect(button('All').getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByText(session.title)).toBeTruthy()
+  expect(screen.getByText(codex.title)).toBeTruthy()
+  list.scrollTop = 120
+  fireEvent.click(button('Default'))
+  expect(screen.getByText(session.title)).toBeTruthy()
+  expect(screen.queryByText(codex.title)).toBeNull()
+  fireEvent.click(button('All'))
+  expect(list.scrollTop).toBe(120)
+  fireEvent.click(button('Codex'))
+  expect(screen.queryByText(session.title)).toBeNull()
+  expect(screen.queryByText('Elsewhere')).toBeNull()
+  expect(screen.getByText(codex.title)).toBeTruthy()
+  expect(history.length).toBe(depth)
+  expect(useRuntimes.getState().chosen).toBe('pi')
+  fireEvent.click(screen.getByRole('button', { name: 'Plan, ask, build...' }))
+  expect(screen.getByLabelText('Agent: Codex')).toBeTruthy()
+  systemBackTo({ mobileStack: 'sessions', agentFilter: 'codex' })
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Search' }))
+  expect(dialog.getByText(codex.title)).toBeTruthy()
+  expect(dialog.queryByText(session.title)).toBeNull()
 })
 
 test('the session-list composer expands in place into one card and sends from there', async () => {
