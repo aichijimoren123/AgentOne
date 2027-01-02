@@ -100,7 +100,7 @@ function DetailsPage({
   const [copied, setCopied] = useState<string | null>(null)
   const project: Project | undefined = (projects ?? []).find((item) => item.id === session.projectId)
   const worktree = session.worktree ?? null
-  const branch = worktree?.branch ?? project?.branch ?? null
+  const branch = session.external ? null : (worktree?.branch ?? project?.branch ?? null)
   const host = terminals?.hub ? terminals.current?.label : null
   // Read once when the page opens; the ages are rough ("41 minutes ago") and need no ticking.
   const [now] = useState(() => Date.now())
@@ -115,9 +115,13 @@ function DetailsPage({
       <div className="flex flex-col items-center gap-4 px-2 pt-2 pb-2">
         <h2 className="text-center text-title-3 font-semibold break-words text-foreground">{session.title}</h2>
         <div className="flex gap-3">
-          <ActionCircle label="Rename" onClick={onRename}>
-            <Pencil className="size-5" aria-hidden="true" />
-          </ActionCircle>
+          {session.external ? (
+            <span className="text-subhead text-muted-foreground">Read-only</span>
+          ) : (
+            <ActionCircle label="Rename" onClick={onRename}>
+              <Pencil className="size-5" aria-hidden="true" />
+            </ActionCircle>
+          )}
           {canFork ? (
             <ActionCircle
               label="Fork chat"
@@ -136,14 +140,16 @@ function DetailsPage({
       <PhoneGroup
         title="Where It Works"
         footer={
-          worktree
-            ? 'This chat has a worktree of its own: a separate folder on its own branch, so the project folder is untouched.'
-            : 'This chat works in the project folder, on whatever branch it has checked out.'
+          session.external
+            ? undefined
+            : worktree
+              ? 'This chat has a worktree of its own: a separate folder on its own branch, so the project folder is untouched.'
+              : 'This chat works in the project folder, on whatever branch it has checked out.'
         }
       >
         {branch ? <PhoneCopyRow title="Branch" value={branch} onCopy={() => copy('branch', branch)} /> : null}
         <PhoneCopyRow
-          title={worktree ? 'Source · Worktree' : 'Source · Project Folder'}
+          title={session.external ? 'Working directory' : worktree ? 'Source · Worktree' : 'Source · Project Folder'}
           value={session.workspacePath}
           onCopy={() => copy('path', session.workspacePath)}
         />
@@ -178,7 +184,9 @@ function DetailsPage({
           />
         ) : null}
         {runtimeOf(session) === 'pi' ? null : <PhoneInfoRow title="Agent" value={runtimeName(runtimeOf(session))} />}
-        <PhoneInfoRow title="Permissions" value={approvalModeTitle(session.approvalMode)} />
+        {!session.external ? (
+          <PhoneInfoRow title="Permissions" value={approvalModeTitle(session.approvalMode)} />
+        ) : null}
         {host ? <PhoneInfoRow title="Host" value={host} /> : null}
         <PhoneInfoRow title="Created" value={formatRelative(session.createdAt, now)} />
         <PhoneInfoRow title="Last Updated" value={formatRelative(session.updatedAt, now)} />

@@ -1,9 +1,11 @@
+import type { ChatContextValue } from '@/state/chat-context'
 import { Clock, Folder, ListFilter } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTouchUi } from '@/hooks/use-touch-ui'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSub,
@@ -19,7 +21,7 @@ const GROUPINGS: { value: SessionGrouping; label: string; icon: typeof Clock }[]
 ]
 
 /** "Chats" heading above the list, with the menu that picks how chats are grouped. */
-export function SessionListHeader() {
+export function SessionListHeader({ native }: { native?: ChatContextValue['native'] }) {
   const grouping = useSidebarPrefs((state) => state.grouping)
   const setGrouping = useSidebarPrefs((state) => state.setGrouping)
   const touchUi = useTouchUi()
@@ -38,7 +40,9 @@ export function SessionListHeader() {
 
   return (
     <div className="mt-4 flex h-7 shrink-0 touch:h-11 items-center justify-between pr-2.5 pl-4.5">
-      <h2 className="text-[15px] font-medium text-muted-foreground md:text-sm md:font-normal">Chats</h2>
+      <h2 className="text-[15px] font-medium text-muted-foreground md:text-sm md:font-normal">
+        {native?.loading ? 'Updating chats…' : 'Chats'}
+      </h2>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
@@ -67,6 +71,9 @@ export function SessionListHeader() {
               <DropdownMenuSubContent className="w-44">{options}</DropdownMenuSubContent>
             </DropdownMenuSub>
           )}
+          {native?.hidden ? (
+            <DropdownMenuItem onClick={native.restore}>Restore hidden chats ({native.hidden})</DropdownMenuItem>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

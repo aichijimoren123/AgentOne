@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { errorMessage } from '@/api/client'
 import * as api from '@/api/endpoints'
 import { useNotice } from '@/hooks/use-notice'
+import { useNativeSessions } from './native-sessions'
 import { useSessionStream } from '@/hooks/use-session-stream'
 import { takePendingOpen } from '@/lib/push'
 import { useTerminals } from './terminal-context'
@@ -53,7 +54,7 @@ const SEEN_KEY = 'agent-desk.seen-wakes'
 const NO_MESSAGES: Message[] = []
 
 /** Messages and older-page cursor tagged with their chat, kept atomic so they never drift apart. */
-type Transcript = { sessionId: string; messages: Message[]; nextCursor: string | null }
+type Transcript = { source?: Session; sessionId: string; messages: Message[]; nextCursor: string | null }
 
 /** Owns the chat list, the active chat's transcript, and the selected model. */
 export function ChatProvider({ children }: { children: ReactNode }) {
@@ -63,7 +64,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const addProject = useProjects((state) => state.addProject)
   const setProjects = useProjects((state) => state.setProjects)
   const refreshProjects = useProjects((state) => state.refresh)
-  const [sessions, setSessions] = useState<Session[]>([])
+  const [ownedSessions, setSessions] = useState<Session[]>([])
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(() => takePendingOpen())
   const [openingSessionId, setOpeningSessionId] = useState<string | null>(null)
@@ -163,9 +164,25 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (hostOnline) void useRuntimes.getState().load()
   }, [currentHostId, hostOnline])
 
+  const closeHidden = useCallback(
+    (id: string) => setActiveSessionId((current) => (current === id ? null : current)),
+    [],
+  )
+  const { native, external, viewed } = useNativeSessions(
+    projects,
+    hostOnline && sessionsLoaded,
+    notify,
+    closeHidden,
+    activeSessionId,
+  )
+  const sessions = useMemo(
+    () => (external.length ? [...ownedSessions, ...external].sort((a, b) => b.updatedAt - a.updatedAt) : ownedSessions),
+    [ownedSessions, external],
+  )
+  const readingNative = activeSessionId?.startsWith('native_') ?? false
   const activeSession = sessions.find((session) => session.id === activeSessionId) ?? null
   const runtime = activeSession ? runtimeOf(activeSession) : draftRuntime
-  const onCodex = runtime === 'codex'
+  const onCodex = runtime === 'codex' && !readingNative
   // Codex's list starts Codex on the host, so it is asked for only once a chat is on it.
   useEffect(() => {
     if (!hostOnline || !onCodex) return
@@ -239,7 +256,38 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   })
 
-  useSessionStream(activeSessionId, {
+  // A native thread has neither an AgentOne event stream nor a durable transcript here.
+  // Drop the previous snapshot on account change, hiding, or losing access to the host.
+  const visibleNative = activeSession?.external && viewed ? activeSession : null
+  const [readError, setReadError] = useState<Session | null>(null)
+  useEffect(() => {
+    if (!visibleNative) return
+    let cancelled = false
+    const id = visibleNative.id
+    void api
+      .listSessionMessages(id, { limit: api.HISTORY_PAGE_LIMIT, view: 'summary' })
+      .then((page) => {
+        if (!cancelled) {
+          setReadError(null)
+          setTranscript({
+            sessionId: id,
+            source: visibleNative,
+            messages: page.messages,
+            nextCursor: page.page?.nextCursor ?? null,
+          })
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setReadError(visibleNative)
+      })
+    return () => {
+      cancelled = true
+      setTranscript((current) => (current?.source === visibleNative ? null : current))
+      setReadError((current) => (current === visibleNative ? null : current))
+    }
+  }, [visibleNative])
+
+  useSessionStream(readingNative ? null : activeSessionId, {
     onSnapshot: (sessionId, session, snapshot, page) => {
       setSessions((list) => upsertSession(list, session))
       setTranscript((current) =>
@@ -293,16 +341,19 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         view: 'summary',
       })
       setTranscript((current) =>
-        current?.sessionId === sessionId
+        current?.sessionId === sessionId && current.nextCursor === cursor
           ? {
-              sessionId,
+              ...current,
               messages: prependMessages(current.messages, page.messages),
               nextCursor: page.page?.nextCursor ?? null,
             }
           : current,
       )
     } catch (error) {
-      if (activeSessionIdRef.current === sessionId) notify(errorMessage(error, 'Could not load earlier messages.'))
+      if (activeSessionIdRef.current === sessionId) {
+        if (transcript?.source) setReadError(transcript.source)
+        notify(errorMessage(error, 'Could not load earlier messages.'))
+      }
     } finally {
       if (loadingOlderForRef.current === sessionId) {
         loadingOlderForRef.current = null
@@ -317,12 +368,24 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (!sessionId) return
       try {
         const message = await api.getSessionMessage(sessionId, messageId)
-        updateMessages(sessionId, (list) => upsertMessage(list, { ...message, body: 'full', truncated: false }))
+        updateMessages(sessionId, (list) => {
+          const previous = list.find((row) => row.id === messageId)
+          if (!previous) return list
+          return upsertMessage(list, {
+            ...message,
+            ...(previous.order ? { order: previous.order } : {}),
+            body: 'full',
+            truncated: false,
+          })
+        })
       } catch (error) {
-        if (activeSessionIdRef.current === sessionId) notify(errorMessage(error, 'Could not load that message.'))
+        if (activeSessionIdRef.current === sessionId) {
+          if (visibleNative) setReadError(visibleNative)
+          notify(errorMessage(error, 'Could not load that message.'))
+        }
       }
     },
-    [activeSessionId, notify, updateMessages],
+    [activeSessionId, notify, updateMessages, visibleNative],
   )
 
   const setModel = useCallback(
@@ -427,6 +490,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const sendMessage = useCallback(
     async (content: string, images: ImageDraft[] = [], delivery?: QueueDelivery, files: Upload[] = []) => {
+      if (activeSessionId?.startsWith('native_')) throw new Error('Codex history is read-only.')
       if (!model) {
         throw new Error(
           onCodex
@@ -563,7 +627,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [activeSessionId],
   )
 
-  const isActiveTranscript = activeSessionId !== null && transcript?.sessionId === activeSessionId
+  const isActiveTranscript =
+    activeSessionId !== null &&
+    transcript?.sessionId === activeSessionId &&
+    (!readingNative || transcript.source === visibleNative)
   const messages = isActiveTranscript ? transcript.messages : NO_MESSAGES
   const messagesLoaded = activeSessionId === null || isActiveTranscript
   const pendingToolCall = messages.find((item) => item.role === 'tool' && item.toolStatus === 'pending') ?? null
@@ -605,6 +672,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       addProject,
       sessions,
       sessionsLoaded,
+      native,
+      nativeReadError: Boolean(visibleNative && readError === visibleNative),
       activeSessionId,
       openingSessionId,
       finishOpening,
@@ -655,6 +724,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       notify,
     }),
     [
+      native,
+      visibleNative,
+      readError,
       projects,
       newChatProject,
       setNewChatProject,

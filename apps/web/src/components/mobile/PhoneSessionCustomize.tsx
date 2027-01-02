@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowDownWideNarrow, Check, ChevronsUpDown, Clock, Folder, Layers, type LucideIcon } from 'lucide-react'
+import { useChat } from '@/state/chat-context'
 import { PhoneSwitchTrack } from './phone-controls'
 import type { PhoneSessionPrefs } from './phone-session-prefs'
 import { Sheet } from '@/components/common/Sheet'
@@ -23,6 +24,7 @@ const SORT_OPTIONS = [{ id: 'updated', label: 'Recently updated' }]
 
 /** Bottom sheet for the only list options the session data can back: group, sort, and row details. */
 export function PhoneSessionCustomize({ open, onOpenChange, prefs, onChange }: PhoneSessionCustomizeProps) {
+  const { native } = useChat()
   const groupLabel = GROUP_OPTIONS.find((option) => option.id === prefs.groupBy)?.label ?? 'Status'
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title="Customize">
@@ -60,6 +62,15 @@ export function PhoneSessionCustomize({ open, onOpenChange, prefs, onChange }: P
           onChange={(showUpdated) => onChange({ showUpdated })}
         />
       </Section>
+      {native?.hidden ? (
+        <button
+          type="button"
+          onClick={native.restore}
+          className="min-h-14 w-full px-sheet text-left text-body text-accent-blue"
+        >
+          Restore hidden chats ({native.hidden})
+        </button>
+      ) : null}
     </Sheet>
   )
 }

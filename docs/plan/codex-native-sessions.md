@@ -1,6 +1,6 @@
 # Codex 原生会话：从工作空间打开，回到同一个 thread
 
-状态：M0 本地协议已验证，真实账号隔离和桌面客户端仍待验证；M1 尚未开放。基线：[现有运行时](codex-runtime.md)，Codex CLI 0.179.0，`app-server generate-ts --experimental`。
+状态：M0 本地协议已验证，真实账号隔离和桌面客户端仍待验证；M1 只读实现已接入隔离测试环境，正式环境默认关闭。基线：[现有运行时](codex-runtime.md)，Codex CLI 0.179.0，`app-server generate-ts --experimental`。
 
 ## 用户看到什么
 
@@ -29,26 +29,21 @@
 
 **下一道验收**：在授权的隔离测试账号下验证登录、切账号、退出、相同目录下的旧缓存和直链；再用真实桌面端和编辑器确认存储范围。未通过前仅在测试环境开发只读发现和阅读。
 
-## 1. 发现与保护：只建索引，不读正文
+## 1. M1 发现与保护（已实现，仅测试环境）
 
-**接入点。** `runtimes/runtime.ts` 给 `AgentRuntime` 增加可选的原生会话读取能力，先只用 `list`、`read`、`history`。`runtimes/codex/sessions.ts` 封装发现，`history.ts` 封装分页，`protocol.ts` 只声明用到的字段。复用当前 `app-server.ts` 连接和空闲回收。平台层按能力分发，不给 pi 加空实现，不让两个运行时互相引用。
+**开启条件。** 仅在隔离环境用 `createApp({ codexHistory: true, codexCommand: … })` 或同时设置 `AGENT_DESK_DEMO=1`、`AGENT_DESK_CODEX_HISTORY=1`、`AGENT_DESK_CODEX_BIN`（显式指定测试进程）。单设一个变量不会开启。演示的可执行文件可包装 `bun apps/server/src/fixtures/fake-codex.ts --native --cwd=<测试项目绝对路径> "$@"`。测试只允许具有 ChatGPT userId 和 workspaceRouting.chatgptAccountId 的身份；缺任一个不降级。真实双账号和桌面端联调通过前不要对用户开放。
 
-**触发与合并。** `ChatProvider` 目前直接取 `GET /api/sessions`，`MobileSessionList` 在内存中筛选。保留这个快速路径和 `fast=1` 的只读索引语义。进入工作空间、回到前台时，按终端和项目合并并发刷新；桌面按当前展开的项目触发。用受鉴权的项目级刷新请求（建议 `POST /api/projects/:id/sessions/refresh`），服务端从项目记录取得路径，不接受客户端指定任意 cwd 或 thread ID。后台分批写入，复用现有会话事件通知，批次内合并更新；旧终端不发请求。不要在每次键入搜索词或首页首次渲染时启动 Codex。
+- 终端通过 `/api/runtimes` 的可选 nativeSessions 标识通知新版前端。没有这个能力就不请求。原有 `GET /api/sessions`、SSE 和工作空间首页计数只覆盖平台会话，首页不扫描 Codex。手机进入工作空间才发现，桌面侧栏按已登记项目依次请求，回到前台重读。搜索只过滤本地列表。索引更新中显示 Updating chats…，失败可以单独重试，不阻塞普通会话。
+- `GET /api/projects/:projectId/native-sessions/:runtime?cursor=…` 一次返回一页。复用运行时的 app-server，按项目与游标合并并发请求。服务端只从已登记项目根、已有会话的 worktree 和真实路径构造精确 cwd 列表，排除不存在的目录。`thread/list` 使用 currentAccountOnly、useStateDbOnly、updated_at、非归档、交互来源，排除子线程和临时会话。客户端以稳定 ID 去重，发现账号范围变化时丢弃跨页结果。
+- **与初稿不同**：不会把外部会话写进可执行的 sessions。终端的 native_sessions 仅持久化平台只读 ID、项目、运行时、账号范围摘要、Thread.id 和隐藏标志。唯一键为运行时、范围、Thread.id。已有平台会话的 runtime_ref 优先，重复发现不生成第二个会话。平台写入路由查不到只读 ID；不执行删除、归档、重命名、worktree 恢复或清理。不会创建新任务、唤醒或审批。标题、预览、正文均不写入此表。
+- 手机长按或桌面菜单 Hide from AgentOne 仅修改本机索引，Customize / View options 恢复当前列表隐藏的原生会话。`POST /api/native-sessions/:id/hide` 和 `…/restore` 也必须通过当前可见性核对。
 
-- `thread/list`：`currentAccountOnly: true`、`archived: false`、`sortKey: 'updated_at'`、`useStateDbOnly: true`，`cwd` 传已登记根目录和已知 worktree 的精确路径。使用交互来源，排除临时和子 Agent thread。核对返回路径与归属，不用字符串前缀匹配，不遍历磁盘，不自动添加项目。无法确定目录归属则不展示；已绑定目录丢失时禁止发送，不切换到项目根目录运行。
-- 首次按 `nextCursor` 分批补齐索引，先展示最新一批；未完成时区分“仍在同步”和“无匹配”。后续优先刷新最近页，定期完整核对索引，不能因一页缺失或超时判定已归档。索引收齐前不把局部结果当作完整搜索或总数。Codex 不可用、旧版本不支持必要的账号过滤时停止外部发现，不退回无账号过滤；原有会话照常使用。
-- 每台终端本地复用 `sessions.id`、`runtime='codex'`、`runtime_ref=Thread.id`。**不用 `Thread.sessionId`**，同一树中的不同 thread 可能共享它。为非空 Codex ref 建部分唯一索引；迁移前检查重复，不静默删除历史。用事务 upsert，平台首轮创建与发现竞态时优先保留平台 ID、草稿关联和消息。已有记录默认平台来源，只有新发现的标为外部。外部来源不会因续聊变成平台来源。
-- 只投影标题（`name`，否则截短 `preview`）、时间（秒转毫秒）、目录映射等列表所需信息。不要用刷新时间冒充最后活动时间，不把历史设为未读、触发推送或唤醒。账号范围绑定到终端上的可验证身份；切换或失效时先隔离旧索引、缓存和订阅，列表、直链、详情、SSE 和写入均校验。不能验证时不返回外部缓存。
+## 2. M1 阅读（已实现，仅测试环境）
 
-**先做保护，再放入公共列表。** 第一版外部会话仅允许查看和“从 AgentOne 隐藏”，隐藏标记按账号和 thread 保存，下次发现不得复活，提供恢复入口。服务端拒绝旧客户端对外部记录的删除、重命名、工作树操作、发送等写请求，不能只隐藏按钮。特别要在 `chat/routes.ts` 的删除流程之前拦截，禁止误走 `dropWorktree`、`discardTranscript` 或 `thread/archive`。移除工作空间也不得清理外部工作树。原有平台会话行为不变。跨端归档和改名另做明确操作与确认。
-
-## 2. 阅读：一份消息视图，两种输入
-
-- 复用 `GET /api/sessions/:id/messages`、单条详情和 `stream?live=1`。打开时 `thread/read` 仅读元数据，`thread/turns/list` 分页取轮头和状态，`thread/items/list` 按页取用于渲染的条目（含工具）。优先验证跨轮倒序分页、按 turnId 关联，避免每轮一次 RPC。大输出和图片在能力允许时延迟读取。浏览不调用 `thread/resume`，不加载模型，不执行工具或恢复历史审批。
-- `runtimes/codex/items.ts` 复用实时行转换。历史补上 `userMessage`；覆盖回复、命令、文件、工具、计划、失败和中断。未知条目、失效附件明确降级，不读取任意本机文件。回放不产生新审批、工具执行、提交或文件变更副作用。
-- 平台按**消息**分页，Codex 按**轮次/条目**分页，两者不能直接透传游标。服务端保存本次读取边界（原生游标、轮内位置、版本），按时间正序返回现有 DTO；超长单轮继续分片。向上加载保持滚动锚点，详情按同一消息 ID 查。旧的无分页调用不能悄悄把一页当全量；新能力只向支持分页和只读状态的客户端开放。
-- 已验证稳定时按 `(threadId, turnId, itemId, 行内序号)` 关联平台消息，同一条目转换出多张文件卡时也不碰撞。实时写入记录原生映射，平台先写的用户消息在确认后关联，保留原消息 ID 和附件。若 ID 会重建，按已确认的完整轮次替换只读缓存，不做模糊追加。旧平台会话未可靠对齐前沿用本地历史，避免重复导入。
-- 历史为可丢弃的按页缓存，Codex 拥有模型上下文。打开、前台恢复时重新核对最新页；历史回滚、游标失效或修订不一致就重读受影响页。`itemsRevision` 可缺失，不作为唯一变更信号。跨 `resume` 复用必须满足协议要求的读取前、恢复返回、读取后三份非空修订一致。读失败可重试，不能将失败写成空历史。
+- `GET /api/native-sessions/:id/messages?limit=40&view=summary` 和 `…/messages/:messageId`。使用独立只读路径，浏览器沿用普通消息 DTO、向上翻页、分组与展开组件，不连接平台会话 SSE。每次打开、翻页和展开都按账号与工作区重新检查身份、目录和非归档状态（includedThreadIds），不接受浏览器指定 thread 或文件路径。读取前后重新核对账号。回到前台重新发现，不持续轮询。
+- `thread/turns/list` 仅读最新轮的修订号，`thread/items/list` 跨轮倒序读真实条目，平台行按时间正序呈现。用会话、turn、item、行内序号定位，复用 rowsOf，额外还原 userMessage；一个 patch 可以拆成多行。命令和回复截短后用 `thread/items/read` 按需取单条。浏览不 resume，不重放工具。大文件正文仍可能从本机 Codex 传给终端进程，但不会整份送到手机。图片和附件当前只给占位，未知条目沿用运行时忽略策略。
+- 平台游标为有界内存中的原生页位置、页内偏移、顺序与修订信息，不缓存历史正文。跨页要用相同 limit；重启、回滚或已知修订变化时作废并要求重新读取。独立进程的 interrupted 不代表真的中止，M1 不根据它推断实时运行状态，列表按非本平台运行的历史处理。
+- 验证：`bun test apps/server/src/chat/native-sessions.test.ts` 覆盖路由、身份、目录、回滚、分页和只读约束；`bun scripts/codex-probe.ts` 使用真实进程、临时目录和本地模型验证消息转换和多文件详情，不验证真实账号。前端测试覆盖索引分页、账号变化、移动端只读界面和桌面菜单。
 
 ## 3. 安全续聊与后续接管
 

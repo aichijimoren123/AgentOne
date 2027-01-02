@@ -14,6 +14,18 @@ import type {
   WakeTag,
 } from '../types.ts'
 import type { UploadDTO } from '../chat/uploads.ts'
+import type { HistoryPage, HistoryQuery } from '../chat/history.ts'
+
+export type NativeThread = { ref: string; cwd: string; title: string; createdAt: number; updatedAt: number }
+export type NativeSessions = {
+  list(
+    paths: string[],
+    cursor: string | null,
+    ref?: string,
+  ): Promise<{ scope: string; threads: NativeThread[]; nextCursor: string | null }>
+  history(session: SessionDTO, ref: string, scope: string, query: HistoryQuery): Promise<HistoryPage>
+  message(session: SessionDTO, ref: string, scope: string, id: string): Promise<MessageDTO>
+}
 
 /**
  * What an agent runtime (pi, Codex) does for the desk: docs/plan/codex-runtime.md.
@@ -25,6 +37,7 @@ import type { UploadDTO } from '../chat/uploads.ts'
  */
 export type AgentRuntime = {
   readonly id: RuntimeId
+  readonly nativeSessions?: NativeSessions
   /** What works here. Calling something that does not is refused with a 409 that says so. */
   readonly supports: RuntimeSupportDTO
   /** Whether its agent is installed on this machine, and which version. */

@@ -20,6 +20,7 @@ export type RuntimeSupportDTO = {
   sideChat: boolean
 }
 export type RuntimeDTO = {
+  nativeSessions?: boolean
   id: RuntimeId
   name: string
   /** Installed here. `reason` says why not. */
@@ -92,6 +93,8 @@ export type WorktreeOverviewDTO = {
 }
 
 export type SessionDTO = {
+  /** A read-only native thread, not an owned session. */
+  external?: true
   id: string
   runtime: RuntimeId
   projectId: string

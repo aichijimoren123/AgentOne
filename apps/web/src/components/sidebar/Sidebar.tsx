@@ -50,7 +50,7 @@ export function Sidebar({
   onNavigate,
   stack = false,
 }: SidebarProps) {
-  const { activeSessionId, startNewChat, openSession } = useChat()
+  const { activeSessionId, startNewChat, openSession, native } = useChat()
   const route = useHashRoute()
   const onChat = route.name === 'chat'
   const terminalId = route.name === 'chat' ? (route.hostId ?? currentTerminal()) : currentTerminal()
@@ -204,7 +204,12 @@ export function Sidebar({
 
       {/* The list slides down when search opens, instead of the column jumping. */}
       <div ref={shiftRef} className="flex min-h-0 flex-1 flex-col">
-        <SessionListHeader />
+        <SessionListHeader native={native} />
+        {native?.error ? (
+          <button type="button" onClick={native.refresh} className="mx-4 py-2 text-left text-xs text-muted-foreground">
+            Codex history unavailable · Retry
+          </button>
+        ) : null}
 
         {/* An overlay scrollbar, so the rows keep the same 8px right edge as the nav above instead of
             giving up a native scrollbar's width. Quiet like the app's native bars: shown on hover or while scrolling. */}

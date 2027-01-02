@@ -1,5 +1,6 @@
 import type { KeyboardEvent } from 'react'
-import { Bell, Pencil, Trash2 } from 'lucide-react'
+import { useChat } from '@/state/chat-context'
+import { Bell, EyeOff, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -34,6 +35,14 @@ export function SessionActionItems({
   onDelete: () => void
 }) {
   const canWake = useCan(session, 'wake')
+  const { native } = useChat()
+  if (session.external)
+    return (
+      <DropdownMenuItem className={itemClassName} onClick={() => native?.hide(session.id)}>
+        <EyeOff />
+        Hide from AgentOne
+      </DropdownMenuItem>
+    )
   return (
     <>
       <DropdownMenuItem className={itemClassName} onClick={onRename}>

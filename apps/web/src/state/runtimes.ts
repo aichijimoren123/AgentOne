@@ -47,9 +47,13 @@ export const runtimeName = (id: RuntimeId) => (id === 'codex' ? 'Codex' : 'Defau
  * Whether the chat's agent can do this; controls for what it cannot are left out. pi does everything. Another
  * agent's list may still be loading, and until then it only takes messages.
  */
-export function useCan(session: Pick<Session, 'runtime'> | null | undefined, feature: keyof RuntimeSupport): boolean {
+export function useCan(
+  session: Pick<Session, 'runtime' | 'external'> | null | undefined,
+  feature: keyof RuntimeSupport,
+): boolean {
   const id = session ? runtimeOf(session) : 'pi'
   return useRuntimes(
-    (state) => id === 'pi' || Boolean(state.runtimes.find((item) => item.id === id)?.supports[feature]),
+    (state) =>
+      !session?.external && (id === 'pi' || Boolean(state.runtimes.find((item) => item.id === id)?.supports[feature])),
   )
 }

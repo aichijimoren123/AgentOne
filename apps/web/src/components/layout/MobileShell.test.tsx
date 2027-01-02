@@ -630,6 +630,33 @@ test('a session row presses from separator to separator', () => {
   expect(button.closest('[data-session-row]')?.className).toContain('data-popup-open:bg-foreground/12')
 })
 
+test('a native chat uses the ordinary list and search, but has no composer or destructive actions', async () => {
+  installPhone()
+  const external: Session = {
+    ...session,
+    id: 'native_other',
+    title: 'Read the history',
+    runtime: 'codex',
+    external: true,
+  }
+  window.history.pushState({ mobileStack: 'sessions' }, '', '/#/hosts/host-1/w/p1')
+  const view = renderShell({ sessions: [session, external] })
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'history' } })
+  expect(screen.getByText('1 chat')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /Read the history Codex · Read-only/ }))
+  expect(view.openSession).toHaveBeenCalledWith(external.id)
+  view.unmount()
+  renderShell({ sessions: [session, external], activeSession: external })
+  expect(screen.getByText('Codex · Read-only')).toBeTruthy()
+  expect(screen.queryByLabelText('Message')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  expect(await screen.findByRole('menuitem', { name: 'View details' })).toBeTruthy()
+  expect(screen.queryByRole('menuitem', { name: 'Delete chat' })).toBeNull()
+  fireEvent.click(screen.getByRole('menuitem', { name: 'View details' }))
+  const details = await screen.findByRole('dialog', { name: 'Details' })
+  expect(within(details).queryByRole('button', { name: 'Rename' })).toBeNull()
+})
+
 test('the chat page bar has circular Back and More, and More opens New chat and Tools', async () => {
   window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/s/s1')
   const onPanelOpenChange = mock((_open: boolean) => {})

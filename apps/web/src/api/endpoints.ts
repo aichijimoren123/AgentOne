@@ -86,6 +86,20 @@ function node(path: string) {
   return terminalId ? `/api/terminals/${encodeURIComponent(terminalId)}${path.slice('/api'.length)}` : path
 }
 const sessionPath = (id: string) => node(`/api/sessions/${encodeURIComponent(id)}`)
+const transcriptPath = (id: string) =>
+  id.startsWith('native_') ? node('/api/native-sessions/' + encodeURIComponent(id)) : sessionPath(id)
+
+export function listNativeSessions(projectId: string, runtime: RuntimeId, cursor: string | null) {
+  const search = cursor ? '?' + new URLSearchParams({ cursor }) : ''
+  return request<{ sessions: Session[]; hidden: string[]; nextCursor: string | null; scope: string | null }>(
+    projectPath(projectId, '/native-sessions/' + runtime + search),
+  )
+}
+export function changeNativeVisibility(id: string, action: 'hide' | 'restore') {
+  return request<{ ok: true }>(node('/api/native-sessions/' + encodeURIComponent(id) + '/' + action), {
+    method: 'POST',
+  })
+}
 
 // Account auth & sessions
 
@@ -498,14 +512,14 @@ export function listSessionMessages(id: string, query: HistoryQuery = {}) {
   if (query.toolView) params.set('toolView', query.toolView)
   const search = params.toString()
   return request<{ session: Session; messages: Message[]; page?: HistoryPageInfo }>(
-    `${sessionPath(id)}/messages${search ? `?${search}` : ''}`,
+    `${transcriptPath(id)}/messages${search ? `?${search}` : ''}`,
   )
 }
 
 /** The stored body of one message, for expanding a summary. */
 export async function getSessionMessage(sessionId: string, messageId: string) {
   const payload = await request<{ message: Message }>(
-    `${sessionPath(sessionId)}/messages/${encodeURIComponent(messageId)}`,
+    `${transcriptPath(sessionId)}/messages/${encodeURIComponent(messageId)}`,
   )
   return payload.message
 }
