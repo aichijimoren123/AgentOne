@@ -11,6 +11,7 @@ import { SendStopButton } from '@/components/composer/SendStopButton'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { useKeyboardDismissed, useKeyboardInset } from '@/hooks/use-keyboard-inset'
+import { useStillFocus } from '@/hooks/use-still-focus'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { plainText } from '@/lib/plain-text'
 import { composerDraftKey } from '@/state/composer-draft-store'
@@ -173,6 +174,7 @@ const SideComposer = memo(function SideComposer({
   const touch = useMediaQuery(TOUCH_KEYBOARD_QUERY)
   useAutosizeTextarea(input, draft.text)
   useKeyboardDismissed(!isDesktop, () => input.current?.blur())
+  const stillFocus = useStillFocus()
 
   useEffect(() => {
     if (isDesktop) input.current?.focus({ preventScroll: true })
@@ -201,6 +203,7 @@ const SideComposer = memo(function SideComposer({
           e.currentTarget.form?.requestSubmit()
         }
       }}
+      {...(isDesktop ? {} : stillFocus)}
       className={isDesktop ? COMPOSER_MESSAGE_CLASS : PHONE_MESSAGE_CLASS}
     />
   )

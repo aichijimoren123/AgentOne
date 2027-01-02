@@ -38,6 +38,7 @@ import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
 import { useKeyboardDismissed, useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useKeyboardLift } from '@/hooks/use-keyboard-lift'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { useStillFocus } from '@/hooks/use-still-focus'
 import { isComposerImage, MAX_FILES } from '@/lib/attachments'
 import { keepSentImage } from '@/lib/sent-images'
 import { cn } from '@/lib/utils'
@@ -297,6 +298,7 @@ const ComposerBox = memo(function ComposerBox({
   // The New Chat page on a list has its own way out after the keyboard (PhoneNewChat), and copies the page as it is.
   const phoneRootRef = useRef<HTMLDivElement>(null)
   useKeyboardLift(phoneRootRef, isPhone && !newChatPage, keyboardInset)
+  const stillFocus = useStillFocus()
   // With the keyboard up, iOS drags the whole page by a field that has nothing to scroll. Only a long draft pans.
   useLayoutEffect(() => {
     const node = textareaRef.current
@@ -985,6 +987,7 @@ const ComposerBox = memo(function ComposerBox({
                 aria-autocomplete="list"
                 enterKeyHint={touchKeyboard ? 'enter' : 'send'}
                 {...phoneMessageA11y(phoneExpanded)}
+                {...stillFocus}
                 className={PHONE_MESSAGE_CLASS}
                 onFocus={() => {
                   cancelSettle()
