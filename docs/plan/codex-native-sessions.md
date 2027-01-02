@@ -1,6 +1,6 @@
 # Codex 原生会话：从工作空间打开，回到同一个 thread
 
-状态：方案，未实施。基线：[现有运行时](codex-runtime.md)，Codex CLI 0.179.0 的 `app-server generate-ts`。以下 RPC 来自本机协议定义；跨客户端的实际行为以第 0 步联调为准。
+状态：M0 本地协议已验证，真实账号隔离和桌面客户端仍待验证；M1 尚未开放。基线：[现有运行时](codex-runtime.md)，Codex CLI 0.179.0，`app-server generate-ts --experimental`。
 
 ## 用户看到什么
 
@@ -8,13 +8,26 @@
 
 列表顶部只显示工作空间名和匹配数量，不依赖 Agent 分类触发发现。右上角 Customize 以后可以放筛选，但本次不加。铅笔沿用上次选择的 Agent，与正在浏览的会话无关。已有会话不能改运行时。
 
-## 0. 先验证协议，再开放数据
+## 0. 协议验证（2027-01-02，macOS）
 
-用隔离的测试目录、测试账号和可丢弃的 thread，记录客户端版本、脱敏 RPC 样本和结论，补进 `apps/server/src/fixtures/fake-codex.ts`。不要用真实工作记录做写入实验。
+运行 `bun scripts/codex-probe.ts`，或追加另一个 Codex 可执行文件的绝对路径作为写入端。需要本机 Codex 和 Bun，不需要登录。脚本复用平台的 stdio 连接器，进程仅继承 PATH，HOME、CODEX_HOME 和工作区都在临时目录，模型为本地 Responses 测试服务，所有审批均拒绝。CI 用 `fixtures/fake-codex.ts --native` 回放简化的只读样本。以下“补测”为脚本以外的独立实验。
 
-- 分别用 CLI、桌面端、VS Code、AgentOne 创建会话。核对它们是否使用同一个本地存储、账号、cwd 和来源类型；对比索引与常规列表的可见范围和更新延迟。只承诺展示本机协议返回且归属明确的记录，不承诺远程或其他配置目录下的会话。
-- 分页读同一条长对话，覆盖重启、工具输出、同文的两条用户消息、一次 patch 多个文件。核对实时事件与持久化的 turn/item ID、顺序、摘要截断、修订号、历史回滚。ID 若不稳定，不靠文本或时间猜测去重。
-- 两个独立客户端交替发送、同时发送、一端等待审批、断开重连。验证能否观察另一进程的运行状态、能否取得排他写权、恢复后是否读到最新上下文。**本进程的 `idle` 或 `notLoaded` 不是跨进程空闲证明。** 若不能证明单写，外部会话只读；发现和阅读无需等这个问题解决。
+**可重复的结果**
+
+- 同版本 0.179.0 和 VS Code 扩展附带的 0.164.0-alpha.11.1 写入 → 0.179.0 读取都能发现会话。索引与普通列表在测试目录返回同一 ID，查父目录不匹配。这里测的是扩展的二进制，不是操作 VS Code 界面。`codex exec` 会话需显式包含 `exec`，默认交互列表没有它；显式查到后可以在原 thread 续聊。
+- **账号门槛还没通过。** 自定义本地 provider 下 `account/read` 的 account 和 userId 都是 null，`currentAccountOnly: true` 仍返回本地测试会话。这个过滤参数不能代替身份校验。真实 ChatGPT 账号之间是否隔离尚未验证，未知身份先不展示外部数据，不影响现有平台会话。
+- 两条相同输入的原生 ID 不同；按轮取默认从新到旧，按条目取默认从旧到新。重启后保留下来的条目与实时 turn/item ID 和顺序一致。旧版本写入时，历史中少了实时出现过的被拒命令，不能把某条记录缺失解释为用户删除。
+- **summary 不是完整消息列表**：一次两文件 patch 被拒，摘要中只看到用户和助手消息，`thread/items/list` 返回一个带两项 changes 的 fileChange。不能等用户点开一张根本没渲染的卡片才发现工具。summary / notLoaded 在测试页有修订号，full 没有。`thread/revert` 后修订改变，旧游标报 invalid cursor。
+- **独立进程**：A 正等审批，A 读到 active / waitingOnApproval，B 却读到 notLoaded、最后一轮 interrupted。A 空闲后 B 仍不能 resume；unsubscribe 也不立即释放写权。A 进程退出后 B 恢复了同一 ID，模型收到先前全部测试输入。两个新进程同时 resume，只有一个成功，另一个返回 `already has an active writer`。应处理恢复失败，不能先写平台消息再试，也不能按这段英文错误做授权判断。
+
+**补测与边界**
+
+- CLI 交互端（`--no-daemon`）创建的 thread 来源是 cli；退出后从平台连接器恢复、追加 45 轮，重启后每页 7 轮，读出 46 轮，追加的 90 个条目 ID 全部与实时事件一致。平台连接器创建的 thread 在这版上报 source=vscode、originator=agent_desk，所以不能根据 source 推断所有权。
+- 四条记录按每页一条读完，两种索引模式均无重复。归档后默认列表不再返回，但按 ID 的 read、turns/list、items/list 仍能取到原数据。打开和刷新前用 `thread/list` 携带 `includedThreadIds`、账号、目录和非归档条件重新核对可见性，不能凭已知 ID 放行。
+- 取消订阅后多次尝试，到第 35 秒仍被拒；无法推断最终释放时限。平台自己的共享进程也可能持续占用写权。M2 要验证反向交还，不能强停用户进程或为了释放一个 thread 停掉其他任务。
+- **同一个测试 app-server** 上两个回环 WebSocket 客户端：B 能看到 A 等待审批，resume 原 thread 后收到同一待审批请求；只由 B 拒绝，收到 serverRequest/resolved 和 turn/completed。这证明共享服务模式可行，不代表现有独立客户端自动共享。独立 Unix proxy 实验初始化超时，未验证桌面端或真实 daemon 的连接、权限、审批争用和断线恢复。
+
+**下一道验收**：在授权的隔离测试账号下验证登录、切账号、退出、相同目录下的旧缓存和直链；再用真实桌面端和编辑器确认存储范围。未通过前仅在测试环境开发只读发现和阅读。
 
 ## 1. 发现与保护：只建索引，不读正文
 
@@ -31,7 +44,7 @@
 
 ## 2. 阅读：一份消息视图，两种输入
 
-- 复用 `GET /api/sessions/:id/messages`、单条详情和 `stream?live=1`。打开时 `thread/read` 仅读元数据；`thread/turns/list` 从最新一页开始，先用 `itemsView: 'summary'`。若某类摘要没有必要内容，按 turn 调 `thread/items/list`，大输出在展开时再取。浏览不调用 `thread/resume`，不加载模型，不执行工具或恢复历史审批。
+- 复用 `GET /api/sessions/:id/messages`、单条详情和 `stream?live=1`。打开时 `thread/read` 仅读元数据，`thread/turns/list` 分页取轮头和状态，`thread/items/list` 按页取用于渲染的条目（含工具）。优先验证跨轮倒序分页、按 turnId 关联，避免每轮一次 RPC。大输出和图片在能力允许时延迟读取。浏览不调用 `thread/resume`，不加载模型，不执行工具或恢复历史审批。
 - `runtimes/codex/items.ts` 复用实时行转换。历史补上 `userMessage`；覆盖回复、命令、文件、工具、计划、失败和中断。未知条目、失效附件明确降级，不读取任意本机文件。回放不产生新审批、工具执行、提交或文件变更副作用。
 - 平台按**消息**分页，Codex 按**轮次/条目**分页，两者不能直接透传游标。服务端保存本次读取边界（原生游标、轮内位置、版本），按时间正序返回现有 DTO；超长单轮继续分片。向上加载保持滚动锚点，详情按同一消息 ID 查。旧的无分页调用不能悄悄把一页当全量；新能力只向支持分页和只读状态的客户端开放。
 - 已验证稳定时按 `(threadId, turnId, itemId, 行内序号)` 关联平台消息，同一条目转换出多张文件卡时也不碰撞。实时写入记录原生映射，平台先写的用户消息在确认后关联，保留原消息 ID 和附件。若 ID 会重建，按已确认的完整轮次替换只读缓存，不做模糊追加。旧平台会话未可靠对齐前沿用本地历史，避免重复导入。

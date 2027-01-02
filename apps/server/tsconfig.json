@@ -15,5 +15,11 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "../../scripts/local.ts", "../../scripts/release.ts", "../../scripts/ui-skill.ts"]
+  "include": [
+    "src",
+    "../../scripts/codex-probe.ts",
+    "../../scripts/local.ts",
+    "../../scripts/release.ts",
+    "../../scripts/ui-skill.ts"
+  ]
 }
