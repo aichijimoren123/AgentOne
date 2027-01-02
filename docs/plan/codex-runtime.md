@@ -64,7 +64,7 @@ apps/server/src/runtimes/
 
 ## 6. 后续
 
-1. **第二步**：导入和同步已有 Codex 会话，fork，手动压缩，Codex 的 skills 进斜杠菜单。
+1. **第二步**：[发现、分页读取和安全续聊已有 Codex 会话](codex-native-sessions.md)。先验证跨端状态和写入协调，未验证前只读。fork、手动压缩和 Codex skills 进斜杠菜单独立交付。
 2. **第三步**：平台能力经 MCP 提供给 Codex（定时、后台任务、`send_message`），只读唤醒，Side Chat。
 
 ## 7. 测试
