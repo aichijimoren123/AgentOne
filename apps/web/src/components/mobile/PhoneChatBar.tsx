@@ -20,9 +20,8 @@ import { PhoneChatDetailsSheet } from './PhoneChatDetailsSheet'
  * The phone chat page's top bar, in the same style as the session list: a circular Back, the chat's
  * title, and a circular More: View details (the chat's branch, worktree and info, in a sheet, with Rename), Fork
  * chat, New chat, Tools (the side panel, with Side Chat in it), and Delete chat. Permissions are in the composer's
- * "+" sheet, beside what else goes into a message. It floats over the transcript
- * on a translucent material, so the conversation scrolls under it; a hairline shows once there is
- * content above (DESIGN.md → Phone → Chat).
+ * model sheet, beside Effort. The bar floats over the transcript on a translucent material, so the conversation
+ * scrolls under it; a hairline shows once there is content above (DESIGN.md → Phone → Chat).
  */
 export function PhoneChatBar({
   onBack,

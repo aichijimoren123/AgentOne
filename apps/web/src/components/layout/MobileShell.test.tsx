@@ -251,7 +251,7 @@ test('the session-list composer expands in place into one card and sends from th
   expect(document.querySelector('[data-slot="composer-context"]')).toBeNull()
   expect(document.querySelector('[data-phone-composer-backdrop]')).toBeTruthy()
   expect(screen.getByLabelText('Message')).toBeTruthy()
-  // Permissions are a row in the composer's "+" sheet, not a control on the composer itself.
+  // Permissions are a row in the composer's model sheet, not a control on the composer itself.
   expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
   expect(screen.getByRole('heading', { name: 'App' })).toBeTruthy()
 
@@ -560,16 +560,14 @@ test('the chat page bar has circular Back and More, and More opens New chat and 
   expect(await screen.findByRole('menuitem', { name: 'New chat' })).toBeTruthy()
   // Side Chat is one of the Tools.
   expect(screen.queryByRole('menuitem', { name: 'Side Chat' })).toBeNull()
-  // Permissions moved to the composer's "+" sheet.
+  // Permissions are in the composer's model sheet.
   expect(screen.queryByRole('menuitem', { name: /Permissions/ })).toBeNull()
   fireEvent.click(screen.getByRole('menuitem', { name: 'Tools' }))
   expect(onPanelOpenChange).toHaveBeenCalledWith(true)
 })
 
-test('the chat page composer’s + sheet sets this chat’s permissions', async () => {
-  // Permissions moved from the More menu into the "+" sheet, beside Photos, Skills and MCP Servers.
+test('the chat page composer’s model sheet sets this chat’s permissions', async () => {
   window.history.pushState({ mobileStack: 'thread' }, '', '/#/hosts/host-1/s/s1')
-  // A phone-wide screen: the thread's composer is the phone one, whose "+" opens the sheet.
   const realMatchMedia = window.matchMedia
   window.matchMedia = (query: string) =>
     ({
@@ -583,8 +581,13 @@ test('the chat page composer’s + sheet sets this chat’s permissions', async 
       dispatchEvent: () => false,
     }) as MediaQueryList
   try {
-    renderShell()
-    fireEvent.click(screen.getByRole('button', { name: 'Add photos, skills, and more' }))
+    renderShell({
+      activeSession: session,
+      model: 'm1',
+      models: [{ id: 'm1', name: 'Model One', provider: 'p', images: true }],
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Model: Model One/ }))
     const item = await screen.findByRole('button', { name: /^Permissions/ })
     expect(item.textContent).toContain('Ask')
     fireEvent.click(item)

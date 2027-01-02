@@ -134,7 +134,7 @@ test('in a thread the phone composer rests as one row: +, a stand-in for the mes
   expect(message().tabIndex).toBe(-1)
   const shut = [...frame().querySelectorAll('[inert]')]
   expect(shut.some((node) => node.textContent?.includes('Model One'))).toBe(true)
-  // Permissions are a row in the "+" sheet, not a control on the composer.
+  // Permissions are a row in the model sheet, not a control on the composer.
   expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
 })
 
@@ -270,6 +270,23 @@ test('a new chat keeps the card open, with the project switcher showing', () => 
   expect(screen.getByRole('button', { name: /App/ })).toBeTruthy()
 })
 
+test('/permissions opens the permission choices directly and applies the selection to the chat', async () => {
+  const setApprovalMode = mock(async () => {})
+  renderComposer({ setApprovalMode })
+  fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))
+  fireEvent.change(message(), { target: { value: '/permissions' } })
+  fireEvent.keyDown(message(), { key: 'Enter' })
+  const sheet = await screen.findByRole('dialog', { name: 'Permissions' })
+  expect(message().value).toBe('')
+  expect(within(sheet).getByRole('button', { name: 'Close' })).toBeTruthy()
+  fireEvent.click(within(sheet).getByRole('button', { name: /Approve for me/ }))
+  expect(setApprovalMode).toHaveBeenCalledWith('auto')
+  const trigger = screen.getByRole('button', { name: /^Model:/, hidden: true })
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(trigger)
+  expect(screen.getByRole('dialog', { name: 'Model' })).toBeTruthy()
+})
+
 test('Full access puts a warning on the model button', () => {
   renderComposer({ approvalMode: 'full' } as Partial<ChatContextValue>)
   fireEvent.click(screen.getByRole('button', { name: 'Follow up…' }))
@@ -307,6 +324,7 @@ test('the stand-in is one piece of text that goes from the row to the message, a
   const send = screen.getByRole('button', { name: 'Send message' })
   expect(plus.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(model.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(plus.querySelector('svg')?.getAttribute('stroke-width')).toBe('2')
   // One fill for both.
   expect(plus.className).toContain('bg-control-fill')
   expect(model.className.split(/\s+/)).toContain('bg-control-fill')
@@ -462,12 +480,13 @@ test('tapping + keeps the sheet mounted so it enters with data-starting-style an
   // Base UI only emits data-starting-style on open transitions when Drawer.Root stays mounted across openings.
   expect(popup?.hasAttribute('data-starting-style')).toBe(true)
 
-  fireEvent.click(screen.getByRole('button', { name: /^Permissions/ }))
-  expect(document.querySelector('[data-phone-sheet="Permissions"]')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /^Permissions/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /^Skills/ }))
+  expect(document.querySelector('[data-phone-sheet="Skills"]')).toBeTruthy()
 
   fireEvent.click(screen.getByRole('button', { name: 'Done' }))
   // Closing keeps the current subpage visible during the 450ms exit instead of flashing back to Context.
-  expect(document.querySelector('[data-phone-sheet="Permissions"]')).toBeTruthy()
+  expect(document.querySelector('[data-phone-sheet="Skills"]')).toBeTruthy()
 
   fireEvent.click(screen.getByRole('button', { name: 'Add photos, skills, and more' }))
   expect(document.querySelector('[data-phone-sheet="Context"]')).toBeTruthy()

@@ -45,6 +45,8 @@ function openSheet({ models = [helium, hydrogen], value = helium.id } = {}) {
         models={models}
         value={value}
         onChange={onChange}
+        approvalMode="ask"
+        onApprovalModeChange={() => {}}
         thinkingLevel={level}
         onThinkingLevelChange={(next) => {
           onLevel(next)
@@ -131,10 +133,24 @@ test('choosing a model closes the sheet', () => {
   expect(trigger().getAttribute('aria-expanded')).toBe('false')
 })
 
+test('Permissions follows Effort; system Back returns to the models and then closes', () => {
+  openSheet()
+  const row = sheet().getByRole('button', { name: /^Permissions/ })
+  expect(effortRow()!.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  fireEvent.click(row)
+  expect(window.history.state).toEqual({ modelSheet: 2 })
+  expect(sheet().getByRole('heading', { name: 'Permissions' })).toBeTruthy()
+  systemBackTo({ modelSheet: 1 })
+  expect(sheet().getByRole('heading', { name: 'Model' })).toBeTruthy()
+  systemBackTo(null)
+  expect(trigger().getAttribute('aria-expanded')).toBe('false')
+})
+
 test('a model that does not reason has no Effort row', () => {
   openSheet({ value: hydrogen.id })
   expect(sheet().getByRole('button', { name: /^Helium/ })).toBeTruthy()
   expect(effortRow()).toBeNull()
+  expect(sheet().getByRole('button', { name: /^Permissions/ })).toBeTruthy()
 })
 
 test('Effort steps aside while a search is on', () => {
@@ -145,6 +161,7 @@ test('Effort steps aside while a search is on', () => {
   fireEvent.change(search, { target: { value: 'hydro' } })
   expect(sheet().queryByRole('button', { name: /^Helium/ })).toBeNull()
   expect(effortRow()).toBeNull()
+  expect(sheet().queryByRole('button', { name: /^Permissions/ })).toBeNull()
   fireEvent.change(search, { target: { value: '' } })
   expect(effortRow()).toBeTruthy()
 })
@@ -164,7 +181,7 @@ test('the trigger names the effort at the model name’s size, and says nothing 
   )
   const { rerender } = render(picker('high'))
   const button = screen.getByRole('button', { name: 'Model: Helium, effort High' })
-  expect(button.className).toContain('font-semibold')
+  expect(button.className).toContain('font-normal')
   expect(screen.getByText('High').className).not.toContain('text-xs')
 
   rerender(picker('off'))

@@ -168,7 +168,7 @@ export function PhonePlusButton({
         className,
       )}
     >
-      <PlusLarge className="size-4" strokeWidth={2.75} />
+      <PlusLarge className="size-4" strokeWidth={2} />
     </button>
   )
 }
