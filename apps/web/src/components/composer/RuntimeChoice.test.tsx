@@ -46,7 +46,7 @@ describe('choosing the agent of a new chat', () => {
   test('desktop: a menu, and the choice is remembered', async () => {
     screenIs(false)
     render(<RuntimeChoice />)
-    fireEvent.click(screen.getByRole('button', { name: 'Agent: pi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Agent: Default' }))
     fireEvent.click(await screen.findByRole('menuitemradio', { name: /Codex/ }))
     expect(useRuntimes.getState().chosen).toBe('codex')
     expect(screen.getByLabelText('Agent: Codex').getAttribute('aria-expanded')).toBe('false')
@@ -56,9 +56,9 @@ describe('choosing the agent of a new chat', () => {
   test('phone: a picker sheet with a check on the one in use', async () => {
     screenIs(true)
     render(<RuntimeChoice />)
-    fireEvent.click(screen.getByRole('button', { name: 'Agent: pi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Agent: Default' }))
     const list = await screen.findByRole('list', { name: 'Agent' })
-    expect(within(list).getByRole('button', { name: 'pi' }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(list).getByRole('button', { name: 'Default' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(within(list).getByRole('button', { name: 'Codex' }))
     expect(useRuntimes.getState().chosen).toBe('codex')
   })

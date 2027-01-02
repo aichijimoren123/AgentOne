@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bot, ChevronDown, Pi } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { Sheet } from '@/components/common/Sheet'
 import {
   DropdownMenu,
@@ -13,8 +13,8 @@ import { newChatRuntime, runtimeName, useRuntimes } from '@/state/runtimes'
 import type { RuntimeId } from '@/types'
 import { PhoneRow } from './PhoneRow'
 import { contextChip } from './context-chip'
+import { runtimeIcons } from './runtime-icons'
 
-const ICONS = { pi: Pi, codex: Bot }
 const DESCRIPTIONS: Record<RuntimeId, string> = {
   pi: 'Everything here: schedules, background tasks, Side Chat, plugins.',
   codex: 'The Codex on this machine, with its own account, models and settings.',
@@ -34,7 +34,7 @@ export function RuntimeChoice() {
   if (available.length < 2) return null
 
   const label = `Agent: ${runtimeName(value)}`
-  const Icon = ICONS[value]
+  const Icon = runtimeIcons[value]
   const face = (
     <>
       <Icon className="size-3.5 shrink-0" aria-hidden="true" />
@@ -61,7 +61,7 @@ export function RuntimeChoice() {
             {available.map((item) => (
               <PhoneRow
                 key={item.id}
-                icon={ICONS[item.id]}
+                icon={runtimeIcons[item.id]}
                 title={runtimeName(item.id)}
                 selected={item.id === value}
                 onClick={() => {
@@ -84,7 +84,7 @@ export function RuntimeChoice() {
       <DropdownMenuContent align="start" className="w-80">
         <DropdownMenuRadioGroup value={value}>
           {available.map((item) => {
-            const RowIcon = ICONS[item.id]
+            const RowIcon = runtimeIcons[item.id]
             return (
               <DropdownMenuRadioItem
                 key={item.id}

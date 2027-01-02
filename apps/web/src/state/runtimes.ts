@@ -41,7 +41,7 @@ export function newChatRuntime({ runtimes, chosen }: Pick<RuntimesState, 'runtim
 
 export const runtimeOf = (session: Pick<Session, 'runtime'>): RuntimeId => session.runtime ?? 'pi'
 
-export const runtimeName = (id: RuntimeId) => (id === 'codex' ? 'Codex' : 'pi')
+export const runtimeName = (id: RuntimeId) => (id === 'codex' ? 'Codex' : 'Default')
 
 /**
  * Whether the chat's agent can do this; controls for what it cannot are left out. pi does everything. Another
