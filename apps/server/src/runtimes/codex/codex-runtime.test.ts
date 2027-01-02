@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { setRuntimeRef } from '../../chat/session-store.ts'
 import { openTestDesk, type TestDesk } from '../../fixtures/test-desk.ts'
 import type { MessageDTO, SessionDTO } from '../../types.ts'
 
@@ -257,6 +258,17 @@ test('what Codex chats cannot do is refused, and pi’s models do not fit them',
   const wrong = await t.post(`/api/sessions/${chat.id}/messages`, { content: 'hi', model: 'faux/faux-1' })
   expect(wrong.status).toBe(400)
   expect((await t.messages(chat.id)).length).toBe(0)
+})
+
+test('a writer conflict on resume never starts a replacement thread or submits the prompt', async () => {
+  const chat = await newChat()
+  setRuntimeRef(t.desk.db, chat.id, 'external')
+  await send(chat, 'keep the same thread')
+  await t.settled(chat.id)
+  expect(sent('thread/resume')).toMatchObject([{ threadId: 'external', excludeTurns: true }])
+  expect(sent('thread/start')).toEqual([])
+  expect(sent('turn/start')).toEqual([])
+  expect((await t.messages(chat.id)).at(-1)?.content).toContain('active writer')
 })
 
 test('deleting the chat archives its thread', async () => {

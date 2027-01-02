@@ -126,6 +126,44 @@ async function play(text: string, turn: Turn, stopped: Promise<string | null>) {
   return { status: 'completed' }
 }
 
+// Synthetic replay of a thread held open by another app-server (codex-probe.ts).
+// The reader sees neither the live approval nor the writer's actual state.
+const external = {
+  id: 'external',
+  sessionId: 'external',
+  cwd: '/fixture/work',
+  source: 'cli',
+  status: { type: 'notLoaded' },
+  canAcceptDirectInput: null,
+  preview: 'repeat',
+  turns: [],
+}
+const nativeTurns = [
+  {
+    id: 'first',
+    status: 'completed',
+    items: [
+      { id: 'u1', type: 'userMessage', content: [{ type: 'text', text: 'repeat', text_elements: [] }] },
+      {
+        id: 'patch',
+        type: 'fileChange',
+        status: 'declined',
+        changes: ['a', 'b'].map((name) => ({
+          path: '/fixture/work/' + name + '.txt',
+          kind: { type: 'add' },
+          diff: name + '\n',
+        })),
+      },
+      { id: 'm1', type: 'agentMessage', text: 'reply' },
+    ],
+  },
+  {
+    id: 'second',
+    status: 'interrupted',
+    items: [{ id: 'u2', type: 'userMessage', content: [{ type: 'text', text: 'repeat', text_elements: [] }] }],
+  },
+]
+
 const threads = new Map<string, string>()
 
 function handle(method: string, params: Params): unknown {
@@ -156,12 +194,47 @@ function handle(method: string, params: Params): unknown {
             ],
             nextCursor: 'next',
           }
+    case 'thread/list': {
+      const paths = Array.isArray(params.cwd) ? params.cwd : [params.cwd]
+      const visible =
+        process.argv.includes('--native') && !params.archived && (!params.cwd || paths.includes(external.cwd))
+      return { data: visible ? [external] : [], nextCursor: null }
+    }
+    case 'thread/read':
+    case 'thread/turns/list':
+    case 'thread/items/list': {
+      if (params.threadId !== external.id || !process.argv.includes('--native')) throw new Error('thread not found')
+      if (method === 'thread/read') return { thread: external }
+      if (method === 'thread/items/list') {
+        const data = nativeTurns
+          .filter((t) => !params.turnId || t.id === params.turnId)
+          .flatMap((t) => t.items.map((item) => ({ turnId: t.id, item })))
+        return { data, nextCursor: null }
+      }
+      const itemsView = params.itemsView ?? 'summary'
+      const start = Number(params.cursor ?? 0)
+      const data = [...nativeTurns]
+        .reverse()
+        .slice(start, start + (params.limit ?? nativeTurns.length))
+        .map((t) => ({
+          ...t,
+          itemsView,
+          items: t.items.filter((i) => itemsView === 'full' || (itemsView === 'summary' && i.type !== 'fileChange')),
+        }))
+      const next = start + data.length
+      return {
+        data,
+        nextCursor: next < nativeTurns.length ? String(next) : null,
+        itemsRevision: itemsView === 'full' ? null : 'rev1',
+      }
+    }
     case 'thread/start': {
       const id = `thread-${process.pid}-${threads.size + 1}`
       threads.set(id, params.cwd)
       return { thread: { id } }
     }
     case 'thread/resume':
+      if (params.threadId === external.id) throw new Error('thread external already has an active writer')
       if (params.threadId === 'lost') throw new Error('no rollout found for thread id lost')
       threads.set(params.threadId, params.cwd)
       return { thread: { id: params.threadId } }
