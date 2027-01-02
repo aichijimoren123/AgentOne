@@ -6,6 +6,7 @@ import { HighlightFollower } from '@/components/ui/highlight-follower'
 import { formatAge } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
+import { useCan } from '@/state/runtimes'
 import type { Session } from '@/types'
 import {
   openActionsFromKeyboard,
@@ -25,6 +26,7 @@ type MobileSessionRowProps = {
 /** Phone session row: title truncates, age sits under it, and ··· stays on the row. */
 export function MobileSessionRow({ session, now, active, inset = false, onSelect }: MobileSessionRowProps) {
   const { renameSession, deleteSession, setSessionWake, unreadIds } = useChat()
+  const canWake = useCan(session, 'wake')
   const working = session.status === 'working'
   const unread = !working && unreadIds.has(session.id)
   const [editing, setEditing] = useState(false)
@@ -156,7 +158,7 @@ export function MobileSessionRow({ session, now, active, inset = false, onSelect
                 {formatAge(session.updatedAt, now)}
               </time>
             </span>
-            {session.wakeEnabled ? null : (
+            {session.wakeEnabled || !canWake ? null : (
               <>
                 <BellOff aria-hidden="true" className="size-3 shrink-0 text-muted-foreground/70" />
                 <span className="sr-only">(background updates muted)</span>

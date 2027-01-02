@@ -1,7 +1,9 @@
 import type { AssistantMessage, Context, Tool } from '@earendil-works/pi-ai'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { Database } from 'bun:sqlite'
-import type { Agent } from '../agent/agent.ts'
+import type { PiRuntime } from '../runtimes/pi/pi-runtime.ts'
+import type { WakeOutcome } from '../runtimes/runtime.ts'
+import type { Runtimes } from '../runtimes/runtimes.ts'
 import {
   findWakeReply,
   getSession,
@@ -73,7 +75,9 @@ export type WakeDecision = { notify: boolean; reason: string }
 type WakerOptions = {
   db: Database
   hub: Hub
-  agent: Agent
+  agent: Runtimes
+  /** Names the model that decides whether an event is worth a word. */
+  pi: Pick<PiRuntime, 'resolveModel'>
   modelRuntime: ModelRuntime
   /** Model for chats that never picked one (no turn yet). */
   defaultModel: () => Promise<string | null>
@@ -91,6 +95,7 @@ export function createWaker({
   db,
   hub,
   agent,
+  pi,
   modelRuntime,
   defaultModel,
   onNotified = () => {},
@@ -119,7 +124,7 @@ export function createWaker({
       }
       let delivered = true
       try {
-        delivered = agent.wakeDelivered(batch.sessionId, batch.batchId)
+        delivered = agent.of(batch.sessionId).wakeDelivered(batch.sessionId, batch.batchId)
       } catch (error) {
         console.error('could not check a wake against the pi transcript', error)
       }
@@ -246,7 +251,7 @@ export function createWaker({
     changed()
     speaking.add(session.id)
     const events = batchEvents(db, batch.batchId)
-    let outcome: Awaited<ReturnType<Agent['runWake']>>
+    let outcome: WakeOutcome
     try {
       outcome = await agent.runWake(session.id, {
         batchId: batch.batchId,
@@ -330,7 +335,7 @@ export function createWaker({
     for (const candidate of [getSessionModel(db, sessionId), await defaultModel()]) {
       if (!candidate) continue
       try {
-        agent.resolveModel(candidate)
+        pi.resolveModel(candidate)
         return candidate
       } catch {
         // Try the next one.
@@ -340,7 +345,7 @@ export function createWaker({
   }
 
   async function judge(modelId: string, session: SessionDTO, events: WakeEventDTO[]): Promise<WakeDecision> {
-    const model = agent.resolveModel(modelId)
+    const model = pi.resolveModel(modelId)
     const transcript = listRecentTranscript(db, session.id, TRANSCRIPT_ROWS, ROW_CHARS + 16).map(
       (message) => `${message.role}: ${clip(message.content, ROW_CHARS)}`,
     )

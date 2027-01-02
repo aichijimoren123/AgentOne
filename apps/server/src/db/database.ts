@@ -249,6 +249,7 @@ export function openDatabase(dataDir: string, defaultWorkspace: string) {
   migrateWorktrees(db)
   migrateUploads(db)
   migrateMessageBlocked(db)
+  migrateRuntimes(db)
   settleInterruptedWork(db)
   const { n } = db.query(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }
   if (n === 0) createProject(db, basename(defaultWorkspace) || 'Workspace', defaultWorkspace)
@@ -292,6 +293,14 @@ function settleInterruptedWork(db: Database) {
  */
 function migrateQueue(db: Database) {
   addColumns(db, 'messages', [['queued', 'TEXT']])
+}
+
+/** Which agent a chat runs on, and its id there (docs/plan/codex-runtime.md). Every older chat is pi's. */
+function migrateRuntimes(db: Database) {
+  addColumns(db, 'sessions', [
+    ['runtime', "TEXT NOT NULL DEFAULT 'pi'"],
+    ['runtime_ref', 'TEXT'],
+  ])
 }
 
 function migrateMessageBlocked(db: Database) {

@@ -59,7 +59,8 @@ export function mountProjectRoutes(app: App, { db, hub, agent, piSync }: Service
   app.get('/api/projects/:id/commands', async (c) => {
     const project = getProject(db, c.req.param('id'))
     if (!project) return c.json({ error: 'Project not found.' }, 404)
-    return c.json({ commands: await agent.listCommands(project.workspacePath) })
+    const runtime = c.req.query('runtime') ?? 'pi'
+    return c.json({ commands: await agent.runtime(runtime).listCommands(project.workspacePath) })
   })
 
   // The side panel's Files: read-only browsing inside a project folder, or the folder of the chat that

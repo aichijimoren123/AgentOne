@@ -7,6 +7,9 @@ import {
   FilePlus,
   FileText,
   FolderOpen,
+  Globe,
+  Image as ImageIcon,
+  ShieldQuestion,
   Search,
   SquareTerminal,
   Wrench,
@@ -138,6 +141,30 @@ export const TOOLS: Record<string, ToolCopy> = {
     ask: 'Watch',
     effect: 'Sends the video and its sound to a model that takes video.',
   },
+  web_search: {
+    icon: Globe,
+    done: 'Searched the web for',
+    running: 'Searching the web for',
+    failed: 'Failed to search the web for',
+    ask: 'Search the web for',
+    effect: 'The query goes to a search service.',
+  },
+  generate_image: {
+    icon: ImageIcon,
+    done: 'Made an image',
+    running: 'Making an image',
+    failed: 'Failed to make an image',
+    ask: 'Make an image',
+    effect: 'The image is saved on this machine.',
+  },
+  request_permissions: {
+    icon: ShieldQuestion,
+    done: 'Got more access',
+    running: 'Asking for more access',
+    failed: 'Did not get more access',
+    ask: 'Give more access',
+    effect: 'The agent may reach past its sandbox until this turn ends.',
+  },
   cancel_schedule: {
     icon: CalendarX,
     done: 'Cancelled schedule',
@@ -159,6 +186,12 @@ export const SCHEDULED_CHECK: ToolCopy = {
 }
 
 export function copyFor(name: string, input: ToolInput = {}): ToolCopy {
+  // Codex says why it asks when a call leaves its sandbox; that is worth more than the usual line.
+  const reason = text(input.reason)
+  return reason ? { ...baseCopy(name, input), effect: reason } : baseCopy(name, input)
+}
+
+function baseCopy(name: string, input: ToolInput): ToolCopy {
   if (name === 'create_schedule' && text(input.command)) return SCHEDULED_CHECK
   if (name === 'watch_video' && text(input.sentTo)) {
     return { ...TOOLS.watch_video!, effect: `Sends it, with sound, to ${text(input.sentTo)}.` }
@@ -209,6 +242,8 @@ export function subjectOf(name: string, input: ToolInput, workspace?: string) {
       return ''
     case 'watch_video':
       return videoSubject(input)
+    case 'web_search':
+      return text(input.query)
     default:
       return path
   }

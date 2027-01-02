@@ -2,6 +2,7 @@ import { GitFork } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { useChat } from '@/state/chat-context'
+import { useCan } from '@/state/runtimes'
 
 /**
  * "Fork chat" in the phone chat bar's More menu (a desktop forks from under a reply): a new chat with this one's history up
@@ -9,6 +10,8 @@ import { useChat } from '@/state/chat-context'
  */
 export function ForkChatItem({ className }: { className?: string }) {
   const { activeSession, forkChat, notify } = useChat()
+  const canFork = useCan(activeSession, 'fork')
+  if (!canFork) return null
   return (
     <DropdownMenuItem
       className={className}

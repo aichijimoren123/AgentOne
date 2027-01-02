@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { Database } from 'bun:sqlite'
 import { openDatabase } from '../db/database.ts'
-import { HttpError } from '../agent/agent.ts'
+import { HttpError } from '../http/errors.ts'
 import { MAX_UPLOAD_BYTES, UPLOAD_DRAFT_TTL_MS, createUploadStore, type UploadStore } from './uploads.ts'
 
 /** Files uploaded for messages, before and after a message sends them (docs/plan/file-attachments.md §3). */

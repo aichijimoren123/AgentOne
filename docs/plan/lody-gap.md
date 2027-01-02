@@ -14,7 +14,7 @@
 
 **定位不变**：本机、单人、基于 pi；手机或浏览器驱动。`desk-gaps.md` §0 的原则全部沿用（先用 pi 现成 API、手机优先、危险操作走 admin 确认、测试只增不减）。
 
-**不做**（和 `desk-gaps.md` §0 一致）：团队与成员、端到端加密与权限账本、会话移交给同事、ACP 多运行时、GitHub App、Magpie、订阅额度显示（pi 拿不到 Claude/Codex 订阅窗口）。
+**不做**（和 `desk-gaps.md` §0 一致）：团队与成员、端到端加密与权限账本、会话移交给同事、ACP（多运行时后来以原生协议接入 Codex 的方式做了，见 `codex-runtime.md`）、GitHub App、Magpie、订阅额度显示（pi 拿不到 Claude/Codex 订阅窗口）。
 
 **修正两处旧判断**
 

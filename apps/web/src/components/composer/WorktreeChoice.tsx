@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, FolderGit2, GitBranch, GitBranchPlus } from 'lucide-react'
+import { ChevronDown, ChevronLeft, FolderGit2, GitBranch, GitBranchPlus } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import { Sheet } from '@/components/common/Sheet'
 import { PhoneCircleButton } from '@/components/mobile/phone-controls'
@@ -21,16 +21,14 @@ import { copyText } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
 import type { Session } from '@/types'
 import { worktreeCopies } from '@/lib/worktree'
+import { PhoneRow } from './PhoneRow'
+import { contextChip } from './context-chip'
 
 /**
  * Where a chat works (docs/plan/lody-m2.md §4): in the project folder, on its checked-out branch, or
  * in a git worktree of its own, on a new branch made from that branch or from another local one. The
  * choice is made before the first message; afterwards a worktree chat shows its branch.
  */
-
-// A control, so it says so: a chevron after the branch, the hover wash on a fine pointer, and the press wash.
-const chip =
-  'relative inline-flex h-7 max-w-48 min-w-0 shrink-0 items-center gap-1 rounded-(--radius-control) pr-1.5 pl-1.5 font-mono text-[13px] text-muted-foreground transition-colors hoverable:hover:bg-surface-hover hoverable:hover:text-foreground active:bg-foreground/12 active:text-foreground active:duration-0 aria-expanded:bg-surface-active aria-expanded:text-foreground touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-2'
 
 /** The chip's trailing chevron: the same as the project switcher's, so both read as things to press. */
 function Chevron() {
@@ -145,7 +143,7 @@ export function WorktreeChoice({
           title={label}
           aria-haspopup="dialog"
           aria-expanded={open}
-          className={chip}
+          className={cn(contextChip, 'font-mono')}
           onClick={() => changeOpen(true)}
         >
           {face}
@@ -171,7 +169,9 @@ export function WorktreeChoice({
   const value = !worktree ? 'folder' : base ? 'base' : 'worktree'
   return (
     <DropdownMenu open={open} onOpenChange={changeOpen}>
-      <DropdownMenuTrigger render={<button type="button" aria-label={label} title={label} className={chip} />}>
+      <DropdownMenuTrigger
+        render={<button type="button" aria-label={label} title={label} className={cn(contextChip, 'font-mono')} />}
+      >
         {face}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-80">
@@ -348,56 +348,6 @@ function PhoneWorktreeSheet({
   )
 }
 
-/**
- * One row of the Work in sheet: an icon, a Body title, and a check (a choice) or a chevron (a page). The
- * hairline under it starts where the text does, like iOS, and the last row has none.
- */
-function PhoneRow({
-  icon: Icon,
-  title,
-  mono,
-  value,
-  selected,
-  opensPage = false,
-  onClick,
-}: {
-  icon: typeof GitBranch
-  title: string
-  mono?: boolean
-  /** Follows the title in mono and truncates first: the branch a page row has chosen. */
-  value?: string
-  /** Whether it is the choice in use. */
-  selected?: boolean
-  /** A row that opens the sheet's second page: a chevron at the end. */
-  opensPage?: boolean
-  onClick: () => void
-}) {
-  return (
-    <li className="group">
-      <button
-        type="button"
-        aria-pressed={opensPage ? undefined : Boolean(selected)}
-        onClick={onClick}
-        className="flex w-full items-stretch rounded-xl pl-3 text-left transition-colors select-none active:bg-foreground/12 active:duration-0"
-      >
-        <span className="flex shrink-0 items-center pr-3">
-          <Icon className="size-5 text-foreground/60" aria-hidden="true" strokeWidth={1.75} />
-        </span>
-        <span className="flex min-h-12 min-w-0 flex-1 items-center gap-3 border-b border-border-subtle py-2.5 mr-3 group-last:border-b-0">
-          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-            <span className={cn('truncate text-body', mono && 'font-mono', value && 'shrink-0')}>{title}</span>
-            {value ? <span className="min-w-0 truncate font-mono text-body text-muted-foreground">{value}</span> : null}
-          </span>
-          {selected ? <Check className="size-5 shrink-0 text-accent-blue" aria-hidden="true" /> : null}
-          {opensPage ? (
-            <ChevronRight className="size-[18px] shrink-0 text-faint" aria-hidden="true" strokeWidth={1.75} />
-          ) : null}
-        </span>
-      </button>
-    </li>
-  )
-}
-
 async function copyOrFalse(text: string) {
   try {
     await copyText(text)
@@ -433,7 +383,7 @@ export function WorktreeLabel({
             type="button"
             aria-label={`Worktree branch ${branch}`}
             title={`This chat works in its own worktree, on ${branch}`}
-            className={chip}
+            className={cn(contextChip, 'font-mono')}
           />
         }
       >

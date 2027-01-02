@@ -7,6 +7,7 @@ import { copyText } from '@/lib/clipboard'
 import { formatRelative } from '@/lib/time'
 import { mergeCommand } from '@/lib/worktree'
 import { useChat } from '@/state/chat-context'
+import { runtimeName, runtimeOf, useCan } from '@/state/runtimes'
 import { TerminalContext } from '@/state/terminal-context'
 import type { Project, Session } from '@/types'
 import { PhoneCircleButton } from './phone-controls'
@@ -93,6 +94,7 @@ function DetailsPage({
   onForked: () => void
 }) {
   const { projects, forkChat, notify } = useChat()
+  const canFork = useCan(session, 'fork')
   // Optional: a phone page rendered without the host list (tests, a standalone desk) just leaves Host out.
   const terminals = useContext(TerminalContext)
   const [copied, setCopied] = useState<string | null>(null)
@@ -116,16 +118,18 @@ function DetailsPage({
           <ActionCircle label="Rename" onClick={onRename}>
             <Pencil className="size-5" aria-hidden="true" />
           </ActionCircle>
-          <ActionCircle
-            label="Fork chat"
-            onClick={() =>
-              void forkChat()
-                .then(onForked)
-                .catch((reason) => notify(errorMessage(reason, 'Could not fork this chat.')))
-            }
-          >
-            <GitFork className="size-5" aria-hidden="true" />
-          </ActionCircle>
+          {canFork ? (
+            <ActionCircle
+              label="Fork chat"
+              onClick={() =>
+                void forkChat()
+                  .then(onForked)
+                  .catch((reason) => notify(errorMessage(reason, 'Could not fork this chat.')))
+              }
+            >
+              <GitFork className="size-5" aria-hidden="true" />
+            </ActionCircle>
+          ) : null}
         </div>
       </div>
 
@@ -173,6 +177,7 @@ function DetailsPage({
             value={`${worktree.baseRef ?? 'detached'} · ${worktree.baseCommit.slice(0, 7)}`}
           />
         ) : null}
+        {runtimeOf(session) === 'pi' ? null : <PhoneInfoRow title="Agent" value={runtimeName(runtimeOf(session))} />}
         <PhoneInfoRow title="Permissions" value={approvalModeTitle(session.approvalMode)} />
         {host ? <PhoneInfoRow title="Host" value={host} /> : null}
         <PhoneInfoRow title="Created" value={formatRelative(session.createdAt, now)} />

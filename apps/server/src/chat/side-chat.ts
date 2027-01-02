@@ -1,7 +1,8 @@
 import type { Database } from 'bun:sqlite'
 import type { Context } from '@earendil-works/pi-ai'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
-import { HttpError, type Agent } from '../agent/agent.ts'
+import { HttpError } from '../http/errors.ts'
+import type { PiRuntime } from '../runtimes/pi/pi-runtime.ts'
 import { createId } from '../db/ids.ts'
 import { createRooms } from '../events/hub.ts'
 import { clipText, readJsonBody } from '../http/body.ts'
@@ -82,7 +83,7 @@ function history(db: Database, sessionId: string, limit: number): Turn[] {
 }
 
 /** One independent, tool-free stream per parent. Closing a tab disconnects the reader, not the model. */
-export function createSideChat(db: Database, agent: Agent, runtime: ModelRuntime) {
+export function createSideChat(db: Database, pi: Pick<PiRuntime, 'resolveModel'>, runtime: ModelRuntime) {
   // An unanswered question on disk at startup did not finish before the host stopped.
   db.query(
     "UPDATE side_chat_turns SET error = 'Reply interrupted. Ask again.' WHERE answer = '' AND error IS NULL",
@@ -102,7 +103,12 @@ export function createSideChat(db: Database, agent: Agent, runtime: ModelRuntime
     rooms.publish(sessionId, { type: 'turn', turn: { ...turn, running: false, error } })
   }
 
-  async function answer(sessionId: string, turn: Turn, model: ReturnType<Agent['resolveModel']>, signal: AbortSignal) {
+  async function answer(
+    sessionId: string,
+    turn: Turn,
+    model: ReturnType<PiRuntime['resolveModel']>,
+    signal: AbortSignal,
+  ) {
     try {
       const stream = runtime.streamSimple(model, contextFor(db, sessionId, turn), {
         signal,
@@ -135,7 +141,7 @@ export function createSideChat(db: Database, agent: Agent, runtime: ModelRuntime
     },
     ask(sessionId: string, question: string, modelId: string, quoteId: unknown) {
       if (active.has(sessionId)) throw new HttpError(409, 'Side Chat is already answering. Wait or stop it first.')
-      const model = agent.resolveModel(modelId)
+      const model = pi.resolveModel(modelId)
       const turn: Turn = {
         id: createId('side'),
         question,
@@ -172,10 +178,13 @@ export function createSideChat(db: Database, agent: Agent, runtime: ModelRuntime
 
 export type SideChat = ReturnType<typeof createSideChat>
 
-export function mountSideChatRoutes(app: App, { db, sideChat, streams }: Services) {
+export function mountSideChatRoutes(app: App, { db, agent, sideChat, streams }: Services) {
   const path = '/api/sessions/:id/side-chat'
   function parent(id: string) {
-    if (!getSession(db, id)) throw new HttpError(404, 'Session not found.')
+    const session = getSession(db, id)
+    if (!session) throw new HttpError(404, 'Session not found.')
+    if (!agent.runtime(session.runtime).supports.sideChat)
+      throw new HttpError(409, 'This chat’s agent has no Side Chat yet.')
     return id
   }
   app.get(`${path}/stream`, (c) => {

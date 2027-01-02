@@ -19,7 +19,7 @@ import { expandHome } from './projects/folders.ts'
 import { defaultDataDir, migrateLegacyData } from './db/data-dir.ts'
 import { openDatabase, openHubDatabase } from './db/database.ts'
 import { acquireLease, describeHolder } from './db/lease.ts'
-import { registerDemoModel } from './agent/demo.ts'
+import { registerDemoModel } from './runtimes/pi/demo.ts'
 import { createGateway } from './link/gateway.ts'
 import {
   bindWithCode,

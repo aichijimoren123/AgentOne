@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import type { Database, SQLQueryBindings } from 'bun:sqlite'
-import { isApprovalMode } from '../agent/permissions.ts'
+import { isApprovalMode } from '../runtimes/permissions.ts'
 import { createId } from '../db/ids.ts'
 import { expandHome } from '../projects/folders.ts'
 import type {
@@ -12,6 +12,7 @@ import type {
   MessageStatus,
   QueueDelivery,
   RunKind,
+  RuntimeId,
   SessionDTO,
   SessionStatus,
   ToolInput,
@@ -23,6 +24,7 @@ import type {
 
 type SessionRow = {
   id: string
+  runtime: RuntimeId
   project_id: string
   title: string
   status: SessionStatus
@@ -80,7 +82,7 @@ export type PiIndexedSession = {
  * `workspace_path` is where the chat works: its worktree when it has one (docs/plan/lody-m2.md §2).
  * Everything that reads a chat's folder — the agent's cwd, approvals, turn files, tasks — follows it.
  */
-const SESSION_SELECT = `SELECT s.id, s.project_id, s.title, s.status, s.created_at, s.updated_at,
+const SESSION_SELECT = `SELECT s.id, s.runtime, s.project_id, s.title, s.status, s.created_at, s.updated_at,
   p.name AS project_name, p.slug AS project_slug,
   COALESCE(s.worktree_path, p.workspace_path) AS workspace_path, p.workspace_path AS project_path,
   s.worktree_root, s.branch, s.base_ref, s.base_commit,
@@ -155,12 +157,14 @@ export function createSession(
   projectId: string,
   title: string,
   approvalMode: ApprovalMode = 'ask',
+  runtime: RuntimeId = 'pi',
+  wakeEnabled = runtime === 'pi',
 ): SessionDTO {
   const now = Date.now()
   const id = createId('sess')
   db.query(
-    `INSERT INTO sessions (id, project_id, title, status, approval_mode, created_at, updated_at) VALUES (?, ?, ?, 'settled', ?, ?, ?)`,
-  ).run(id, projectId, title, approvalMode, now, now)
+    `INSERT INTO sessions (id, project_id, title, status, approval_mode, runtime, wake_enabled, created_at, updated_at) VALUES (?, ?, ?, 'settled', ?, ?, ?, ?, ?)`,
+  ).run(id, projectId, title, approvalMode, runtime, Number(wakeEnabled), now, now)
   const session = getSession(db, id)
   if (!session) throw new Error('Session insert did not persist.')
   return session
@@ -557,33 +561,40 @@ export function updateToolMessage(
 ): MessageDTO | null {
   const status: MessageStatus =
     toolStatus === 'pending' ? 'pending' : toolStatus === 'running' ? 'streaming' : 'complete'
-  if (toolInput !== undefined) {
-    const serialized = toolInput === null ? null : JSON.stringify(toolInput)
-    if (content === undefined)
-      db.query('UPDATE messages SET tool_status = ?, status = ?, tool_input = ? WHERE id = ?').run(
-        toolStatus,
-        status,
-        serialized,
-        id,
-      )
-    else
-      db.query('UPDATE messages SET tool_status = ?, status = ?, content = ?, tool_input = ? WHERE id = ?').run(
-        toolStatus,
-        status,
-        content,
-        serialized,
-        id,
-      )
-  } else if (content === undefined)
-    db.query('UPDATE messages SET tool_status = ?, status = ? WHERE id = ?').run(toolStatus, status, id)
-  else
-    db.query('UPDATE messages SET tool_status = ?, status = ?, content = ? WHERE id = ?').run(
-      toolStatus,
-      status,
-      content,
-      id,
-    )
+  db.query(
+    `UPDATE messages SET tool_status = ?, status = ?, content = COALESCE(?, content),
+      tool_input = CASE WHEN ? THEN ? ELSE tool_input END WHERE id = ?`,
+  ).run(
+    toolStatus,
+    status,
+    content ?? null,
+    Number(toolInput !== undefined),
+    toolInput ? JSON.stringify(toolInput) : null,
+    id,
+  )
   return getMessage(db, id)
+}
+
+export function getSessionRuntime(db: Database, id: string): RuntimeId | null {
+  return (
+    db.query<{ runtime: RuntimeId }, [string]>('SELECT runtime FROM sessions WHERE id = ?').get(id)?.runtime ?? null
+  )
+}
+
+/** What the chat is called on its agent's side: a Codex thread id. pi chats keep a file instead. */
+export const getRuntimeRef = (db: Database, id: string) =>
+  db.query<{ runtime_ref: string | null }, [string]>('SELECT runtime_ref FROM sessions WHERE id = ?').get(id)
+    ?.runtime_ref ?? null
+export const setRuntimeRef = (db: Database, id: string, ref: string | null) => {
+  db.query('UPDATE sessions SET runtime_ref = ? WHERE id = ?').run(ref, id)
+}
+
+/** Writes an assistant row's text as it grows. */
+export function updateAssistantMessage(db: Database, id: string, content: string, status: MessageStatus) {
+  db.query("UPDATE messages SET content = ?, status = ? WHERE id = ? AND role = 'assistant'").run(content, status, id)
+  const message = getMessage(db, id)
+  if (message && status === 'complete') setSessionPreview(db, message.sessionId, content)
+  return message
 }
 
 export const setPiSessionFile = (db: Database, id: string, file: string) => {
@@ -642,7 +653,6 @@ export function moveMessageToEnd(db: Database, id: string, status: MessageStatus
 }
 
 /** Changes how a queued message will be delivered, while it still waits (a follow-up sent now). */
-/** Changes how a queued message will be delivered, while it still waits (a follow-up sent now). */
 export function setMessageQueued(db: Database, id: string, queued: QueueDelivery) {
   db.query(`UPDATE messages SET queued = ? WHERE id = ? AND queued IN ('steer', 'followUp')`).run(queued, id)
   return getMessage(db, id)
@@ -659,10 +669,10 @@ export function setMessageBlocked(db: Database, id: string, blocked: MessageBloc
 
 /** Takes a row away: a queued message its sender withdrew, or one a stop left unsent. */
 export function deleteMessage(db: Database, id: string) {
-  const message = getMessage(db, id)
-  if (!message) return null
-  db.query('DELETE FROM messages WHERE id = ?').run(id)
-  return message
+  const row = db
+    .query<MessageRow, [string]>('DELETE FROM messages WHERE id = ? AND queued IS NOT NULL RETURNING *')
+    .get(id)
+  return row ? toMessageDTO(row) : null
 }
 
 /** The user messages that have not been delivered into a turn yet, oldest first. */
@@ -696,6 +706,7 @@ export function clipPreview(value: string | null): string | null {
 function toSessionDTO(row: SessionRow): SessionDTO {
   return {
     id: row.id,
+    runtime: row.runtime,
     projectId: row.project_id,
     projectName: row.project_name,
     projectSlug: row.project_slug,

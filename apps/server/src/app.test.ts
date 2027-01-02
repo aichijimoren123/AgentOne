@@ -12,7 +12,7 @@ import {
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { Hono } from 'hono'
 import { createApp } from './app.ts'
-import { resultText, titleFromPrompt } from './agent/agent.ts'
+import { resultText, titleFromPrompt } from './runtimes/pi/pi-runtime.ts'
 import { mergeSnapshot, orderMessages, replaceProjection, upsertMessage } from '../../web/src/lib/transcript'
 import type { PasswordResetNotice } from './auth/account-auth.ts'
 import { findAuthSessionByToken, issuePasswordResetCode, SESSION_TTL_MS } from './auth/account-store.ts'

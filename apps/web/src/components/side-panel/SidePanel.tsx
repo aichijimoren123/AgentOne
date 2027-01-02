@@ -6,6 +6,7 @@ import { useOpenTerminal } from '@/hooks/use-open-terminal'
 import { lazyNamed } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
+import { useCan } from '@/state/runtimes'
 import { panelKey, panelScopeOf, emptyPanel, useSidePanel, type PanelTool } from '@/state/side-panel-store'
 import { useShells } from '@/state/shell-store'
 import { useTerminals } from '@/state/terminal-context'
@@ -89,7 +90,8 @@ const PanelContent = memo(function PanelContent({
   const showClose = !isDesktop || Boolean(maximized)
 
   const activeTab = panel.tabs.find((tab) => tab.id === panel.activeTabId) ?? panel.tabs[0] ?? null
-  const tools = activeSession ? CHAT_TOOLS : TOOLS
+  const canAsk = useCan(activeSession, 'sideChat')
+  const tools = activeSession && canAsk ? CHAT_TOOLS : TOOLS
   const shellOf = (shellId: string | undefined) =>
     shellId
       ? Object.values(useShells.getState().byProject)
@@ -180,7 +182,7 @@ const PanelContent = memo(function PanelContent({
                 />
               ) : activeTab.tool === 'changes' ? (
                 <ChangesTab key={activeTab.id} panelKey={key} project={project} scope={scope} tab={activeTab} />
-              ) : activeTab.tool === 'side-chat' && activeSession ? (
+              ) : activeTab.tool === 'side-chat' && activeSession && canAsk ? (
                 <SideChatTab
                   key={`${key}:${activeSession.id}`}
                   session={activeSession}
@@ -203,7 +205,9 @@ const PanelContent = memo(function PanelContent({
                 <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
                   <p className="text-sm">
                     {activeTab.tool === 'side-chat'
-                      ? 'Open a chat to ask a side question.'
+                      ? activeSession
+                        ? 'This chat’s agent has no Side Chat yet.'
+                        : 'Open a chat to ask a side question.'
                       : 'This terminal is no longer available.'}
                   </p>
                 </div>
