@@ -33,6 +33,7 @@ import { composerDraftKey, useComposerDrafts } from './composer-draft-store'
 import { useServerEvents } from './events-context'
 import { useSideDrafts } from './side-chat'
 import { useProjects } from './projects-store'
+import { newChatRuntime, runtimeOf, useRuntimes } from './runtimes'
 import { reportViewing } from '@/lib/push'
 
 function clearDrafts(host: string | null, id: string) {
@@ -42,6 +43,8 @@ function clearDrafts(host: string | null, id: string) {
 }
 
 const MODEL_KEY = 'agent-desk.model'
+/** Codex's models are its own, so its last choice is kept apart. */
+const CODEX_MODEL_KEY = 'agent-desk.model.codex'
 const THINKING_KEY = 'agent-desk.thinking-level'
 /** Per project: whether a new chat starts in a worktree of its own (docs/plan/lody-m2.md §4.1). */
 const WORKTREE_KEY = 'agent-desk.worktree-default'
@@ -79,6 +82,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [defaultModel, setDefaultModel] = useState<string | null>(null)
   const [modelsLoaded, setModelsLoaded] = useState(false)
   const [storedModel, setStoredModel] = useState<string | null>(() => readStored(MODEL_KEY))
+  const [codexModels, setCodexModels] = useState<ModelList | null>(null)
+  const [codexError, setCodexError] = useState<string | null>(null)
+  const [storedCodexModel, setStoredCodexModel] = useState<string | null>(() => readStored(CODEX_MODEL_KEY))
+  const draftRuntime = useRuntimes(newChatRuntime)
   const [defaultThinkingLevel, setDefaultThinkingLevel] = useState<ThinkingLevel | null>(null)
   const [storedThinking, setStoredThinking] = useState<ThinkingLevel | null>(() => {
     const raw = readStored(THINKING_KEY)
@@ -152,9 +159,41 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     refreshModels().catch((error: unknown) => notify(errorMessage(error, 'Could not load the model list.')))
   }, [hostOnline, notify, refreshModels])
 
-  const models = useMemo(() => allModels.filter((item) => item.enabled), [allModels])
-  // A remembered model that is no longer offered falls back to pi's default.
-  const model = models.some((item) => item.id === storedModel) ? storedModel : (defaultModel ?? models[0]?.id ?? null)
+  useEffect(() => {
+    if (hostOnline) void useRuntimes.getState().load()
+  }, [currentHostId, hostOnline])
+
+  const activeSession = sessions.find((session) => session.id === activeSessionId) ?? null
+  const runtime = activeSession ? runtimeOf(activeSession) : draftRuntime
+  const onCodex = runtime === 'codex'
+  // Codex's list starts Codex on the host, so it is asked for only once a chat is on it.
+  useEffect(() => {
+    if (!hostOnline || !onCodex) return
+    let cancelled = false
+    api
+      .listModels('codex')
+      .then((list) => {
+        if (cancelled) return
+        setCodexModels(list)
+        setCodexError(null)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setCodexError(errorMessage(error, 'Could not load Codex’s models.'))
+      })
+    return () => {
+      cancelled = true
+      setCodexModels(null)
+    }
+  }, [currentHostId, hostOnline, onCodex])
+
+  const models = useMemo(
+    () => (onCodex ? (codexModels?.models ?? []) : allModels).filter((item) => item.enabled),
+    [allModels, codexModels, onCodex],
+  )
+  // A remembered model that is no longer offered falls back to the agent's default.
+  const remembered = onCodex ? storedCodexModel : storedModel
+  const fallback = onCodex ? codexModels?.defaultModel : defaultModel
+  const model = models.some((item) => item.id === remembered) ? remembered : (fallback ?? models[0]?.id ?? null)
   // The level is remembered across models and clamped to what the selected one takes.
   const selectedModel = models.find((item) => item.id === model)
   const thinkingLevel = clampThinkingLevel(selectedModel, storedThinking ?? defaultThinkingLevel ?? 'medium')
@@ -286,10 +325,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [activeSessionId, notify, updateMessages],
   )
 
-  const setModel = useCallback((next: string) => {
-    setStoredModel(next)
-    writeStored(MODEL_KEY, next)
-  }, [])
+  const setModel = useCallback(
+    (next: string) => {
+      const codex = next.startsWith('codex/') && onCodex
+      if (codex) setStoredCodexModel(next)
+      else setStoredModel(next)
+      writeStored(codex ? CODEX_MODEL_KEY : MODEL_KEY, next)
+    },
+    [onCodex],
+  )
 
   const setThinkingLevel = useCallback((next: ThinkingLevel) => {
     setStoredThinking(next)
@@ -327,7 +371,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setSessions((list) => upsertSession(list, updated))
   }, [])
 
-  const activeSession = sessions.find((session) => session.id === activeSessionId) ?? null
   const approvalMode: ApprovalMode = activeSession ? activeSession.approvalMode : draftApprovalMode
 
   const setApprovalMode = useCallback(
@@ -384,7 +427,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const sendMessage = useCallback(
     async (content: string, images: ImageDraft[] = [], delivery?: QueueDelivery, files: Upload[] = []) => {
-      if (!model) throw new Error('No model is available. Add an API key in Settings → Models.')
+      if (!model) {
+        throw new Error(
+          onCodex
+            ? (codexError ?? 'Codex’s models are still loading.')
+            : 'No model is available. Add an API key in Settings → Models.',
+        )
+      }
       let sessionId = activeSessionId
       let created = false
       if (!sessionId) {
@@ -393,6 +442,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         const session = await api.createSession(projectId, draftApprovalMode, {
           worktree: newChatWorktree,
           base: newChatWorktreeBase,
+          runtime,
         })
         sessionId = session.id
         created = true
@@ -429,6 +479,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       newChatProject,
       newChatWorktree,
       newChatWorktreeBase,
+      onCodex,
+      codexError,
+      runtime,
       selectedModel,
       thinkingLevel,
       updateMessages,
@@ -572,6 +625,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       defaultModel,
       allEnabled,
       modelsLoaded,
+      runtime,
+      modelsError: onCodex ? codexError : null,
       refreshModels,
       model,
       setModel,
@@ -626,6 +681,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       defaultModel,
       allEnabled,
       modelsLoaded,
+      runtime,
+      onCodex,
+      codexError,
       refreshModels,
       model,
       setModel,

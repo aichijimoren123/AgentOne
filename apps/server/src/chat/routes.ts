@@ -1,6 +1,6 @@
-import { rmSync } from 'node:fs'
-import { HttpError, type TurnImage } from '../agent/agent.ts'
-import { isApprovalMode } from '../agent/permissions.ts'
+import { HttpError } from '../http/errors.ts'
+import type { AgentRuntime, TurnImage } from '../runtimes/runtime.ts'
+import { isApprovalMode } from '../runtimes/permissions.ts'
 import { clipText, readJsonBody as readJson } from '../http/body.ts'
 import type { App, Services } from '../http/context.ts'
 import { isThinkingLevel } from '../models/models.ts'
@@ -106,8 +106,11 @@ export function mountChatRoutes(
       }
       approvalMode = body.approvalMode
     }
+    const runtime = agent.runtime(body?.runtime ?? 'pi')
+    const { available, reason } = await runtime.describe()
+    if (!available) return c.json({ error: reason ?? 'That agent is not installed on this machine.' }, 409)
     const title = clipText(body?.title, 120) ?? 'New chat'
-    let session = createSession(db, projectId, title, approvalMode)
+    let session = createSession(db, projectId, title, approvalMode, runtime.id, runtime.supports.wake)
     // A worktree of its own (docs/plan/lody-m2.md §3.3). If git cannot make one, the chat goes too:
     // no half-made chat that would quietly work in the project folder instead.
     if (body?.worktree === true) {
@@ -146,6 +149,10 @@ export function mountChatRoutes(
     if (hasWake && typeof body?.wakeEnabled !== 'boolean') {
       return c.json({ error: 'wakeEnabled must be true or false.' }, 400)
     }
+    const runtime = agent.runtime(existing.runtime)
+    if (body?.wakeEnabled === true && !runtime.supports.wake) {
+      return c.json({ error: 'This chat’s agent does not take background updates yet.' }, 409)
+    }
     let nextApproval: ApprovalMode | null = null
     if (hasApproval) {
       if (!isApprovalMode(body?.approvalMode)) {
@@ -156,7 +163,7 @@ export function mountChatRoutes(
     let session = existing
     if (title) {
       session = renameSession(db, existing.id, title) ?? session
-      agent.renameInPi(existing.id, title)
+      runtime.rename(existing.id, title)
     }
     if (hasWake) {
       session = setSessionWake(db, existing.id, body?.wakeEnabled === true) ?? session
@@ -164,7 +171,7 @@ export function mountChatRoutes(
     }
     if (nextApproval && nextApproval !== existing.approvalMode) {
       session = setSessionApprovalMode(db, existing.id, nextApproval) ?? session
-      agent.recheckApprovals(existing.id)
+      runtime.recheckApprovals(existing.id)
     }
     hub.publish(session.id, { type: 'session', session })
     return c.json({ session })
@@ -174,10 +181,12 @@ export function mountChatRoutes(
     const id = c.req.param('id')
     const existing = getSession(db, id)
     if (!existing) return c.json({ error: 'Session not found.' }, 404)
-    await agent.closeSession(id)
+    const runtime = agent.runtime(existing.runtime)
+    await runtime.closeSession(id)
     tasks.discardSession(id)
     const worktree = await dropWorktree(id, existing.projectPath)
     sideChat.stop(id)
+    runtime.discardTranscript(id)
     const removed = deleteSession(db, id)
     // Its uploads stay for the file library (docs/plan/file-attachments.md §8 Q2); only the links go.
     uploads.dropSessionRefs(id)
@@ -185,7 +194,6 @@ export function mountChatRoutes(
       attachments.remove(removed.attachments)
       // Images are not files (no `path`): they go with the chat.
       uploads.removeUnheld(removed.attachments.flatMap((item) => (item.path ? [] : [item.id])))
-      if (removed.piSessionFile) rmSync(removed.piSessionFile, { force: true })
     }
     hub.broadcast({ type: 'session-deleted', sessionId: id })
     return c.json({ ok: true, worktree })
@@ -287,7 +295,8 @@ export function mountChatRoutes(
     if (delivery !== undefined && delivery !== 'steer' && delivery !== 'followUp') {
       return c.json({ error: 'delivery must be steer or followUp.' }, 400)
     }
-    const images = await readImages(body?.images, model)
+    const runtime = agent.runtime(session.runtime)
+    const images = await readImages(runtime, body?.images, model)
     // Files, and the originals of images, go into the chat's folder first: the footer names where they are, and pi
     // gets it with the text. The model sees an image at a limited size; the original is there to crop or to use.
     const originals: FooterEntry[] = isCommand
@@ -311,16 +320,15 @@ export function mountChatRoutes(
     const imageAttachments: AttachmentDTO[] = images.map((image) => image.upload ?? saved[inline.indexOf(image)]!)
     const uploadIds = [...images.flatMap((image) => image.upload?.id ?? []), ...files.map((file) => file.id)]
     try {
-      const started = agent.startTurn(
-        session.id,
-        raw,
+      const started = runtime.startTurn(session.id, {
+        text: raw,
+        prompt: formatFooter(raw, [...originals, ...files]),
         model,
-        images.map((image) => image.turn),
-        [...imageAttachments, ...fileAttachments],
+        images: images.map((image) => image.turn),
+        attachments: [...imageAttachments, ...fileAttachments],
         thinkingLevel,
         delivery,
-        formatFooter(raw, [...originals, ...files]),
-      )
+      })
       if (uploadIds.length) uploads.addRefs(session.id, started.userMessage.id, uploadIds)
       return c.json(started, 202)
     } catch (error) {
@@ -333,10 +341,10 @@ export function mountChatRoutes(
    * The `images` of a message, in order. Each is `{ upload }`, the id of an image uploaded while the message was
    * being written, or `{ mimeType, data, name }` with the bytes in base64, as older browsers send it.
    */
-  async function readImages(value: unknown, model: string): Promise<MessageImage[]> {
+  async function readImages(runtime: AgentRuntime, value: unknown, model: string): Promise<MessageImage[]> {
     if (!Array.isArray(value)) return attachments.parse(value).map((turn) => ({ turn, upload: null, shown: null }))
     if (value.length > MAX_IMAGES) throw new HttpError(400, `Attach at most ${MAX_IMAGES} images.`)
-    const limits = agent.imageLimits(model)
+    const limits = runtime.imageLimits(model)
     return Promise.all(
       value.map(async (item: { upload?: unknown } | null) => {
         const id = item?.upload

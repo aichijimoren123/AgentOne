@@ -1,5 +1,5 @@
 import type { AssistantMessage, ModelThinkingLevel as ThinkingLevel } from '@earendil-works/pi-ai'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Database } from 'bun:sqlite'
@@ -11,20 +11,20 @@ import {
   DefaultResourceLoader,
   getAgentDir,
   SessionManager,
+  VERSION as PI_VERSION,
   type AgentSession,
   type AgentSessionEvent,
   type ExtensionAPI,
   type InlineExtension,
   type ModelRuntime,
 } from '@earendil-works/pi-coding-agent'
-import { appendPluginContexts } from '../agent-plugins/context-block.ts'
-import type { HookHost } from '../agent-plugins/dispatch.ts'
-import { agentPluginsExtension, runUserPromptSubmitHooks } from '../agent-plugins/extension.ts'
-import { createHookMonitor, type HookMonitor } from '../agent-plugins/monitor.ts'
-import { pluginsHome } from '../agent-plugins/paths.ts'
-import { createPluginRegistry, type PluginRegistry } from '../agent-plugins/registry.ts'
+import { appendPluginContexts } from '../../agent-plugins/context-block.ts'
+import type { HookHost } from '../../agent-plugins/dispatch.ts'
+import { agentPluginsExtension, runUserPromptSubmitHooks } from '../../agent-plugins/extension.ts'
+import { createHookMonitor, type HookMonitor } from '../../agent-plugins/monitor.ts'
+import { pluginsHome } from '../../agent-plugins/paths.ts'
+import { createPluginRegistry, type PluginRegistry } from '../../agent-plugins/registry.ts'
 import {
-  deleteMessage,
   setMessageBlocked,
   setMessageQueued,
   getMaxDisplayOrder,
@@ -46,63 +46,60 @@ import {
   setSessionModel,
   setSessionStatus,
   updateToolMessage,
-} from '../chat/session-store.ts'
-import { bringBackWorktree } from '../chat/session-root.ts'
-import type { AttachmentStore } from '../chat/attachments.ts'
-import type { UploadDTO, UploadStore } from '../chat/uploads.ts'
-import type { Hub } from '../events/hub.ts'
-import { recordTurnRollup } from '../changes/turn-rollup.ts'
-import { expandHome } from '../projects/folders.ts'
+} from '../../chat/session-store.ts'
+import { bringBackWorktree } from '../../chat/session-root.ts'
+import type { AttachmentStore } from '../../chat/attachments.ts'
+import type { UploadStore } from '../../chat/uploads.ts'
+import type { Hub } from '../../events/hub.ts'
+import { HttpError } from '../../http/errors.ts'
+import { expandHome } from '../../projects/folders.ts'
 import { INTELLIGENT_UI, intelligentUiExtension } from './intelligent-ui.ts'
 import { messageToolNames, isMessageTool, messageToolsExtension } from './message-tools.ts'
 import { toolResultImagesExtension } from './tool-result-images.ts'
-import { allowedInWake, isMcpTool, shouldAskApproval, type ToolHints } from './permissions.ts'
+import {
+  approvalModeOf,
+  type AgentRuntime,
+  type TurnImage,
+  type TurnInput,
+  type Unsent,
+  type WakeOutcome,
+} from '../runtime.ts'
+import { createTurnHost } from '../turn-host.ts'
+import { allowedInWake, isMcpTool, shouldAskApproval, type ToolHints } from '../permissions.ts'
 import {
   ensurePiProjectSessionDir,
   flattenToolResult,
   formatTokens,
   shortenTitle,
   syncSessionFromPiFile,
-} from '../chat/pi-session-sync.ts'
-import { scheduleToolNames, scheduleToolsExtension } from '../schedule/schedule-tools.ts'
-import type { TurnSignal } from '../push/turn-notify.ts'
-import type { TaskInput } from '../tasks/task-store.ts'
-import { taskToolNames, taskToolsExtension } from '../tasks/task-tools.ts'
-import { nameOf } from '../video/video-models.ts'
-import { videoToolNames, videoToolsExtension } from '../video/video-tools.ts'
-import { sourceSnapshot, type DisplaySource } from '../chat/message-projection.ts'
-import { estimateContextTokens, summarizeBranch } from '../chat/context-usage.ts'
-import { forkPoint, forkTitle, latestForkPoint } from '../chat/fork.ts'
+} from '../../chat/pi-session-sync.ts'
+import { scheduleToolNames, scheduleToolsExtension } from '../../schedule/schedule-tools.ts'
+import type { TurnSignal } from '../../push/turn-notify.ts'
+import type { TaskInput } from '../../tasks/task-store.ts'
+import { taskToolNames, taskToolsExtension } from '../../tasks/task-tools.ts'
+import { nameOf } from '../../video/video-models.ts'
+import { videoToolNames, videoToolsExtension } from '../../video/video-tools.ts'
+import { sourceSnapshot, type DisplaySource } from '../../chat/message-projection.ts'
+import { estimateContextTokens, summarizeBranch } from '../../chat/context-usage.ts'
+import { forkPoint, forkTitle, latestForkPoint } from '../../chat/fork.ts'
 import {
   bindRestoredDisplaySources,
   createDisplaySource,
   recordDisplaySource,
   rebindDisplaySource,
   recoverDisplaySources,
-} from '../chat/projection-store.ts'
+} from '../../chat/projection-store.ts'
 import type {
-  ApprovalMode,
-  AttachmentDTO,
   CommandDTO,
   ContextUsageDTO,
   Decision,
-  MessageDTO,
   ProjectionEvent,
   QueueDelivery,
   SessionDTO,
   TaskDTO,
   ToolInput,
   WakeTag,
-} from '../types.ts'
-
-export class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message)
-  }
-}
+} from '../../types.ts'
 
 /**
  * The tools every chat starts with, added to pi's `defaultTools` setting (`+name`) rather than
@@ -134,9 +131,6 @@ const STREAM_BATCH_MS = 100
 const STREAM_RETRY_MS = 100
 const STREAM_RETRY_MAX_MS = 1_600
 const STREAM_MAX_FAILURES = 5
-/** Marking a chat settled is retried after 200ms, 400ms, … 3.2s, then left to the next start. */
-const SETTLE_RETRIES = 5
-const SETTLE_RETRY_MS = 200
 /** `customType` of the session entry a wake turn starts from. Its `details.batchId` names the wake batch. */
 export const WAKE_CUSTOM_TYPE = 'agent-desk.wake'
 /** `customType` of a note only the model reads. */
@@ -218,11 +212,7 @@ function filesMark(files: string[]) {
 
 type PiModel = NonNullable<AgentSession['model']>
 
-/** How a wake turn ended. `busy` means it never started because the chat was already running. */
-export type WakeOutcome =
-  { status: 'busy' } | { status: 'completed' } | { status: 'aborted' } | { status: 'error'; error: string }
-
-type AgentOptions = {
+export type PiRuntimeOptions = {
   db: Database
   hub: Hub
   modelRuntime: ModelRuntime
@@ -237,6 +227,8 @@ type AgentOptions = {
   extraModels?: PiModel[]
   /** The agent created or cancelled a schedule with its tools. */
   onSchedulesChanged?: () => void
+  /** What the model picker offers for pi chats (`models/models.ts`). */
+  listModels: AgentRuntime['listModels']
   /** Queues an approved background command for a chat. */
   startTask?: (input: TaskInput) => TaskDTO | string
   /** The model that watches videos for `watch_video`; null when none here can. */
@@ -249,10 +241,6 @@ type AgentOptions = {
   pluginRegistry?: PluginRegistry
   /** Records hook runs and recent failures. */
   hookMonitor?: HookMonitor
-}
-
-function approvalModeOf(session: Pick<SessionDTO, 'approvalMode'> | null): ApprovalMode {
-  return session?.approvalMode ?? 'ask'
 }
 
 /** One live pi session, bound to one desk session. */
@@ -343,9 +331,6 @@ type Waiter = {
   resolve: (decision: Decision) => void
 }
 
-/** A message taken back before pi read it. `files` only when it had some, so older clients see the same shape. */
-type Unsent = { text: string; images: number; pictures?: UploadDTO[]; files?: UploadDTO[] }
-
 /** A message desk is holding because pi cannot take it yet: it has not started, or is compacting. `text` is what pi gets. */
 type HeldInput = {
   id: string
@@ -354,7 +339,7 @@ type HeldInput = {
   delivery: QueueDelivery
 }
 
-export function createAgent({
+export function createPiRuntime({
   db,
   hub,
   modelRuntime,
@@ -364,6 +349,7 @@ export function createAgent({
   uploads: uploadStore,
   extraModels = [],
   onSchedulesChanged = () => {},
+  listModels,
   startTask = () => 'Background tasks are not available.',
   videoModel = async () => null,
   /** A turn ended, failed, or a tool is waiting: whether that is worth a notification is up to L2. */
@@ -371,12 +357,13 @@ export function createAgent({
   idleUnloadMs = DEFAULT_IDLE_UNLOAD_MS,
   pluginRegistry = createPluginRegistry({ agentDir }),
   hookMonitor = createHookMonitor(agentDir),
-}: AgentOptions) {
+}: PiRuntimeOptions) {
   recoverDisplaySources(db)
+  const host = createTurnHost({ db, hub, attachments: attachmentStore, uploads: uploadStore, onTurnSignal })
+  const { running, publishMessage, safely, invalidateTurnFiles, settle, claim } = host
+  const { failTurn, lastReplyText, takeBack } = host
   const lives = new Map<string, Promise<Live>>()
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  /** Desk sessions with a turn in flight, from the POST until pi settles. */
-  const running = new Set<string>()
   /** Per-session serial queue for UserPromptSubmit hooks so queued messages never reorder. */
   const promptGates = new Map<string, Promise<void>>()
   /** Desk tool message id → the approval the gate is waiting on. */
@@ -435,58 +422,6 @@ export function createAgent({
     if (count > 0) cancelIdleUnload(sessionId)
     else scheduleIdleUnload(sessionId)
   })
-
-  const publishMessage = (message: MessageDTO | null) => {
-    if (message) hub.publish(message.sessionId, { type: 'message', message })
-  }
-  const publishSession = (session: SessionDTO | null) => {
-    if (session) hub.publish(session.id, { type: 'session', session })
-  }
-
-  /**
-   * Runs a write the chat can do without. A failure is logged, never thrown: thrown from a turn's
-   * `finally` it became an unhandled rejection, and Bun ends the process on those.
-   */
-  function safely(what: string, write: () => void) {
-    try {
-      write()
-      return true
-    } catch (error) {
-      console.error(`could not ${what}`, error)
-      return false
-    }
-  }
-
-  /** Writes the turn's file list before browsers hear that the turn ended, so the card does not race git. */
-  function rememberTurnFiles(sessionId: string) {
-    const current = getSession(db, sessionId)
-    if (current) recordTurnRollup(db, sessionId, current.workspacePath)
-  }
-
-  /** Marks the chat settled, retrying a few times: a chat left `working` in the database looks stuck to every browser. */
-  function settle(sessionId: string, attempt = 0) {
-    if (disposed || running.has(sessionId)) return
-    const done = safely('mark the chat settled', () => {
-      rememberTurnFiles(sessionId)
-      publishSession(setSessionStatus(db, sessionId, 'settled'))
-    })
-    if (!done && attempt < SETTLE_RETRIES) {
-      setTimeout(() => settle(sessionId, attempt + 1), SETTLE_RETRY_MS * 2 ** attempt).unref?.()
-    }
-  }
-
-  /** Marks the chat working, or takes back the claim: a chat in `running` that never starts stays busy forever. */
-  function claim(sessionId: string, mark: () => SessionDTO | null) {
-    running.add(sessionId)
-    try {
-      const next = mark()
-      publishSession(next)
-      return next
-    } catch (error) {
-      running.delete(sessionId)
-      throw error
-    }
-  }
 
   function resolveModel(key: string): PiModel {
     const slash = key.indexOf('/')
@@ -831,7 +766,7 @@ export function createAgent({
         if (getMessage(db, id)?.toolStatus === 'denied') return
         publishMessage(updateToolMessage(db, id, event.isError ? 'error' : 'done', resultText(event.result)))
         if (!event.isError && (event.toolName === 'edit' || event.toolName === 'write')) {
-          safely('record the files this turn wrote', () => rememberTurnFiles(sessionId))
+          safely('mark the file list stale', () => invalidateTurnFiles(sessionId))
         }
         return
       }
@@ -1309,31 +1244,10 @@ export function createAgent({
     for (const id of [...ids, ...fromHeld]) {
       const row = getMessage(db, id)
       if (!row || (row.queued !== 'steer' && row.queued !== 'followUp')) continue
-      returned.push(unsentOf(row))
-      if (attachmentStore) attachmentStore.remove(row.attachments)
-      deleteMessage(db, id)
-      hub.publish(sessionId, { type: 'message-removed', messageId: id })
+      const unsent = takeBack(id)
+      if (unsent) returned.push(unsent)
     }
     return returned
-  }
-
-  /**
-   * A message that never reached pi, coming back to the composer: its text, how many images it lost (the ones
-   * sent inside the message are not kept), and its uploads, which go back to being drafts it can send again.
-   */
-  function unsentOf(row: MessageDTO): Unsent {
-    const uploads = takeUploads(row)
-    const images = row.attachments.filter((item) => !item.path).length - (uploads.pictures?.length ?? 0)
-    return { text: row.content, images, ...uploads }
-  }
-
-  /** The uploads a message gives back, as `pictures` (shown to the model) and `files` (read by path). */
-  function takeUploads(row: MessageDTO): { pictures?: UploadDTO[]; files?: UploadDTO[] } {
-    const uploads = uploadStore?.dropMessageRefs(row.id) ?? []
-    const shown = new Set(row.attachments.filter((item) => !item.path).map((item) => item.id))
-    const pictures = uploads.filter((item) => shown.has(item.id))
-    const files = uploads.filter((item) => !shown.has(item.id))
-    return { ...(pictures.length ? { pictures } : {}), ...(files.length ? { files } : {}) }
   }
 
   /** A chat closed or unreachable: its held messages go, saying they were not sent. */
@@ -1342,12 +1256,8 @@ export function createAgent({
     held.delete(sessionId)
     const returned: Unsent[] = []
     for (const input of list) {
-      const row = getMessage(db, input.id)
-      if (!row) continue
-      returned.push(unsentOf(row))
-      if (attachmentStore) attachmentStore.remove(row.attachments)
-      deleteMessage(db, input.id)
-      hub.publish(sessionId, { type: 'message-removed', messageId: input.id })
+      const unsent = takeBack(input.id)
+      if (unsent) returned.push(unsent)
     }
     return returned
   }
@@ -1390,18 +1300,6 @@ export function createAgent({
     if (!live.queue.steer.includes(messageId) && !live.queue.followUp.includes(messageId)) return
     if (live.arriving === messageId) live.arriving = null
     await requeue(sessionId, live, (inputs) => inputs.filter((input) => input.id !== messageId))
-  }
-
-  function failTurn(sessionId: string, error: unknown) {
-    const text = error instanceof Error ? error.message : String(error)
-    safely('notify that the turn failed', () => onTurnSignal({ kind: 'error', sessionId, error: text }))
-    const message = insertMessage(db, {
-      sessionId,
-      role: 'assistant',
-      content: `**The agent could not run.** ${text}`,
-      status: 'complete',
-    })
-    publishMessage(message)
   }
 
   async function runTurn(
@@ -1498,17 +1396,6 @@ export function createAgent({
     }
   }
 
-  /** The newest thing the agent said, for a "finished" notification's line. */
-  function lastReplyText(sessionId: string) {
-    const row = db
-      .query<{ content: string }, [string]>(
-        `SELECT content FROM messages WHERE session_id = ? AND role = 'assistant' AND content != ''
-         ORDER BY display_order DESC, item_order DESC, rowid DESC LIMIT 1`,
-      )
-      .get(sessionId)
-    return row?.content ?? ''
-  }
-
   async function runCompaction(sessionId: string, model: PiModel) {
     let live: Live | undefined
     try {
@@ -1551,6 +1438,22 @@ export function createAgent({
   }
 
   return {
+    id: 'pi' as const,
+    supports: { fork: true, compact: true, wake: true, commands: true, sideChat: true },
+
+    async describe() {
+      return {
+        id: 'pi' as const,
+        name: 'pi',
+        available: true,
+        version: PI_VERSION,
+        reason: null,
+        supports: this.supports,
+      }
+    },
+
+    listModels,
+
     isBusy(sessionId: string) {
       return running.has(sessionId)
     },
@@ -1634,12 +1537,12 @@ export function createAgent({
     },
 
     /** Persists a session title into Pi's `.jsonl` (`session_info`) when a transcript file exists. */
-    renameInPi(sessionId: string, title: string) {
+    rename(sessionId: string, title: string) {
       appendToPi(sessionId, (manager) => manager.appendSessionInfo(title))
     },
 
     /** Leaves the model a note it reads with the next message; the chat does not show it. */
-    tellInPi(sessionId: string, note: string) {
+    tell(sessionId: string, note: string) {
       appendToPi(sessionId, (manager) => manager.appendCustomMessageEntry(NOTE_CUSTOM_TYPE, note, false))
     },
 
@@ -1649,19 +1552,17 @@ export function createAgent({
      */
     startTurn(
       sessionId: string,
-      userText: string,
-      modelId: string,
-      images: TurnImage[] = [],
-      attachments: AttachmentDTO[] = [],
-      thinkingLevel?: ThinkingLevel,
-      /** Only while the chat is working: how the message joins the turn. Idle, it starts a new one. */
-      delivery?: QueueDelivery,
-      /**
-       * What pi gets, when it differs from what the chat shows: the text plus the files' footer
-       * (docs/plan/file-attachments.md §4). The row keeps `userText`.
-       */
-      promptText: string = userText,
+      {
+        text: userText,
+        prompt: promptText = userText,
+        model: modelId,
+        images = [],
+        attachments = [],
+        ...rest
+      }: TurnInput,
     ) {
+      const { delivery } = rest
+      const thinkingLevel = rest.thinkingLevel as ThinkingLevel | undefined
       const session = getSession(db, sessionId)
       if (!session) throw new HttpError(404, 'Session not found.')
       const model = resolveModel(modelId)
@@ -1980,12 +1881,15 @@ export function createAgent({
             list.filter((input) => input.id !== messageId),
           )
       }
-      const uploads = takeUploads(message)
-      if (attachmentStore) attachmentStore.remove(message.attachments)
-      const removed = deleteMessage(db, messageId)
-      hub.publish(sessionId, { type: 'message-removed', messageId })
-      const text = removed?.content ?? message.content
-      return { ok: true as const, text, ...uploads }
+      const returned = takeBack(messageId)
+      if (!returned) throw new HttpError(409, 'That message was already delivered.')
+      const { images: _images, ...unsent } = returned
+      return { ok: true as const, ...unsent }
+    },
+
+    discardTranscript(sessionId: string) {
+      const file = getPiSessionFile(db, sessionId)
+      if (file) safely('delete the pi transcript', () => rmSync(file, { force: true }))
     },
 
     async closeSession(sessionId: string) {
@@ -2009,6 +1913,7 @@ export function createAgent({
 
     async dispose() {
       disposed = true
+      host.close()
       unsubSubscribers()
       for (const timer of idleTimers.values()) clearTimeout(timer)
       idleTimers.clear()
@@ -2019,13 +1924,10 @@ export function createAgent({
       )
       lives.clear()
     },
-  }
+  } satisfies AgentRuntime & Record<string, unknown>
 }
 
-export type Agent = ReturnType<typeof createAgent>
-
-/** An image for one prompt, base64 encoded. */
-export type TurnImage = { mimeType: string; data: string; name?: string | null }
+export type PiRuntime = ReturnType<typeof createPiRuntime>
 
 export function acceptsImages(model: { input?: readonly string[] }) {
   return Boolean(model.input?.includes('image'))

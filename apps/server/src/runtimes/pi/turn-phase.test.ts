@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
-import { createApp } from '../app.ts'
-import type { ProjectionEvent } from '../types.ts'
+import { createApp } from '../../app.ts'
+import type { ProjectionEvent } from '../../types.ts'
 
 /** What a browser hears while a turn runs, so it does not take a word between steps for the reply (docs/plan/turn-text-phase.md). */
 

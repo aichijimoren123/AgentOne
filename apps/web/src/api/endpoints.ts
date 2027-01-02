@@ -1,4 +1,5 @@
 import type {
+  AgentRuntime,
   AgentPluginDetail,
   AgentPluginDiff,
   AgentPluginPreview,
@@ -56,6 +57,7 @@ import type {
   PullRequestFiles,
   PullRequestSummary,
   SessionPullRequests,
+  RuntimeId,
 } from '@/types'
 import { deviceLabel } from '@/lib/device-label'
 import { ApiError, request, uploadBody } from './client'
@@ -515,13 +517,14 @@ export async function getSessionMessage(sessionId: string, messageId: string) {
 export async function createSession(
   projectId: string,
   approvalMode?: ApprovalMode,
-  options: { worktree?: boolean; base?: string | null } = {},
+  options: { worktree?: boolean; base?: string | null; runtime?: RuntimeId } = {},
 ) {
   const payload = await request<{ session: Session }>(node('/api/sessions'), {
     method: 'POST',
     body: json({
       projectId,
       ...(approvalMode && approvalMode !== 'ask' ? { approvalMode } : {}),
+      ...(options.runtime && options.runtime !== 'pi' ? { runtime: options.runtime } : {}),
       ...(options.worktree ? { worktree: true } : {}),
       ...(options.worktree && options.base ? { worktreeBase: options.base } : {}),
     }),
@@ -700,8 +703,14 @@ export function runSchedule(id: string) {
 
 // Models
 
-export function listModels() {
-  return request<ModelList>(node('/api/models'))
+/** What the composer offers for chats on this agent. */
+export function listModels(runtime: RuntimeId = 'pi') {
+  return request<ModelList>(node(runtime === 'pi' ? '/api/models' : `/api/models?runtime=${runtime}`))
+}
+
+/** The agents this host can run chats on. */
+export async function listRuntimes() {
+  return (await request<{ runtimes: AgentRuntime[] }>(node('/api/runtimes'))).runtimes
 }
 
 /** `null` enables every available model. */

@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
 import { useProjects } from '@/state/projects-store'
 import { PhoneProjectSheet } from './PhoneProjectSheet'
+import { RuntimeChoice } from './RuntimeChoice'
 import { WorktreeChoice } from './WorktreeChoice'
 import type { Project } from '@/types'
 
@@ -109,6 +110,8 @@ export function ProjectContext() {
           loadBranches={loadBranches}
         />
       ) : null}
+
+      <RuntimeChoice />
 
       {isPhone ? (
         // The phone's Add Workspace browses the machine's folders; what it adds is where the chat starts.

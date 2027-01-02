@@ -14,6 +14,8 @@
 - 装好 pi 后运行 `pi`，在里面 `/login`（订阅类登录目前只能这样）
 - 或者设置环境变量，例如 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`
 
+机器上装了 [Codex](https://developers.openai.com/codex/cli) 并登录过（`codex login`），新建对话时就能选 Codex，用它自己的账号和模型；找不到命令时用 `AGENT_DESK_CODEX_BIN` 指定路径。两种 agent 的差别见 `docs/plan/codex-runtime.md`。
+
 没有凭据时，可以用 `AGENT_DESK_DEMO=1 bun run dev` 打开一个离线演示模型，它会请求运行一次 `ls`。
 
 ## 启动与登录

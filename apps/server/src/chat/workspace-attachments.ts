@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, appendFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { HttpError } from '../agent/agent.ts'
+import { HttpError } from '../http/errors.ts'
 import { ATTACHMENTS_DIR, attachmentPath } from './attachment-footer.ts'
 
 /** What `.git/info/exclude` gets, so a chat's files never show up as changes or get committed. */

@@ -3,7 +3,7 @@
 状态：P1 的功能都已完成（PR 1–5；PR 5 提前到 PR 3 之前做，好先用真实模型试），剩 PR 6 的收尾检查  
 日期：2026-12-19  
 参考：OpenAI《How we built Intelligent UI in ChatGPT》<https://openai.com/index/how-we-built-intelligent-ui/>  
-范围：`apps/web/src/components/chat/`（渲染）、`apps/web/src/lib/ui-block/`（新增解析与组件）、`apps/server/src/agent/`（内置扩展与 skill）
+范围：`apps/web/src/components/chat/`（渲染）、`apps/web/src/lib/ui-block/`（新增解析与组件）、`apps/server/src/runtimes/pi/`（内置扩展与 skill）
 
 ## 1. 背景
 
@@ -183,7 +183,7 @@ UiBlock.tsx
 
 ### 7.1 内置扩展 `intelligent-ui`
 
-在 `builtInExtensions()`（`apps/server/src/agent/agent.ts`）里加一项：
+在 `builtInExtensions()`（`apps/server/src/runtimes/pi/pi-runtime.ts`）里加一项：
 
 ```ts
 { name: 'intelligent-ui', factory: intelligentUiExtension(), builtin: true }

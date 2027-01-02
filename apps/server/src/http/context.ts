@@ -3,7 +3,7 @@ import type { Database } from 'bun:sqlite'
 import type { PluginInstaller } from '../agent-plugins/install.ts'
 import type { HookMonitor } from '../agent-plugins/monitor.ts'
 import type { PluginRegistry } from '../agent-plugins/registry.ts'
-import type { Agent } from '../agent/agent.ts'
+import type { Runtimes } from '../runtimes/runtimes.ts'
 import type { AdminGate } from '../auth/admin.ts'
 import type { AuthEnv } from '../auth/account-auth.ts'
 import type { AttachmentStore } from '../chat/attachments.ts'
@@ -31,7 +31,7 @@ export type App = Hono<AppEnv>
 export type Services = {
   db: Database
   hub: Hub
-  agent: Agent
+  agent: Runtimes
   sideChat: SideChat
   waker: Waker
   scheduler: Scheduler

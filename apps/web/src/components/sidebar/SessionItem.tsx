@@ -7,6 +7,7 @@ import { useTouchUi } from '@/hooks/use-touch-ui'
 import { formatAge } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useChat } from '@/state/chat-context'
+import { useCan } from '@/state/runtimes'
 import type { Session } from '@/types'
 import {
   openActionsFromKeyboard,
@@ -27,6 +28,7 @@ type SessionItemProps = {
 export function SessionItem({ session, now, active, inset = false, onSelect }: SessionItemProps) {
   const { renameSession, deleteSession, setSessionWake, unreadIds } = useChat()
   const touchUi = useTouchUi()
+  const canWake = useCan(session, 'wake')
   const working = session.status === 'working'
   const unread = !working && unreadIds.has(session.id)
   const [editing, setEditing] = useState(false)
@@ -137,7 +139,7 @@ export function SessionItem({ session, now, active, inset = false, onSelect }: S
         <span className={cn('min-w-0 flex-1 truncate', unread && 'font-medium text-foreground md:font-normal')}>
           {session.title}
         </span>
-        {session.wakeEnabled ? null : (
+        {session.wakeEnabled || !canWake ? null : (
           <>
             <BellOff aria-hidden="true" className="size-3 shrink-0 text-muted-foreground/70" />
             <span className="sr-only">(background updates muted)</span>

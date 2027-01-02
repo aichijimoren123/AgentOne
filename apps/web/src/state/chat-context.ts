@@ -7,6 +7,7 @@ import type {
   Project,
   QueueDelivery,
   ReturnedMessage,
+  RuntimeId,
   Session,
   ThinkingLevel,
   ToolDecision,
@@ -74,6 +75,10 @@ export type ChatContextValue = {
   /** pi's `enabledModels` is unset, so every model is enabled. */
   allEnabled: boolean
   modelsLoaded: boolean
+  /** Which agent the active chat runs on, or a new one will. `models` and `model` are that agent's. */
+  runtime: RuntimeId
+  /** Why an agent other than pi offers no models (not signed in, for one). */
+  modelsError: string | null
   /** Re-reads the model list (after keys or enabled models change). */
   refreshModels: () => Promise<void>
   /** Selected `provider/model`, or `null` when there is nothing to pick. */

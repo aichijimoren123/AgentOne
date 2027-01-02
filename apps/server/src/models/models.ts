@@ -5,7 +5,8 @@ import {
   type AgentSession,
   type ModelRuntime,
 } from '@earendil-works/pi-coding-agent'
-import { acceptsImages, HttpError, modelKey } from '../agent/agent.ts'
+import { HttpError } from '../http/errors.ts'
+import { acceptsImages, modelKey } from '../runtimes/pi/pi-runtime.ts'
 import type { ModelDTO, ProviderDTO } from '../types.ts'
 
 type PiModel = NonNullable<AgentSession['model']>

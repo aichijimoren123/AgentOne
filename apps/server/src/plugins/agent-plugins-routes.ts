@@ -4,7 +4,7 @@ import { PluginInstallError, type PluginInstaller } from '../agent-plugins/insta
 import type { LoadedPlugin } from '../agent-plugins/load.ts'
 import type { HookFailureEntry } from '../agent-plugins/monitor.ts'
 import type { RegistryEntry } from '../agent-plugins/registry.ts'
-import { HttpError } from '../agent/agent.ts'
+import { HttpError } from '../http/errors.ts'
 import { readJsonBody as readJson } from '../http/body.ts'
 import type { App, Services } from '../http/context.ts'
 import type { AgentPluginDetailDTO, AgentPluginPreviewDTO, AgentPluginSummaryDTO } from '../types.ts'

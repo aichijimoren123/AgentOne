@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { SettingsManager, type ExtensionAPI } from '@earendil-works/pi-coding-agent'
-import { readJsonBody as readJson } from '../http/body.ts'
-import type { App, Services } from '../http/context.ts'
+import { readJsonBody as readJson } from '../../http/body.ts'
+import type { App, Services } from '../../http/context.ts'
 
 /**
  * Rich replies (docs/plan/intelligent-ui.md §7): the model learns about ```ui blocks from a skill, so a chat only
@@ -15,7 +15,7 @@ import type { App, Services } from '../http/context.ts'
 export const INTELLIGENT_UI = 'intelligent-ui'
 
 /** Generated from the component catalog: `bun run ui-skill`. */
-export const INTELLIGENT_UI_SKILL = join(import.meta.dir, '../../skills/intelligent-ui/SKILL.md')
+export const INTELLIGENT_UI_SKILL = join(import.meta.dir, '../../../skills/intelligent-ui/SKILL.md')
 
 export function intelligentUiExtension() {
   return (pi: ExtensionAPI) => {

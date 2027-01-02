@@ -16,6 +16,7 @@ import { orderMessages } from '@/lib/transcript'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useTurnChanges } from '@/hooks/use-turn-changes'
 import { useChat } from '@/state/chat-context'
+import { useCan } from '@/state/runtimes'
 import { useTerminals } from '@/state/terminal-context'
 import type { Message, WakeTag } from '@/types'
 import { MessageItem } from './MessageItem'
@@ -55,6 +56,7 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
     isStreaming,
     preparingTool,
   } = useChat()
+  const canFork = useCan(activeSession, 'fork')
   /** The turns this run has shown at work: more than one once a message sent meanwhile has cut it in two. */
   const [run, setRun] = useState<string[]>([])
   /** The turn at the end when the chat last stood idle, and its last row: it is over, whatever runs next. */
@@ -186,7 +188,7 @@ export function MessageList({ openingSettle = false }: { openingSettle?: boolean
                                   }
                                 : null
                             }
-                            onFork={forkChat}
+                            onFork={canFork ? forkChat : undefined}
                             pinned={index === rows.length - 1}
                             preparingTool={preparingTool}
                             choice={choiceFor(index)}

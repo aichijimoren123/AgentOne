@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
+import { useCan } from '@/state/runtimes'
 import type { Session } from '@/types'
 
 export const sessionActionPopupClass =
@@ -32,13 +33,14 @@ export function SessionActionItems({
   onAllowWake: () => void
   onDelete: () => void
 }) {
+  const canWake = useCan(session, 'wake')
   return (
     <>
       <DropdownMenuItem className={itemClassName} onClick={onRename}>
         <Pencil />
         Rename
       </DropdownMenuItem>
-      {session.wakeEnabled ? null : (
+      {session.wakeEnabled || !canWake ? null : (
         <DropdownMenuItem className={itemClassName} onClick={onAllowWake}>
           <Bell />
           Allow background updates

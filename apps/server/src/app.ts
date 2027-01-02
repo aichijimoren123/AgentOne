@@ -7,7 +7,10 @@ import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createPluginInstaller, type PluginInstaller } from './agent-plugins/install.ts'
 import { createHookMonitor, type HookMonitor } from './agent-plugins/monitor.ts'
 import { createPluginRegistry, type PluginRegistry } from './agent-plugins/registry.ts'
-import { HttpError, createAgent, type Agent } from './agent/agent.ts'
+import { HttpError } from './http/errors.ts'
+import { createRuntimes, type Runtimes } from './runtimes/runtimes.ts'
+import { createPiRuntime, type PiRuntimeOptions } from './runtimes/pi/pi-runtime.ts'
+import { createCodexRuntime } from './runtimes/codex/codex-runtime.ts'
 import { createAdminGate, isLocalRequest, type AdminCodeNotice, type AdminGate } from './auth/admin.ts'
 import { mountAccountAuth, type PasswordResetNotice } from './auth/account-auth.ts'
 import { trustsPairedDevices } from './auth/device-store.ts'
@@ -38,7 +41,7 @@ import { mountAgentPluginRoutes } from './plugins/agent-plugins-routes.ts'
 import { createMcpService, type McpService } from './plugins/mcp.ts'
 import { createMcpOAuthService, MCP_OAUTH_CALLBACK_PATH, type McpOAuthService } from './plugins/mcp-oauth.ts'
 import { mountPluginRoutes } from './plugins/routes.ts'
-import { mountRichReplyRoutes } from './agent/intelligent-ui.ts'
+import { mountRichReplyRoutes } from './runtimes/pi/intelligent-ui.ts'
 import { createSkillService, type SkillService } from './plugins/skills.ts'
 import { expandHome } from './projects/folders.ts'
 import { mountProjectRoutes } from './projects/routes.ts'
@@ -70,7 +73,7 @@ export type Identity = 'cookie' | 'link'
 type BuildOptions = {
   db: Database
   hub: Hub
-  agent: Agent
+  agent: Runtimes
   sideChat: SideChat
   waker: Waker
   scheduler: Scheduler
@@ -107,7 +110,7 @@ export type CreateAppOptions = {
   modelRuntime: ModelRuntime
   /** pi's config directory: credentials, settings, global skills and extensions. */
   agentDir: string
-  extraModels?: Parameters<typeof createAgent>[0]['extraModels']
+  extraModels?: PiRuntimeOptions['extraModels']
   publicUrl?: string
   onPasswordResetCode?: (notice: PasswordResetNotice) => void
   /** A device that is not this machine asked for an admin action; print the code for the user. */
@@ -123,6 +126,8 @@ export type CreateAppOptions = {
   notify?: (message: PushMessage) => void
   /** Terminals: shell command, idle timeout, and so on. Tests use a plain `/bin/sh`. */
   shells?: Omit<ShellOptions, 'onChange'>
+  /** How to start Codex. Default: `AGENT_DESK_CODEX_BIN`, or the `codex` on this machine; tests pass a fake. */
+  codexCommand?: string[] | null
   /** Grace period before unloading idle in-memory Pi sessions with no subscribers. Default 60s. */
   idleUnloadMs?: number
   /** Turns shorter than this do not notify when they finish. Default 10s; tests shorten it. */
@@ -164,7 +169,7 @@ export function createApp(options: CreateAppOptions) {
     modelRuntime: options.modelRuntime,
     extraModels: options.extraModels,
   })
-  const agent = createAgent({
+  const pi = createPiRuntime({
     db,
     hub,
     modelRuntime: options.modelRuntime,
@@ -175,12 +180,22 @@ export function createApp(options: CreateAppOptions) {
     idleUnloadMs: options.idleUnloadMs,
     pluginRegistry,
     hookMonitor,
+    listModels: () => models.listModels(),
     // Late-bound: the scheduler and the task runner are made after the agent they serve.
     onSchedulesChanged: () => scheduler.changed(),
     startTask: (input) => tasks.start(input),
     videoModel: () => videoModels.active(),
     onTurnSignal: (signal) => turnNotifier.signal(signal),
   })
+  const codex = createCodexRuntime({
+    db,
+    hub,
+    attachments,
+    uploads,
+    command: options.codexCommand,
+    onTurnSignal: (signal) => turnNotifier.signal(signal),
+  })
+  const agent = createRuntimes(db, [pi, codex])
 
   const identity = options.identity ?? 'cookie'
 
@@ -216,6 +231,7 @@ export function createApp(options: CreateAppOptions) {
     db,
     hub,
     agent,
+    pi,
     modelRuntime: options.modelRuntime,
     defaultModel: async () => (await models.listModels()).defaultModel,
     onNotified: (sessionId, batchId) => {
@@ -236,7 +252,7 @@ export function createApp(options: CreateAppOptions) {
   const shells = createShellManager({ ...options.shells, onChange: () => hub.broadcast({ type: 'shells' }) })
   const worktrees = createWorktreeManager({ db, hub, agent, shells, dataDir: options.dataDir })
 
-  const sideChat = createSideChat(db, agent, options.modelRuntime)
+  const sideChat = createSideChat(db, pi, options.modelRuntime)
   const app = buildApp({
     db,
     hub,
