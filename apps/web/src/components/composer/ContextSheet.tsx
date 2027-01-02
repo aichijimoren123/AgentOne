@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, ChevronLeft, ChevronRight, Image, Paperclip, Plug, Sparkles, type LucideIcon } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Image, Paperclip, Plug, Sparkles, type LucideIcon } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import { Sheet } from '@/components/common/Sheet'
 import { PhoneCircleButton, PhoneDoneButton } from '@/components/mobile/phone-controls'
@@ -9,12 +9,11 @@ import { PhoneSheetNavContext, type PhoneSheetNav } from '@/components/settings/
 import { Switch } from '@/components/ui/switch'
 import { useSheetHistory } from '@/hooks/use-sheet-history'
 import { cn } from '@/lib/utils'
-import type { ApprovalMode, McpServer } from '@/types'
-import { APPROVAL_MODE_OPTIONS } from './approval-modes'
+import type { McpServer } from '@/types'
 
 /**
- * The phone composer's "+" (DESIGN.md → Phone → Chat). One Add list: Photos, Files (when offered), Skills,
- * MCP Servers and Permissions. Skills, MCP Servers and Permissions open a page of their own inside the same sheet,
+ * The phone composer's "+" (DESIGN.md → Phone → Chat). One Add list: Photos, Files (when offered), Skills and
+ * MCP Servers. Skills and MCP Servers open a page of their own inside the same sheet,
  * with Back on the left and Done on the right. MCP Servers' Connect Apps… and Connect open Apps (`PhoneApps`, the
  * same pages as Settings → Apps) further inside it, so connecting an app never leaves the chat. Each page has a
  * history entry of its own: the system Back walks back, then closes the sheet. There are no modes and no command
@@ -22,13 +21,10 @@ import { APPROVAL_MODE_OPTIONS } from './approval-modes'
  */
 
 export type ContextSkill = { name: string; description: string; scope: 'user' | 'project' }
-export type ContextPage = 'root' | 'skills' | 'mcp' | 'permissions'
 
 type ContextSheetProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Which page shows when the sheet opens. `/permissions` opens straight to Permissions. */
-  initialPage?: ContextPage
   /** Why images cannot be attached now (the model reads none), or null. */
   attachDisabledReason: string | null
   onAttach: () => void
@@ -49,19 +45,16 @@ type ContextSheetProps = {
   appsPageFor?: (server: McpServer) => string | null
   /** A server Apps does not hold: the sheet closes and this opens where it is connected (Plugins → MCPs). */
   onConnectMcp: (server: McpServer) => void
-  approvalMode: ApprovalMode
-  onApprovalModeChange: (mode: ApprovalMode) => void
 }
 
 /** A page above the Add list: one of its own, or a page of Apps (`subpath` '' is the Apps list). */
-type Page = { page: 'skills' | 'mcp' | 'permissions' } | { page: 'apps'; subpath: string; title: string }
+type Page = { page: 'skills' | 'mcp' } | { page: 'apps'; subpath: string; title: string }
 type Entry = Page & { depth: number }
 
-const TITLES: Record<ContextPage, string> = {
+const TITLES = {
   root: 'Context',
   skills: 'Skills',
   mcp: 'MCP Servers',
-  permissions: 'Permissions',
 }
 
 /** The sheet's history entries carry their depth under this key (`useSheetHistory`). */
@@ -73,10 +66,8 @@ function entryKey(entry: Entry | undefined) {
 }
 
 export function ContextSheet(props: ContextSheetProps) {
-  const { open, onOpenChange, initialPage = 'root' } = props
-  // The page opened with the sheet shares its history entry (depth 1); each page opened after gets its own.
-  const initialStack = (): Entry[] => (initialPage === 'root' ? [] : [{ page: initialPage, depth: 1 }])
-  const [stack, setStack] = useState<Entry[]>(initialStack)
+  const { open, onOpenChange } = props
+  const [stack, setStack] = useState<Entry[]>([])
   const [pageDirection, setPageDirection] = useState<'forward' | 'back'>('forward')
   const [wasOpen, setWasOpen] = useState(open)
   const [servers, setServers] = useState<McpServer[] | null>(null)
@@ -88,7 +79,7 @@ export function ContextSheet(props: ContextSheetProps) {
   if (open !== wasOpen) {
     setWasOpen(open)
     if (open) {
-      setStack(initialStack())
+      setStack([])
       setPageDirection('forward')
       setServerError(null)
     }
@@ -118,10 +109,10 @@ export function ContextSheet(props: ContextSheetProps) {
    */
   function back(count = 1) {
     if (count <= 0 || stack.length === 0) return
-    const entries = stack.slice(-count).filter((entry) => entry.depth > 1).length
+    const entries = Math.min(count, stack.length)
     setPageDirection('back')
     setStack((current) => current.slice(0, Math.max(0, current.length - count)))
-    if (entries > 0) history.go(-entries)
+    history.go(-entries)
   }
 
   const { loadMcpServers } = props
@@ -190,7 +181,6 @@ export function ContextSheet(props: ContextSheetProps) {
     leave: (then) => sheetHistory.leave(then),
   }
 
-  const mode = APPROVAL_MODE_OPTIONS.find((option) => option.value === props.approvalMode) ?? APPROVAL_MODE_OPTIONS[0]
   const sub = page !== 'root'
 
   return (
@@ -256,14 +246,6 @@ export function ContextSheet(props: ContextSheetProps) {
             more
             onClick={() => push({ page: 'mcp' })}
           />
-          <Row
-            icon={mode.icon}
-            label="Permissions"
-            value={mode.pillLabel}
-            caution={mode.caution}
-            more
-            onClick={() => push({ page: 'permissions' })}
-          />
         </Section>
       ) : null}
 
@@ -293,33 +275,6 @@ export function ContextSheet(props: ContextSheetProps) {
         <PhoneSheetNavContext.Provider value={nav}>
           <PhoneApps subpath={top.subpath} />
         </PhoneSheetNavContext.Provider>
-      ) : null}
-
-      {page === 'permissions' ? (
-        <Section label="Permissions" hideLabel>
-          {APPROVAL_MODE_OPTIONS.map((option) => (
-            <Row
-              key={option.value}
-              icon={option.icon}
-              label={option.title}
-              detail={option.description}
-              caution={option.caution}
-              pressed={option.value === props.approvalMode}
-              trailing={
-                option.value === props.approvalMode ? (
-                  <Check
-                    className={cn('size-4 shrink-0', option.caution ? 'text-destructive' : 'text-foreground')}
-                    aria-hidden="true"
-                  />
-                ) : null
-              }
-              onClick={() => {
-                props.onApprovalModeChange(option.value)
-                back()
-              }}
-            />
-          ))}
-        </Section>
       ) : null}
     </Sheet>
   )
@@ -468,12 +423,10 @@ function McpRow({
   )
 }
 
-function Section({ label, hideLabel, children }: { label: string; hideLabel?: boolean; children: ReactNode }) {
+function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
     <section className="pb-2">
-      {hideLabel ? null : (
-        <h3 className="px-sheet pt-4 pb-1 text-subhead font-normal text-muted-foreground">{label}</h3>
-      )}
+      <h3 className="px-sheet pt-4 pb-1 text-subhead font-normal text-muted-foreground">{label}</h3>
       <ul aria-label={label}>{children}</ul>
     </section>
   )
@@ -490,9 +443,6 @@ function Row({
   detail,
   value,
   more,
-  caution,
-  pressed,
-  trailing,
   disabled,
   onClick,
 }: {
@@ -501,9 +451,6 @@ function Row({
   detail?: string | null
   value?: string | null
   more?: boolean
-  caution?: boolean
-  pressed?: boolean
-  trailing?: ReactNode
   disabled?: boolean
   onClick: () => void
 }) {
@@ -512,35 +459,24 @@ function Row({
       <button
         type="button"
         disabled={disabled}
-        aria-pressed={pressed}
         onClick={onClick}
         className={cn(
           'flex min-h-14 w-full items-stretch pl-sheet text-left transition-colors select-none active:bg-foreground/12 active:duration-0',
           disabled && 'opacity-45',
         )}
       >
-        {Icon ? (
-          <Icon
-            className={cn('my-auto mr-3 size-5 shrink-0', caution ? 'text-destructive' : 'text-foreground/60')}
-            aria-hidden="true"
-          />
-        ) : null}
+        {Icon ? <Icon className="my-auto mr-3 size-5 shrink-0 text-foreground/60" aria-hidden="true" /> : null}
         <span
           data-slot="row-line"
           className="flex min-w-0 flex-1 items-center gap-2 border-b border-border-subtle py-2 mr-sheet group-last:border-b-0"
         >
           <span className="flex min-w-0 flex-1 flex-col">
-            <span data-slot="row-label" className={cn('truncate text-body', caution && 'text-destructive')}>
+            <span data-slot="row-label" className="truncate text-body">
               {label}
             </span>
             {detail ? <span className="text-footnote text-muted-foreground">{detail}</span> : null}
           </span>
-          {value ? (
-            <span className={cn('shrink-0 text-body', caution ? 'text-destructive' : 'text-muted-foreground')}>
-              {value}
-            </span>
-          ) : null}
-          {trailing}
+          {value ? <span className="shrink-0 text-body text-muted-foreground">{value}</span> : null}
           {more ? <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" /> : null}
         </span>
       </button>

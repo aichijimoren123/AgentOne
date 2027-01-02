@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ApprovalMode, McpServer } from '@/types'
 import { ContextSheet, type ContextSkill } from './ContextSheet'
+import { ModelSheet } from './ModelPicker'
 
 /**
- * The phone composer's "+" (DESIGN.md → Phone → Chat): one Add list with Photos, Skills, MCP Servers
- * and Permissions. Skills, MCP Servers and Permissions each open a page of their own in the same
+ * The phone composer's "+" (DESIGN.md → Phone → Chat): one Add list with Photos, Skills and MCP
+ * Servers. Skills and MCP Servers each open a page of their own in the same
  * sheet, with Back and Done. No modes, no command search: commands are still a "/" away.
  */
 
@@ -61,12 +62,29 @@ function open(overrides: Partial<Parameters<typeof ContextSheet>[0]> = {}) {
     ),
     onConnectMcp: mock<(server: McpServer) => void>(() => {}),
     onBrowseApps: mock(() => {}),
-    approvalMode: 'ask' as ApprovalMode,
-    onApprovalModeChange: mock<(mode: ApprovalMode) => void>(() => {}),
     ...overrides,
   }
   const view = render(<ContextSheet {...props} />)
   return { ...view, props }
+}
+
+/** Permissions moved from Add to the model sheet. Exercise the same choices where they now live. */
+function openModelSheet(approvalMode: ApprovalMode = 'ask', initialPage: 'models' | 'permissions' = 'models') {
+  history.pushState(null, '', 'http://localhost:3000/')
+  const onApprovalModeChange = mock<(mode: ApprovalMode) => void>(() => {})
+  render(
+    <ModelSheet
+      models={[]}
+      value={null}
+      onChange={() => {}}
+      open
+      onOpenChange={() => {}}
+      approvalMode={approvalMode}
+      onApprovalModeChange={onApprovalModeChange}
+      initialPage={initialPage}
+    />,
+  )
+  return { onApprovalModeChange }
 }
 
 /** The browser's Back to an entry: the state below, then popstate (happy-dom's history.back() does neither). */
@@ -91,7 +109,7 @@ function rowsOf(list: HTMLElement) {
 afterEach(cleanup)
 
 describe('the Context sheet', () => {
-  test('is one Add list: Photos, Skills, MCP Servers, Permissions, and no modes or search', async () => {
+  test('is one Add list: Photos, Skills, MCP Servers, and no modes or search', async () => {
     open()
     await settle()
     expect(screen.getByText('Context')).toBeTruthy()
@@ -101,8 +119,8 @@ describe('the Context sheet', () => {
       'Photos',
       'Skills',
       'MCP Servers',
-      'Permissions',
     ])
+    expect(screen.queryByRole('button', { name: /^Permissions/ })).toBeNull()
     expect(screen.queryByText('Mode')).toBeNull()
     expect(screen.queryByRole('searchbox')).toBeNull()
   })
@@ -119,10 +137,12 @@ describe('the Context sheet', () => {
   })
 
   test('the rows say what is behind them: how many skills and servers, and the permission in effect', async () => {
-    open({ approvalMode: 'full' })
+    const context = open()
     await settle()
     expect(screen.getByRole('button', { name: /^Skills/ }).textContent).toContain('2')
     expect(screen.getByRole('button', { name: /^MCP Servers/ }).textContent).toContain('4')
+    context.unmount()
+    openModelSheet('full')
     const permissions = screen.getByRole('button', { name: /^Permissions/ })
     expect(permissions.textContent).toContain('Full access')
   })
@@ -151,7 +171,6 @@ describe('the Context sheet', () => {
       'Files',
       'Skills',
       'MCP Servers',
-      'Permissions',
     ])
     fireEvent.click(screen.getByRole('button', { name: /^Files/ }))
     expect(onAttachFiles).toHaveBeenCalledTimes(1)
@@ -296,17 +315,17 @@ describe('Apps inside the sheet', () => {
 
 describe('the Permissions page', () => {
   test('marks the mode in effect, and choosing one sets it and goes back', () => {
-    const { props } = open()
+    const props = openModelSheet()
     fireEvent.click(screen.getByRole('button', { name: /^Permissions/ }))
     expect(screen.getByText('Permissions', { selector: 'h2' })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Ask for approval/ }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: /Full access/ }))
     expect(props.onApprovalModeChange).toHaveBeenCalledWith('full')
-    expect(screen.getByText('Context')).toBeTruthy()
+    expect(screen.getByText('Model', { selector: 'h2' })).toBeTruthy()
   })
 
   test('can open straight to it, for /permissions', () => {
-    open({ initialPage: 'permissions' })
+    openModelSheet('ask', 'permissions')
     expect(screen.getByText('Permissions', { selector: 'h2' })).toBeTruthy()
   })
 })

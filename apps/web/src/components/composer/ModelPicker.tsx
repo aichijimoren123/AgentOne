@@ -11,8 +11,9 @@ import { animateSurface, EASE_BOUNCE_SOFT } from '@/lib/animate-surface'
 import { thinkingDescription, thinkingLabel, thinkingLevelsOf } from '@/lib/thinking'
 import { formatTokens } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
+import { APPROVAL_MODE_OPTIONS } from './approval-modes'
 import { pickerClass } from './toolbar-styles'
-import type { ModelOption, ThinkingLevel } from '@/types'
+import type { ApprovalMode, ModelOption, ThinkingLevel } from '@/types'
 
 type ModelPickerProps = {
   models: ModelOption[]
@@ -24,8 +25,10 @@ type ModelPickerProps = {
   /** Controlled by the composer, so the `/model` command opens the same menu. */
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Phones only: the chat runs with Full access, so the trigger carries the warning the permissions control used to. */
-  fullAccess?: boolean
+  /** Phones only: /permissions opens the chat's approval choices directly. */
+  initialPage?: 'models' | 'permissions'
+  approvalMode?: ApprovalMode
+  onApprovalModeChange?: (mode: ApprovalMode) => void
 }
 
 // Let the model name give up space before the permission state or send action does.
@@ -140,25 +143,13 @@ const popupSurface =
  * Models come from pi on the server: whatever its credentials can reach.
  * Desktop: a small menu with Effort and Model rows; each opens a side panel (effort levels, or a
  * searchable model list). Models that do not reason skip the menu and show the list directly.
- * Phones use a bottom sheet: the models, then an Effort row that opens the levels on a second page.
+ * Phones keep the chat's permission choices in the same sheet as the model and effort.
  */
-export function ModelPicker({
-  models,
-  value,
-  onChange,
-  thinkingLevel,
-  onThinkingLevelChange,
-  open,
-  onOpenChange,
-  fullAccess,
-}: ModelPickerProps) {
+export function ModelPicker(props: ModelPickerProps) {
   const isPhone = useMediaQuery('(max-width: 767px)')
-  const current = models.find((model) => model.id === value)
-  if (!current) return null
-
-  const props = { models, current, onChange, thinkingLevel, onThinkingLevelChange, open, onOpenChange }
-  if (isPhone) return <ModelSheet {...props} fullAccess={fullAccess} />
-  return <ModelPopover {...props} />
+  if (isPhone) return <ModelSheet {...props} />
+  const current = props.models.find((model) => model.id === props.value)
+  return current ? <ModelPopover {...props} current={current} /> : null
 }
 
 type PickerInnerProps = {
@@ -578,26 +569,26 @@ function ModelListPanel({
   )
 }
 
-/** The history entries the phone sheet pushes: 1 for the models, 2 for Effort. */
 const SHEET_STATE = 'modelSheet'
+type ModelPage = 'models' | 'effort' | 'permissions'
 
-/**
- * The picker on a phone (DESIGN.md → Phone → Model): the models in cards, then Effort as a row of its own with its
- * value. The row opens the levels the model takes on a second page; choosing one goes back to the models, choosing
- * a model closes the sheet. The system Back walks the same way: Effort, models, closed.
- */
-function ModelSheet({
+/** The phone model picker. Effort and Permissions push a second page; /permissions starts there instead. */
+export function ModelSheet({
   models,
-  current,
+  value,
   onChange,
   thinkingLevel,
   onThinkingLevelChange,
   open,
   onOpenChange,
-  fullAccess,
-}: PickerInnerProps & { fullAccess?: boolean }) {
+  initialPage = 'models',
+  approvalMode,
+  onApprovalModeChange,
+}: ModelPickerProps) {
+  const current = models.find((model) => model.id === value)
   const [query, setQuery] = useState('')
-  const [page, setPage] = useState<'models' | 'effort'>('models')
+  const [page, setPage] = useState<ModelPage>(initialPage)
+  const detail = useRef<'effort' | 'permissions'>('effort')
   const [wasOpen, setWasOpen] = useState(open)
 
   // Reset when it opens, not when it closes, so the closing animation keeps the page it was on.
@@ -605,23 +596,28 @@ function ModelSheet({
     setWasOpen(open)
     if (open) {
       setQuery('')
-      setPage('models')
+      setPage(initialPage)
     }
   }
 
   const sheetHistory = useSheetHistory(SHEET_STATE, open, (depth) => {
     if (depth === 0) onOpenChange(false)
-    else setPage(depth > 1 ? 'effort' : 'models')
+    else setPage(depth > 1 ? detail.current : initialPage)
   })
 
   const multipleProviders = useMemo(() => new Set(models.map((m) => m.provider)).size > 1, [models])
   const visible = useMemo(() => filterModels(models, query), [models, query])
   const groups = useMemo(() => groupModels(visible, multipleProviders), [visible, multipleProviders])
-  const currentDisplay = parseModelDisplay(current, multipleProviders)
+  // Permissions must stay reachable even before a model is configured.
+  const mode = onApprovalModeChange && APPROVAL_MODE_OPTIONS.find((option) => option.value === approvalMode)
+  if (!current && !mode) return null
+  const modelName = current ? parseModelDisplay(current, multipleProviders).base : 'Model'
   const levels = onThinkingLevelChange ? thinkingLevelsOf(current) : []
   const effort = levels.length > 0 && thinkingLevel ? thinkingLevel : null
-
+  const fullAccess = approvalMode === 'full'
   const onEffortPage = page === 'effort' && effort !== null
+  const onPermissionsPage = page === 'permissions' && !!mode
+  const subpage = onEffortPage || onPermissionsPage
   const searching = query.trim() !== ''
 
   function chooseModel(id: string) {
@@ -629,12 +625,17 @@ function ModelSheet({
     onOpenChange(false)
   }
 
-  function openEffort() {
+  function openDetail(next: 'effort' | 'permissions') {
+    detail.current = next
     sheetHistory.pushPage()
-    setPage('effort')
+    setPage(next)
   }
 
   function backToModels() {
+    if (initialPage === 'permissions') {
+      onOpenChange(false)
+      return
+    }
     setPage('models')
     sheetHistory.back()
   }
@@ -650,14 +651,14 @@ function ModelSheet({
         type="button"
         variant="ghost"
         size="xs"
-        aria-label={`Model: ${current.name}${effort ? `, effort ${thinkingLabel(effort)}` : ''}${fullAccess ? ', Full access' : ''}`}
+        aria-label={`Model: ${current?.name ?? 'Not selected'}${effort ? `, effort ${thinkingLabel(effort)}` : ''}${fullAccess ? ', Full access' : ''}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         className={phoneTriggerClass}
         onClick={() => onOpenChange(true)}
       >
         {fullAccess ? <ShieldAlert className="size-3.5 shrink-0 text-destructive" aria-hidden="true" /> : null}
-        <span className="truncate">{currentDisplay.base}</span>
+        <span className="truncate">{modelName}</span>
         {/* Off is the absence of effort, so it goes without saying (the label still says it). */}
         {effort && effort !== 'off' ? (
           <span className="shrink-0 text-muted-foreground">{thinkingLabel(effort)}</span>
@@ -668,28 +669,52 @@ function ModelSheet({
       <Sheet
         open={open}
         onOpenChange={onOpenChange}
-        title={onEffortPage ? 'Effort' : 'Model'}
+        title={onPermissionsPage ? 'Permissions' : onEffortPage ? 'Effort' : 'Model'}
         surface="grouped"
-        pageKey={onEffortPage ? 'effort' : 'models'}
-        pageDirection={onEffortPage ? 'forward' : 'back'}
+        pageKey={subpage ? page : 'models'}
+        pageDirection={subpage ? 'forward' : 'back'}
         leading={
-          onEffortPage ? (
+          subpage && initialPage === 'models' ? (
             <PhoneCircleButton label="Back" onClick={backToModels}>
               <ChevronLeft className="size-5" aria-hidden="true" />
             </PhoneCircleButton>
           ) : undefined
         }
         header={
-          !onEffortPage && models.length > 5 ? (
+          !subpage && models.length > 5 ? (
             <PhoneSearchField value={query} onChange={setQuery} placeholder="Search models" />
           ) : undefined
         }
       >
-        {onEffortPage ? (
+        {onPermissionsPage ? (
+          <PhonePage>
+            <PhoneGroup label="Permissions">
+              {APPROVAL_MODE_OPTIONS.map((option) => (
+                <PhoneCheckRow
+                  key={option.value}
+                  title={option.title}
+                  subtitle={option.description}
+                  caution={option.caution}
+                  leading={
+                    <option.icon
+                      className={cn('size-5', option.caution ? 'text-destructive' : 'text-foreground/60')}
+                      aria-hidden="true"
+                    />
+                  }
+                  selected={option.value === approvalMode}
+                  onClick={() => {
+                    onApprovalModeChange?.(option.value)
+                    backToModels()
+                  }}
+                />
+              ))}
+            </PhoneGroup>
+          </PhonePage>
+        ) : onEffortPage ? (
           <PhonePage>
             <PhoneGroup
               label="Effort"
-              footer={`The levels ${currentDisplay.base} offers. Higher effort thinks longer before answering.`}
+              footer={`The levels ${modelName} offers. Higher effort thinks longer before answering.`}
             >
               {levels.map((level) => (
                 <PhoneCheckRow
@@ -725,20 +750,29 @@ function ModelSheet({
                           ) : null}
                         </span>
                       }
-                      selected={model.id === current.id}
+                      selected={model.id === value}
                       onClick={() => chooseModel(model.id)}
                     />
                   )
                 })}
               </PhoneGroup>
             ))}
-            {groups.length === 0 ? (
+            {groups.length === 0 && searching ? (
               <p className="py-8 text-center text-subhead text-muted-foreground">No models match “{query.trim()}”.</p>
             ) : null}
-            {/* A search is for a model, so Effort steps aside while there is one. */}
-            {effort && !searching ? (
-              <PhoneGroup label="Effort" footer="Higher effort thinks longer before answering.">
-                <PhoneNavRow title="Effort" value={thinkingLabel(effort)} onClick={openEffort} />
+            {!searching && (effort || mode) ? (
+              <PhoneGroup label="Chat settings">
+                {effort ? (
+                  <PhoneNavRow title="Effort" value={thinkingLabel(effort)} onClick={() => openDetail('effort')} />
+                ) : null}
+                {mode ? (
+                  <PhoneNavRow
+                    title="Permissions"
+                    value={mode.pillLabel}
+                    caution={mode.caution}
+                    onClick={() => openDetail('permissions')}
+                  />
+                ) : null}
               </PhoneGroup>
             ) : null}
           </PhonePage>

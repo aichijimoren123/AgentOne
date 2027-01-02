@@ -56,7 +56,7 @@ import { PlusLarge } from '@/components/common/icons'
 import { ApprovalModePicker } from './ApprovalModePicker'
 import { SendStopButton } from './SendStopButton'
 import { approvalModeTitle } from './approval-modes'
-import { ContextSheet, type ContextPage, type ContextSkill } from './ContextSheet'
+import { ContextSheet, type ContextSkill } from './ContextSheet'
 import { enterSends, midTurnDelivery, TOUCH_KEYBOARD_QUERY } from './composer-keys'
 import { ComposerCard } from './ComposerCard'
 import { COMPOSER_ACTION_CLASS, COMPOSER_MESSAGE_CLASS, focusFromGap } from './composer-card'
@@ -225,18 +225,16 @@ const ComposerBox = memo(function ComposerBox({
   /** The draft the user closed the slash menu on with Escape; it stays closed until the text changes. */
   const [slashDismissed, setSlashDismissed] = useState<{ key: string; text: string } | null>(null)
   const [slashIndex, setSlashIndex] = useState(0)
-  /** The "+" sheet: which page to open on. Kept mounted so Base UI Drawer animates on open and close. */
-  const [sheet, setSheet] = useState<{ open: boolean; page: ContextPage }>({
+  const [contextOpen, setContextOpen] = useState(false)
+  // Keep the entry page through the closing animation so /permissions doesn't swap Close for Back mid-exit.
+  const [modelSheet, setModelSheet] = useState<{ open: boolean; page: 'models' | 'permissions' }>({
     open: false,
-    page: 'root',
+    page: 'models',
   })
-  const openSheet = useCallback((page: ContextPage = 'root') => {
-    setSheet({ open: true, page })
+  const modelOpen = modelSheet.open
+  const setModelOpen = useCallback((open: boolean) => {
+    setModelSheet((current) => ({ open, page: open ? 'models' : current.page }))
   }, [])
-  const setSheetOpen = useCallback((open: boolean) => {
-    setSheet((current) => ({ ...current, open }))
-  }, [])
-  const [modelOpen, setModelOpen] = useState(false)
   const [approvalOpen, setApprovalOpen] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const lastCaretKeyRef = useRef<string | null>(null)
@@ -321,7 +319,7 @@ const ComposerBox = memo(function ComposerBox({
   const slashOpen = query !== null && !(slashDismissed?.key === draftKey && slashDismissed.text === draft)
   const [slashShown, setSlashShown] = useState(false)
   if (slashOpen && !slashShown) setSlashShown(true)
-  const catalogOpen = slashOpen || sheet.open
+  const catalogOpen = slashOpen || contextOpen
   const projectId = activeSession?.projectId ?? newChatProject?.id ?? null
   const { commands: piCommands, loading: commandsLoading } = usePiCommands(onPi ? projectId : null, catalogOpen)
   // The "+" sheet's Skills page: every skill pi would expand for this project.
@@ -451,7 +449,7 @@ const ComposerBox = memo(function ComposerBox({
         group: 'Commands',
         action: {
           type: 'run',
-          run: () => (isPhone ? openSheet('permissions') : setApprovalOpen(true)),
+          run: () => (isPhone ? setModelSheet({ open: true, page: 'permissions' }) : setApprovalOpen(true)),
         },
       },
       {
@@ -520,7 +518,7 @@ const ComposerBox = memo(function ComposerBox({
     isPhone,
     isWorking,
     models.length,
-    openSheet,
+    setModelOpen,
     piCommands,
     projectId,
     selected,
@@ -741,7 +739,7 @@ const ComposerBox = memo(function ComposerBox({
   /**
    * Closes the phone pill once focus has left it for good. A tap on a control inside it blurs the message on
    * iOS before the click lands, so an active press inside keeps it open, and so does any open sheet
-   * (the model, permissions, and + sheets render outside the card).
+   * (the model and + sheets render outside the card).
    */
   const settlePhone = useCallback(
     (delay = 120) => {
@@ -863,9 +861,8 @@ const ComposerBox = memo(function ComposerBox({
 
   const commandSheet = (
     <ContextSheet
-      open={sheet.open}
-      onOpenChange={setSheetOpen}
-      initialPage={sheet.page}
+      open={contextOpen}
+      onOpenChange={setContextOpen}
       attachDisabledReason={attachDisabledReason}
       onAttach={() => fileRef.current?.click()}
       onAttachFiles={pickFiles}
@@ -883,8 +880,6 @@ const ComposerBox = memo(function ComposerBox({
       // Your own servers sign in on their Apps page inside the sheet; a project's or a plugin's opens Plugins → MCPs.
       appsPageFor={appsSubpathForServer}
       onConnectMcp={(server) => navigate(appsPathForServer(server))}
-      approvalMode={approvalMode}
-      onApprovalModeChange={(mode) => void changeApprovalMode(mode)}
     />
   )
 
@@ -1027,11 +1022,11 @@ const ComposerBox = memo(function ComposerBox({
               <PhonePlusButton
                 label="Add photos, skills, and more"
                 aria-haspopup="dialog"
-                aria-expanded={sheet.open}
+                aria-expanded={contextOpen}
                 onClick={() => {
                   // From the list's shut row the page opens first: its history entry goes under the sheet's.
                   if (newChatPage && !newChatPage.open) flushSync(newChatPage.onOpen)
-                  openSheet()
+                  setContextOpen(true)
                 }}
               />
             }
@@ -1045,7 +1040,9 @@ const ComposerBox = memo(function ComposerBox({
                   onThinkingLevelChange={setThinkingLevel}
                   open={modelOpen}
                   onOpenChange={setModelOpen}
-                  fullAccess={approvalMode === 'full'}
+                  initialPage={modelSheet.page}
+                  approvalMode={approvalMode}
+                  onApprovalModeChange={changeApprovalMode}
                 />
                 {contextMeter}
               </>
